@@ -1,0 +1,94 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ]
+    }
+  ],
+  "hosting": {
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/webhooks/voice-outbound",
+        "function": "voiceOutbound"
+      },
+      {
+        "source": "/webhooks/voice-inbound",
+        "function": "voiceInbound"
+      },
+      {
+        "source": "/webhooks/voicemail-greeting",
+        "function": "voicemailGreeting"
+      },
+      {
+        "source": "/webhooks/voicemail-recorded",
+        "function": "voicemailRecorded"
+      },
+      {
+        "source": "/webhooks/sms-inbound",
+        "function": "smsInbound"
+      },
+      {
+        "source": "/webhooks/message-status",
+        "function": "smsStatusCallback"
+      },
+      {
+        "source": "/webhooks/outbound-call-status",
+        "function": "outboundCallStatus"
+      },
+      {
+        "source": "/auth/otp/send",
+        "function": "authOtpSend"
+      },
+      {
+        "source": "/auth/otp/verify",
+        "function": "authOtpVerify"
+      },
+      {
+        "source": "/oauth/mailbox/callback",
+        "function": "mailboxOAuthCallback"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "functions": {
+      "port": 5001,
+      "networking": {
+        "allowOutgoingRequests": true
+      }
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "hosting": {
+      "port": 5000
+    },
+    "ui": {
+      "enabled": true
+    },
+    "singleProjectMode": true
+  }
+}

@@ -1,0 +1,1305 @@
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { admin, db } = require("./lib/admin");
+const { sendEmailInternal } = require("./email");
+const {
+  requireAuth,
+  requireActiveUser,
+  requirePlatformAdmin,
+  requireSubAccountAdmin,
+  loadSubAccount,
+  requireString,
+  ROLES,
+  VALID_ROLES,
+  isPlatformAdmin,
+  isAgencyOwner,
+  assignedSubaccountsOf,
+  agencyDefaultKey,
+  normalizePhoneNumber,
+  findUserDocByPhone,
+} = require("./lib/guard");
+
+/** Generates a random, Firebase-Auth-valid temporary password. */
+function generateTempPassword() {
+  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let rand = "";
+  for (let i = 0; i < 6; i++) {
+    rand += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `Nirantar@${rand}!`;
+}
+
+/**
+ * There is currently no invite system - anyone who signed in with Google
+ * or an existing email/password account got a Firestore Users doc with a
+ * default role and, because every other collection's rule only checked
+ * "is someone logged in", instant full access to every contact, deal,
+ * payment, and sub-account in the app. This file is the replacement:
+ * new sign-ins start out unapproved (status: "pending") and get no data
+ * access until someone with authority approves them. See firestore.rules -
+ * Users is now Cloud-Functions-only for writes.
+ *
+ * Role model (5 tiers, USER + ROLE + SCOPE - see PROJECT permission spec):
+ *   platform_admin    - agency_id: null, no scope restriction
+ *   agency_owner      - agency_id: <their agency>, full control of it
+ *   sub_account_admin - agency_id + assigned_subaccounts
+ *   staff             - agency_id + assigned_subaccounts, permission-based
+ *   viewer            - agency_id + assigned_subaccounts, read-only
+ */
+
+async function getUserDoc(uid) {
+  const snap = await db.collection("Users").doc(uid).get();
+  return snap.exists ? { id: snap.id, ...snap.data() } : null;
+}
+
+async function countActivePlatformAdmins() {
+  const snap = await db
+    .collection("Users")
+    .where("status", "==", "active")
+    .where("role", "==", ROLES.PLATFORM_ADMIN)
+    .get();
+  return snap.size;
+}
+
+async function countActiveAgencyOwners(agencyId) {
+  const snap = await db
+    .collection("Users")
+    .where("status", "==", "active")
+    .where("role", "==", ROLES.AGENCY_OWNER)
+    .where("agency_id", "==", agencyId)
+    .get();
+  return snap.size;
+}
+
+/**
+ * Called once, by whoever signs in first. If no active platform admin
+ * exists yet, promotes the caller to platform_admin/active and creates a
+ * default agency so any pre-existing sub-accounts have a home. Safe to
+ * leave deployed: it's a no-op (throws) the moment a first platform admin
+ * exists, so it can't be used to mint a second unauthorized superuser.
+ */
+const bootstrapFirstAdmin = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const existingAdmins = await countActivePlatformAdmins();
+  if (existingAdmins > 0) {
+    throw new HttpsError(
+      "already-exists",
+      "A platform admin is already set up for this app. Ask them to approve your account from the Team page."
+    );
+  }
+
+  const existing = await getUserDoc(auth.uid);
+  const data = {
+    email: auth.token.email || existing?.email || null,
+    display_name: existing?.display_name || auth.token.name || null,
+    photo_url: existing?.photo_url || auth.token.picture || null,
+    status: "active",
+    role: ROLES.PLATFORM_ADMIN,
+    agency_id: null,
+    assigned_subaccounts: existing?.assigned_subaccounts || [],
+    permissions: {},
+    updated_at: new Date().toISOString(),
+    ...(existing ? {} : { created_at: new Date().toISOString() }),
+  };
+  await db.collection("Users").doc(auth.uid).set(data, { merge: true });
+
+  // Bootstrap a default agency so legacy/first-run sub-accounts have an
+  // owner. Idempotent: only runs if no agency exists yet.
+  const agencySnap = await db.collection("Agency").limit(1).get();
+  if (agencySnap.empty) {
+    const now = new Date().toISOString();
+    const agencyRef = await db.collection("Agency").add({
+      name: "Primary Agency",
+      owner_email: data.email,
+      status: "active",
+      created_at: now,
+      updated_at: now,
+    });
+    // Backfill agency_id on any pre-existing sub-accounts so they remain
+    // reachable under the new agency-scoped model.
+    const legacySubAccounts = await db.collection("SubAccount").get();
+    const batch = db.batch();
+    let touched = 0;
+    legacySubAccounts.docs.forEach((docSnap) => {
+      if (!docSnap.data().agency_id) {
+        batch.set(docSnap.ref, { agency_id: agencyRef.id }, { merge: true });
+        touched += 1;
+      }
+    });
+    if (touched > 0) await batch.commit();
+  }
+
+  return { status: "active", role: ROLES.PLATFORM_ADMIN, agency_id: null };
+});
+
+/**
+ * Called on every sign-in. Creates the user's profile doc on first sight,
+ * or refreshes safe display fields (name/photo/email) on return visits.
+ * New-signup default: when a user creates an account for the first time,
+ * they become the active Agency Owner (Agency Admin) of their own brand-new
+ * agency immediately with active status.
+ */
+const ensureUserProfile = onCall(async (request) => {
+  const auth = requireAuth(request);
+  const now = new Date().toISOString();
+  let existing = await getUserDoc(auth.uid);
+
+  // If no user doc exists by auth.uid, check if they were pre-invited by email or phone
+  if (!existing) {
+    const userEmail = auth.token.email ? auth.token.email.toLowerCase().trim() : null;
+    const userPhone = auth.token.phone_number || (auth.token.phone ? auth.token.phone.trim() : null);
+
+    let invitedDoc = null;
+    let oldDocId = null;
+
+    if (userEmail) {
+      const snap = await db.collection("Users").where("email", "==", userEmail).limit(1).get();
+      if (!snap.empty) {
+        invitedDoc = snap.docs[0].data();
+        oldDocId = snap.docs[0].id;
+      }
+    }
+    if (!invitedDoc && userPhone) {
+      const phoneMatch = await findUserDocByPhone(userPhone);
+      if (phoneMatch) {
+        invitedDoc = phoneMatch.data;
+        oldDocId = phoneMatch.id;
+      }
+    }
+
+    // Check User collection fallback
+    let fallbackInviteDoc = null;
+    if (!invitedDoc && userEmail) {
+      const uSnap = await db.collection("User").where("email", "==", userEmail).limit(1).get();
+      if (!uSnap.empty) fallbackInviteDoc = uSnap.docs[0].data();
+    }
+
+    if (invitedDoc) {
+      const cleanPhone = userPhone
+        ? (normalizePhoneNumber(userPhone) || userPhone.replace(/\s+/g, ""))
+        : (invitedDoc.phone_number ? (normalizePhoneNumber(invitedDoc.phone_number) || invitedDoc.phone_number) : (invitedDoc.phone || null));
+
+      const data = {
+        ...invitedDoc,
+        email: userEmail || invitedDoc.email || null,
+        display_name: auth.token.name || invitedDoc.display_name || null,
+        photo_url: auth.token.picture || invitedDoc.photo_url || null,
+        phone_number: cleanPhone,
+        phone: cleanPhone,
+        status: "active",
+        role: invitedDoc.role || ROLES.STAFF,
+        agency_id: invitedDoc.agency_id || null,
+        assigned_subaccounts: Array.isArray(invitedDoc.assigned_subaccounts) ? invitedDoc.assigned_subaccounts : [],
+        permissions: invitedDoc.permissions || {},
+        onboarding_completed: true,
+        updated_at: now,
+      };
+
+      await db.collection("Users").doc(auth.uid).set(data);
+      if (oldDocId && oldDocId !== auth.uid) {
+        await db.collection("Users").doc(oldDocId).delete().catch(() => {});
+      }
+      return _profileResponse(data);
+    }
+
+    if (fallbackInviteDoc) {
+      const data = {
+        email: userEmail,
+        display_name: auth.token.name || null,
+        photo_url: auth.token.picture || null,
+        phone_number: userPhone || null,
+        status: "active",
+        role: fallbackInviteDoc.role || ROLES.STAFF,
+        agency_id: fallbackInviteDoc.agency_id || null,
+        assigned_subaccounts: fallbackInviteDoc.account_id ? [fallbackInviteDoc.account_id] : [],
+        permissions: {},
+        onboarding_completed: true,
+        created_at: now,
+        updated_at: now,
+      };
+      await db.collection("Users").doc(auth.uid).set(data);
+      return _profileResponse(data);
+    }
+
+    // Brand new independent user (not invited): Create an Agency and assign as Agency Owner
+    const displayName = auth.token.name || auth.token.email || "New Agency";
+    const agencyRef = await db.collection("Agency").add({
+      name: `${displayName}'s Agency`,
+      owner_email: auth.token.email || null,
+      status: "active",
+      created_at: now,
+      updated_at: now,
+    });
+    const data = {
+      email: auth.token.email || null,
+      display_name: auth.token.name || null,
+      photo_url: auth.token.picture || null,
+      status: "active",
+      role: ROLES.AGENCY_OWNER,
+      agency_id: agencyRef.id,
+      assigned_subaccounts: [],
+      permissions: {},
+      onboarding_completed: false,
+      created_at: now,
+      updated_at: now,
+    };
+
+    await db.collection("Users").doc(auth.uid).set(data);
+    return _profileResponse(data);
+  }
+
+  // If user profile doc exists:
+  // CRITICAL: NEVER create an Agency for staff, viewers, sub-account admins, or platform admins!
+  const isStaffRole = [ROLES.STAFF, ROLES.VIEWER, ROLES.SUB_ACCOUNT_ADMIN].includes(existing.role);
+  const hasAssignedSubaccounts = Array.isArray(existing.assigned_subaccounts) && existing.assigned_subaccounts.length > 0;
+
+  if (!existing.agency_id && existing.role !== ROLES.PLATFORM_ADMIN && !isStaffRole && !hasAssignedSubaccounts) {
+    const displayName = auth.token.name || existing.display_name || auth.token.email || existing.email || "New Agency";
+    const agencyRef = await db.collection("Agency").add({
+      name: `${displayName}'s Agency`,
+      owner_email: auth.token.email || existing.email || null,
+      status: "active",
+      created_at: now,
+      updated_at: now,
+    });
+    const updatedData = {
+      ...existing,
+      email: auth.token.email || existing.email || null,
+      display_name: auth.token.name || existing.display_name || null,
+      photo_url: auth.token.picture || existing.photo_url || null,
+      status: "active",
+      role: existing.role && existing.role !== ROLES.AGENCY_OWNER ? existing.role : ROLES.AGENCY_OWNER,
+      agency_id: agencyRef.id,
+      updated_at: now,
+    };
+    await db.collection("Users").doc(auth.uid).set(updatedData, { merge: true });
+    return _profileResponse(updatedData);
+  }
+
+  const updatePayload = {
+    updated_at: now,
+  };
+  if (auth.token.email && !existing.email) updatePayload.email = auth.token.email;
+  if (auth.token.name && !existing.display_name) updatePayload.display_name = auth.token.name;
+  if (auth.token.picture && !existing.photo_url) updatePayload.photo_url = auth.token.picture;
+
+  // NOTE: sub_account_admin / staff / viewer are never auto-assigned to
+  // sub-accounts. (An earlier version filled an empty list with every
+  // sub-account of the agency - or, when the agency had none, the first 20
+  // sub-accounts of ANY agency - which leaked other tenants' workspaces.)
+  // Access comes only from an explicit assignment by an admin.
+
+  // Self-heal: an owner whose agency_id points at an Agency document that was
+  // never actually created (older client-side provisioning swallowed the
+  // permission error) gets the document created under that same id.
+  if (existing.agency_id && existing.role === ROLES.AGENCY_OWNER) {
+    try {
+      const agRef = db.collection("Agency").doc(existing.agency_id);
+      const agSnap = await agRef.get();
+      if (!agSnap.exists) {
+        await agRef.set({
+          name: `${existing.display_name || auth.token.name || existing.email || "My"}'s Agency`,
+          owner_email: existing.email || auth.token.email || null,
+          status: "active",
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    } catch (healErr) {
+      console.warn("Could not verify/create Agency doc:", healErr.message);
+    }
+  }
+
+  if (Object.keys(updatePayload).length > 1) {
+    await db.collection("Users").doc(auth.uid).set(updatePayload, { merge: true });
+  }
+  return _profileResponse({ ...existing, ...updatePayload });
+});
+
+function _profileResponse(data) {
+  return {
+    email: data.email || null,
+    display_name: data.display_name || null,
+    phone_number: data.phone_number || null,
+    first_name: data.first_name || null,
+    last_name: data.last_name || null,
+    photo_url: data.photo_url || null,
+    status: data.status || "active",
+    role: data.role || ROLES.AGENCY_OWNER,
+    agency_id: data.agency_id || null,
+    assigned_subaccounts: Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [],
+    permissions: data.permissions || {},
+  };
+}
+
+/**
+ * Lists users the caller is allowed to manage:
+ *  - platform_admin: everyone, across every agency.
+ *  - agency_owner: everyone within their own agency (plus themselves).
+ */
+async function _listUsers(caller) {
+  let query = db.collection("Users");
+  if (!isPlatformAdmin(caller.profile)) {
+    query = query.where("agency_id", "==", caller.profile.agency_id || "__none__");
+  }
+  const snap = await query.get();
+  const users = snap.docs.map((d) => {
+    const data = d.data() || {};
+    return {
+      id: d.id,
+      ...data,
+      assigned_subaccounts: Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [],
+      permissions: data.permissions || {},
+    };
+  });
+  users.sort((a, b) => {
+    const aTime = a.created_at || a.updated_at || "";
+    const bTime = b.created_at || b.updated_at || "";
+    return bTime.localeCompare(aTime);
+  });
+  return users;
+}
+
+const listUsers = onCall(async (request) => {
+  const caller = await requireActiveUser(request);
+  if (!isPlatformAdmin(caller.profile) && !isAgencyOwner(caller.profile)) {
+    throw new HttpsError("permission-denied", "This action requires a platform admin or agency owner.");
+  }
+  return { users: await _listUsers(caller) };
+});
+
+/**
+ * Throws unless every id is an existing sub-account belonging to agencyId.
+ * (Used whenever a caller supplies sub-account ids to grant to a user.)
+ */
+async function assertSubAccountsInAgency(subAccountIds, agencyId) {
+  if (!Array.isArray(subAccountIds) || subAccountIds.length === 0) return;
+  if (!agencyId) {
+    throw new HttpsError("invalid-argument", "An agency is required before sub-accounts can be assigned.");
+  }
+  const unique = Array.from(new Set(subAccountIds));
+  const snaps = await Promise.all(unique.map((id) => db.collection("SubAccount").doc(id).get()));
+  for (let i = 0; i < snaps.length; i += 1) {
+    if (!snaps[i].exists || snaps[i].data().agency_id !== agencyId) {
+      throw new HttpsError("permission-denied", `Sub-account ${unique[i]} does not belong to this agency.`);
+    }
+  }
+}
+
+/**
+ * Loads a staff member the caller is allowed to manage inside sub-account
+ * accId: same agency (unless the caller is a platform admin), assigned to the
+ * sub-account, and never a platform admin / agency owner.
+ */
+async function loadManageableStaff(caller, accId, targetUid) {
+  const target = await getUserDoc(targetUid);
+  if (!target) throw new HttpsError("not-found", "Staff member not found.");
+  if (target.role === ROLES.PLATFORM_ADMIN || target.role === ROLES.AGENCY_OWNER) {
+    throw new HttpsError("permission-denied", "Agency owners and platform admins cannot be changed from here.");
+  }
+  if (!isPlatformAdmin(caller.profile)) {
+    const sub = await loadSubAccount(accId);
+    if (!sub?.agency_id || target.agency_id !== sub.agency_id) {
+      throw new HttpsError("permission-denied", "That user is not part of this agency.");
+    }
+  }
+  if (!assignedSubaccountsOf(target).includes(accId)) {
+    throw new HttpsError("permission-denied", "That user is not assigned to this sub-account.");
+  }
+  return target;
+}
+
+const VALID_STATUSES = ["pending", "active", "suspended"];
+
+/**
+ * Platform admin or agency owner: approve a pending user, suspend
+ * someone, change role, assign an agency, or assign/unassign
+ * sub-accounts + granular permissions. Scope rules:
+ *  - platform_admin can manage anyone, including granting/removing
+ *    platform_admin and moving a user between agencies.
+ *  - agency_owner can only manage users already in (or being newly
+ *    invited into) their own agency, and cannot grant platform_admin
+ *    or agency_owner-of-a-different-agency.
+ */
+const setUserStatus = onCall(async (request) => {
+  const caller = await requireActiveUser(request);
+  const callerIsPlatformAdmin = isPlatformAdmin(caller.profile);
+  const callerIsAgencyOwner = isAgencyOwner(caller.profile);
+  if (!callerIsPlatformAdmin && !callerIsAgencyOwner) {
+    throw new HttpsError("permission-denied", "This action requires a platform admin or agency owner.");
+  }
+
+  const uid = requireString(request.data?.uid, "uid");
+  const { status, role, agency_id, assigned_subaccounts, permissions } = request.data || {};
+
+  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+    throw new HttpsError("invalid-argument", `status must be one of: ${VALID_STATUSES.join(", ")}`);
+  }
+  if (role !== undefined && !VALID_ROLES.includes(role)) {
+    throw new HttpsError("invalid-argument", `role must be one of: ${VALID_ROLES.join(", ")}`);
+  }
+  if (agency_id !== undefined && agency_id !== null && typeof agency_id !== "string") {
+    throw new HttpsError("invalid-argument", "agency_id must be a string or null.");
+  }
+  if (assigned_subaccounts !== undefined) {
+    if (!Array.isArray(assigned_subaccounts) || assigned_subaccounts.some((id) => typeof id !== "string")) {
+      throw new HttpsError("invalid-argument", "assigned_subaccounts must be an array of subaccount ID strings.");
+    }
+  }
+  if (permissions !== undefined && (typeof permissions !== "object" || Array.isArray(permissions))) {
+    throw new HttpsError("invalid-argument", "permissions must be an object.");
+  }
+
+  const target = await getUserDoc(uid);
+  if (!target) throw new HttpsError("not-found", "User not found.");
+
+  // ---- Scope enforcement for agency_owner callers ----
+  if (!callerIsPlatformAdmin) {
+    const targetCurrentAgency = target.agency_id || null;
+    const targetNextAgency = agency_id !== undefined ? agency_id : targetCurrentAgency;
+    const isNewInvite = !target.agency_id && target.status === "pending";
+
+    if (!isNewInvite && targetCurrentAgency !== caller.profile.agency_id) {
+      throw new HttpsError("permission-denied", "You can only manage users in your own agency.");
+    }
+    if (targetNextAgency !== caller.profile.agency_id) {
+      throw new HttpsError("permission-denied", "You cannot move a user out of your own agency.");
+    }
+    if (role !== undefined && [ROLES.PLATFORM_ADMIN, ROLES.AGENCY_OWNER].includes(role)) {
+      throw new HttpsError(
+        "permission-denied",
+        "Agency owners cannot grant platform admin or agency owner access. Ask a platform admin."
+      );
+    }
+    if (target.role === ROLES.PLATFORM_ADMIN) {
+      throw new HttpsError("permission-denied", "Agency owners cannot modify a platform admin.");
+    }
+  }
+
+  // Assigned sub-accounts must exist and belong to the agency the user will be
+  // in. Without this an agency owner could grant a user access to another
+  // agency's sub-accounts by passing their ids.
+  if (assigned_subaccounts !== undefined && assigned_subaccounts.length > 0) {
+    const nextRole = role !== undefined ? role : target.role;
+    const nextAgency = role === ROLES.PLATFORM_ADMIN ? null : agency_id !== undefined ? agency_id : target.agency_id || null;
+    if (nextRole !== ROLES.PLATFORM_ADMIN) {
+      await assertSubAccountsInAgency(assigned_subaccounts, nextAgency);
+    }
+  }
+
+  // Prevent removing the last active platform admin.
+  const targetLosingPlatformAdmin =
+    target.role === ROLES.PLATFORM_ADMIN &&
+    target.status === "active" &&
+    ((role !== undefined && role !== ROLES.PLATFORM_ADMIN) || (status !== undefined && status !== "active"));
+  if (targetLosingPlatformAdmin) {
+    const activeAdmins = await countActivePlatformAdmins();
+    if (activeAdmins <= 1) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Can't remove the last active platform admin. Promote another user first."
+      );
+    }
+  }
+
+  // Prevent removing the last active agency owner of an agency (agency
+  // would otherwise become unmanageable except by a platform admin).
+  const targetLosingAgencyOwner =
+    target.role === ROLES.AGENCY_OWNER &&
+    target.status === "active" &&
+    target.agency_id &&
+    ((role !== undefined && role !== ROLES.AGENCY_OWNER) || (status !== undefined && status !== "active"));
+  if (targetLosingAgencyOwner) {
+    const activeOwners = await countActiveAgencyOwners(target.agency_id);
+    if (activeOwners <= 1 && !callerIsPlatformAdmin) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Can't remove the last active owner of this agency. Promote another owner first, or ask a platform admin."
+      );
+    }
+  }
+
+  const patch = { updated_at: new Date().toISOString() };
+  if (status !== undefined) patch.status = status;
+  if (role !== undefined) patch.role = role;
+  if (agency_id !== undefined) patch.agency_id = agency_id;
+  if (role === ROLES.PLATFORM_ADMIN) patch.agency_id = null;
+  if (assigned_subaccounts !== undefined) patch.assigned_subaccounts = assigned_subaccounts;
+  if (permissions !== undefined) patch.permissions = permissions;
+
+  await db.collection("Users").doc(uid).set(patch, { merge: true });
+
+  return { success: true, uid, ...patch };
+});
+
+/**
+ * Lists all staff members assigned to a specific sub-account (or owners of that sub-account's agency).
+ * Callable by: platform_admin, agency_owner (of this agency), or sub_account_admin (assigned to accountId).
+ */
+const listSubAccountStaff = onCall(async (request) => {
+  const accountId = requireString(request.data?.accountId, "accountId");
+  const caller = await requireSubAccountAdmin(request, accountId);
+  const subAccount = await loadSubAccount(accountId);
+  if (!subAccount) throw new HttpsError("not-found", "Sub-account not found.");
+
+  const agencyId = subAccount.agency_id || null;
+  // Only look at users of this agency (or, for an un-owned legacy sub-account,
+  // users explicitly assigned to it) - never scan every user of every agency.
+  const usersSnap = agencyId
+    ? await db.collection("Users").where("agency_id", "==", agencyId).get()
+    : await db.collection("Users").where("assigned_subaccounts", "array-contains", accountId).get();
+  const staff = [];
+
+  for (const doc of usersSnap.docs) {
+    const data = doc.data() || {};
+    const assigned = Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [];
+    const isAssigned = assigned.includes(accountId);
+    const isOwner = Boolean(agencyId) && data.agency_id === agencyId && data.role === ROLES.AGENCY_OWNER;
+
+    if (isAssigned || isOwner) {
+      staff.push({
+        id: doc.id,
+        uid: doc.id,
+        email: data.email || null,
+        display_name: data.display_name || null,
+        phone_number: data.phone_number || null,
+        first_name: data.first_name || null,
+        last_name: data.last_name || null,
+        photo_url: data.photo_url || null,
+        status: data.status || "active",
+        role: data.role || ROLES.STAFF,
+        assigned_subaccounts: assigned,
+        permissions: data.permissions || {},
+        created_at: data.created_at || null,
+        isAgencyOwner: isOwner,
+      });
+    }
+  }
+
+  return { staff };
+});
+
+/**
+ * Invites / assigns a staff member to a specific sub-account.
+ * Callable by: platform_admin, agency_owner, or sub_account_admin (of this accountId).
+ */
+const inviteSubAccountStaff = onCall(async (request) => {
+  const { accountId, email, phoneNumber, firstName, lastName, role = ROLES.STAFF, permissions = {} } = request.data || {};
+  const accId = requireString(accountId, "accountId");
+  const caller = await requireSubAccountAdmin(request, accId);
+  const subAccount = await loadSubAccount(accId);
+  if (!subAccount) throw new HttpsError("not-found", "Sub-account not found.");
+
+  const ALLOWED_STAFF_ROLES = [ROLES.SUB_ACCOUNT_ADMIN, ROLES.STAFF, ROLES.VIEWER];
+  if (!ALLOWED_STAFF_ROLES.includes(role)) {
+    throw new HttpsError("invalid-argument", "Sub-account admins can only grant Sub-Account Admin, Staff, or Viewer roles.");
+  }
+
+  const cleanEmail = email ? String(email).trim().toLowerCase() : null;
+  const rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
+  const cleanPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
+
+  if (!cleanEmail && !cleanPhone) {
+    throw new HttpsError("invalid-argument", "Either email or phone number is required to invite a staff member.");
+  }
+
+  const now = new Date().toISOString();
+  const agencyId = subAccount.agency_id || caller.profile.agency_id;
+
+  let targetDoc = null;
+  let targetUid = null;
+
+  // 1. Check if user already exists in Firestore Users collection
+  if (cleanEmail) {
+    const snap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
+    if (!snap.empty) {
+      targetDoc = snap.docs[0].data();
+      targetUid = snap.docs[0].id;
+    }
+  }
+
+  if (!targetUid && cleanPhone) {
+    const phoneMatch = await findUserDocByPhone(cleanPhone);
+    if (phoneMatch) {
+      targetDoc = phoneMatch.data;
+      targetUid = phoneMatch.id;
+    }
+  }
+
+  // 2. Check if user exists in Firebase Auth
+  let authUser = null;
+  if (!targetUid) {
+    if (cleanEmail) {
+      try {
+        authUser = await admin.auth().getUserByEmail(cleanEmail);
+      } catch {}
+    }
+    if (!authUser && cleanPhone) {
+      try {
+        authUser = await admin.auth().getUserByPhoneNumber(cleanPhone);
+      } catch {}
+    }
+    if (authUser) {
+      targetUid = authUser.uid;
+      const userSnap = await db.collection("Users").doc(targetUid).get();
+      if (userSnap.exists) {
+        targetDoc = userSnap.data();
+      }
+    }
+  }
+
+  const fullName = firstName || lastName
+    ? `${firstName || ""} ${lastName || ""}`.trim()
+    : (cleanEmail ? cleanEmail.split("@")[0] : `Staff ${cleanPhone ? cleanPhone.slice(-4) : ""}`);
+
+  // 3. If user exists in Firestore / Auth, update and assign to this sub-account
+  if (targetUid && targetDoc) {
+    if (targetDoc.agency_id && targetDoc.agency_id !== agencyId && !isPlatformAdmin(caller.profile)) {
+      throw new HttpsError("permission-denied", "This user is already registered under another agency.");
+    }
+    if (targetDoc.role === ROLES.PLATFORM_ADMIN || targetDoc.role === ROLES.AGENCY_OWNER) {
+      throw new HttpsError("failed-precondition", "That user is an owner/admin and already has access.");
+    }
+
+    const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+    const nextAssigned = Array.from(new Set([...currentAssigned, accId]));
+    const mergedPerms = { ...(targetDoc.permissions || {}), ...(permissions || {}) };
+
+    const patch = {
+      agency_id: agencyId,
+      assigned_subaccounts: nextAssigned,
+      permissions: mergedPerms,
+      updated_at: now,
+    };
+    if (cleanEmail && !targetDoc.email) patch.email = cleanEmail;
+    if (cleanPhone) {
+      patch.phone_number = cleanPhone;
+      patch.phone = cleanPhone;
+    }
+    if (firstName && !targetDoc.first_name) patch.first_name = firstName.trim();
+    if (lastName && !targetDoc.last_name) patch.last_name = lastName.trim();
+    if ((firstName || lastName) && !targetDoc.display_name) {
+      patch.display_name = `${firstName || ""} ${lastName || ""}`.trim();
+    }
+
+    await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+
+    return {
+      success: true,
+      isNew: false,
+      member: {
+        id: targetUid,
+        uid: targetUid,
+        email: targetDoc.email || cleanEmail,
+        phone_number: targetDoc.phone_number || cleanPhone,
+        display_name: patch.display_name || targetDoc.display_name,
+        role: targetDoc.role || role,
+        status: targetDoc.status || "active",
+        assigned_subaccounts: nextAssigned,
+        permissions: mergedPerms,
+      },
+    };
+  }
+
+  // 4. Truly new user: Create a real Firebase Auth user immediately, WITH a
+  // password, so they can actually sign in. Creating an Auth user with no
+  // password (the old behavior) leaves a permanent, unusable account - the
+  // person shows up in the staff list but can never log in.
+  let tempPassword = null;
+  if (!targetUid) {
+    tempPassword = generateTempPassword();
+    const createPayload = {
+      displayName: fullName,
+      password: tempPassword,
+    };
+    if (cleanEmail) createPayload.email = cleanEmail;
+    if (cleanPhone) createPayload.phoneNumber = cleanPhone;
+
+    try {
+      authUser = await admin.auth().createUser(createPayload);
+      targetUid = authUser.uid;
+    } catch (authErr) {
+      console.warn("Could not create auth user with both email & phone, trying fallback:", authErr.message);
+      try {
+        if (cleanEmail) {
+          authUser = await admin.auth().createUser({ email: cleanEmail, displayName: fullName, password: tempPassword });
+          targetUid = authUser.uid;
+        } else if (cleanPhone) {
+          authUser = await admin.auth().createUser({ phoneNumber: cleanPhone, displayName: fullName, password: tempPassword });
+          targetUid = authUser.uid;
+        }
+      } catch (err2) {
+        throw new HttpsError("invalid-argument", `Could not create authentication user: ${err2.message}`);
+      }
+    }
+  }
+
+  const newUserData = {
+    email: cleanEmail,
+    phone_number: cleanPhone,
+    phone: cleanPhone,
+    first_name: firstName ? firstName.trim() : null,
+    last_name: lastName ? lastName.trim() : null,
+    display_name: fullName,
+    status: "active",
+    role: role,
+    agency_id: agencyId,
+    assigned_subaccounts: [accId],
+    permissions: permissions || {},
+    onboarding_completed: true,
+    created_at: now,
+    updated_at: now,
+  };
+
+  await db.collection("Users").doc(targetUid).set(newUserData, { merge: true });
+
+  // Send the new team member their login credentials by email. Without
+  // this, a brand-new user has no way to ever learn their password.
+  let emailSent = false;
+  let emailError = null;
+  if (cleanEmail && tempPassword) {
+    let subAccountName = "your workspace";
+    try {
+      subAccountName = subAccount.name || subAccount.business_name || subAccountName;
+    } catch {}
+    const roleLabels = {
+      sub_account_admin: "Sub-Account Admin",
+      staff: "Staff Member",
+      viewer: "Viewer (Read Only)",
+    };
+    const roleDisplay = roleLabels[role] || role;
+    const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
+    const loginUrl = `https://${project}.web.app/login`;
+    try {
+      await sendEmailInternal({
+        to: cleanEmail,
+        subject: `You've been added to ${subAccountName}`,
+        html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
+          <p>Hello ${fullName},</p>
+          <p>You've been added to <strong>${subAccountName}</strong> as a <strong>${roleDisplay}</strong>.</p>
+          <p><strong>Email:</strong> ${cleanEmail}<br/>
+          <strong>Temporary password:</strong> ${tempPassword}</p>
+          <p><a href="${loginUrl}">Log in to your account</a> and change your password from Settings once you're in.</p>
+        </div>`,
+        text: `Hello ${fullName},\n\nYou've been added to ${subAccountName} as a ${roleDisplay}.\n\nEmail: ${cleanEmail}\nTemporary password: ${tempPassword}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
+        subAccountId: accId,
+        senderName: subAccountName,
+      });
+      emailSent = true;
+    } catch (err) {
+      console.warn("Could not dispatch staff invite email:", err.message);
+      emailError = err.message;
+    }
+  }
+
+  return {
+    success: true,
+    isNew: true,
+    emailSent,
+    emailError,
+    // Only returned when the email failed to send, so the admin can share
+    // the credentials with the new staff member themselves.
+    tempPassword: !emailSent ? tempPassword : undefined,
+    member: {
+      id: targetUid,
+      uid: targetUid,
+      ...newUserData,
+    },
+  };
+});
+
+/**
+ * Updates a staff member's role or permissions within this sub-account.
+ */
+const PROFILE_FIELDS = [
+  "first_name", "last_name", "display_name", "full_name", "phone", "phone_number", "extension",
+  "avatar_url", "photo_url", "restrict_assigned_data", "call_settings", "availability",
+  "notifications", "signature",
+];
+
+const updateSubAccountStaff = onCall(async (request) => {
+  const { accountId, uid, role, permissions, status, profile } = request.data || {};
+  const accId = requireString(accountId, "accountId");
+  const targetUid = requireString(uid, "uid");
+  const caller = await requireSubAccountAdmin(request, accId);
+  await loadManageableStaff(caller, accId, targetUid);
+
+  if (role !== undefined && ![ROLES.SUB_ACCOUNT_ADMIN, ROLES.STAFF, ROLES.VIEWER].includes(role)) {
+    throw new HttpsError("invalid-argument", "Role must be Sub-Account Admin, Staff, or Viewer.");
+  }
+  if (status !== undefined && !["active", "suspended"].includes(status)) {
+    throw new HttpsError("invalid-argument", "status must be 'active' or 'suspended'.");
+  }
+  if (permissions !== undefined && (typeof permissions !== "object" || permissions === null || Array.isArray(permissions))) {
+    throw new HttpsError("invalid-argument", "permissions must be an object.");
+  }
+
+  const patch = { updated_at: new Date().toISOString() };
+  if (role !== undefined) patch.role = role;
+  if (status !== undefined) patch.status = status;
+  if (permissions !== undefined) patch.permissions = permissions;
+  if (profile && typeof profile === "object") {
+    for (const key of PROFILE_FIELDS) {
+      if (profile[key] !== undefined) patch[key] = profile[key];
+    }
+    const rawP = patch.phone_number || patch.phone;
+    if (rawP) {
+      const cleanP = normalizePhoneNumber(rawP);
+      if (cleanP) {
+        patch.phone_number = cleanP;
+        patch.phone = cleanP;
+      }
+    }
+  }
+
+  await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+  return { success: true, uid: targetUid, ...patch };
+});
+
+/**
+ * Assigns an existing member of the caller's agency to this sub-account.
+ */
+const assignSubAccountStaff = onCall(async (request) => {
+  const { accountId, uid } = request.data || {};
+  const accId = requireString(accountId, "accountId");
+  const targetUid = requireString(uid, "uid");
+  const caller = await requireSubAccountAdmin(request, accId);
+  const sub = await loadSubAccount(accId);
+  const target = await getUserDoc(targetUid);
+  if (!target) throw new HttpsError("not-found", "User not found.");
+  if (target.role === ROLES.PLATFORM_ADMIN || target.role === ROLES.AGENCY_OWNER) {
+    throw new HttpsError("failed-precondition", "Agency owners already have access to every sub-account.");
+  }
+  if (!isPlatformAdmin(caller.profile) && (!sub?.agency_id || target.agency_id !== sub.agency_id)) {
+    throw new HttpsError("permission-denied", "That user is not part of this agency.");
+  }
+  const next = Array.from(new Set([...assignedSubaccountsOf(target), accId]));
+  await db.collection("Users").doc(targetUid).set(
+    { assigned_subaccounts: next, updated_at: new Date().toISOString() },
+    { merge: true }
+  );
+  return { success: true, uid: targetUid, assigned_subaccounts: next };
+});
+
+/**
+ * Removes a staff member from this sub-account.
+ */
+const removeSubAccountStaff = onCall(async (request) => {
+  const { accountId, uid } = request.data || {};
+  const accId = requireString(accountId, "accountId");
+  const targetUid = requireString(uid, "uid");
+  const caller = await requireSubAccountAdmin(request, accId);
+  const targetDoc = await loadManageableStaff(caller, accId, targetUid);
+
+  const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+  const nextAssigned = currentAssigned.filter((id) => id !== accId);
+
+  await db.collection("Users").doc(targetUid).set(
+    {
+      assigned_subaccounts: nextAssigned,
+      updated_at: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  return { success: true, uid: targetUid, removedFrom: accId, remaining: nextAssigned };
+});
+
+/**
+ * Creates and onboards a new team member with immediate credentials,
+ * assigns their role and sub-accounts, and sends a joining email with login creds.
+ * Callable by: platform_admin or agency_owner.
+ */
+const addTeamMember = onCall(async (request) => {
+  const caller = await requireActiveUser(request);
+  const callerProfile = caller.profile;
+  const isCallerPlatformAdmin = isPlatformAdmin(callerProfile);
+  const isCallerAgencyOwner = isAgencyOwner(callerProfile);
+
+  if (!isCallerPlatformAdmin && !isCallerAgencyOwner) {
+    throw new HttpsError(
+      "permission-denied",
+      "Only Platform Admins and Agency Owners can add new team members."
+    );
+  }
+
+  const {
+    email,
+    firstName,
+    lastName,
+    phoneNumber,
+    role = ROLES.STAFF,
+    agencyId,
+    assignedSubaccounts = [],
+    permissions = {},
+    password,
+  } = request.data || {};
+
+  const cleanEmail = requireString(email, "email").toLowerCase();
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!EMAIL_REGEX.test(cleanEmail)) {
+    throw new HttpsError("invalid-argument", "A valid email address is required.");
+  }
+
+  if (!VALID_ROLES.includes(role)) {
+    throw new HttpsError("invalid-argument", `Invalid role: ${role}`);
+  }
+
+  // Only platform admin can create platform admins or agency owners
+  if ((role === ROLES.PLATFORM_ADMIN || role === ROLES.AGENCY_OWNER) && !isCallerPlatformAdmin) {
+    throw new HttpsError(
+      "permission-denied",
+      "Only Platform Admins can assign Platform Admin or Agency Owner roles."
+    );
+  }
+
+  // Determine target agency
+  let targetAgencyId = null;
+  if (role !== ROLES.PLATFORM_ADMIN) {
+    targetAgencyId = isCallerPlatformAdmin
+      ? (agencyId || callerProfile.agency_id || null)
+      : callerProfile.agency_id;
+    if (!targetAgencyId) {
+      throw new HttpsError("invalid-argument", "An agency must be specified for this team member.");
+    }
+  }
+
+  const rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
+  const cleanPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
+  // Firebase Auth E.164 requires + followed by 8-15 digits
+  const isValidE164 = Boolean(cleanPhone && /^\+[1-9]\d{7,14}$/.test(cleanPhone));
+
+  const fullName = [firstName, lastName].filter(Boolean).join(" ").trim() || cleanEmail.split("@")[0];
+
+  // Generate a secure temporary password if not provided
+  let finalPassword = password?.trim();
+  if (!finalPassword) {
+    finalPassword = generateTempPassword();
+  } else if (finalPassword.length < 6) {
+    throw new HttpsError("invalid-argument", "Password must be at least 6 characters.");
+  }
+
+  let authUser = null;
+  let isExisting = false;
+
+  try {
+    authUser = await admin.auth().getUserByEmail(cleanEmail);
+    isExisting = true;
+  } catch {}
+
+  if (isExisting && authUser && !isCallerPlatformAdmin) {
+    // An agency owner may only touch accounts that already belong to THEIR
+    // agency. Otherwise entering someone else's email would reset that
+    // person's password (account takeover).
+    const existingProfile = await getUserDoc(authUser.uid);
+    const sameAgency = existingProfile && existingProfile.agency_id === targetAgencyId;
+    const privileged =
+      existingProfile &&
+      (existingProfile.role === ROLES.PLATFORM_ADMIN || existingProfile.role === ROLES.AGENCY_OWNER);
+    if (!sameAgency || privileged) {
+      throw new HttpsError(
+        "already-exists",
+        "This email already belongs to another account. Ask the person to sign up themselves, or use a different email."
+      );
+    }
+  }
+
+  if (isExisting && authUser) {
+    // If user already exists in Firebase Auth, update password and displayName
+    const updatePayload = {
+      password: finalPassword,
+      displayName: fullName,
+    };
+    if (isValidE164 && !authUser.phoneNumber) {
+      updatePayload.phoneNumber = cleanPhone;
+    }
+
+    try {
+      await admin.auth().updateUser(authUser.uid, updatePayload);
+    } catch (authUpdateErr) {
+      console.warn("Could not update existing user with phone, falling back to basic fields:", authUpdateErr.message);
+      try {
+        await admin.auth().updateUser(authUser.uid, {
+          password: finalPassword,
+          displayName: fullName,
+        });
+      } catch (retryErr) {
+        console.warn("Could not update existing auth user:", retryErr.message);
+      }
+    }
+  } else {
+    // Create new Firebase Auth user
+    const createPayload = {
+      email: cleanEmail,
+      password: finalPassword,
+      displayName: fullName,
+    };
+    if (isValidE164) {
+      createPayload.phoneNumber = cleanPhone;
+    }
+
+    try {
+      authUser = await admin.auth().createUser(createPayload);
+    } catch (authCreateErr) {
+      // If creation failed and phoneNumber was included, retry without phone
+      if (createPayload.phoneNumber) {
+        console.warn("Retrying createUser without phoneNumber due to:", authCreateErr.message);
+        delete createPayload.phoneNumber;
+        try {
+          authUser = await admin.auth().createUser(createPayload);
+        } catch (retryErr) {
+          throw new HttpsError("invalid-argument", `Could not create authentication user: ${retryErr.message}`);
+        }
+      } else {
+        throw new HttpsError("invalid-argument", `Could not create authentication user: ${authCreateErr.message}`);
+      }
+    }
+  }
+
+  // Only the sub-accounts explicitly chosen - and only ones in the target
+  // agency. Nothing is auto-assigned (agency owners already see everything).
+  const subAccountsList = Array.isArray(assignedSubaccounts) ? Array.from(new Set(assignedSubaccounts)) : [];
+  if (role !== ROLES.PLATFORM_ADMIN && role !== ROLES.AGENCY_OWNER) {
+    await assertSubAccountsInAgency(subAccountsList, targetAgencyId);
+  }
+
+  const userData = {
+    email: cleanEmail,
+    phone_number: cleanPhone || null,
+    phone: cleanPhone || null,
+    first_name: firstName?.trim() || null,
+    last_name: lastName?.trim() || null,
+    display_name: fullName,
+    status: "active",
+    role,
+    agency_id: targetAgencyId,
+    assigned_subaccounts: subAccountsList,
+    permissions: permissions || {},
+    onboarding_completed: true,
+    updated_at: now,
+    ...(isExisting ? {} : { created_at: now }),
+  };
+
+  await db.collection("Users").doc(authUser.uid).set(userData, { merge: true });
+
+  // Get agency name if available
+  let agencyName = "Nirantar CRM Agency";
+  if (targetAgencyId) {
+    try {
+      const agSnap = await db.collection("Agency").doc(targetAgencyId).get();
+      if (agSnap.exists) {
+        agencyName = agSnap.data().name || agencyName;
+      }
+    } catch {}
+  }
+
+  // Attempt to send joining email via SendGrid
+  let emailSent = false;
+  let emailError = null;
+
+  const roleLabels = {
+    platform_admin: "Platform Administrator",
+    agency_owner: "Agency Owner",
+    sub_account_admin: "Sub-Account Admin",
+    staff: "Staff Member",
+    viewer: "Viewer (Read Only)",
+  };
+  const roleDisplay = roleLabels[role] || role;
+
+  const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
+  const loginUrl = `https://${project}.web.app/login`;
+
+  const emailHtml = `
+  <!DOCTYPE html>
+  <html>
+  <head>
+    <meta charset="utf-8">
+    <title>Welcome to Nirantar CRM</title>
+  </head>
+  <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; padding: 32px 16px;">
+      <tr>
+        <td align="center">
+          <table width="100%" max-width="580" style="max-width: 580px; background-color: #ffffff; border-radius: 20px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);">
+            <!-- Header Banner -->
+            <tr>
+              <td style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 36px 32px; text-align: center;">
+                <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">Welcome to ${agencyName}</h1>
+                <p style="margin: 8px 0 0 0; color: #94a3b8; font-size: 13px;">Your team workspace on Nirantar CRM</p>
+              </td>
+            </tr>
+            
+            <!-- Body Content -->
+            <tr>
+              <td style="padding: 32px;">
+                <p style="font-size: 15px; line-height: 24px; margin-top: 0; color: #334155;">
+                  Hello <strong>${fullName}</strong>,
+                </p>
+                <p style="font-size: 14px; line-height: 22px; color: #475569;">
+                  You have been added to <strong>${agencyName}</strong> as a <strong>${roleDisplay}</strong>. Your account has been activated and is ready to use.
+                </p>
+
+                <!-- Credentials Card -->
+                <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; margin: 24px 0;">
+                  <p style="margin: 0 0 12px 0; font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.5px;">
+                    Your Login Credentials
+                  </p>
+                  <table width="100%" cellpadding="4" cellspacing="0" style="font-size: 14px;">
+                    <tr>
+                      <td width="110" style="color: #64748b; font-weight: 600;">Email:</td>
+                      <td style="color: #0f172a; font-family: monospace; font-size: 14px; font-weight: 700;">${cleanEmail}</td>
+                    </tr>
+                    <tr>
+                      <td width="110" style="color: #64748b; font-weight: 600;">Password:</td>
+                      <td style="color: #2563eb; font-family: monospace; font-size: 15px; font-weight: 700;">${finalPassword}</td>
+                    </tr>
+                    <tr>
+                      <td width="110" style="color: #64748b; font-weight: 600;">Role:</td>
+                      <td style="color: #0f172a; font-weight: 600;">${roleDisplay}</td>
+                    </tr>
+                  </table>
+                </div>
+
+                <!-- How to Log In -->
+                <div style="background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 8px; margin-bottom: 28px;">
+                  <p style="margin: 0; font-size: 12px; color: #1e40af; line-height: 18px;">
+                    <strong>Two Easy Ways to Log In:</strong><br/>
+                    1. <strong>Password Login</strong>: Enter your email and the password above.<br/>
+                    ${cleanPhone ? `2. <strong>OTP Login</strong>: Log in using your registered phone (${cleanPhone}) with a one-time SMS passcode.<br/>` : `2. <strong>OTP Login</strong>: You can also link your mobile number in Profile Settings for 1-click OTP logins.<br/>`}
+                  </p>
+                </div>
+
+                <!-- Call to Action Button -->
+                <div style="text-align: center; margin: 32px 0;">
+                  <a href="${loginUrl}" style="background-color: #2563eb; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 32px; border-radius: 12px; display: inline-block; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);">
+                    Log In to Your CRM Account
+                  </a>
+                </div>
+
+                <p style="font-size: 12px; color: #94a3b8; line-height: 18px; text-align: center; margin-bottom: 0;">
+                  Tip: For security, you can change your password anytime after logging in via Settings &rarr; Profile.
+                </p>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 20px 32px; text-align: center; font-size: 11px; color: #94a3b8;">
+                &copy; ${new Date().getFullYear()} Nirantar CRM. This invitation was sent by ${callerProfile.display_name || callerProfile.email}.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>
+  `;
+
+  try {
+    await sendEmailInternal({
+      to: cleanEmail,
+      subject: `Welcome to ${agencyName} - Your Login Credentials`,
+      html: emailHtml,
+      text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\nTemporary Password: ${finalPassword}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
+      subAccountId: subAccountsList[0] || null,
+      senderName: agencyName,
+    });
+    emailSent = true;
+  } catch (err) {
+    console.warn("Could not dispatch joining email:", err.message);
+    emailError = err.message;
+  }
+
+  return {
+    success: true,
+    isNew: !isExisting,
+    member: {
+      id: authUser.uid,
+      uid: authUser.uid,
+      ...userData,
+    },
+    tempPassword: finalPassword,
+    emailSent,
+    emailError,
+  };
+});
+
+/**
+ * Platform admin only. One-off / repeatable clean-up for data created before
+ * strict agency isolation:
+ *   { dryRun: true }                       -> report only
+ *   { agencyId }                           -> stamp every sub-account that has
+ *                                             no agency_id with that agency
+ *   { agencyId, adoptDefaults: true }      -> also move the legacy platform-level
+ *                                             "agency_default" Twilio/Email records
+ *                                             into that agency's own default
+ * Always strips assigned_subaccounts entries that point at another agency.
+ */
+const repairTenantData = onCall(async (request) => {
+  const caller = await requireActiveUser(request);
+  if (!isPlatformAdmin(caller.profile)) {
+    throw new HttpsError("permission-denied", "Platform admin only.");
+  }
+  const { agencyId, dryRun = false, adoptDefaults = false } = request.data || {};
+  if (agencyId) {
+    const ag = await db.collection("Agency").doc(agencyId).get();
+    if (!ag.exists) throw new HttpsError("not-found", "Agency not found.");
+  }
+
+  const subSnap = await db.collection("SubAccount").get();
+  const agencyOf = {};
+  const orphans = [];
+  subSnap.docs.forEach((d) => {
+    agencyOf[d.id] = d.data().agency_id || null;
+    if (!d.data().agency_id) orphans.push(d.id);
+  });
+
+  const report = { orphanSubAccounts: orphans, stamped: 0, usersCleaned: 0, defaultsMoved: 0, dryRun: Boolean(dryRun) };
+
+  if (agencyId && !dryRun) {
+    for (const id of orphans) {
+      await db.collection("SubAccount").doc(id).set({ agency_id: agencyId }, { merge: true });
+      agencyOf[id] = agencyId;
+      report.stamped += 1;
+    }
+  }
+
+  const usersSnap = await db.collection("Users").get();
+  for (const doc of usersSnap.docs) {
+    const u = doc.data() || {};
+    if (u.role === ROLES.PLATFORM_ADMIN) continue;
+    const assigned = Array.isArray(u.assigned_subaccounts) ? u.assigned_subaccounts : [];
+    const kept = assigned.filter((id) => agencyOf[id] && agencyOf[id] === u.agency_id);
+    if (kept.length !== assigned.length) {
+      report.usersCleaned += 1;
+      if (!dryRun) await doc.ref.set({ assigned_subaccounts: kept }, { merge: true });
+    }
+  }
+
+  if (agencyId && adoptDefaults && !dryRun) {
+    for (const coll of ["TwilioCredentials", "EmailSettings"]) {
+      const snap = await db.collection(coll).where("sub_account_id", "==", "agency_default").get();
+      for (const d of snap.docs) {
+        await d.ref.set({ sub_account_id: agencyDefaultKey(agencyId), agency_id: agencyId }, { merge: true });
+        report.defaultsMoved += 1;
+      }
+    }
+  }
+  return report;
+});
+
+module.exports = {
+  getUserDoc,
+  countActivePlatformAdmins,
+  bootstrapFirstAdmin,
+  ensureUserProfile,
+  listUsers,
+  setUserStatus,
+  listSubAccountStaff,
+  inviteSubAccountStaff,
+  updateSubAccountStaff,
+  assignSubAccountStaff,
+  removeSubAccountStaff,
+  addTeamMember,
+  repairTenantData,
+};

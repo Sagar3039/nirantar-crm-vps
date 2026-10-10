@@ -1,0 +1,462 @@
+import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import { auth, functions, db } from '@/lib/firebase';
+import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signInWithCustomToken } from 'firebase/auth';
+import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { setTenantContext } from '@/lib/tenantScope';
+import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi } from '@/lib/otpService';
+
+const AuthContext = createContext();
+
+/**
+ * User approval and role/permission gating.
+ *
+ * Role hierarchy (USER + ROLE + SCOPE):
+ *   platform_admin    - entire platform, every agency
+ *   agency_owner      - full control of their own agency (agency_id) and
+ *                        every sub-account in it
+ *   sub_account_admin - full control of sub-accounts in assigned_subaccounts
+ *   staff             - permission-based access to assigned_subaccounts
+ *   viewer            - read-only access to assigned_subaccounts
+ */
+export const ROLES = {
+  PLATFORM_ADMIN: 'platform_admin',
+  AGENCY_OWNER: 'agency_owner',
+  SUB_ACCOUNT_ADMIN: 'sub_account_admin',
+  STAFF: 'staff',
+  VIEWER: 'viewer',
+};
+
+const ROLE_LABELS = {
+  [ROLES.PLATFORM_ADMIN]: 'Platform Admin',
+  [ROLES.AGENCY_OWNER]: 'Agency Owner',
+  [ROLES.SUB_ACCOUNT_ADMIN]: 'Sub-Account Admin',
+  [ROLES.STAFF]: 'Staff',
+  [ROLES.VIEWER]: 'Viewer',
+};
+
+function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = null) {
+  // Least privilege: a profile without a role is a viewer, never an owner.
+  const rawRole = data.role || ROLES.VIEWER;
+  const isPlatformAdmin = rawRole === ROLES.PLATFORM_ADMIN || rawRole === 'platformAdmin';
+  const isAgencyOwner = rawRole === ROLES.AGENCY_OWNER || rawRole === 'agency_admin' || rawRole === 'admin' || rawRole === 'owner';
+  const isSubAccountAdmin = rawRole === ROLES.SUB_ACCOUNT_ADMIN || rawRole === 'subaccount_admin' || rawRole === 'sub_account_owner';
+  const isStaff = rawRole === ROLES.STAFF;
+  const isViewer = rawRole === ROLES.VIEWER;
+  const role = isPlatformAdmin ? ROLES.PLATFORM_ADMIN : isAgencyOwner ? ROLES.AGENCY_OWNER : isSubAccountAdmin ? ROLES.SUB_ACCOUNT_ADMIN : rawRole;
+
+  const agencyId = isPlatformAdmin
+    ? (currentActiveAgency || data.agency_id || null)
+    : (data.agency_id ?? null);
+  const assigned = Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [];
+  const permissions = data.permissions || {};
+
+  // "Agency-wide" access = can see/manage every sub-account of their
+  // agency (or, for platform_admin, every agency).
+  const hasAgencyAccess = isPlatformAdmin || (isAgencyOwner && Boolean(agencyId));
+
+  const phone = firebaseUser.phoneNumber || data.phone_number || null;
+  const fullName = firebaseUser.displayName || data.display_name || firebaseUser.email || phone || 'User';
+  const needsPhoneVerification = !phone || phone.trim() === '';
+
+  return {
+    uid,
+    email: firebaseUser.email || data.email || null,
+    phoneNumber: phone,
+    needsPhoneVerification,
+    onboarding_completed: Boolean(data.onboarding_completed),
+    displayName: firebaseUser.displayName || data.display_name || fullName,
+    photoURL: firebaseUser.photoURL || data.photo_url || null,
+    status: data.status,
+    role,
+    roleLabel: ROLE_LABELS[role] || role,
+    agency_id: agencyId,
+    agencyId,
+    activeAgencyId: isPlatformAdmin ? currentActiveAgency : null,
+    assigned_subaccounts: assigned,
+    permissions,
+    isPlatformAdmin,
+    isAgencyOwner,
+    isSubAccountAdmin,
+    isStaff,
+    isViewer,
+    // Back-compat aliases used throughout the existing codebase.
+    isAdmin: isPlatformAdmin,
+    agency_access: hasAgencyAccess,
+    hasAgencyAccess,
+    full_name: fullName,
+  };
+}
+
+/**
+ * Can this user create/edit/delete records in `moduleName` (e.g.
+ * 'contacts', 'conversations', 'opportunities') for a sub-account they
+ * have access to? platform_admin / agency_owner / sub_account_admin
+ * always can; viewer never can; staff follows the granular permission
+ * checkboxes saved on the Roles & Permissions tab, unless overridden.
+ * Re-exported from lib/permissions so this is the same check used by
+ * sidebar nav gating - callers here and there never disagree.
+ */
+export { canPerform } from "./permissions";
+
+/**
+ * Does the user have access to this specific sub-account?
+ *   platform admin -> any; agency owner -> only sub-accounts of THEIR agency;
+ *   everyone else  -> only sub-accounts explicitly assigned to them.
+ * subAccountAgencyId is the sub-account's own agency_id (load the SubAccount
+ * doc first). Without it an owner is NOT granted access (fail closed).
+ */
+export function hasSubAccountAccess(user, accountId, subAccountAgencyId = null) {
+  if (!user || !accountId) return false;
+  if (user.isPlatformAdmin) return true;
+  if (user.isAgencyOwner) {
+    return Boolean(subAccountAgencyId) && subAccountAgencyId === user.agency_id;
+  }
+  return (user.assigned_subaccounts || []).includes(accountId);
+}
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+
+  const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(false);
+  const [authError, setAuthError] = useState(null);
+  const [appPublicSettings, setAppPublicSettings] = useState(null);
+
+  // Kept in sync during render (not in an effect) so child pages that fetch on
+  // mount already see the current user.
+  setTenantContext(user);
+
+  const [activeAgencyId, setActiveAgencyIdState] = useState(() => {
+    return localStorage.getItem('nirantar_platform_active_agency') || null;
+  });
+
+  const setActiveAgencyId = useCallback((agencyId) => {
+    // Only Platform Admin is permitted to switch active agency scope!
+    const val = agencyId && agencyId !== 'all' ? agencyId : null;
+    setActiveAgencyIdState(val);
+    if (val) {
+      localStorage.setItem('nirantar_platform_active_agency', val);
+    } else {
+      localStorage.removeItem('nirantar_platform_active_agency');
+    }
+    setUser((prev) => {
+      if (!prev) return prev;
+      if (!prev.isPlatformAdmin) return prev; // Do not alter non-platform-admin agency!
+      return {
+        ...prev,
+        activeAgencyId: val,
+        agency_id: val || prev.agency_id,
+        agencyId: val || prev.agencyId,
+      };
+    });
+  }, []);
+
+  const refreshUserProfile = useCallback(async () => {
+    if (!auth.currentUser) return null;
+    try {
+      let data = null;
+      try {
+        const res = await httpsCallable(functions, 'ensureUserProfile')({});
+        data = res.data;
+      } catch (fnErr) {
+        // Never fabricate roles/agencies in the browser: just read what the
+        // server has stored (rules only allow reading our own document).
+        console.warn('ensureUserProfile failed, reading profile as stored:', fnErr);
+        const snap = await getDoc(doc(db, 'Users', auth.currentUser.uid));
+        if (snap.exists()) data = snap.data();
+      }
+
+      if (!data) return null;
+
+      const currentActiveAgency = localStorage.getItem('nirantar_platform_active_agency') || null;
+      const updatedUser = buildUserObject(auth.currentUser.uid, auth.currentUser, data, currentActiveAgency);
+      setUser(updatedUser);
+      if (data.status === 'active') {
+        setIsAuthenticated(true);
+        setAuthError(null);
+      } else {
+        setIsAuthenticated(false);
+        setAuthError({ type: 'user_not_registered', status: data.status });
+      }
+      return updatedUser;
+    } catch (err) {
+      console.error('Error refreshing user profile:', err);
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    let unsubsDoc = null;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (unsubsDoc) {
+        unsubsDoc();
+        unsubsDoc = null;
+      }
+
+      setIsLoadingAuth(true);
+      setAuthError(null);
+
+      if (!firebaseUser) {
+        setUser(null);
+        setIsAuthenticated(false);
+        setIsLoadingAuth(false);
+        return;
+      }
+
+      try {
+        let data = {};
+        
+        // 1. Read existing Firestore user document first
+        try {
+          const snap = await getDoc(doc(db, 'Users', firebaseUser.uid));
+          if (snap.exists()) {
+            data = snap.data() || {};
+          }
+        } catch (snapErr) {
+          console.warn('Direct Firestore read error:', snapErr.message);
+        }
+
+        // 2. Call ensureUserProfile to sync roles/agencies
+        try {
+          const res = await httpsCallable(functions, 'ensureUserProfile')({});
+          if (res?.data) {
+            data = { ...data, ...res.data };
+          }
+        } catch (fnErr) {
+          // Do NOT self-assign a role or create an Agency from the browser.
+          // Roles/agencies are only ever granted by the ensureUserProfile
+          // Cloud Function; surface the failure instead.
+          console.warn('ensureUserProfile callable failed:', fnErr);
+          if (!data || Object.keys(data).length === 0) {
+            setAuthError({ type: 'profile_error', message: fnErr?.message || 'Could not load your account. Please try again.' });
+            setUser(null);
+            setIsAuthenticated(false);
+            setIsLoadingAuth(false);
+            return;
+          }
+        }
+
+        const currentActiveAgency = localStorage.getItem('nirantar_platform_active_agency') || null;
+        const userData = buildUserObject(firebaseUser.uid, firebaseUser, data, currentActiveAgency);
+        setUser(userData);
+
+        if (data.status !== 'active') {
+          setIsAuthenticated(false);
+          setAuthError({ type: 'user_not_registered', status: data.status });
+        } else {
+          setIsAuthenticated(true);
+        }
+
+        // Listen for realtime permission/subaccount assignment updates
+        try {
+          unsubsDoc = onSnapshot(doc(db, 'Users', firebaseUser.uid), (snap) => {
+            if (snap.exists()) {
+              const liveData = snap.data();
+              const liveUser = buildUserObject(
+                firebaseUser.uid,
+                firebaseUser,
+                liveData,
+                localStorage.getItem('nirantar_platform_active_agency') || null
+              );
+
+              setUser((prev) => (prev ? { ...prev, ...liveUser } : liveUser));
+
+              if (liveData.status !== 'active') {
+                setIsAuthenticated(false);
+                setAuthError({ type: 'user_not_registered', status: liveData.status });
+              } else {
+                setIsAuthenticated(true);
+                setAuthError(null);
+              }
+            }
+          }, (err) => {
+            console.warn('User doc realtime listener error:', err);
+          });
+        } catch (snapErr) {
+          console.warn('Could not attach user snapshot listener:', snapErr);
+        }
+      } catch (error) {
+        console.error('Error checking account approval status:', error);
+        setAuthError({ type: 'unknown', message: error.message });
+        setIsAuthenticated(false);
+        setUser(null);
+      }
+
+      setIsLoadingAuth(false);
+    });
+
+    return () => {
+      unsubscribeAuth();
+      if (unsubsDoc) unsubsDoc();
+    };
+  }, []);
+
+  const loginWithGoogle = async () => {
+    const provider = new GoogleAuthProvider();
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (error) {
+      console.error('Google Sign-In Error:', error);
+      throw error;
+    }
+  };
+
+  const loginWithEmail = async (email, password) => {
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (error) {
+      console.error('Email Sign-In Error:', error);
+      throw error;
+    }
+  };
+
+  const signupWithEmail = async (email, password, displayName = '') => {
+    try {
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      if (displayName && userCredential.user) {
+        await updateProfile(userCredential.user, { displayName });
+      }
+      return userCredential.user;
+    } catch (error) {
+      console.error('Email Sign-Up Error:', error);
+      throw error;
+    }
+  };
+
+  const loginWithCustomToken = async (customToken) => {
+    try {
+      const userCredential = await signInWithCustomToken(auth, customToken);
+      return userCredential.user;
+    } catch (error) {
+      console.error('Custom Token Sign-In Error:', error);
+      throw error;
+    }
+  };
+
+  const sendOtp = async (phoneNumber, countryCode = '91', options = {}) => {
+    return await sendOtpApi(phoneNumber, countryCode, options);
+  };
+
+  const loginWithOtp = async (phoneNumber, code, countryCode = '91', extra = {}) => {
+    const result = await verifyOtpApi(phoneNumber, code, countryCode, extra);
+    if (!result?.customToken) {
+      throw new Error('Verification failed. No authentication token received.');
+    }
+    const userCredential = await signInWithCustomToken(auth, result.customToken);
+
+    // Explicitly guarantee user fields are merged into Firestore Users doc
+    const uid = userCredential.user.uid;
+    const now = new Date().toISOString();
+    const profilePatch = {
+      phone_number: phoneNumber,
+      updated_at: now,
+    };
+    if (extra.email) profilePatch.email = extra.email.trim().toLowerCase();
+    if (extra.firstName) profilePatch.first_name = extra.firstName.trim();
+    if (extra.lastName) profilePatch.last_name = extra.lastName.trim();
+    const resolvedName = extra.displayName || (extra.firstName || extra.lastName ? `${extra.firstName || ''} ${extra.lastName || ''}`.trim() : null);
+    if (resolvedName) profilePatch.display_name = resolvedName;
+
+    try {
+      await setDoc(doc(db, 'Users', uid), profilePatch, { merge: true });
+    } catch (docErr) {
+      console.warn('Could not write profile patch to Firestore:', docErr.message);
+    }
+
+    return { user: userCredential.user, isNewUser: result.isNewUser };
+  };
+
+  const logout = async (shouldRedirect = true) => {
+    try {
+      setUser(null);
+      setIsAuthenticated(false);
+      setAuthError(null);
+      await signOut(auth);
+    } catch (error) {
+      console.error('Logout error:', error);
+    } finally {
+      if (shouldRedirect) {
+        window.location.href = '/login';
+      }
+    }
+  };
+
+  const navigateToLogin = () => {
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login';
+    }
+  };
+
+  const checkAppState = async () => {
+    setIsLoadingPublicSettings(false);
+  };
+
+  /**
+   * Claims the platform_admin role for whoever calls this first. Only
+   * succeeds if no active platform admin exists yet in the whole app -
+   * safe to expose on the "not approved" screen, since it becomes a
+   * no-op the moment a first platform admin is set up. Also bootstraps a
+   * default Agency so any pre-existing sub-accounts stay reachable.
+   */
+  const claimFirstAdmin = useCallback(async () => {
+    try {
+      const { data } = await httpsCallable(functions, 'bootstrapFirstAdmin')({});
+      await refreshUserProfile();
+      return data;
+    } catch (fnErr) {
+      // Never grant admin from the browser; the server decides.
+      throw fnErr;
+    }
+  }, [refreshUserProfile]);
+
+  const linkUserPhoneNumber = async (phoneNumber, code, countryCode = '91') => {
+    const result = await linkPhoneNumberApi(phoneNumber, code, countryCode);
+    if (auth.currentUser) {
+      const now = new Date().toISOString();
+      await setDoc(doc(db, 'Users', auth.currentUser.uid), {
+        phone_number: result.phoneNumber || phoneNumber,
+        updated_at: now,
+      }, { merge: true }).catch(() => {});
+      await refreshUserProfile();
+    }
+    return result;
+  };
+
+  return (
+    <AuthContext.Provider value={{
+      user,
+      isAuthenticated,
+      isLoadingAuth,
+      isLoadingPublicSettings,
+      authError,
+      appPublicSettings,
+      logout,
+      navigateToLogin,
+      checkAppState,
+      loginWithGoogle,
+      loginWithEmail,
+      signupWithEmail,
+      loginWithCustomToken,
+      loginWithOtp,
+      sendOtp,
+      linkUserPhoneNumber,
+      claimFirstAdmin,
+      refreshUserProfile,
+      activeAgencyId,
+      setActiveAgencyId,
+    }}>
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
+};

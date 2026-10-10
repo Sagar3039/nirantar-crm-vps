@@ -1,0 +1,983 @@
+const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
+const twilio = require("twilio");
+const { admin, db } = require("./lib/admin");
+const { ROLES, findUserDocByPhone } = require("./lib/guard");
+const { getTwilioCredDoc } = require("./lib/credentialsStore");
+
+// Rate limit configurations
+const OTP_SEND_COOLDOWN_MS = 30 * 1000; // 30 seconds minimum between sends per phone
+const OTP_SEND_MAX_PER_WINDOW = 4; // Max 4 sends per phone in 10 minutes
+const OTP_SEND_WINDOW_MS = 10 * 60 * 1000; // 10 minutes window
+const OTP_IP_MAX_PER_WINDOW = 15; // Max 15 sends per IP in 10 minutes
+const OTP_VERIFY_MAX_ATTEMPTS = 5; // Max 5 failed verify attempts per phone in 15 minutes
+const OTP_VERIFY_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes lockout
+
+/**
+ * Normalizes a phone number to standard E.164 format.
+ * E.g., ('9876543210', '91') -> '+919876543210'
+ *       ('+919876543210') -> '+919876543210'
+ *       ('+1 (555) 234-5678') -> '+15552345678'
+ */
+function normalizePhoneNumber(rawPhone, defaultCountryCode = "91") {
+  if (!rawPhone || typeof rawPhone !== "string") {
+    return null;
+  }
+  let clean = rawPhone.trim();
+  const hasPlus = clean.startsWith("+");
+  const digits = clean.replace(/\D/g, "");
+
+  if (digits.length < 7 || digits.length > 15) {
+    return null;
+  }
+
+  if (hasPlus) {
+    return `+${digits}`;
+  }
+
+  const countryDigits = String(defaultCountryCode || "91").replace(/\D/g, "");
+  // If the number already starts with the country code digits and is long enough
+  if (countryDigits && digits.length > 10 && digits.startsWith(countryDigits)) {
+    return `+${digits}`;
+  }
+
+  return `+${countryDigits}${digits}`;
+}
+
+/**
+ * Validates E.164 phone number pattern.
+ */
+function isValidE164(phone) {
+  return typeof phone === "string" && /^\+[1-9]\d{6,14}$/.test(phone);
+}
+
+/**
+ * Extracts client IP from request for rate limiting.
+ */
+function getClientIp(request) {
+  const raw =
+    request.rawRequest?.headers?.["x-forwarded-for"] ||
+    request.rawRequest?.headers?.["x-real-ip"] ||
+    request.rawRequest?.connection?.remoteAddress ||
+    request.rawRequest?.socket?.remoteAddress ||
+    request.rawRequest?.ip ||
+    "127.0.0.1";
+  return String(raw).split(",")[0].trim();
+}
+
+/**
+ * Retrieves Twilio Verify credentials from environment variables or Firestore.
+ */
+async function getTwilioVerifyCredentials() {
+  const envSid = process.env.TWILIO_ACCOUNT_SID;
+  const envToken = process.env.TWILIO_AUTH_TOKEN;
+  const envServiceSid = process.env.TWILIO_VERIFY_SERVICE_SID;
+
+  if (envSid && envToken && envServiceSid) {
+    return {
+      accountSid: envSid.trim(),
+      authToken: envToken.trim(),
+      verifyServiceSid: envServiceSid.trim(),
+    };
+  }
+
+  // Fallback: Check Firestore TwilioCredentials collection
+  const cred = await getTwilioCredDoc("agency_default");
+  if (cred?.account_sid && cred?.auth_token && (cred?.verify_service_sid || envServiceSid)) {
+    return {
+      accountSid: cred.account_sid.trim(),
+      authToken: cred.auth_token.trim(),
+      verifyServiceSid: (cred.verify_service_sid || envServiceSid).trim(),
+    };
+  }
+
+  return {
+    accountSid: envSid || cred?.account_sid || null,
+    authToken: envToken || cred?.auth_token || null,
+    verifyServiceSid: envServiceSid || cred?.verify_service_sid || null,
+  };
+}
+
+/**
+ * Enforces transactional rate limiting for OTP sending.
+ */
+async function enforceOtpSendRateLimit(phoneNumber, ip) {
+  const now = Date.now();
+  const phoneDocId = `send_${phoneNumber.replace(/\D/g, "")}`;
+  const ipDocId = `ip_${ip.replace(/[^a-zA-Z0-9]/g, "_")}`;
+
+  const phoneRef = db.collection("RateLimits").doc(phoneDocId);
+  const ipRef = db.collection("RateLimits").doc(ipDocId);
+
+  await db.runTransaction(async (tx) => {
+    const [phoneSnap, ipSnap] = await Promise.all([tx.get(phoneRef), tx.get(ipRef)]);
+
+    // Check phone-level rate limits
+    if (phoneSnap.exists) {
+      const pData = phoneSnap.data() || {};
+      const lastSent = pData.last_sent || 0;
+      const history = (pData.history || []).filter((ts) => now - ts < OTP_SEND_WINDOW_MS);
+
+      if (now - lastSent < OTP_SEND_COOLDOWN_MS) {
+        const waitSeconds = Math.ceil((OTP_SEND_COOLDOWN_MS - (now - lastSent)) / 1000);
+        throw new HttpsError(
+          "resource-exhausted",
+          `Please wait ${waitSeconds}s before requesting another OTP.`
+        );
+      }
+
+      if (history.length >= OTP_SEND_MAX_PER_WINDOW) {
+        throw new HttpsError(
+          "resource-exhausted",
+          "Too many OTP requests for this phone number. Please try again in 10 minutes."
+        );
+      }
+
+      tx.set(
+        phoneRef,
+        {
+          phone: phoneNumber,
+          last_sent: now,
+          history: [...history, now],
+          updated_at: new Date(now).toISOString(),
+        },
+        { merge: true }
+      );
+    } else {
+      tx.set(phoneRef, {
+        phone: phoneNumber,
+        last_sent: now,
+        history: [now],
+        created_at: new Date(now).toISOString(),
+        updated_at: new Date(now).toISOString(),
+      });
+    }
+
+    // Check IP-level rate limits
+    if (ipSnap.exists) {
+      const ipData = ipSnap.data() || {};
+      const ipHistory = (ipData.history || []).filter((ts) => now - ts < OTP_SEND_WINDOW_MS);
+
+      if (ipHistory.length >= OTP_IP_MAX_PER_WINDOW) {
+        throw new HttpsError(
+          "resource-exhausted",
+          "Too many OTP requests from this network. Please try again later."
+        );
+      }
+
+      tx.set(
+        ipRef,
+        {
+          ip,
+          history: [...ipHistory, now],
+          updated_at: new Date(now).toISOString(),
+        },
+        { merge: true }
+      );
+    } else {
+      tx.set(ipRef, {
+        ip,
+        history: [now],
+        created_at: new Date(now).toISOString(),
+        updated_at: new Date(now).toISOString(),
+      });
+    }
+  });
+}
+
+/**
+ * Enforces and tracks failed OTP verification attempts to prevent brute-forcing.
+ */
+async function recordVerificationAttempt(phoneNumber, success) {
+  const now = Date.now();
+  const verifyDocId = `verify_${phoneNumber.replace(/\D/g, "")}`;
+  const ref = db.collection("RateLimits").doc(verifyDocId);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const data = snap.exists ? snap.data() : {};
+    const attempts = (data.failed_attempts || []).filter((ts) => now - ts < OTP_VERIFY_LOCKOUT_MS);
+
+    if (success) {
+      // Clear failed attempts upon successful verification
+      tx.delete(ref);
+      return;
+    }
+
+    // Record failed attempt
+    const newAttempts = [...attempts, now];
+    tx.set(
+      ref,
+      {
+        phone: phoneNumber,
+        failed_attempts: newAttempts,
+        locked_until: newAttempts.length >= OTP_VERIFY_MAX_ATTEMPTS ? now + OTP_VERIFY_LOCKOUT_MS : 0,
+        updated_at: new Date(now).toISOString(),
+      },
+      { merge: true }
+    );
+  });
+}
+
+/**
+ * Checks if a phone number is locked out from verification.
+ */
+async function checkVerificationLockout(phoneNumber) {
+  const now = Date.now();
+  const verifyDocId = `verify_${phoneNumber.replace(/\D/g, "")}`;
+  const snap = await db.collection("RateLimits").doc(verifyDocId).get();
+  if (snap.exists) {
+    const data = snap.data();
+    const lockedUntil = data.locked_until || 0;
+    if (lockedUntil > now) {
+      const waitMinutes = Math.ceil((lockedUntil - now) / 60000);
+      throw new HttpsError(
+        "resource-exhausted",
+        `Too many failed attempts. Account temporarily locked for security. Please try again in ${waitMinutes} minute(s).`
+      );
+    }
+  }
+}
+
+/**
+ * Core send OTP logic.
+ */
+async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }) {
+  const cleanEmail = email ? email.trim().toLowerCase() : null;
+  let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
+
+  // If phone number is not supplied but email is, resolve the registered phone number from Firestore / Auth
+  if (!rawPhone && cleanEmail) {
+    const emailSnap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
+    if (!emailSnap.empty) {
+      const uData = emailSnap.docs[0].data() || {};
+      if (uData.phone_number || uData.phone) {
+        rawPhone = uData.phone_number || uData.phone;
+      }
+    }
+    if (!rawPhone) {
+      try {
+        const authUser = await admin.auth().getUserByEmail(cleanEmail);
+        if (authUser?.phoneNumber) {
+          rawPhone = authUser.phoneNumber;
+        }
+      } catch {}
+    }
+    if (!rawPhone) {
+      throw new HttpsError(
+        "not-found",
+        "No account found with this email, or no phone number is linked. Please enter your phone number to sign up or log in."
+      );
+    }
+  }
+
+  if (!rawPhone) {
+    throw new HttpsError("invalid-argument", "Please provide your phone number or registered email address.");
+  }
+
+  const normalizedPhone = normalizePhoneNumber(rawPhone, countryCode || "91");
+  if (!normalizedPhone || !isValidE164(normalizedPhone)) {
+    throw new HttpsError("invalid-argument", "Invalid phone number format. Please provide a valid number.");
+  }
+
+  // Uniqueness validation if BOTH email and phone were explicitly provided
+  if (cleanEmail && phoneNumber) {
+    try {
+      const emailSnap = await db.collection("Users").where("email", "==", cleanEmail).get();
+      if (!emailSnap.empty) {
+        for (const doc of emailSnap.docs) {
+          const uData = doc.data() || {};
+          const uRawPhone = uData.phone_number || "";
+          const uPhoneNorm = uRawPhone ? normalizePhoneNumber(uRawPhone) : null;
+          if (uPhoneNorm && uPhoneNorm !== normalizedPhone) {
+            if (mode === "signup") {
+              throw new HttpsError(
+                "already-exists",
+                "This email is already registered to a different phone number. An email cannot be linked to multiple phone numbers."
+              );
+            } else {
+              throw new HttpsError(
+                "permission-denied",
+                "The email entered does not match the phone number registered for this account."
+              );
+            }
+          }
+        }
+      }
+    } catch (checkErr) {
+      if (checkErr instanceof HttpsError) throw checkErr;
+      console.warn("Uniqueness pre-check error:", checkErr.message);
+    }
+  }
+
+  // Rate limiting check
+  await enforceOtpSendRateLimit(normalizedPhone, clientIp || "127.0.0.1");
+
+  const creds = await getTwilioVerifyCredentials();
+  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
+    console.error("Twilio Verify credentials missing:", {
+      hasAccountSid: Boolean(creds.accountSid),
+      hasAuthToken: Boolean(creds.authToken),
+      hasVerifyServiceSid: Boolean(creds.verifyServiceSid),
+    });
+    throw new HttpsError(
+      "failed-precondition",
+      "SMS authentication service is not configured. Please contact the administrator."
+    );
+  }
+
+  try {
+    const client = twilio(creds.accountSid, creds.authToken, { timeout: 15000 });
+
+    // Ensure the Twilio Verify Service Friendly Name is branded as "Nirantar CRM"
+    try {
+      const service = await client.verify.v2.services(creds.verifyServiceSid).fetch();
+      if (service.friendlyName !== "Nirantar CRM" && service.friendlyName !== "Nirantar") {
+        await client.verify.v2.services(creds.verifyServiceSid).update({
+          friendlyName: "Nirantar CRM",
+        });
+        console.log(`Updated Twilio Verify service friendlyName from "${service.friendlyName}" to "Nirantar CRM"`);
+      }
+    } catch (nameErr) {
+      console.warn("Could not sync Verify service friendly name:", nameErr.message);
+    }
+
+    const verification = await client.verify.v2
+      .services(creds.verifyServiceSid)
+      .verifications.create({
+        to: normalizedPhone,
+        channel: "sms",
+      });
+
+    return {
+      success: true,
+      status: verification.status || "pending",
+      message: "If the phone number is valid, an OTP has been sent via SMS.",
+      phoneNumber: normalizedPhone,
+    };
+  } catch (err) {
+    console.error("Twilio Verify send error:", err.code || err.status, err.message);
+    const code = err.code || err.status;
+    if (code === 21211) {
+      throw new HttpsError("invalid-argument", "Invalid phone number format for SMS delivery.");
+    }
+    if (code === 21608) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Twilio account is in trial mode. The recipient number must be verified in Twilio Console."
+      );
+    }
+    if (code === 60200 || code === 60203) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Max verification send attempts reached for this phone number. Please wait before retrying."
+      );
+    }
+    throw new HttpsError("unavailable", "Unable to send verification SMS at this moment. Please try again.");
+  }
+}
+
+/**
+ * Resolves or provisions a Firebase Auth User and Firestore User document
+ * following Nirantar CRM's hierarchy and onboarding logic.
+ */
+async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
+  let firebaseUser = null;
+  const userEmail = extra.email ? extra.email.trim().toLowerCase() : null;
+  const displayName = extra.displayName || (extra.firstName || extra.lastName ? `${extra.firstName || ""} ${extra.lastName || ""}`.trim() : null);
+
+  // Uniqueness validation: check if email is bound to another phone or phone to another email
+  if (userEmail) {
+    const emailSnap = await db.collection("Users").where("email", "==", userEmail).get();
+    for (const doc of emailSnap.docs) {
+      const u = doc.data() || {};
+      const uRaw = u.phone_number || u.phone;
+      const uNorm = uRaw ? normalizePhoneNumber(uRaw) : null;
+      if (uNorm && uNorm !== normalizedPhone) {
+        throw new HttpsError(
+          "already-exists",
+          "This email is already associated with a different phone number. An email cannot have multiple phone numbers."
+        );
+      }
+    }
+  }
+
+  const existingByPhone = await findUserDocByPhone(normalizedPhone);
+  if (existingByPhone) {
+    const u = existingByPhone.data || {};
+    if (u.email && userEmail && u.email.toLowerCase() !== userEmail) {
+      throw new HttpsError(
+        "already-exists",
+        "This phone number is already registered with a different email. A phone number cannot have multiple emails."
+      );
+    }
+  }
+
+  let matchedInvitedDoc = null;
+  let matchedInvitedDocId = null;
+
+  // 1. Try to find existing Firebase Auth user by phone number
+  try {
+    firebaseUser = await admin.auth().getUserByPhoneNumber(normalizedPhone);
+  } catch (err) {
+    if (err.code !== "auth/user-not-found") {
+      console.warn("Error looking up user by phone number:", err.message);
+    }
+  }
+
+  // 2. Try looking up Firebase Auth user by email if provided
+  if (!firebaseUser && userEmail) {
+    try {
+      firebaseUser = await admin.auth().getUserByEmail(userEmail);
+    } catch (err) {
+      if (err.code !== "auth/user-not-found") {
+        console.warn("Error looking up user by email:", err.message);
+      }
+    }
+  }
+
+  // 3. Query Firestore Users collection for pre-invited profile documents
+  try {
+    const phoneMatch = await findUserDocByPhone(normalizedPhone);
+    if (phoneMatch) {
+      matchedInvitedDoc = phoneMatch.data;
+      matchedInvitedDocId = phoneMatch.id;
+      if (!firebaseUser) {
+        try {
+          firebaseUser = await admin.auth().getUser(matchedInvitedDocId);
+        } catch (uErr) {
+          // Document exists in Firestore under placeholder UID
+        }
+      }
+    } else if (userEmail) {
+      const snap = await db
+        .collection("Users")
+        .where("email", "==", userEmail)
+        .limit(1)
+        .get();
+      if (!snap.empty) {
+        matchedInvitedDoc = snap.docs[0].data();
+        matchedInvitedDocId = snap.docs[0].id;
+        if (!firebaseUser) {
+          try {
+            firebaseUser = await admin.auth().getUser(matchedInvitedDocId);
+          } catch (uErr) {
+            // Document exists in Firestore under placeholder UID
+          }
+        }
+      }
+    }
+  } catch (dbErr) {
+    console.warn("Error checking Firestore for phone/email:", dbErr.message);
+  }
+
+  // 4. If no user exists, create a new Firebase Auth user
+  if (!firebaseUser) {
+    const userPayload = {
+      displayName: displayName || matchedInvitedDoc?.display_name || `User ${normalizedPhone.slice(-4)}`,
+    };
+    if (userEmail || matchedInvitedDoc?.email) {
+      userPayload.email = userEmail || matchedInvitedDoc.email;
+    }
+
+    try {
+      userPayload.phoneNumber = normalizedPhone;
+      firebaseUser = await admin.auth().createUser(userPayload);
+    } catch (createErr) {
+      const deterministicUid = `phone_${normalizedPhone.replace(/\D/g, "")}`;
+      try {
+        firebaseUser = await admin.auth().getUser(deterministicUid);
+      } catch {
+        try {
+          firebaseUser = await admin.auth().createUser({
+            uid: deterministicUid,
+            ...userPayload,
+          });
+        } catch (subErr) {
+          firebaseUser = await admin.auth().createUser({
+            uid: deterministicUid,
+            displayName: displayName || matchedInvitedDoc?.display_name || `User ${normalizedPhone.slice(-4)}`,
+          });
+        }
+      }
+    }
+  } else {
+    const updates = {};
+    if (displayName && !firebaseUser.displayName) updates.displayName = displayName;
+    if (userEmail && !firebaseUser.email) updates.email = userEmail;
+    if (Object.keys(updates).length > 0) {
+      try {
+        firebaseUser = await admin.auth().updateUser(firebaseUser.uid, updates);
+      } catch (upErr) {
+        console.warn("Could not update auth user details:", upErr.message);
+      }
+    }
+  }
+
+  // 5. Resolve / provision the Firestore Users profile doc
+  const userRef = db.collection("Users").doc(firebaseUser.uid);
+  const userSnap = await userRef.get();
+  const now = new Date().toISOString();
+
+  let userProfile;
+
+  if (!userSnap.exists) {
+    if (matchedInvitedDoc) {
+      // Pre-invited or assigned staff member: PRESERVE their role, agency, assigned subaccounts & permissions!
+      // CRITICAL: NEVER create a separate Agency for them, and mark onboarding completed!
+      userProfile = {
+        phone_number: normalizedPhone,
+        phone: normalizedPhone,
+        email: userEmail || matchedInvitedDoc.email || firebaseUser.email || null,
+        display_name: displayName || matchedInvitedDoc.display_name || firebaseUser.displayName || `User ${normalizedPhone.slice(-4)}`,
+        first_name: extra.firstName || matchedInvitedDoc.first_name || null,
+        last_name: extra.lastName || matchedInvitedDoc.last_name || null,
+        photo_url: firebaseUser.photoURL || matchedInvitedDoc.photo_url || null,
+        status: matchedInvitedDoc.status || "active",
+        role: matchedInvitedDoc.role || ROLES.STAFF,
+        agency_id: matchedInvitedDoc.agency_id || null,
+        assigned_subaccounts: Array.isArray(matchedInvitedDoc.assigned_subaccounts) ? matchedInvitedDoc.assigned_subaccounts : [],
+        permissions: matchedInvitedDoc.permissions || {},
+        onboarding_completed: true,
+        created_at: matchedInvitedDoc.created_at || now,
+        updated_at: now,
+      };
+
+      await userRef.set(userProfile);
+
+      // Clean up old placeholder document if different ID
+      if (matchedInvitedDocId && matchedInvitedDocId !== firebaseUser.uid) {
+        await db.collection("Users").doc(matchedInvitedDocId).delete().catch(() => {});
+      }
+    } else {
+      // Check fallback User collection (e.g. from Launchpad invite)
+      let fallbackUserInvite = null;
+      if (userEmail) {
+        const uSnap = await db.collection("User").where("email", "==", userEmail).limit(1).get();
+        if (!uSnap.empty) fallbackUserInvite = uSnap.docs[0].data();
+      }
+
+      const isStaffOrInvited = fallbackUserInvite || [ROLES.STAFF, ROLES.VIEWER, ROLES.SUB_ACCOUNT_ADMIN].includes(extra.role);
+
+      if (isStaffOrInvited) {
+        // Staff member created by admin: DO NOT create an agency!
+        userProfile = {
+          phone_number: normalizedPhone,
+          email: userEmail || firebaseUser.email || null,
+          display_name: displayName || firebaseUser.displayName || `User ${normalizedPhone.slice(-4)}`,
+          first_name: extra.firstName || null,
+          last_name: extra.lastName || null,
+          photo_url: firebaseUser.photoURL || null,
+          status: "active",
+          role: fallbackUserInvite?.role || extra.role || ROLES.STAFF,
+          agency_id: fallbackUserInvite?.agency_id || null,
+          assigned_subaccounts: fallbackUserInvite?.account_id ? [fallbackUserInvite.account_id] : [],
+          permissions: {},
+          onboarding_completed: true,
+          created_at: now,
+          updated_at: now,
+        };
+
+        await userRef.set(userProfile);
+      } else {
+        // Truly brand-new independent user (not invited): Create an Agency and assign as Agency Owner
+        const adminSnap = await db
+          .collection("Users")
+          .where("status", "==", "active")
+          .where("role", "==", ROLES.PLATFORM_ADMIN)
+          .limit(1)
+          .get();
+        const isFirstUser = adminSnap.empty;
+
+        const resolvedName = displayName || firebaseUser.displayName || userEmail || normalizedPhone;
+        let agencyId = null;
+        if (!isFirstUser) {
+          const agencyRef = await db.collection("Agency").add({
+            name: `${resolvedName}'s Agency`,
+            owner_phone: normalizedPhone,
+            owner_email: userEmail || firebaseUser.email || null,
+            status: "active",
+            created_at: now,
+            updated_at: now,
+          });
+          agencyId = agencyRef.id;
+        }
+
+        userProfile = {
+          phone_number: normalizedPhone,
+          email: userEmail || firebaseUser.email || null,
+          display_name: resolvedName,
+          first_name: extra.firstName || null,
+          last_name: extra.lastName || null,
+          photo_url: firebaseUser.photoURL || null,
+          status: "active",
+          role: isFirstUser ? ROLES.PLATFORM_ADMIN : ROLES.AGENCY_OWNER,
+          agency_id: agencyId,
+          assigned_subaccounts: [],
+          permissions: {},
+          onboarding_completed: false,
+          created_at: now,
+          updated_at: now,
+        };
+
+        await userRef.set(userProfile);
+      }
+    }
+  } else {
+    userProfile = userSnap.data() || {};
+    const patch = { updated_at: now };
+    if (!userProfile.phone_number) patch.phone_number = normalizedPhone;
+    if (userEmail && !userProfile.email) patch.email = userEmail;
+    if (displayName && (!userProfile.display_name || userProfile.display_name.startsWith("+"))) patch.display_name = displayName;
+    if (extra.firstName) patch.first_name = extra.firstName;
+    if (extra.lastName) patch.last_name = extra.lastName;
+    // If user is staff or viewer or sub-account admin, ensure onboarding is marked completed
+    if ([ROLES.STAFF, ROLES.VIEWER, ROLES.SUB_ACCOUNT_ADMIN].includes(userProfile.role)) {
+      patch.onboarding_completed = true;
+    }
+
+    if (Object.keys(patch).length > 1) {
+      await userRef.set(patch, { merge: true });
+      userProfile = { ...userProfile, ...patch };
+    }
+  }
+
+  // 6. Generate Firebase Custom Token for client authentication
+  let customToken;
+  try {
+    customToken = await admin.auth().createCustomToken(firebaseUser.uid, {
+      phone: normalizedPhone,
+      role: userProfile.role || ROLES.AGENCY_OWNER,
+      agency_id: userProfile.agency_id || null,
+    });
+  } catch (tokenErr) {
+    console.error("Firebase custom token creation error:", tokenErr);
+    if (tokenErr?.errorInfo?.code === "auth/insufficient-permission" || /signBlob/i.test(tokenErr.message || "")) {
+      throw new HttpsError(
+        "permission-denied",
+        "GCP Service Account missing 'Service Account Token Creator' IAM role. Please grant this role to your App Engine/Compute service account in Google Cloud IAM Console (IAM -> Edit Service Account -> Add 'Service Account Token Creator')."
+      );
+    }
+    throw new HttpsError("internal", "Failed to generate authentication session token: " + tokenErr.message);
+  }
+
+  return {
+    customToken,
+    uid: firebaseUser.uid,
+    isNewUser: !userSnap.exists,
+    user: {
+      uid: firebaseUser.uid,
+      phone_number: normalizedPhone,
+      email: userProfile.email || null,
+      display_name: userProfile.display_name || normalizedPhone,
+      role: userProfile.role || ROLES.AGENCY_OWNER,
+      agency_id: userProfile.agency_id || null,
+      status: userProfile.status || "active",
+    },
+  };
+}
+
+/**
+ * Core verify OTP logic.
+ */
+async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName }) {
+  const cleanEmail = email ? email.trim().toLowerCase() : null;
+  let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
+
+  if (!rawPhone && cleanEmail) {
+    const emailSnap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
+    if (!emailSnap.empty) {
+      const uData = emailSnap.docs[0].data() || {};
+      if (uData.phone_number || uData.phone) {
+        rawPhone = uData.phone_number || uData.phone;
+      }
+    }
+    if (!rawPhone) {
+      try {
+        const authUser = await admin.auth().getUserByEmail(cleanEmail);
+        if (authUser?.phoneNumber) {
+          rawPhone = authUser.phoneNumber;
+        }
+      } catch {}
+    }
+  }
+
+  if (!rawPhone) {
+    throw new HttpsError("invalid-argument", "Phone number or registered email is required.");
+  }
+  if (!code || typeof code !== "string" || code.trim().length !== 6) {
+    throw new HttpsError("invalid-argument", "A 6-digit verification code is required.");
+  }
+
+  const normalizedPhone = normalizePhoneNumber(rawPhone, countryCode || "91");
+  if (!normalizedPhone || !isValidE164(normalizedPhone)) {
+    throw new HttpsError("invalid-argument", "Invalid phone number format.");
+  }
+
+  const cleanCode = code.trim().replace(/\D/g, "");
+  if (cleanCode.length !== 6) {
+    throw new HttpsError("invalid-argument", "Verification code must contain 6 digits.");
+  }
+
+  // Check lockout
+  await checkVerificationLockout(normalizedPhone);
+
+  const creds = await getTwilioVerifyCredentials();
+  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
+    throw new HttpsError(
+      "failed-precondition",
+      "SMS authentication service is not configured. Please contact administrator."
+    );
+  }
+
+  let verificationCheck;
+  try {
+    const client = twilio(creds.accountSid, creds.authToken, { timeout: 15000 });
+    verificationCheck = await client.verify.v2
+      .services(creds.verifyServiceSid)
+      .verificationChecks.create({
+        to: normalizedPhone,
+        code: cleanCode,
+      });
+  } catch (err) {
+    console.error("Twilio Verify check error:", err.code || err.status, err.message);
+    const codeNum = err.code || err.status;
+    if (codeNum === 20404 || codeNum === 60200) {
+      await recordVerificationAttempt(normalizedPhone, false);
+      throw new HttpsError("not-found", "Verification code has expired or was not requested. Please request a new OTP.");
+    }
+    if (codeNum === 60202) {
+      await recordVerificationAttempt(normalizedPhone, false);
+      throw new HttpsError("resource-exhausted", "Max verification check attempts reached for this code. Please request a new OTP.");
+    }
+    throw new HttpsError("unavailable", "Verification check service temporarily unavailable. Please try again.");
+  }
+
+  if (verificationCheck.status !== "approved") {
+    await recordVerificationAttempt(normalizedPhone, false);
+    throw new HttpsError("invalid-argument", "Invalid verification code. Please check and try again.");
+  }
+
+  // Successful verification
+  await recordVerificationAttempt(normalizedPhone, true);
+
+  // Resolve or create user & issue Firebase Custom Token
+  try {
+    const authResult = await resolveOrCreateOtpUser(normalizedPhone, {
+      email,
+      firstName,
+      lastName,
+      displayName: displayName || fullName || (firstName || lastName ? `${firstName || ""} ${lastName || ""}`.trim() : null),
+    });
+    return {
+      success: true,
+      customToken: authResult.customToken,
+      isNewUser: authResult.isNewUser,
+      user: authResult.user,
+    };
+  } catch (userErr) {
+    console.error("Error creating/resolving user session:", userErr);
+    if (userErr instanceof HttpsError) {
+      throw userErr;
+    }
+    throw new HttpsError("internal", userErr.message || "Failed to create user session.");
+  }
+}
+
+// --------------------------------------------------------------------------
+// Firebase Functions Callable Handlers
+// --------------------------------------------------------------------------
+
+/**
+ * Callable: Send OTP
+ */
+const sendOtp = onCall({ cors: true }, async (request) => {
+  const { phoneNumber, countryCode, email, mode } = request.data || {};
+  const clientIp = getClientIp(request);
+  return handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode });
+});
+
+/**
+ * Callable: Verify OTP
+ */
+const verifyOtp = onCall({ cors: true }, async (request) => {
+  const { phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName } = request.data || {};
+  return handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName });
+});
+
+/**
+ * Callable: Link verified Phone Number to currently authenticated user (e.g. Google Sign-In)
+ */
+const linkPhoneNumber = onCall({ cors: true }, async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError("unauthenticated", "Authentication required to link phone number.");
+  }
+  const uid = request.auth.uid;
+  const { phoneNumber, code, countryCode } = request.data || {};
+
+  if (!phoneNumber) {
+    throw new HttpsError("invalid-argument", "Phone number is required.");
+  }
+  if (!code || typeof code !== "string" || code.trim().length !== 6) {
+    throw new HttpsError("invalid-argument", "A 6-digit verification code is required.");
+  }
+
+  const normalizedPhone = normalizePhoneNumber(phoneNumber, countryCode || "91");
+  if (!normalizedPhone || !isValidE164(normalizedPhone)) {
+    throw new HttpsError("invalid-argument", "Invalid phone number format.");
+  }
+
+  // Check lockout
+  await checkVerificationLockout(normalizedPhone);
+
+  const creds = await getTwilioVerifyCredentials();
+  if (!creds.accountSid || !creds.authToken || !creds.verifyServiceSid) {
+    throw new HttpsError(
+      "failed-precondition",
+      "SMS authentication service is not configured. Please contact administrator."
+    );
+  }
+
+  let verificationCheck;
+  try {
+    const client = twilio(creds.accountSid, creds.authToken, { timeout: 15000 });
+    verificationCheck = await client.verify.v2
+      .services(creds.verifyServiceSid)
+      .verificationChecks.create({
+        to: normalizedPhone,
+        code: code.trim().replace(/\D/g, ""),
+      });
+  } catch (err) {
+    console.error("Twilio Verify link check error:", err.message);
+    await recordVerificationAttempt(normalizedPhone, false);
+    throw new HttpsError("invalid-argument", "Invalid or expired verification code.");
+  }
+
+  if (verificationCheck.status !== "approved") {
+    await recordVerificationAttempt(normalizedPhone, false);
+    throw new HttpsError("invalid-argument", "Invalid verification code.");
+  }
+
+  await recordVerificationAttempt(normalizedPhone, true);
+
+  // Uniqueness check: ensure phone is not owned by another user
+  const phoneSnap = await db.collection("Users").where("phone_number", "==", normalizedPhone).get();
+  for (const doc of phoneSnap.docs) {
+    if (doc.id !== uid) {
+      throw new HttpsError(
+        "already-exists",
+        "This phone number is already linked to another account. Please use a different phone number."
+      );
+    }
+  }
+
+  const now = new Date().toISOString();
+  const userRef = db.collection("Users").doc(uid);
+  const userSnap = await userRef.get();
+  const userData = userSnap.data() || {};
+
+  await userRef.set(
+    {
+      phone_number: normalizedPhone,
+      updated_at: now,
+    },
+    { merge: true }
+  );
+
+  if (userData.agency_id) {
+    await db.collection("Agency").doc(userData.agency_id).set(
+      {
+        owner_phone: normalizedPhone,
+        updated_at: now,
+      },
+      { merge: true }
+    ).catch(() => {});
+  }
+
+  return {
+    success: true,
+    phoneNumber: normalizedPhone,
+    message: "Phone number verified and linked successfully.",
+  };
+});
+
+// --------------------------------------------------------------------------
+// HTTP onRequest Handlers (CORS-enabled REST endpoints for /auth/otp/send & /auth/otp/verify)
+// --------------------------------------------------------------------------
+
+function setCorsHeaders(res) {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+}
+
+/**
+ * HTTP REST endpoint: POST /auth/otp/send
+ */
+const authOtpSend = onRequest(async (req, res) => {
+  setCorsHeaders(res);
+  if (req.method === "OPTIONS") {
+    res.status(204).send("");
+    return;
+  }
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed. Use POST." });
+    return;
+  }
+
+  try {
+    const { phoneNumber, countryCode } = req.body || {};
+    const clientIp =
+      req.headers["x-forwarded-for"] ||
+      req.headers["x-real-ip"] ||
+      req.connection?.remoteAddress ||
+      req.ip ||
+      "127.0.0.1";
+
+    const result = await handleSendOtp({
+      phoneNumber,
+      countryCode,
+      clientIp: String(clientIp).split(",")[0].trim(),
+    });
+    res.status(200).json(result);
+  } catch (err) {
+    const status = err.httpErrorCode?.status || 400;
+    res.status(status).json({ error: err.message || "Failed to send OTP" });
+  }
+});
+
+/**
+ * HTTP REST endpoint: POST /auth/otp/verify
+ */
+const authOtpVerify = onRequest(async (req, res) => {
+  setCorsHeaders(res);
+  if (req.method === "OPTIONS") {
+    res.status(204).send("");
+    return;
+  }
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed. Use POST." });
+    return;
+  }
+
+  try {
+    const { phoneNumber, code, countryCode } = req.body || {};
+    const result = await handleVerifyOtp({ phoneNumber, code, countryCode });
+    res.status(200).json(result);
+  } catch (err) {
+    const status = err.httpErrorCode?.status || 400;
+    res.status(status).json({ error: err.message || "Failed to verify OTP" });
+  }
+});
+
+module.exports = {
+  sendOtp,
+  verifyOtp,
+  linkPhoneNumber,
+  authOtpSend,
+  authOtpVerify,
+  normalizePhoneNumber,
+  isValidE164,
+  handleSendOtp,
+  handleVerifyOtp,
+  resolveOrCreateOtpUser,
+};

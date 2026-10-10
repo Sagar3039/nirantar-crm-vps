@@ -1,0 +1,832 @@
+import { collection, addDoc, updateDoc, doc } from "firebase/firestore";
+import { db } from "../lib/firebase.js";
+import { checkContactDuplicates } from "./validation.js";
+const _addDoc = async (coll, data) => { const ref = await addDoc(collection(db, coll), data); return { id: ref.id, ...data }; };
+const _updateDoc = async (coll, id, data) => { await updateDoc(doc(db, coll, id), data); return { id, ...data }; };
+/**
+ * RFC-4180 Compliant CSV Parser & Exporter Utility for GoHighLevel Contact Management
+ */
+
+// Standard Header Alias Dictionary
+const HEADER_ALIASES = {
+  first_name: [
+    "first_name", "first name", "firstname", "first", "fname",
+    "given name", "given_name", "forename"
+  ],
+  last_name: [
+    "last_name", "last name", "lastname", "last", "lname",
+    "surname", "family name", "family_name"
+  ],
+  full_name: [
+    "name", "full name", "fullname", "contact name", "contact_name"
+  ],
+  email: [
+    "email", "email address", "email_address", "e-mail", "e_mail", "mail", "contact email"
+  ],
+  phone: [
+    "phone", "phone number", "phone_number", "mobile", "mobile phone",
+    "mobile_phone", "telephone", "cell", "cell phone", "contact phone"
+  ],
+  company: [
+    "company", "company name", "company_name", "business name",
+    "business_name", "organization", "organisation", "business"
+  ],
+  job_title: [
+    "job_title", "job title", "title", "designation", "role", "position", "occupation"
+  ],
+  status: [
+    "status", "contact type", "contact_type", "type", "stage",
+    "lead status", "lead_status", "lifecycle stage"
+  ],
+  source: [
+    "source", "contact source", "contact_source", "lead source", "lead_source", "origin"
+  ],
+  tags: [
+    "tags", "tag", "labels", "label", "categories", "category", "contact tags"
+  ],
+  address: [
+    "address", "street", "street address", "street_address", "address line 1", "address_1"
+  ],
+  city: [
+    "city", "town", "locality"
+  ],
+  state: [
+    "state", "province", "region", "territory"
+  ],
+  postal_code: [
+    "postal code", "postal_code", "zip", "zip code", "zip_code", "postcode"
+  ],
+  website: [
+    "website", "url", "web", "site", "website url", "company website"
+  ],
+  date_of_birth: [
+    "date of birth", "date_of_birth", "dob", "birth date", "birthday"
+  ],
+  linkedin: [
+    "linkedin", "linkedin url", "linkedin_url", "linkedin profile"
+  ],
+  timezone: [
+    "timezone", "time zone", "time_zone", "tz"
+  ],
+  country: [
+    "country", "nation"
+  ]
+};
+
+/**
+ * Normalizes a raw column header string to a canonical contact property key.
+ * @param {string} rawHeader
+ * @returns {string} Canonical key or original trimmed string
+ */
+export function normalizeHeaderKey(rawHeader) {
+  if (!rawHeader) return "";
+  const cleaned = rawHeader.toLowerCase().replace(/['"]/g, "").trim();
+
+  for (const [key, aliases] of Object.entries(HEADER_ALIASES)) {
+    if (aliases.includes(cleaned) || aliases.includes(cleaned.replace(/[_-]/g, " "))) {
+      return key;
+    }
+  }
+
+  // Fallback: sanitized snake_case
+  return cleaned.replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+}
+
+/**
+ * RFC-4180 compliant CSV tokenizer / parser.
+ * Handles embedded commas in quotes, escaped quotes (""), newlines in quotes, and strips BOM.
+ * @param {string} text - Raw CSV text
+ * @returns {Array<Array<string>>} 2D array of rows and cell strings
+ */
+export function parseRFC4180Csv(text) {
+  if (!text || typeof text !== "string") return [];
+
+  // Strip UTF-8 BOM if present
+  let cleanText = text;
+  if (cleanText.charCodeAt(0) === 0xFEFF) {
+    cleanText = cleanText.slice(1);
+  }
+
+  const rows = [];
+  let currentRow = [];
+  let currentField = "";
+  let insideQuotes = false;
+  let i = 0;
+  const len = cleanText.length;
+
+  while (i < len) {
+    const char = cleanText[i];
+    const nextChar = cleanText[i + 1];
+
+    if (insideQuotes) {
+      if (char === '"') {
+        if (nextChar === '"') {
+          // Escaped double quote
+          currentField += '"';
+          i += 2;
+          continue;
+        } else {
+          // Closing quote
+          insideQuotes = false;
+          i++;
+          continue;
+        }
+      } else {
+        currentField += char;
+        i++;
+        continue;
+      }
+    } else {
+      if (char === '"') {
+        insideQuotes = true;
+        i++;
+        continue;
+      } else if (char === ',') {
+        currentRow.push(currentField.trim());
+        currentField = "";
+        i++;
+        continue;
+      } else if (char === '\r') {
+        if (nextChar === '\n') {
+          i++;
+        }
+        currentRow.push(currentField.trim());
+        currentField = "";
+        if (currentRow.some(cell => cell.length > 0)) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        i++;
+        continue;
+      } else if (char === '\n') {
+        currentRow.push(currentField.trim());
+        currentField = "";
+        if (currentRow.some(cell => cell.length > 0)) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        i++;
+        continue;
+      } else {
+        currentField += char;
+        i++;
+        continue;
+      }
+    }
+  }
+
+  // Push final field and row if any remains
+  if (currentField.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentField.trim());
+    if (currentRow.some(cell => cell.length > 0)) {
+      rows.push(currentRow);
+    }
+  }
+
+  return rows;
+}
+
+/**
+ * Parses raw tags string (comma/semicolon/pipe separated) into deduplicated array.
+ * @param {string|Array} tagsInput
+ * @returns {Array<string>}
+ */
+export function parseTagsArray(tagsInput) {
+  if (!tagsInput) return [];
+  if (Array.isArray(tagsInput)) {
+    const seen = new Set();
+    const result = [];
+    for (const t of tagsInput) {
+      const trimmed = String(t).trim();
+      if (trimmed && !seen.has(trimmed.toLowerCase())) {
+        seen.add(trimmed.toLowerCase());
+        result.push(trimmed);
+      }
+    }
+    return result;
+  }
+
+  const items = String(tagsInput).split(/[,;|]/).map(t => t.trim()).filter(Boolean);
+  const seen = new Set();
+  const result = [];
+  for (const t of items) {
+    if (!seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      result.push(t);
+    }
+  }
+  return result;
+}
+
+/**
+ * Normalizes contact status string to standard GoHighLevel lifecycle stage.
+ * @param {string} status
+ * @returns {"lead"|"prospect"|"customer"|"churned"|"unqualified"}
+ */
+export function normalizeContactStatus(status) {
+  if (!status) return "lead";
+  const s = String(status).toLowerCase().trim();
+  if (s.includes("prospect")) return "prospect";
+  if (s.includes("cust") || s.includes("client")) return "customer";
+  if (s.includes("churn") || s.includes("lost")) return "churned";
+  if (s.includes("unqual") || s.includes("disqual")) return "unqualified";
+  return "lead";
+}
+
+/**
+ * Converts parsed CSV rows into sanitized Contact objects.
+ * @param {string} csvText
+ * @param {string} subAccountId
+ * @returns {Array<object>}
+ */
+export function parseContactsCsv(csvText, subAccountId = null) {
+  const rows = parseRFC4180Csv(csvText);
+  if (rows.length < 2) return [];
+
+  const rawHeaders = rows[0];
+  const canonicalHeaders = rawHeaders.map(h => normalizeHeaderKey(h));
+
+  const contacts = [];
+
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (row.length === 0 || !row.some(cell => cell.length > 0)) continue;
+
+    const rawData = {};
+    canonicalHeaders.forEach((key, colIdx) => {
+      if (key && row[colIdx] !== undefined) {
+        rawData[key] = row[colIdx];
+      }
+    });
+
+    let firstName = (rawData.first_name || "").trim();
+    let lastName = (rawData.last_name || "").trim();
+
+    // Fallback: If full_name is present but first_name is missing, split it
+    if (!firstName && rawData.full_name) {
+      const nameParts = rawData.full_name.trim().split(/\s+/);
+      firstName = nameParts[0] || "";
+      lastName = nameParts.slice(1).join(" ") || "";
+    }
+
+    // Require at least a first name or last name or company or email to consider valid row
+    if (!firstName && !lastName && !rawData.email && !rawData.company) {
+      continue;
+    }
+
+    const contact = {
+      first_name: firstName || "Unknown",
+      last_name: lastName || "",
+      email: (rawData.email || "").trim(),
+      phone: (rawData.phone || "").trim(),
+      company: (rawData.company || "").trim(),
+      job_title: (rawData.job_title || "").trim(),
+      status: normalizeContactStatus(rawData.status),
+      source: (rawData.source || "website").toLowerCase().replace(/\s+/g, "_"),
+      tags: parseTagsArray(rawData.tags),
+      address: (rawData.address || "").trim(),
+      city: (rawData.city || "").trim(),
+      state: (rawData.state || "").trim(),
+      postal_code: (rawData.postal_code || "").trim(),
+      country: (rawData.country || "").trim(),
+      website: (rawData.website || "").trim(),
+      timezone: (rawData.timezone || "").trim(),
+      date_of_birth: (rawData.date_of_birth || "").trim(),
+      linkedin: (rawData.linkedin || "").trim()
+    };
+
+    if (subAccountId) {
+      contact.sub_account_id = subAccountId;
+    }
+
+    // Extract any remaining non-standard fields as custom_fields
+    const customFields = {};
+    rawHeaders.forEach((originalHeader, idx) => {
+      const canonical = canonicalHeaders[idx];
+      const val = row[idx];
+      if (val && !HEADER_ALIASES[canonical] && canonical !== "full_name") {
+        customFields[originalHeader.trim()] = val;
+      }
+    });
+
+    if (Object.keys(customFields).length > 0) {
+      contact.custom_fields = customFields;
+    }
+
+    contacts.push(contact);
+  }
+
+  return contacts;
+}
+
+/**
+ * Escapes a single CSV value according to RFC-4180.
+ * @param {any} val
+ * @returns {string}
+ */
+export function escapeCsvField(val) {
+  if (val === null || val === undefined) return '""';
+  const str = String(val);
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Exports contacts to an RFC-4180 compliant CSV string.
+ * @param {Array<object>} contacts
+ * @param {Array<object>} customFieldDefs - Optional custom fields definition list
+ * @returns {string} CSV text
+ */
+export function exportContactsToCsv(contacts = [], customFieldDefs = []) {
+  if (!contacts || contacts.length === 0) {
+    return "";
+  }
+
+  const standardColumns = [
+    { key: "first_name", label: "First Name" },
+    { key: "last_name", label: "Last Name" },
+    { key: "email", label: "Email" },
+    { key: "phone", label: "Phone" },
+    { key: "company", label: "Business Name" },
+    { key: "job_title", label: "Job Title" },
+    { key: "status", label: "Status" },
+    { key: "source", label: "Source" },
+    { key: "tags", label: "Tags", format: (v) => Array.isArray(v) ? v.join(", ") : (v || "") },
+    { key: "address", label: "Street Address" },
+    { key: "city", label: "City" },
+    { key: "state", label: "State" },
+    { key: "postal_code", label: "Postal Code" },
+    { key: "country", label: "Country" },
+    { key: "website", label: "Website" },
+    { key: "created_date", label: "Created Date" }
+  ];
+
+  // Append any defined custom fields
+  const customCols = (customFieldDefs || []).map(cf => ({
+    key: `custom_${cf.id}`,
+    label: cf.field_name,
+    isCustom: true,
+    customId: cf.id
+  }));
+
+  const allColumns = [...standardColumns, ...customCols];
+
+  // Header line
+  const headerLine = allColumns.map(col => escapeCsvField(col.label)).join(",");
+
+  // Rows
+  const rowLines = contacts.map(c => {
+    return allColumns.map(col => {
+      let rawVal;
+      if (col.isCustom) {
+        rawVal = c.custom_fields?.[col.customId] ?? c.custom_fields?.[col.label] ?? "";
+      } else if (col.format) {
+        rawVal = col.format(c[col.key]);
+      } else {
+        rawVal = c[col.key] ?? "";
+      }
+      return escapeCsvField(rawVal);
+    }).join(",");
+  });
+
+  return [headerLine, ...rowLines].join("\n");
+}
+
+/**
+ * Triggers a browser file download for CSV content.
+ * @param {string} csvContent
+ * @param {string} filename
+ */
+export function downloadCsvFile(csvContent, filename = "contacts.csv") {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.setAttribute("href", url);
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Imports an array of contact objects in asynchronous batches of 15-20 concurrent items.
+ * Uses Firebase Firestore to create contact documents.
+ * @param {Array<object>} contacts
+ * @param {Function} onProgress - Optional callback (importedCount, totalCount)
+ * @param {Array<object>} existingContacts - Existing sub-account contacts
+ * @param {object} deduplicationSettings - Deduplication preferences
+ * @returns {Promise<{ imported: number, errors: number, skippedDuplicates: number, createdIds: string[] }>}
+ */
+export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null) {
+  const BATCH_SIZE = 15;
+  let imported = 0;
+  let errors = 0;
+  let skippedDuplicates = 0;
+  const createdIds = [];
+  const currentPool = [...(existingContacts || [])];
+
+  for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
+    const rawBatch = contacts.slice(i, i + BATCH_SIZE);
+    const validBatch = [];
+
+    for (const c of rawBatch) {
+      if (deduplicationSettings?.allow_duplicates !== true) {
+        const dup = checkContactDuplicates({
+          phone: c.phone,
+          email: c.email,
+          contacts: currentPool,
+          deduplicationSettings
+        });
+        if (dup.hasDuplicate) {
+          skippedDuplicates++;
+          continue;
+        }
+      }
+      validBatch.push(c);
+      currentPool.push(c);
+    }
+
+    const results = await Promise.allSettled(
+      validBatch.map(contactData => _addDoc("Contact", contactData))
+    );
+
+    for (const res of results) {
+      if (res.status === "fulfilled") {
+        imported++;
+        if (res.value?.id) createdIds.push(res.value.id);
+      } else {
+        errors++;
+        console.error("Failed to import contact row:", res.reason);
+      }
+    }
+
+    if (onProgress) {
+      onProgress(imported, contacts.length);
+    }
+  }
+
+  return { imported, errors, skippedDuplicates, createdIds };
+}
+
+// ─────────────────────────────────────────────────────────────
+// Company Bulk CSV Utilities
+// ─────────────────────────────────────────────────────────────
+
+const COMPANY_HEADER_ALIASES = {
+  name: [
+    "name", "company", "company name", "company_name", "business name",
+    "business_name", "business", "organization", "organisation",
+    "account name", "account_name", "client name", "client", "corp", "corporation"
+  ],
+  phone: [
+    "phone", "phone number", "phone_number", "company phone", "business phone",
+    "telephone", "tel", "mobile", "cell", "contact phone", "business_phone"
+  ],
+  email: [
+    "email", "email address", "company email", "business email",
+    "business_email", "e-mail", "mail", "contact email"
+  ],
+  website: [
+    "website", "url", "web", "site", "company website", "company_website",
+    "company_url", "domain", "web address", "homepage"
+  ],
+  industry: [
+    "industry", "sector", "category", "business type", "vertical", "type"
+  ],
+  address: [
+    "address", "street", "street address", "street_address", "address line 1",
+    "address_1", "location"
+  ],
+  city: [
+    "city", "town", "locality"
+  ],
+  state: [
+    "state", "province", "region", "territory"
+  ],
+  postal_code: [
+    "postal code", "postal_code", "zip", "zip code", "zip_code", "postcode"
+  ],
+  country: [
+    "country", "nation"
+  ],
+  description: [
+    "description", "notes", "about", "overview", "bio", "details", "summary"
+  ],
+  employees: [
+    "employees", "employee count", "company size", "size"
+  ],
+  annual_revenue: [
+    "annual revenue", "revenue", "turnover"
+  ]
+};
+
+/**
+ * Normalizes a raw column header string to a canonical company property key.
+ * @param {string} rawHeader
+ * @returns {string} Canonical key or original trimmed string
+ */
+export function normalizeCompanyHeaderKey(rawHeader) {
+  if (!rawHeader) return "";
+  const cleaned = rawHeader.toLowerCase().replace(/['"]/g, "").trim();
+
+  for (const [key, aliases] of Object.entries(COMPANY_HEADER_ALIASES)) {
+    if (aliases.includes(cleaned) || aliases.includes(cleaned.replace(/[_-]/g, " "))) {
+      return key;
+    }
+  }
+
+  return cleaned.replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+}
+
+/**
+ * Converts parsed CSV rows into sanitized Company objects.
+ * @param {string} csvText
+ * @param {string} subAccountId
+ * @returns {Array<object>}
+ */
+export function parseCompaniesCsv(csvText, subAccountId = null) {
+  const rows = parseRFC4180Csv(csvText);
+  if (rows.length < 2) return [];
+
+  const rawHeaders = rows[0];
+  const canonicalHeaders = rawHeaders.map(h => normalizeCompanyHeaderKey(h));
+
+  const companies = [];
+
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (row.length === 0 || !row.some(cell => cell.length > 0)) continue;
+
+    const rawData = {};
+    canonicalHeaders.forEach((key, colIdx) => {
+      if (key && row[colIdx] !== undefined) {
+        rawData[key] = row[colIdx];
+      }
+    });
+
+    let companyName = (rawData.name || "").trim();
+    const website = (rawData.website || "").trim();
+    const phone = (rawData.phone || "").trim();
+    const email = (rawData.email || "").trim();
+
+    // If company name is empty but website or email exists, infer fallback name
+    if (!companyName) {
+      if (website) {
+        try {
+          const urlObj = new URL(website.startsWith("http") ? website : `https://${website}`);
+          const hostPart = urlObj.hostname.replace(/^www\./, "").split(".")[0];
+          companyName = hostPart ? hostPart.charAt(0).toUpperCase() + hostPart.slice(1) : "";
+        } catch {
+          companyName = website;
+        }
+      } else if (email) {
+        const domain = email.split("@")[1];
+        if (domain) {
+          const part = domain.split(".")[0];
+          companyName = part ? part.charAt(0).toUpperCase() + part.slice(1) : "";
+        }
+      }
+    }
+
+    if (!companyName && !phone && !email && !website) {
+      continue;
+    }
+
+    const company = {
+      name: companyName || "Unnamed Company",
+      company: companyName || "Unnamed Company",
+      business_name: companyName || "Unnamed Company",
+      website: website,
+      phone: phone,
+      business_phone: phone,
+      email: email,
+      business_email: email,
+      industry: (rawData.industry || "").trim(),
+      address: (rawData.address || "").trim(),
+      street_address: (rawData.address || "").trim(),
+      city: (rawData.city || "").trim(),
+      state: (rawData.state || "").trim(),
+      postal_code: (rawData.postal_code || "").trim(),
+      country: (rawData.country || "").trim(),
+      description: (rawData.description || "").trim(),
+      employees: (rawData.employees || "").trim(),
+      annual_revenue: (rawData.annual_revenue || "").trim()
+    };
+
+    if (subAccountId) {
+      company.sub_account_id = subAccountId;
+    }
+
+    // Extract any remaining non-standard fields as custom_fields
+    const customFields = {};
+    rawHeaders.forEach((originalHeader, idx) => {
+      const canonical = canonicalHeaders[idx];
+      const val = row[idx];
+      if (val && !COMPANY_HEADER_ALIASES[canonical]) {
+        customFields[originalHeader.trim()] = val;
+      }
+    });
+
+    if (Object.keys(customFields).length > 0) {
+      company.custom_fields = customFields;
+    }
+
+    companies.push(company);
+  }
+
+  return companies;
+}
+
+/**
+ * Exports companies to an RFC-4180 compliant CSV string.
+ * @param {Array<object>} companies
+ * @returns {string} CSV text
+ */
+export function exportCompaniesToCsv(companies = []) {
+  if (!companies || companies.length === 0) return "";
+
+  const columns = [
+    { key: "name", label: "Company Name" },
+    { key: "phone", label: "Phone" },
+    { key: "email", label: "Email" },
+    { key: "website", label: "Website" },
+    { key: "industry", label: "Industry" },
+    { key: "address", label: "Street Address" },
+    { key: "city", label: "City" },
+    { key: "state", label: "State" },
+    { key: "postal_code", label: "Postal Code" },
+    { key: "country", label: "Country" },
+    { key: "contactsCount", label: "Associated Contacts", format: (c) => Array.isArray(c.contacts) ? c.contacts.length : (c.contacts_count || 0) },
+    { key: "created_at", label: "Created Date" }
+  ];
+
+  const headerLine = columns.map(c => escapeCsvField(c.label)).join(",");
+  const rowLines = companies.map(comp => {
+    return columns.map(col => {
+      let rawVal = "";
+      if (col.format) {
+        rawVal = col.format(comp);
+      } else {
+        rawVal = comp[col.key] || comp[`business_${col.key}`] || "";
+      }
+      return escapeCsvField(rawVal);
+    }).join(",");
+  });
+
+  return [headerLine, ...rowLines].join("\n");
+}
+
+/**
+ * Imports an array of company objects in asynchronous batches.
+ * Saves directly into Firestore 'Company' collection.
+ * @param {Array<object>} companies
+ * @param {Function} onProgress - Optional progress callback
+ * @param {Array<object>} existingCompanies - Existing companies list to check duplicates
+ * @param {string} accountId - Subaccount ID
+ * @param {"skip"|"update"|"create_all"} duplicateStrategy
+ * @returns {Promise<{ imported: number, updated: number, errors: number, skippedDuplicates: number, createdIds: string[] }>}
+ */
+export async function batchImportCompanies(
+  companies,
+  onProgress = null,
+  existingCompanies = [],
+  accountId = null,
+  duplicateStrategy = "skip"
+) {
+  const BATCH_SIZE = 15;
+  let imported = 0;
+  let updated = 0;
+  let errors = 0;
+  let skippedDuplicates = 0;
+  const createdIds = [];
+  const now = new Date().toISOString();
+
+  // Create lookup of existing companies by normalized name
+  const existingMap = new Map();
+  (existingCompanies || []).forEach(b => {
+    const key = (b.name || b.company || b.business_name || "").toLowerCase().trim();
+    if (key) existingMap.set(key, b);
+  });
+
+  for (let i = 0; i < companies.length; i += BATCH_SIZE) {
+    const rawBatch = companies.slice(i, i + BATCH_SIZE);
+    const writePromises = [];
+
+    for (const c of rawBatch) {
+      const compNameKey = (c.name || "").toLowerCase().trim();
+      const existing = existingMap.get(compNameKey);
+
+      if (existing && duplicateStrategy === "skip") {
+        skippedDuplicates++;
+        continue;
+      }
+
+      if (existing && duplicateStrategy === "update" && existing.id) {
+        // Merge updates
+        const updates = {
+          updated_at: now
+        };
+        if (c.website && !existing.website) updates.website = c.website;
+        if (c.phone && !existing.phone && !existing.business_phone) {
+          updates.phone = c.phone;
+          updates.business_phone = c.phone;
+        }
+        if (c.email && !existing.email && !existing.business_email) {
+          updates.email = c.email;
+          updates.business_email = c.email;
+        }
+        if (c.industry && !existing.industry) updates.industry = c.industry;
+        if (c.address && !existing.address && !existing.street_address) {
+          updates.address = c.address;
+          updates.street_address = c.address;
+        }
+        if (c.city && !existing.city) updates.city = c.city;
+        if (c.state && !existing.state) updates.state = c.state;
+        if (c.postal_code && !existing.postal_code) updates.postal_code = c.postal_code;
+        if (c.country && !existing.country) updates.country = c.country;
+        if (c.description && !existing.description) updates.description = c.description;
+
+        writePromises.push(
+          _updateDoc("Company", existing.id, updates).then(() => ({ type: "update", id: existing.id }))
+        );
+      } else {
+        // Create new company document
+        const newPayload = {
+          ...c,
+          sub_account_id: accountId || c.sub_account_id || null,
+          created_at: now,
+          updated_at: now
+        };
+        writePromises.push(
+          _addDoc("Company", newPayload).then(res => {
+            if (compNameKey) existingMap.set(compNameKey, { ...newPayload, id: res.id });
+            return { type: "create", id: res.id };
+          })
+        );
+      }
+    }
+
+    const results = await Promise.allSettled(writePromises);
+    for (const res of results) {
+      if (res.status === "fulfilled") {
+        if (res.value?.type === "update") {
+          updated++;
+        } else {
+          imported++;
+          if (res.value?.id) createdIds.push(res.value.id);
+        }
+      } else {
+        errors++;
+        console.error("Failed to import company row:", res.reason);
+      }
+    }
+
+    if (onProgress) {
+      onProgress(imported + updated, companies.length);
+    }
+  }
+
+  return { imported, updated, errors, skippedDuplicates, createdIds };
+}
+
+/**
+ * Generates sample CSV template content for importing companies.
+ * @returns {string} CSV template content
+ */
+export function generateCompanySampleCsv() {
+  const headers = [
+    "Company Name", "Phone", "Email", "Website", "Industry",
+    "Street Address", "City", "State", "Postal Code", "Country", "Description"
+  ];
+  const sampleRows = [
+    [
+      "Acme Innovations", "+1 555-0142", "contact@acmeinnovations.com",
+      "https://acmeinnovations.com", "Technology", "100 Market Street, Suite 400",
+      "San Francisco", "CA", "94105", "United States", "Enterprise B2B SaaS platform"
+    ],
+    [
+      "Apex Logistics LLC", "+1 555-0178", "info@apexlogistics.com",
+      "https://apexlogistics.com", "Logistics", "420 Harbor Blvd",
+      "Chicago", "IL", "60601", "United States", "Global freight and supply chain solutions"
+    ],
+    [
+      "Summit Health Group", "+1 555-0199", "support@summithealth.com",
+      "https://summithealth.com", "Healthcare", "850 Medical Parkway",
+      "Austin", "TX", "78701", "United States", "Regional outpatient medical clinics"
+    ]
+  ];
+
+  const headerLine = headers.map(escapeCsvField).join(",");
+  const rows = sampleRows.map(row => row.map(escapeCsvField).join(","));
+  return [headerLine, ...rows].join("\n");
+}
+
+/**
+ * Downloads a sample company CSV template for users.
+ * @param {string} filename
+ */
+export function downloadCompanySampleCsv(filename = "companies-template.csv") {
+  const content = generateCompanySampleCsv();
+  downloadCsvFile(content, filename);
+}

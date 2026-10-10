@@ -1,0 +1,213 @@
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const twilio = require("twilio");
+const { requireAccountAccess, requireActiveUser, requireString } = require("./lib/guard");
+const { getTwilioCredDoc } = require("./lib/credentialsStore");
+const { enforceRateLimit } = require("./lib/rateLimit");
+const { db } = require("./lib/admin");
+
+const SMS_RATE_LIMIT_PER_MINUTE = 60;
+
+function isLikelyPhone(raw) {
+  const stripped = raw.replace("whatsapp:", "").trim();
+  return /^\+?[0-9()\-.\s]{7,20}$/.test(stripped);
+}
+
+function formatE164(phone, defaultCountryCode = "91") {
+  if (!phone) return phone;
+  const isWhatsApp = phone.startsWith("whatsapp:");
+  let raw = isWhatsApp ? phone.replace("whatsapp:", "") : phone;
+  raw = raw.trim();
+  let digits = raw.replace(/[^\d+]/g, "");
+  if (!digits.startsWith("+")) {
+    const code = String(defaultCountryCode || "91").replace(/\D/g, "");
+    digits = code && digits.length > 10 && digits.startsWith(code) ? `+${digits}` : `+${code}${digits}`;
+  }
+  return isWhatsApp ? `whatsapp:${digits}` : digits;
+}
+
+function twilioErrorMessage(err, formattedTo) {
+  const code = err.code || err.status;
+  if (code === 20003 || err.status === 401 || (err.message && /authenticat/i.test(err.message))) {
+    return "Twilio authentication failed (Error 20003). Please check your Twilio Account SID and Auth Token in Settings → Phone Integration. Ensure you copied the primary Auth Token from your Twilio Console (not an API Key Secret) and there are no extra spaces.";
+  }
+  if (code === 21608) {
+    return `Twilio Trial Account Restriction: cannot send to unverified number (${formattedTo}). Verify it in Twilio Console → Phone Numbers → Verified Caller IDs, or upgrade the account.`;
+  }
+  if (code === 21606) {
+    return "The 'From' phone number is not a valid SMS-capable Twilio phone number for this account. Check your configured sender number in Settings.";
+  }
+  if (code === 63015 || code === 63016 || code === 63018) {
+    return `WhatsApp messaging error for (${formattedTo}). This usually means the recipient hasn't messaged you in the last 24 hours and this isn't an approved template - or they haven't joined your WhatsApp sandbox yet.`;
+  }
+  if (code === 21211) {
+    return `Invalid phone number format for (${formattedTo}). Include the country code, e.g. +91...`;
+  }
+  if (code === 21408) {
+    return "Twilio Geo-Permissions: sending to this destination country is disabled in Messaging → Settings → Geo-Permissions.";
+  }
+  if (err.name === "AbortError" || err.code === "ETIMEDOUT" || err.code === "ESOCKETTIMEDOUT" || /timeout/i.test(err.message || "")) {
+    return "Twilio request timed out. Check your network connection and Twilio account status.";
+  }
+  return err.message || "Failed to send message via Twilio.";
+}
+
+/** Looks up a matching Contact by phone digits, for attaching the Activity. */
+async function findContactByPhone(accountId, phoneDigits) {
+  const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).get();
+  const match = snap.docs.find((d) => {
+    const p = (d.data().phone || "").replace(/\D/g, "");
+    return p && phoneDigits && (p.includes(phoneDigits) || phoneDigits.includes(p));
+  });
+  if (!match) return null;
+  const data = match.data();
+  return { id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || null };
+}
+
+/**
+ * Validates + sends one SMS / WhatsApp message with the sub-account's own
+ * Twilio credentials. Shared by the sendSms callable and the workflow
+ * engine (automation/runner.js) so both resolve credentials, sender number
+ * and Twilio errors identically. Does NOT write the Activity record.
+ */
+async function deliverSms(accountId, { to, from, message }) {
+  const rawTo = requireString(to, "to");
+  const body = requireString(message, "message");
+
+  if (!isLikelyPhone(rawTo)) {
+    throw new HttpsError("invalid-argument", `"${rawTo}" doesn't look like a valid phone number.`);
+  }
+  if (body.length > 1600) {
+    throw new HttpsError("invalid-argument", "Message is too long (max 1600 characters).");
+  }
+
+  await enforceRateLimit("sms", accountId, SMS_RATE_LIMIT_PER_MINUTE);
+
+  const cred = await getTwilioCredDoc(accountId);
+  const hasAuthToken = Boolean(cred?.auth_token);
+  const hasApiKey = Boolean(cred?.api_key_sid && cred?.api_secret);
+  if (!cred?.account_sid || (!hasAuthToken && !hasApiKey)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Twilio is not configured. Add your Account SID and Auth Token (or API Key) in Settings."
+    );
+  }
+
+  const isWhatsApp = rawTo.startsWith("whatsapp:");
+  const defaultCountryCode = cred.default_country_code || "91";
+  const formattedTo = formatE164(rawTo, defaultCountryCode);
+
+  let formattedFrom;
+  if (isWhatsApp) {
+    const waSender = from || cred.whatsapp_number;
+    if (!waSender) {
+      throw new HttpsError(
+        "failed-precondition",
+        "No WhatsApp sender configured. Set a WhatsApp-enabled Twilio number in Settings → Phone Integration."
+      );
+    }
+    formattedFrom = waSender.startsWith("whatsapp:") ? waSender : `whatsapp:${formatE164(waSender, defaultCountryCode)}`;
+  } else {
+    const senderNumber = from || cred.default_number || cred.phone_numbers?.[0]?.phone_number;
+    if (!senderNumber) {
+      throw new HttpsError("failed-precondition", "No Twilio phone number assigned. Select one in Settings.");
+    }
+    formattedFrom = formatE164(senderNumber, defaultCountryCode);
+  }
+
+  // Routed through the Firebase Hosting rewrite (see firebase.json), same
+  // pattern as every other Twilio webhook in this app, so it keeps working
+  // if a custom domain is attached to hosting later.
+  const project = process.env.GCLOUD_PROJECT;
+  const statusCallback = project ? `https://${project}.web.app/webhooks/message-status` : undefined;
+
+  let result;
+  try {
+    const client = hasApiKey
+      ? twilio(cred.api_key_sid.trim(), cred.api_secret.trim(), {
+          accountSid: cred.account_sid.trim(),
+          timeout: 15000,
+        })
+      : twilio(cred.account_sid.trim(), cred.auth_token.trim(), { timeout: 15000 });
+
+    result = await client.messages.create({
+      to: formattedTo,
+      from: formattedFrom,
+      body,
+      ...(statusCallback ? { statusCallback } : {}),
+    });
+  } catch (err) {
+    throw new HttpsError("invalid-argument", twilioErrorMessage(err, formattedTo));
+  }
+
+  return { sid: result.sid, status: result.status, formattedTo, isWhatsApp };
+}
+
+/**
+ * Sends SMS or WhatsApp and owns the Activity record for it - this is
+ * the single place that writes the "sent" Activity, storing the Twilio
+ * MessageSid as provider_sid so the delivery-status webhook
+ * (smsStatusCallback) can find and update this exact doc later instead
+ * of the UI faking "delivered" the instant the API call returns.
+ */
+const sendSms = onCall(async (request) => {
+  const caller = await requireActiveUser(request);
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+
+  const msgPerm = caller.profile?.permissions?.conversations;
+  if (msgPerm && msgPerm.send === false) {
+    throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account. Contact your administrator.");
+  }
+
+  const message = requireString(request.data?.message, "message");
+  const contactId = request.data?.contactId || null;
+
+  const { sid, status, formattedTo, isWhatsApp } = await deliverSms(accountId, {
+    to: request.data?.to,
+    from: request.data?.from,
+    message,
+  });
+
+  const cleanDigits = formattedTo.replace("whatsapp:", "").replace(/\D/g, "");
+  const contact = contactId ? { id: contactId, name: null } : await findContactByPhone(accountId, cleanDigits);
+
+  const senderId = request.auth?.uid || null;
+  const senderEmail = caller.profile?.email || request.auth?.token?.email || "";
+  const senderName = request.data?.senderName ||
+    caller.profile?.display_name ||
+    caller.profile?.name ||
+    caller.profile?.full_name ||
+    request.auth?.token?.name ||
+    request.auth?.token?.displayName ||
+    (senderEmail ? senderEmail.split("@")[0] : "Agent");
+  const senderPhoto = request.data?.senderPhoto || caller.profile?.photo_url || request.auth?.token?.picture || "";
+
+  const activityRef = await db.collection("Activity").add({
+    type: isWhatsApp ? "whatsapp" : "sms",
+    title: `${isWhatsApp ? "WhatsApp" : "SMS"} Sent to ${formattedTo.replace("whatsapp:", "")}`,
+    description: message,
+    contact_id: contact?.id || null,
+    contact_name: contact?.name || formattedTo.replace("whatsapp:", ""),
+    sub_account_id: accountId,
+    owner_email: senderEmail,
+    owner_name: senderName,
+    sender_id: senderId,
+    sender_name: senderName,
+    sender_email: senderEmail,
+    sender_photo: senderPhoto,
+    status: "sent", // becomes "delivered" / "failed" / "undelivered" via smsStatusCallback
+    provider_sid: sid,
+    direction: "outbound",
+    ...(request.data?.templateId ? { template_id: String(request.data.templateId) } : {}),
+    created_date: new Date().toISOString(),
+  });
+
+  return {
+    success: true,
+    sid,
+    status,
+    channel: isWhatsApp ? "whatsapp" : "sms",
+    activityId: activityRef.id,
+  };
+});
+
+module.exports = { sendSms, deliverSms, formatE164 };

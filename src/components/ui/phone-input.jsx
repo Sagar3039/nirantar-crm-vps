@@ -1,0 +1,231 @@
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import { COUNTRIES, getDialCodeForCountry } from "@/utils/countries";
+import { cn } from "@/lib/utils";
+import { ChevronDown, Search } from "lucide-react";
+
+// Convert 2-letter ISO country code to flag emoji
+export function getCountryFlag(countryCode) {
+  if (!countryCode || countryCode.length !== 2) return "🌐";
+  try {
+    return countryCode
+      .toUpperCase()
+      .split("")
+      .map((char) => String.fromCodePoint(127397 + char.charCodeAt(0)))
+      .join("");
+  } catch {
+    return "🌐";
+  }
+}
+
+// Popular country codes prioritized at the top of list
+const POPULAR_CODES = ["US", "IN", "GB", "CA", "AU", "AE", "SG", "DE", "FR", "ZA", "NZ"];
+
+const SORTED_COUNTRIES = (() => {
+  const popular = [];
+  const others = [];
+  const seen = new Set();
+
+  POPULAR_CODES.forEach((code) => {
+    const found = COUNTRIES.find((c) => c.code.toUpperCase() === code);
+    if (found && !seen.has(found.code)) {
+      popular.push(found);
+      seen.add(found.code);
+    }
+  });
+
+  COUNTRIES.forEach((c) => {
+    if (!seen.has(c.code)) {
+      others.push(c);
+      seen.add(c.code);
+    }
+  });
+
+  return { popular, others, all: [...popular, ...others] };
+})();
+
+/**
+ * PhoneInput component
+ *
+ * Props:
+ * - value: string (e.g. "+91 9876543210", "+1 (555) 000-0000", or "9876543210")
+ * - onChange: (e: { target: { value: string, name: string } }, rawValue: string) => void
+ * - defaultCountry: string (e.g. "US" or "IN", default "US")
+ * - placeholder: string
+ * - disabled: boolean
+ * - required: boolean
+ * - className: string
+ * - id: string
+ * - name: string
+ * - error: boolean | string
+ * - size: "sm" | "md" | "lg"
+ */
+export default function PhoneInput({
+  value = "",
+  onChange,
+  defaultCountry = "US",
+  placeholder = "Phone number",
+  disabled = false,
+  required = false,
+  className = "",
+  id,
+  name = "phone",
+  error,
+  size = "md",
+  autoFocus = false,
+}) {
+  // Parse initial country and national number from value
+  const parseValue = (val) => {
+    if (!val || typeof val !== "string") {
+      return { countryCode: defaultCountry, nationalNumber: "" };
+    }
+    const trimmed = val.trim();
+    if (trimmed.startsWith("+")) {
+      const digitsOnly = trimmed.slice(1).replace(/\D/g, "");
+      // Try matching 3-digit, 2-digit, 1-digit dial codes
+      for (const len of [3, 2, 1]) {
+        if (digitsOnly.length >= len) {
+          const prefix = digitsOnly.slice(0, len);
+          const matched = SORTED_COUNTRIES.all.find((c) => c.dialCode === prefix);
+          if (matched) {
+            const rest = digitsOnly.slice(len);
+            return { countryCode: matched.code, nationalNumber: rest };
+          }
+        }
+      }
+    }
+    return { countryCode: defaultCountry, nationalNumber: trimmed.replace(/\D/g, "") };
+  };
+
+  const initial = useMemo(() => parseValue(value), []);
+  const [selectedCountry, setSelectedCountry] = useState(initial.countryCode);
+  const [nationalNumber, setNationalNumber] = useState(initial.nationalNumber);
+
+  // Sync if value prop changes externally
+  useEffect(() => {
+    if (value === undefined || value === null) return;
+    const strVal = String(value).trim();
+    if (strVal.startsWith("+")) {
+      const parsed = parseValue(strVal);
+      if (parsed.countryCode !== selectedCountry) {
+        setSelectedCountry(parsed.countryCode);
+      }
+      if (parsed.nationalNumber !== nationalNumber) {
+        setNationalNumber(parsed.nationalNumber);
+      }
+    } else {
+      const clean = strVal.replace(/\D/g, "");
+      if (clean !== nationalNumber) {
+        setNationalNumber(clean);
+      }
+    }
+  }, [value]);
+
+  const currentCountryObj = useMemo(() => {
+    return (
+      SORTED_COUNTRIES.all.find((c) => c.code === selectedCountry) ||
+      SORTED_COUNTRIES.all[0]
+    );
+  }, [selectedCountry]);
+
+  // Notify parent with clean E.164 phone number without spaces
+  const emitChange = (newCountryCode, newNumber) => {
+    const cObj = SORTED_COUNTRIES.all.find((c) => c.code === newCountryCode) || currentCountryObj;
+    const cleanDigits = (newNumber || "").replace(/\D/g, "");
+    const fullVal = cleanDigits ? `+${cObj.dialCode}${cleanDigits}` : "";
+
+    if (typeof onChange === "function") {
+      const syntheticEvent = {
+        target: { value: fullVal, name },
+        currentTarget: { value: fullVal, name },
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      };
+      onChange(syntheticEvent, fullVal);
+    }
+  };
+
+  const handleCountryChange = (e) => {
+    const newCode = e.target.value;
+    setSelectedCountry(newCode);
+    emitChange(newCode, nationalNumber);
+  };
+
+  const handleNumberChange = (e) => {
+    const raw = e.target.value;
+    // If user types or pastes a +country code directly into the input
+    if (raw.trim().startsWith("+")) {
+      const parsed = parseValue(raw);
+      setSelectedCountry(parsed.countryCode);
+      setNationalNumber(parsed.nationalNumber);
+      emitChange(parsed.countryCode, parsed.nationalNumber);
+    } else {
+      const clean = raw.replace(/\D/g, "");
+      setNationalNumber(clean);
+      emitChange(selectedCountry, clean);
+    }
+  };
+
+  const heightClass = size === "sm" ? "h-8 text-xs" : size === "lg" ? "h-11 text-sm" : "h-10 text-xs sm:text-sm";
+
+  return (
+    <div
+      className={cn(
+        "flex items-center rounded-xl border bg-white transition-all overflow-hidden focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500",
+        error ? "border-red-400 focus-within:ring-red-500/20 focus-within:border-red-500" : "border-slate-200 hover:border-slate-300",
+        disabled && "opacity-60 bg-slate-50 cursor-not-allowed",
+        heightClass,
+        className
+      )}
+    >
+      {/* Country Code Dropdown */}
+      <div className="relative flex items-center bg-slate-50/70 hover:bg-slate-100/80 transition-colors border-r border-slate-200 px-2.5 h-full flex-shrink-0 cursor-pointer">
+        <span className="text-base select-none mr-1.5 leading-none">
+          {getCountryFlag(currentCountryObj?.code)}
+        </span>
+        <span className="text-xs font-semibold text-slate-700 select-none mr-1">
+          +{currentCountryObj?.dialCode}
+        </span>
+        <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none" />
+
+        {/* Native Select overlaid invisibly for full cross-browser & mobile keyboard support */}
+        <select
+          value={selectedCountry}
+          onChange={handleCountryChange}
+          disabled={disabled}
+          aria-label="Country Code"
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-slate-900 bg-white"
+        >
+          <optgroup label="Popular Countries">
+            {SORTED_COUNTRIES.popular.map((c) => (
+              <option key={c.code} value={c.code}>
+                {getCountryFlag(c.code)} {c.name} (+{c.dialCode})
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="All Countries">
+            {SORTED_COUNTRIES.others.map((c) => (
+              <option key={c.code} value={c.code}>
+                {getCountryFlag(c.code)} {c.name} (+{c.dialCode})
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </div>
+
+      {/* Phone Number Input */}
+      <input
+        id={id}
+        name={name}
+        type="tel"
+        inputMode="tel"
+        value={nationalNumber}
+        onChange={handleNumberChange}
+        disabled={disabled}
+        required={required}
+        autoFocus={autoFocus}
+        placeholder={placeholder}
+        className="w-full h-full bg-transparent px-3 text-slate-900 outline-none placeholder:text-slate-400 font-medium text-inherit"
+      />
+    </div>
+  );
+}

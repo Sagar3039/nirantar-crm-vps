@@ -1,0 +1,33 @@
+/**
+ * Test Runner Entrypoint
+ * Executes the E2E CRM Pipeline test suite using Node's test runner API.
+ */
+
+import { run } from 'node:test';
+import { spec } from 'node:test/reporters';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const testFile = path.join(__dirname, 'e2e-crm-pipeline.test.js');
+const adversarialFile = path.join(__dirname, 'adversarial-tier5-hardening.test.js');
+const challenger1File = path.join(__dirname, 'empirical-m4-challenger1.test.js');
+const permissionsFile = path.join(__dirname, 'agency-view-and-subaccount-permissions.test.js');
+const otpFile = path.join(__dirname, 'otp-authentication.test.js');
+const marketingFile = path.join(__dirname, 'ghl-marketing-hub.test.js');
+
+console.log('================================================================');
+console.log('🚀 Running GoHighLevel CRM, Pipeline & Marketing Hub Test Track');
+console.log('================================================================\n');
+
+const testStream = run({
+  files: [testFile, adversarialFile, challenger1File, permissionsFile, otpFile, marketingFile],
+});
+
+testStream
+  .compose(new spec())
+  .pipe(process.stdout);
+
+testStream.on('test:fail', () => {
+  process.exitCode = 1;
+});

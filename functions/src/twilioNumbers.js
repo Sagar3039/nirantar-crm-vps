@@ -1,0 +1,227 @@
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const twilio = require("twilio");
+const { requireAccountAccess } = require("./lib/guard");
+const { getTwilioCredDocExact, patchTwilioCredDoc, listTwilioCredDocs } = require("./lib/credentialsStore");
+
+function twilioClientFor(cred) {
+  if (!cred?.account_sid) return null;
+  if (cred.api_key_sid && cred.api_secret) {
+    return twilio(cred.api_key_sid.trim(), cred.api_secret.trim(), {
+      accountSid: cred.account_sid.trim(),
+      timeout: 15000,
+    });
+  }
+  if (cred.auth_token) {
+    return twilio(cred.account_sid.trim(), cred.auth_token.trim(), { timeout: 15000 });
+  }
+  return null;
+}
+
+function friendlyTwilioAuthError(err) {
+  const status = err.status || err.code;
+  if (status === 401 || err.code === 20003 || (err.message && /authenticat/i.test(err.message))) {
+    return (
+      "Twilio authentication failed (Error 20003). Check: 1) you copied the current Auth Token from " +
+      "console.twilio.com, 2) it's the primary Auth Token (not an API Key secret), 3) the account isn't suspended."
+    );
+  }
+  if (status === 404) {
+    return "Twilio account not found. Verify you copied the full Account SID.";
+  }
+  if (err.message && /ENOTFOUND|ETIMEDOUT|ECONNREFUSED/i.test(err.message)) {
+    return "Could not reach the Twilio API. Check your internet connection and try again.";
+  }
+  return err.message || "Could not connect to Twilio with these credentials.";
+}
+
+/** Validates SID/token by listing numbers, without saving anything. */
+const validateTwilioCredentials = onCall(async (request) => {
+  const accountId = request.data?.accountId || "validate";
+  try {
+    await requireAccountAccess(request, accountId);
+  } catch (accErr) {
+    // If testing credentials before saving or configuring a new subaccount, active user authentication is sufficient
+    await requireActiveUser(request);
+  }
+  const { account_sid, auth_token, api_key_sid, api_secret } = request.data || {};
+  if (!account_sid?.trim()) throw new HttpsError("invalid-argument", "Account SID is required.");
+  if (!auth_token?.trim() && (!api_key_sid?.trim() || !api_secret?.trim())) {
+    throw new HttpsError("invalid-argument", "Auth Token (or API Key SID + Secret) is required.");
+  }
+
+  try {
+    const client =
+      api_key_sid?.trim() && api_secret?.trim()
+        ? twilio(api_key_sid.trim(), api_secret.trim(), { accountSid: account_sid.trim(), timeout: 15000 })
+        : twilio(account_sid.trim(), auth_token.trim(), { timeout: 15000 });
+
+    const numbers = await client.incomingPhoneNumbers.list({ limit: 100 });
+    return {
+      valid: true,
+      numbers: numbers.map((n) => ({
+        sid: n.sid,
+        phone_number: n.phoneNumber,
+        friendly_name: n.friendlyName || n.phoneNumber,
+      })),
+    };
+  } catch (err) {
+    console.error("Twilio validate error:", err.status, err.code, err.message);
+    throw new HttpsError("failed-precondition", friendlyTwilioAuthError(err));
+  }
+});
+
+/** Live-syncs numbers from Twilio for an already-configured account. */
+const getTwilioNumbers = onCall(async (request) => {
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const cred = await getTwilioCredDocExact(accountId);
+  if (!cred) return { all: [], assigned: [], available: [], defaultNumber: null };
+
+  const client = twilioClientFor(cred);
+  let all = (cred.phone_numbers || []).map((n) => ({
+    sid: n.sid,
+    phone_number: n.phone_number || n.phoneNumber,
+    friendly_name: n.friendly_name || n.friendlyName || n.phone_number,
+  }));
+
+  if (client) {
+    try {
+      const live = await client.incomingPhoneNumbers.list({ limit: 200 });
+      all = live.map((n) => ({
+        sid: n.sid,
+        phone_number: n.phoneNumber,
+        friendly_name: n.friendlyName || n.phoneNumber,
+      }));
+      await patchTwilioCredDoc(cred.id, { phone_numbers: all });
+    } catch {
+      // Twilio unreachable or creds invalid - fall back to the cache above.
+    }
+  }
+
+  const assigned = cred.assigned_numbers || [];
+  const available = all.filter((n) => !assigned.includes(n.phone_number));
+  const defaultNumber = cred.default_number || assigned[0] || null;
+  return { all, assigned, available, defaultNumber };
+});
+
+async function configureTwilioNumber(client, phoneNumber) {
+  if (!client || !phoneNumber) return;
+  const region = process.env.FUNCTION_REGION || "us-central1";
+  const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || process.env.PROJECT_ID || "nirantarcrm";
+  const smsUrl = `https://${region}-${project}.cloudfunctions.net/smsInbound`;
+  const statusCallback = `https://${region}-${project}.cloudfunctions.net/smsStatusCallback`;
+  const voiceUrl = `https://${region}-${project}.cloudfunctions.net/voiceInbound`;
+
+  try {
+    const list = await client.incomingPhoneNumbers.list({ phoneNumber, limit: 1 });
+    if (list && list.length > 0) {
+      await client.incomingPhoneNumbers(list[0].sid).update({
+        smsUrl,
+        smsMethod: "POST",
+        statusCallback,
+        statusCallbackMethod: "POST",
+        voiceUrl,
+        voiceMethod: "POST",
+      });
+      console.log(`[configureTwilioNumber] Successfully configured webhooks for ${phoneNumber} (${list[0].sid})`);
+    }
+  } catch (err) {
+    console.warn(`[configureTwilioNumber] Warning: Could not configure ${phoneNumber} on Twilio:`, err.message);
+  }
+}
+
+async function requireExistingCred(accountId) {
+  const cred = await getTwilioCredDocExact(accountId);
+  if (!cred) throw new HttpsError("failed-precondition", "Twilio is not configured for this account.");
+  return cred;
+}
+
+const assignTwilioNumber = onCall(async (request) => {
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const phoneNumber = request.data?.phoneNumber;
+  if (!phoneNumber) throw new HttpsError("invalid-argument", "phoneNumber is required.");
+
+  const cred = await requireExistingCred(accountId);
+
+  // Exclusivity: unassign this number from any other sub-accounts sharing this Twilio account
+  try {
+    const allCreds = await listTwilioCredDocs();
+    for (const other of allCreds) {
+      if (other.id !== cred.id && (other.assigned_numbers || []).includes(phoneNumber)) {
+        const remaining = (other.assigned_numbers || []).filter((n) => n !== phoneNumber);
+        const patch = { assigned_numbers: remaining };
+        if (other.default_number === phoneNumber) {
+          patch.default_number = remaining[0] || "";
+        }
+        await patchTwilioCredDoc(other.id, patch);
+        console.log(`[assignTwilioNumber] Removed ${phoneNumber} from other sub_account ${other.sub_account_id}`);
+      }
+    }
+  } catch (err) {
+    console.warn("[assignTwilioNumber] Error checking other sub-accounts:", err.message);
+  }
+
+  const assigned = cred.assigned_numbers || [];
+  if (!assigned.includes(phoneNumber)) {
+    await patchTwilioCredDoc(cred.id, { assigned_numbers: [...assigned, phoneNumber] });
+  }
+
+  // Auto-configure Twilio incoming webhook so SMS & calls reach Nirantar CRM
+  const client = twilioClientFor(cred);
+  if (client) {
+    await configureTwilioNumber(client, phoneNumber);
+  }
+
+  return { success: true };
+});
+
+const unassignTwilioNumber = onCall(async (request) => {
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const phoneNumber = request.data?.phoneNumber;
+  if (!phoneNumber) throw new HttpsError("invalid-argument", "phoneNumber is required.");
+
+  const cred = await requireExistingCred(accountId);
+  const assigned = (cred.assigned_numbers || []).filter((n) => n !== phoneNumber);
+  const patch = { assigned_numbers: assigned };
+  if (cred.default_number === phoneNumber) patch.default_number = assigned[0] || "";
+  await patchTwilioCredDoc(cred.id, patch);
+  return { success: true };
+});
+
+const setDefaultTwilioNumber = onCall(async (request) => {
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const phoneNumber = request.data?.phoneNumber;
+  if (!phoneNumber) throw new HttpsError("invalid-argument", "phoneNumber is required.");
+
+  const cred = await requireExistingCred(accountId);
+  const assigned = Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers : [];
+  const patch = { default_number: phoneNumber };
+  if (!assigned.includes(phoneNumber)) {
+    patch.assigned_numbers = [...assigned, phoneNumber];
+  }
+  await patchTwilioCredDoc(cred.id, patch);
+  return { success: true };
+});
+
+const syncTwilioNumberWebhooks = onCall(async (request) => {
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const cred = await requireExistingCred(accountId);
+  const client = twilioClientFor(cred);
+  if (!client) throw new HttpsError("failed-precondition", "Twilio client not available.");
+
+  const live = await client.incomingPhoneNumbers.list({ limit: 100 });
+  const configured = [];
+  for (const n of live) {
+    await configureTwilioNumber(client, n.phoneNumber);
+    configured.push(n.phoneNumber);
+  }
+  return { success: true, count: configured.length, numbers: configured };
+});
+
+module.exports = {
+  validateTwilioCredentials,
+  getTwilioNumbers,
+  assignTwilioNumber,
+  unassignTwilioNumber,
+  setDefaultTwilioNumber,
+  syncTwilioNumberWebhooks,
+};

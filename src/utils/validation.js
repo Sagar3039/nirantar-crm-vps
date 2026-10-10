@@ -1,0 +1,162 @@
+/**
+ * Contact Form, Data Validation and Deduplication Utility
+ */
+
+/**
+ * Validates a contact form object.
+ * @param {object} form
+ * @returns {{ isValid: boolean, errors: Record<string, string> }}
+ */
+export function validateContactForm(form) {
+  const errors = {};
+
+  // First name is required and cannot be empty or whitespace only
+  if (!form.first_name || !String(form.first_name).trim()) {
+    errors.first_name = "First name is required";
+  }
+
+  // Email format validation (RFC 5322 standard simple pattern)
+  if (form.email && String(form.email).trim()) {
+    const emailStr = String(form.email).trim();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(emailStr)) {
+      errors.email = "Please enter a valid email address";
+    }
+  }
+
+  // Phone validation (min 7 digits, allowed telephone chars)
+  if (form.phone && String(form.phone).trim()) {
+    const phoneStr = String(form.phone).trim();
+    const digitsOnly = phoneStr.replace(/\D/g, "");
+    if (digitsOnly.length < 7 || !/^[+]?[0-9\s().-]+$/.test(phoneStr)) {
+      errors.phone = "Please enter a valid phone number (min 7 digits)";
+    }
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors
+  };
+}
+
+/**
+ * Normalizes and deduplicates a new tag against existing tags list (case-insensitive).
+ * @param {string} tagInput - Raw input string (can be comma-delimited)
+ * @param {Array<string>} existingTags - Existing tags
+ * @returns {Array<string>} Updated tags array
+ */
+export function addTagsCaseInsensitive(tagInput, existingTags = []) {
+  if (!tagInput) return existingTags;
+
+  const rawTags = String(tagInput).split(/[,;]/).map(t => t.trim()).filter(Boolean);
+  const result = [...existingTags];
+  const existingLower = new Set(existingTags.map(t => t.toLowerCase()));
+
+  for (const t of rawTags) {
+    if (!existingLower.has(t.toLowerCase())) {
+      existingLower.add(t.toLowerCase());
+      result.push(t);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Normalizes a phone number to digits only for accurate duplicate matching.
+ * @param {string} phone
+ * @returns {string}
+ */
+export function normalizePhoneNumber(phone) {
+  if (!phone) return "";
+  return String(phone).replace(/\D/g, "");
+}
+
+/**
+ * Checks whether a contact's phone or email conflicts with an existing contact in the sub-account,
+ * according to GoHighLevel Contact Deduplication Preferences.
+ *
+ * @param {object} params
+ * @param {string} params.phone - Phone number to check
+ * @param {string} params.email - Email address to check
+ * @param {string} [params.excludeContactId] - Optional contact ID to exclude (e.g. when editing current contact)
+ * @param {Array<object>} params.contacts - Existing contacts list in this sub-account
+ * @param {object} [params.deduplicationSettings] - SubAccount deduplication preferences
+ * @param {boolean} [params.deduplicationSettings.allow_duplicates] - Whether duplicates are permitted
+ * @param {string} [params.deduplicationSettings.primary_preference] - 'Email' | 'Phone' | 'Email or Phone'
+ * @param {string} [params.deduplicationSettings.secondary_preference] - 'Phone' | 'Email' | 'None'
+ * @returns {{ hasDuplicate: boolean, type?: 'phone' | 'email' | 'both', message?: string, duplicateContact?: object }}
+ */
+export function checkContactDuplicates({
+  phone,
+  email,
+  excludeContactId = null,
+  contacts = [],
+  deduplicationSettings = null
+}) {
+  // If explicitly allowed in sub-account settings, don't flag as duplicate
+  if (deduplicationSettings?.allow_duplicates === true) {
+    return { hasDuplicate: false };
+  }
+
+  const cleanPhone = normalizePhoneNumber(phone);
+  const cleanEmail = String(email || "").trim().toLowerCase();
+
+  // If both phone and email are empty, cannot check duplicates
+  if (!cleanPhone && !cleanEmail) {
+    return { hasDuplicate: false };
+  }
+
+  for (const c of contacts) {
+    if (excludeContactId && (c.id === excludeContactId || c._id === excludeContactId)) {
+      continue;
+    }
+
+    const otherEmail = String(c.email || "").trim().toLowerCase();
+    const otherPhone = normalizePhoneNumber(c.phone);
+
+    // Phone match: exact digits match, or match on last 10 digits (ignoring country code prefixes)
+    const isPhoneMatch = Boolean(
+      cleanPhone &&
+      otherPhone &&
+      (cleanPhone === otherPhone ||
+        (cleanPhone.length >= 7 &&
+          otherPhone.length >= 7 &&
+          (cleanPhone.endsWith(otherPhone.slice(-10)) || otherPhone.endsWith(cleanPhone.slice(-10)))))
+    );
+
+    // Email match: case-insensitive trimmed equality
+    const isEmailMatch = Boolean(cleanEmail && otherEmail && cleanEmail === otherEmail);
+
+    const contactName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.company || "Existing Contact";
+
+    if (isPhoneMatch && isEmailMatch) {
+      return {
+        hasDuplicate: true,
+        type: "both",
+        message: `A contact with phone '${phone}' and email '${email}' already exists: ${contactName}`,
+        duplicateContact: c
+      };
+    }
+
+    if (isPhoneMatch) {
+      return {
+        hasDuplicate: true,
+        type: "phone",
+        message: `A contact with phone number '${phone}' already exists: ${contactName}`,
+        duplicateContact: c
+      };
+    }
+
+    if (isEmailMatch) {
+      return {
+        hasDuplicate: true,
+        type: "email",
+        message: `A contact with email '${email}' already exists: ${contactName}`,
+        duplicateContact: c
+      };
+    }
+  }
+
+  return { hasDuplicate: false };
+}

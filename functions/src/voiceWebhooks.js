@@ -1,0 +1,387 @@
+const { onRequest } = require("firebase-functions/v2/https");
+const twilio = require("twilio");
+const { db } = require("./lib/admin");
+const { isValidTwilioRequest } = require("./lib/twilioSignature");
+const { getTwilioCredDoc, getTwilioCredDocByAccountSid, getTwilioCredDocForInbound } = require("./lib/credentialsStore");
+const { loadRecordingSettings, shouldAutoRecord, recordingStatusCallbackUrl } = require("./lib/callRecording");
+const { saveVoicemailRecording } = require("./recordings");
+
+const VoiceResponse = twilio.twiml.VoiceResponse;
+
+// Maps hosting rewrite paths to Cloud Function names. Firebase Hosting
+// rewrites strip the POST body when proxying to v2 functions, so Twilio
+// callbacks MUST hit the Cloud Function URL directly.
+const WEBHOOK_FUNCTION_MAP = {
+  "/webhooks/outbound-call-status": "outboundCallStatus",
+  "/webhooks/voicemail-greeting": "voicemailGreeting",
+  "/webhooks/voicemail-recorded": "voicemailRecorded",
+  "/webhooks/voice-inbound": "voiceInbound",
+  "/webhooks/voice-outbound": "voiceOutbound",
+  "/webhooks/recording-notice": "recordingNotice",
+};
+
+/**
+ * Builds a direct Cloud Functions URL for a Twilio callback.
+ * When the request arrived through hosting, x-forwarded-host is the
+ * hosting domain; we swap it out for the direct function URL.
+ */
+function getCallbackUrl(req, webhookPath, queryParams) {
+  const region = process.env.FUNCTION_REGION || "us-central1";
+  const project = process.env.GCLOUD_PROJECT;
+  const funcName = WEBHOOK_FUNCTION_MAP[webhookPath];
+  if (project && funcName) {
+    const base = `https://${region}-${project}.cloudfunctions.net/${funcName}`;
+    return queryParams ? `${base}?${queryParams}` : base;
+  }
+  // Fallback: use the request host (works if hosting rewrites are fixed in future)
+  const host = req.get("x-forwarded-host") || req.get("host");
+  const base = `https://${host}${webhookPath}`;
+  return queryParams ? `${base}?${queryParams}` : base;
+}
+
+async function findContactByPhone(accountId, phoneDigits) {
+  const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).get();
+  const match = snap.docs.find((d) => {
+    const p = (d.data().phone || "").replace(/\D/g, "");
+    return p && phoneDigits && (p.includes(phoneDigits) || phoneDigits.includes(p));
+  });
+  if (!match) return null;
+  const data = match.data();
+  return { id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || null };
+}
+
+/**
+ * The browser dialer passes the sub-account it is dialling from as an
+ * `accountId` parameter. Prefer it over the Account-SID lookup (which can't
+ * tell sub-accounts apart when they share one Twilio account or an agency
+ * default) - but only when that sub-account really uses the same Twilio
+ * account that placed this call.
+ */
+async function resolveOutboundAccountId(cred, body) {
+  const requested = typeof body.accountId === "string" ? body.accountId.trim() : "";
+  if (!requested || requested === cred.sub_account_id) return cred.sub_account_id;
+  try {
+    const requestedCred = await getTwilioCredDoc(requested);
+    if (requestedCred?.account_sid && requestedCred.account_sid === body.AccountSid) return requested;
+  } catch (err) {
+    console.warn("[voiceOutbound] Could not verify requested accountId:", err.message);
+  }
+  return cred.sub_account_id;
+}
+
+/** Deterministic Activity ID per CallSid so retried/duplicate webhook posts can't double-log a call. */
+function callActivityRef(callSid) {
+  return db.collection("Activity").doc(`call_${callSid}`);
+}
+
+function formatCallDuration(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const secs = sec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(hrs)} hr, ${pad(mins)} min, ${pad(secs)} sec`;
+}
+
+/**
+ * TwiML App "Voice Request URL". Twilio calls this the moment the
+ * in-browser dialer places a call - tells Twilio what to dial, and opens
+ * the call's Activity record immediately (status "initiated") so every
+ * outbound call shows up in Conversations, not just voicemails.
+ */
+const voiceOutbound = onRequest(async (req, res) => {
+  const to = req.body.To;
+  const from = req.body.From;
+  const accountSid = req.body.AccountSid;
+  const callSid = req.body.CallSid;
+
+  const cred = accountSid ? await getTwilioCredDocByAccountSid(accountSid) : null;
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+    console.error(
+      `[voiceOutbound] REJECTED: ${!cred ? "No credentials found for AccountSid=" + accountSid : "Twilio signature validation FAILED"}.`,
+      `To=${to}, From=${from}, Host=${req.get("x-forwarded-host") || req.get("host")},`,
+      `RawHost=${req.get("host")}, URL=${req.originalUrl}, Method=${req.method}`
+    );
+    res.status(403).send("Invalid Twilio signature");
+    return;
+  }
+
+  const accountId = await resolveOutboundAccountId(cred, req.body);
+  const twiml = new VoiceResponse();
+  if (!to) {
+    twiml.say("No destination number was provided.");
+  } else {
+    if (callSid) {
+      try {
+        const digits = to.replace(/\D/g, "");
+        const contact = await findContactByPhone(accountId, digits);
+        await callActivityRef(callSid).set({
+          type: "call",
+          title: `Outbound call to ${to}`,
+          description: "",
+          contact_id: contact?.id || null,
+          contact_name: contact?.name || to,
+          sub_account_id: accountId,
+          owner_email: "",
+          status: "initiated",
+          provider_sid: callSid,
+          direction: "outbound",
+          from_number: from || null,
+          to_number: to,
+          created_date: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.error("Failed to open outbound call Activity:", err);
+      }
+    }
+
+    const cleanTo = to.startsWith("+")
+      ? ("+" + to.replace(/\D/g, ""))
+      : to.replace(/\D/g, "");
+
+    // Sub-account policy: automatically record outbound calls (and announce it).
+    const recordingSettings = await loadRecordingSettings(accountId);
+    const autoRecord = shouldAutoRecord(recordingSettings, "outbound");
+
+    const dialAttrs = {
+      callerId: from || undefined,
+      answerOnBridge: true,
+      action: getCallbackUrl(req, "/webhooks/outbound-call-status", `accountId=${encodeURIComponent(accountId)}`),
+    };
+    if (autoRecord) {
+      dialAttrs.record = "record-from-answer-dual";
+      dialAttrs.recordingStatusCallback = recordingStatusCallbackUrl(accountId, "auto");
+      dialAttrs.recordingStatusCallbackEvent = "in-progress completed absent";
+      dialAttrs.recordingStatusCallbackMethod = "POST";
+    }
+    const dial = twiml.dial(dialAttrs);
+    if (autoRecord && recordingSettings.notice) {
+      // Whisper: played to the person we called, before the two legs are bridged.
+      dial.number(
+        { url: getCallbackUrl(req, "/webhooks/recording-notice", `accountId=${encodeURIComponent(accountId)}`) },
+        cleanTo || to
+      );
+    } else {
+      dial.number(cleanTo || to);
+    }
+  }
+
+  res.type("text/xml").send(twiml.toString());
+});
+
+/**
+ * Finalizes the outbound call's Activity once the dial ends (answered,
+ * no-answer, busy, failed, or the caller hung up) - always returns empty
+ * TwiML since the browser side handles its own disconnect.
+ */
+const outboundCallStatus = onRequest(async (req, res) => {
+  const callSid = req.body.CallSid;
+  const dialStatus = req.body.DialCallStatus;
+  const duration = req.body.DialCallDuration;
+
+  if (callSid) {
+    try {
+      const durSec = duration ? Number(duration) : 0;
+      await callActivityRef(callSid).set(
+        {
+          status: dialStatus || "completed", // completed | no-answer | busy | failed | canceled
+          duration_seconds: durSec,
+          description: `Duration: ${formatCallDuration(durSec)}. Status: ${dialStatus || "completed"}.`,
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.error("Failed to finalize outbound call Activity:", err);
+    }
+  }
+  res.type("text/xml").send(new VoiceResponse().toString());
+});
+
+/**
+ * Phone number "A Call Comes In" webhook. No presence system exists, so
+ * this rings every active staff member's browser client at once and
+ * falls back to voicemail if nobody answers. Opens the call's Activity
+ * record immediately so a missed/unanswered inbound call is still
+ * visible even before any voicemail is left.
+ */
+const voiceInbound = onRequest(async (req, res) => {
+  const from = req.body.From;
+  const to = req.body.To;
+  const accountSid = req.body.AccountSid;
+  const callSid = req.body.CallSid;
+
+  const cred = await getTwilioCredDocForInbound(accountSid, to);
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+    res.status(403).send("Invalid Twilio signature");
+    return;
+  }
+
+  if (callSid) {
+    try {
+      const digits = (from || "").replace(/\D/g, "");
+      const contact = await findContactByPhone(cred.sub_account_id, digits);
+      await callActivityRef(callSid).set({
+        type: "call",
+        title: `Inbound call from ${from || "Unknown"}`,
+        description: "",
+        contact_id: contact?.id || null,
+        contact_name: contact?.name || from || "Unknown",
+        sub_account_id: cred.sub_account_id,
+        owner_email: "",
+        status: "ringing",
+        provider_sid: callSid,
+        direction: "inbound",
+        from_number: from || null,
+        to_number: to || null,
+        created_date: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error("Failed to open inbound call Activity:", err);
+    }
+  }
+
+  const twiml = new VoiceResponse();
+  const recordingSettings = await loadRecordingSettings(cred.sub_account_id);
+  const autoRecord = shouldAutoRecord(recordingSettings, "inbound");
+  const activeStaff = await db.collection("Users").where("status", "==", "active").get();
+  const identities = activeStaff.docs.map((d) => d.id);
+  const voicemailUrl = getCallbackUrl(req, "/webhooks/voicemail-greeting", `accountId=${encodeURIComponent(cred.sub_account_id)}&from=${encodeURIComponent(from || "")}&callSid=${encodeURIComponent(callSid || "")}`);
+
+  if (identities.length === 0) {
+    twiml.redirect(voicemailUrl);
+  } else {
+    if (autoRecord && recordingSettings.notice) twiml.say(recordingSettings.noticeText);
+    const dialAttrs = { timeout: 20, action: voicemailUrl };
+    if (autoRecord) {
+      dialAttrs.record = "record-from-answer-dual";
+      dialAttrs.recordingStatusCallback = recordingStatusCallbackUrl(cred.sub_account_id, "auto");
+      dialAttrs.recordingStatusCallbackEvent = "in-progress completed absent";
+      dialAttrs.recordingStatusCallbackMethod = "POST";
+    }
+    const dial = twiml.dial(dialAttrs);
+    identities.forEach((uid) => dial.client(uid));
+  }
+  res.type("text/xml").send(twiml.toString());
+});
+
+/**
+ * No-answer fallback and voicemail entry point. Also finalizes the
+ * inbound call's Activity: "completed" (answered) with duration, or
+ * "missed" before falling through to record a voicemail.
+ */
+const voicemailGreeting = onRequest(async (req, res) => {
+  const dialStatus = req.body.DialCallStatus;
+  const duration = req.body.DialCallDuration;
+  const callSid = req.query.callSid || req.body.CallSid;
+
+  if (callSid) {
+    try {
+      const answered = dialStatus === "completed";
+      const durSec = duration ? Number(duration) : 0;
+      await callActivityRef(callSid).set(
+        {
+          status: answered ? "completed" : "missed",
+          duration_seconds: durSec,
+          description: answered
+            ? `Duration: ${formatCallDuration(durSec)}. Status: completed.`
+            : `Status: missed call.`,
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.error("Failed to finalize inbound call Activity:", err);
+    }
+  }
+
+  if (dialStatus && !["no-answer", "busy", "failed", "canceled"].includes(dialStatus)) {
+    res.type("text/xml").send(new VoiceResponse().toString());
+    return;
+  }
+
+  const accountId = req.query.accountId || req.body.accountId || "";
+  const twiml = new VoiceResponse();
+  twiml.say("Sorry we missed you. Please leave a message after the tone.");
+  twiml.record({
+    action: getCallbackUrl(req, "/webhooks/voicemail-recorded", `accountId=${encodeURIComponent(accountId)}&callSid=${encodeURIComponent(callSid || "")}`),
+    maxLength: 120,
+    playBeep: true,
+  });
+  twiml.say("We didn't receive a recording. Goodbye.");
+  res.type("text/xml").send(twiml.toString());
+});
+
+/**
+ * Saves the finished voicemail recording. Updates the same call Activity
+ * (status -> "voicemail", adds the recording) instead of creating a
+ * second, separate Activity for the same call.
+ */
+const voicemailRecorded = onRequest(async (req, res) => {
+  const accountId = req.query.accountId || "";
+  const callSid = req.query.callSid || req.body.CallSid;
+  const from = req.body.From || "";
+  const recordingUrl = req.body.RecordingUrl;
+  const recordingSid = req.body.RecordingSid;
+  const duration = req.body.RecordingDuration;
+
+  // Make the voicemail playable in the app (Recordings page + dialer Voicemail
+  // tab). Only when Twilio's signature checks out - this endpoint has always
+  // been open, and a forged POST must not be able to create records.
+  if (recordingSid && accountId) {
+    try {
+      const cred = await getTwilioCredDoc(accountId);
+      if (cred && isValidTwilioRequest(req, cred.auth_token)) {
+        await saveVoicemailRecording({
+          accountId,
+          callSid,
+          recordingSid,
+          durationSeconds: duration ? Number(duration) : 0,
+          from,
+        });
+      } else {
+        console.warn("[voicemailRecorded] Signature check failed - voicemail not added to Recordings.");
+      }
+    } catch (err) {
+      console.error("Failed to store voicemail recording:", err);
+    }
+  }
+
+  try {
+    const patch = {
+      status: "voicemail",
+      description: recordingUrl ? `${recordingUrl}.mp3 (${duration || "?"}s)` : "Recording unavailable",
+      voicemail_duration_seconds: duration ? Number(duration) : 0,
+    };
+
+    if (callSid) {
+      await callActivityRef(callSid).set(patch, { merge: true });
+    } else {
+      // No CallSid (shouldn't normally happen) - fall back to a standalone record.
+      let contactId = null;
+      let contactName = from;
+      if (accountId && from) {
+        const digits = from.replace(/\D/g, "");
+        const contact = await findContactByPhone(accountId, digits);
+        if (contact) {
+          contactId = contact.id;
+          contactName = contact.name || from;
+        }
+      }
+      await db.collection("Activity").add({
+        type: "voicemail",
+        title: `Voicemail from ${from}`,
+        contact_id: contactId,
+        contact_name: contactName,
+        sub_account_id: accountId || null,
+        owner_email: "",
+        created_date: new Date().toISOString(),
+        ...patch,
+      });
+    }
+  } catch (err) {
+    console.error("Failed to save voicemail Activity:", err);
+  }
+
+  res.type("text/xml").send(new VoiceResponse().toString());
+});
+
+module.exports = { voiceOutbound, outboundCallStatus, voiceInbound, voicemailGreeting, voicemailRecorded };

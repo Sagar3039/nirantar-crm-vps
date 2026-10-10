@@ -1,0 +1,486 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Access control helpers -------------------------------------
+    // Role hierarchy (USER + ROLE + SCOPE):
+    //   platform_admin    - crosses agency boundaries, no scope restriction
+    //   agency_owner      - full control of their own agency_id, every sub-account in it
+    //   sub_account_admin - full control of sub-accounts in assigned_subaccounts
+    //   staff             - permission-based access to assigned_subaccounts
+    //   viewer            - read-only access to assigned_subaccounts
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function callerProfile() {
+      return get(/databases/$(database)/documents/Users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/Users/$(request.auth.uid))
+        && callerProfile().status == 'active';
+    }
+
+    function callerRole() {
+      return callerProfile().get('role', 'viewer');
+    }
+
+    function isPlatformAdmin() {
+      return isActiveUser() && callerRole() == 'platform_admin';
+    }
+
+    function isAgencyOwner() {
+      return isActiveUser() && callerRole() == 'agency_owner';
+    }
+
+    function isSubAccountAdmin() {
+      return isActiveUser() && callerRole() == 'sub_account_admin';
+    }
+
+    function isStaff() {
+      return isActiveUser() && callerRole() == 'staff';
+    }
+
+    function isViewer() {
+      return isActiveUser() && callerRole() == 'viewer';
+    }
+
+    // The caller's own agency (null when they have none).
+    function callerAgencyId() {
+      return callerProfile().get('agency_id', null);
+    }
+
+    // True only for a real agency id equal to the caller's. A null on either
+    // side NEVER matches (null == null used to leak orphaned data).
+    function sameAgency(agencyId) {
+      return agencyId != null && agencyId == callerAgencyId();
+    }
+
+    // Broad, cross-subaccount access: platform_admin always, agency_owner
+    // strictly within their own agency.
+    function hasAgencyWideAccess(agencyId) {
+      return isPlatformAdmin() || (isAgencyOwner() && sameAgency(agencyId));
+    }
+
+    function assignedSubAccounts() {
+      return callerProfile().get('assigned_subaccounts', []);
+    }
+
+    // Sub-account level access (GoHighLevel style): platform admin, the
+    // agency owner of that sub-account's agency, or a user explicitly
+    // assigned to it. Sub-account admins are NOT agency-wide.
+    function isAssignedTo(subAccountId, agencyId) {
+      return isActiveUser()
+        && (
+          isPlatformAdmin()
+          || (isAgencyOwner() && sameAgency(agencyId))
+          || (subAccountId != '' && subAccountId in assignedSubAccounts())
+        );
+    }
+
+    function docSubAccount(data) {
+      return data.get('sub_account_id', '');
+    }
+
+    function subAccountAgency(subAccountId) {
+      return subAccountId != ''
+        && exists(/databases/$(database)/documents/SubAccount/$(subAccountId))
+        ? get(/databases/$(database)/documents/SubAccount/$(subAccountId)).data.get('agency_id', null)
+        : null;
+    }
+
+    // The agency a tenant document belongs to. When it points at a
+    // sub-account, that sub-account is the source of truth (a stamped
+    // agency_id can't be used to smuggle data into another agency).
+    function docAgency(data) {
+      return docSubAccount(data) != ''
+        ? subAccountAgency(docSubAccount(data))
+        : data.get('agency_id', null);
+    }
+
+    function ownsDoc(data) {
+      return isAgencyOwner() && sameAgency(docAgency(data));
+    }
+
+    function assignedToDoc(data) {
+      return docSubAccount(data) != '' && docSubAccount(data) in assignedSubAccounts();
+    }
+
+    function staffModulePermission(moduleName, action) {
+      return callerProfile().get('permissions', {}).get(moduleName, {}).get(action, null);
+    }
+
+    function canReadTenantDoc(data) {
+      return isPlatformAdmin()
+        || ownsDoc(data)
+        || (isActiveUser() && assignedToDoc(data));
+    }
+
+    function canFullyWriteTenantDoc(data) {
+      return isPlatformAdmin()
+        || ownsDoc(data)
+        || (isSubAccountAdmin() && assignedToDoc(data));
+    }
+
+    function canWriteTenantDoc(data, moduleName, action) {
+      return canFullyWriteTenantDoc(data)
+        || (
+          isStaff()
+          && assignedToDoc(data)
+          && (
+            action == 'delete'
+              ? staffModulePermission(moduleName, 'delete') == true
+              : staffModulePermission(moduleName, action) != false
+          )
+        );
+    }
+
+    // Fields a user may never change on their own profile - only the
+    // Cloud Functions (Admin SDK) or a platform admin set these.
+    function privilegedUserFields() {
+      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions'];
+    }
+
+    // ---- Platform-level: Agencies -----------------------------------
+    match /Agency/{agencyId} {
+      allow read: if isPlatformAdmin()
+        || (isActiveUser() && sameAgency(agencyId));
+      allow create: if isPlatformAdmin();
+      allow update: if isPlatformAdmin()
+        || (isAgencyOwner() && sameAgency(agencyId));
+      allow delete: if isPlatformAdmin();
+    }
+
+    // ---- User accounts / Team invitations --------------------------------
+    // Roles, status, agency and sub-account assignments are written only by
+    // Cloud Functions. A signed-in user can create/edit only harmless profile
+    // fields on their own document.
+    match /Users/{userId} {
+      allow read: if isPlatformAdmin()
+        || (isSignedIn() && request.auth.uid == userId)
+        || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)));
+      allow create: if isSignedIn() && request.auth.uid == userId
+        && !request.resource.data.keys().hasAny(privilegedUserFields());
+      allow update: if isPlatformAdmin()
+        || (isSignedIn() && request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(privilegedUserFields()));
+      allow delete: if isPlatformAdmin();
+    }
+
+    match /User/{docId} {
+      allow read: if isPlatformAdmin()
+        || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)));
+      allow write: if isPlatformAdmin();
+    }
+
+    // ---- Sub-accounts (tenants) -----------------------------------------
+    match /SubAccount/{subAccountId} {
+      allow read: if isPlatformAdmin()
+        || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)))
+        || (isActiveUser() && subAccountId in assignedSubAccounts());
+      allow create: if isPlatformAdmin()
+        || (isAgencyOwner() && sameAgency(request.resource.data.get('agency_id', null)));
+      allow update: if isPlatformAdmin()
+        || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
+            && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
+        || (isSubAccountAdmin() && subAccountId in assignedSubAccounts()
+            && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null));
+      allow delete: if hasAgencyWideAccess(resource.data.get('agency_id', null));
+    }
+
+    // ---- Tenant-scoped business data ------------------------------------
+    // Collections with an explicit, itemized Staff permission in the spec
+    // (Contacts, Conversations/Messages, Opportunities/Deals) map to a
+    // named permission module so create/edit default on and delete
+    // defaults off for Staff, and can be overridden per-user. Every other
+    // CRM collection uses the same 'general' module with the same
+    // defaults. Viewer is always read-only (staffModulePermission is
+    // never reached for viewer since isStaff() is false).
+
+    match /AIAgent/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /Activity/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    // Call recordings & voicemails. Written ONLY by Cloud Functions (Twilio
+    // webhooks / in-call control). Readable by admins, or by staff an admin has
+    // granted "Access Call Recordings" (permissions.calling.recordings).
+    // Deleting goes through the deleteCallRecording callable so Twilio's copy
+    // of the audio is removed too.
+    match /CallRecording/{docId} {
+      allow read: if canReadTenantDoc(resource.data)
+        && (
+          isPlatformAdmin()
+          || isAgencyOwner()
+          || isSubAccountAdmin()
+          || (callerRole() == 'staff'
+              && callerProfile().get('permissions', {}).get('calling', {}).get('recordings', false) == true)
+        );
+      allow write: if false;
+    }
+
+    match /Appointment/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'calendars', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
+    }
+
+    match /Automation/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'automation', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'automation', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'automation', 'delete');
+    }
+
+    match /AutomationRun/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    match /EmailTemplate/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
+    }
+
+    match /SmsTemplate/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
+    }
+
+    match /BulkAction/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    match /Campaign/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
+    }
+
+    match /CountdownTimer/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
+    }
+
+    match /Affiliate/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
+    }
+
+    match /BrandSettings/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create, update: if canWriteTenantDoc(request.resource.data, 'marketing', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
+    }
+
+    match /AdCampaign/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
+    }
+
+    match /Company/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    match /Contact/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    match /Document/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    match /CustomField/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canFullyWriteTenantDoc(request.resource.data);
+      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+    }
+
+    match /CustomValue/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    match /Deal/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
+    }
+
+    match /Opportunity/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
+    }
+
+    match /Conversation/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'conversations', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
+    }
+
+    match /Message/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'conversations', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
+    }
+
+    match /Folder/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canFullyWriteTenantDoc(request.resource.data);
+      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+    }
+
+    match /MediaFile/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /Membership/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    // Payments/billing: Staff has no access at all per the spec
+    // ("Billing ❌" for Staff/Viewer) - only sub_account_admin and above.
+    match /Payment/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canFullyWriteTenantDoc(request.resource.data);
+      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+    }
+
+    match /Pipeline/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
+    }
+
+    // Personal scratchpad for the floating Quick Notes widget
+    match /QuickNote/{docId} {
+      allow read, update, delete: if isSignedIn() && resource.data.get('owner_uid', '') == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.get('owner_uid', '') == request.auth.uid;
+    }
+
+    match /Review/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /Site/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /SmartList/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    match /Snippet/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'conversations', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
+    }
+
+    match /Task/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /TriggerLink/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canFullyWriteTenantDoc(request.resource.data);
+      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+    }
+
+    match /VersionSnapshot/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canFullyWriteTenantDoc(request.resource.data);
+      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+    }
+
+    match /Tag/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    match /TagCategory/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    // ---- Secret-bearing settings -----------------------------------------
+    match /TwilioCredentials/{docId} { allow read, write: if false; }
+    match /EmailSettings/{docId} { allow read, write: if false; }
+    // OAuthConnections: per-user Gmail/Outlook mailbox tokens (AES-GCM
+    // encrypted). OAuthStates: short-lived OAuth state + PKCE verifiers.
+    // Only Cloud Functions (Admin SDK) ever read or write these.
+    match /OAuthConnections/{docId} { allow read, write: if false; }
+    match /OAuthStates/{docId} { allow read, write: if false; }
+
+    // Fallback deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

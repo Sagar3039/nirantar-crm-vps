@@ -1,0 +1,125 @@
+/**
+ * Cloud Functions entry point.
+ *
+ * Every channel (Voice, SMS, WhatsApp, Email) runs through Twilio /
+ * Twilio SendGrid. All secrets live only in Firestore docs this file's
+ * Admin SDK access can read, and in the SENDGRID_API_KEY secret (see
+ * email.js). Firestore rules deny direct client access to the
+ * TwilioCredentials and EmailSettings collections - the client can only
+ * reach them through the callable functions exported below.
+ */
+
+const { setGlobalOptions } = require("firebase-functions/v2");
+setGlobalOptions({
+  maxInstances: 10,
+  memory: "256MiB",
+  cpu: "gcf_gen1",
+  concurrency: 1,
+  cors: true,
+});
+
+const email = require("./src/email");
+const mailbox = require("./src/mailbox");
+const authUsers = require("./src/auth");
+const agencies = require("./src/agencies");
+const twilioCredentials = require("./src/twilioCredentials");
+const twilioNumbers = require("./src/twilioNumbers");
+const twilioMessaging = require("./src/twilioMessaging");
+const twilioVoice = require("./src/twilioVoice");
+const voiceWebhooks = require("./src/voiceWebhooks");
+const marketing = require("./src/marketing");
+const recordings = require("./src/recordings");
+const smsWebhooks = require("./src/smsWebhooks");
+const otp = require("./src/otp");
+const automation = require("./src/automation/triggers");
+
+module.exports = {
+  // OTP Authentication (Twilio Verify)
+  sendOtp: otp.sendOtp,
+  verifyOtp: otp.verifyOtp,
+  linkPhoneNumber: otp.linkPhoneNumber,
+  authOtpSend: otp.authOtpSend,
+  authOtpVerify: otp.authOtpVerify,
+
+  // Access control / staff accounts
+  bootstrapFirstAdmin: authUsers.bootstrapFirstAdmin,
+  ensureUserProfile: authUsers.ensureUserProfile,
+  listUsers: authUsers.listUsers,
+  setUserStatus: authUsers.setUserStatus,
+  listSubAccountStaff: authUsers.listSubAccountStaff,
+  inviteSubAccountStaff: authUsers.inviteSubAccountStaff,
+  updateSubAccountStaff: authUsers.updateSubAccountStaff,
+  assignSubAccountStaff: authUsers.assignSubAccountStaff,
+  removeSubAccountStaff: authUsers.removeSubAccountStaff,
+  repairTenantData: authUsers.repairTenantData,
+  addTeamMember: authUsers.addTeamMember,
+
+  // Agencies (Platform Admin manages agencies; Agency Owner manages their own)
+  listAgencies: agencies.listAgencies,
+  createAgency: agencies.createAgency,
+  updateAgency: agencies.updateAgency,
+  deleteAgency: agencies.deleteAgency,
+
+  // Public Twilio webhooks (HTTP, not callable - Twilio itself calls these).
+  // Configure these URLs in the Twilio Console after deploy - see DEPLOY.md.
+  voiceOutbound: voiceWebhooks.voiceOutbound,
+  outboundCallStatus: voiceWebhooks.outboundCallStatus, // finalizes outbound call Activity (duration/outcome)
+  voiceInbound: voiceWebhooks.voiceInbound,
+  voicemailGreeting: voiceWebhooks.voicemailGreeting,
+  voicemailRecorded: voiceWebhooks.voicemailRecorded,
+  recordingStatus: recordings.recordingStatus, // keeps CallRecording docs in sync with Twilio
+  recordingNotice: recordings.recordingNotice, // "this call may be recorded" whisper TwiML
+  smsInbound: smsWebhooks.smsInbound, // also the WhatsApp inbound webhook
+  smsStatusCallback: smsWebhooks.smsStatusCallback, // real delivery status (queued/sent/delivered/failed)
+
+  // Email (Twilio SendGrid)
+  sendEmail: email.sendEmail,
+  saveEmailSettings: email.saveEmailSettings,
+  getEmailStatus: email.getEmailStatus,
+  validateSendGridKey: email.validateSendGridKey, // "Test Connection" without sending a real email
+
+  // Per-user mailbox synchronization (Gmail API / Microsoft Graph). Emails a
+  // user composes are sent FROM their synchronized mailbox via sendEmail.
+  startMailboxOAuth: mailbox.startMailboxOAuth,
+  listMailboxConnections: mailbox.listMailboxConnections,
+  setDefaultMailbox: mailbox.setDefaultMailbox,
+  disconnectMailbox: mailbox.disconnectMailbox,
+  mailboxOAuthCallback: mailbox.mailboxOAuthCallback, // OAuth redirect URI (Google + Microsoft)
+
+  // Twilio credentials / settings
+  getTwilioStatus: twilioCredentials.getTwilioStatus,
+  listTwilioStatuses: twilioCredentials.listTwilioStatuses,
+  saveTwilioCredentials: twilioCredentials.saveTwilioCredentials,
+  reprovisionTwilioVoice: twilioCredentials.reprovisionTwilioVoice,
+  deleteTwilioCredentials: twilioCredentials.deleteTwilioCredentials,
+  setDefaultCountryCode: twilioCredentials.setDefaultCountryCode,
+
+  // Twilio numbers
+  validateTwilioCredentials: twilioNumbers.validateTwilioCredentials,
+  getTwilioNumbers: twilioNumbers.getTwilioNumbers,
+  assignTwilioNumber: twilioNumbers.assignTwilioNumber,
+  unassignTwilioNumber: twilioNumbers.unassignTwilioNumber,
+  setDefaultTwilioNumber: twilioNumbers.setDefaultTwilioNumber,
+  syncTwilioNumberWebhooks: twilioNumbers.syncTwilioNumberWebhooks,
+
+  // Twilio messaging (SMS + WhatsApp) + voice
+  sendSms: twilioMessaging.sendSms, // handles "whatsapp:+..." to/from too; now owns the Activity record
+  getTwilioVoiceToken: twilioVoice.getTwilioVoiceToken,
+  invoke: twilioVoice.invoke, // in-call control: endCall, blindTransfer, setCallHold, start/pause/resume/stopRecording
+
+  // Call recordings
+  recordingAudio: recordings.recordingAudio, // authenticated audio stream (Bearer ID token)
+  deleteCallRecording: recordings.deleteCallRecording,
+  purgeExpiredRecordings: recordings.purgeExpiredRecordings, // daily retention sweep (opt-in per sub-account)
+
+  // Workflows & Automations
+  automationOnContactWrite: automation.automationOnContactWrite,
+  automationOnDealWrite: automation.automationOnDealWrite,
+  automationOnAppointmentWrite: automation.automationOnAppointmentWrite,
+  automationOnActivityCreated: automation.automationOnActivityCreated,
+  testWorkflow: automation.testWorkflow,
+
+  // Marketing
+  dispatchCampaign: marketing.dispatchCampaign,
+  getCampaignStats: marketing.getCampaignStats,
+};

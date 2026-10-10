@@ -1,0 +1,549 @@
+import {
+  Mail,
+  Share2,
+  FileText,
+  Timer,
+  Link2,
+  Handshake,
+  Palette,
+  Target,
+  UserSearch,
+  BarChart2,
+  Send,
+} from "lucide-react";
+
+export const MARKETING_TABS = [
+  {
+    id: "emails",
+    label: "Emails",
+    icon: Mail,
+    description: "Email marketing analytics, campaigns, and templates",
+  },
+  {
+    id: "social",
+    label: "Social Planner",
+    icon: Share2,
+    description: "Schedule and manage social media posts across channels",
+  },
+  {
+    id: "snippets",
+    label: "Snippets",
+    icon: FileText,
+    description: "Reusable text snippets for messaging and templates",
+  },
+  {
+    id: "countdown-timers",
+    label: "Countdown Timers",
+    icon: Timer,
+    description: "Visual countdown timers for marketing campaigns and funnels",
+  },
+  {
+    id: "trigger-links",
+    label: "Trigger Links",
+    icon: Link2,
+    description: "Trackable links with automated triggers on click",
+  },
+  {
+    id: "affiliate-manager",
+    label: "Affiliate Manager",
+    icon: Handshake,
+    description: "Manage affiliate partners, referral links, and commission payouts",
+  },
+  {
+    id: "brand-boards",
+    label: "Brand Boards",
+    icon: Palette,
+    description: "Brand colors, fonts, assets, and voice guidelines",
+  },
+  {
+    id: "ad-manager",
+    label: "Ad Manager",
+    icon: Target,
+    description: "Track ad performance across Google, Meta, and LinkedIn",
+  },
+  {
+    id: "prospecting",
+    label: "Prospecting",
+    icon: UserSearch,
+    description: "B2B local lead search and contact enrichment",
+  },
+];
+
+export const EMAIL_SUB_PILLS = [
+  {
+    id: "statistics",
+    label: "Statistics",
+    icon: BarChart2,
+    description: "Campaign delivery, open, and click performance metrics",
+  },
+  {
+    id: "campaigns",
+    label: "Campaigns",
+    icon: Send,
+    description: "Manage, create, and dispatch email campaigns",
+  },
+  {
+    id: "templates",
+    label: "Templates",
+    icon: FileText,
+    description: "Centralized email and SMS template library",
+  },
+];
+
+export const TAB_ALIASES = {
+  // Email aliases
+  email: "emails",
+  "email-templates": "emails",
+  emails: "emails",
+  // SMS aliases
+  sms: "snippets",
+  "sms-templates": "snippets",
+  snippets: "snippets",
+  snippet: "snippets",
+  // Social aliases
+  social: "social",
+  "social-planner": "social",
+  // Countdown timers aliases
+  timers: "countdown-timers",
+  timer: "countdown-timers",
+  countdown: "countdown-timers",
+  "countdown-timers": "countdown-timers",
+  // Trigger links aliases
+  triggers: "trigger-links",
+  trigger: "trigger-links",
+  "trigger-links": "trigger-links",
+  // Affiliate manager aliases
+  affiliates: "affiliate-manager",
+  affiliate: "affiliate-manager",
+  "affiliate-manager": "affiliate-manager",
+  // Brand boards aliases
+  brand: "brand-boards",
+  brands: "brand-boards",
+  "brand-boards": "brand-boards",
+  // Ad manager aliases
+  ads: "ad-manager",
+  ad: "ad-manager",
+  "ad-manager": "ad-manager",
+  // Prospecting aliases
+  prospect: "prospecting",
+  prospects: "prospecting",
+  prospecting: "prospecting",
+  // Sub-pill direct aliases
+  statistics: "emails",
+  campaigns: "emails",
+  templates: "emails",
+};
+
+export const DEFAULT_MARKETING_TAB = "emails";
+export const DEFAULT_EMAIL_VIEW = "statistics";
+
+export const SUB_PILL_ALIASES = {
+  statistics: "statistics",
+  stats: "statistics",
+  campaigns: "campaigns",
+  campaign: "campaigns",
+  templates: "templates",
+  template: "templates",
+  "email-templates": "templates",
+};
+
+export function normalizeMarketingTab(tabParam) {
+  if (!tabParam || typeof tabParam !== "string") {
+    return DEFAULT_MARKETING_TAB;
+  }
+  const clean = tabParam.trim().toLowerCase();
+  if (!clean) return DEFAULT_MARKETING_TAB;
+
+  return TAB_ALIASES[clean] || DEFAULT_MARKETING_TAB;
+}
+
+export function normalizeEmailSubPill(subParam) {
+  if (!subParam || typeof subParam !== "string") {
+    return DEFAULT_EMAIL_VIEW;
+  }
+  const clean = subParam.trim().toLowerCase();
+  if (!clean) return DEFAULT_EMAIL_VIEW;
+
+  return SUB_PILL_ALIASES[clean] || DEFAULT_EMAIL_VIEW;
+}
+
+export function normalizeMarketingParams(tabParam, viewParam) {
+  const rawTab = (tabParam || "").toLowerCase().trim();
+  const rawView = (viewParam || "").toLowerCase().trim();
+
+  // If tabParam directly specifies a sub-pill
+  if (["statistics", "campaigns"].includes(rawTab)) {
+    return {
+      tab: "emails",
+      view: rawTab,
+    };
+  }
+
+  // Preserve legacy email / email-templates routes
+  if (rawTab === "email" || rawTab === "email-templates") {
+    const directView = rawView && ["statistics", "campaigns", "templates"].includes(rawView)
+      ? rawView
+      : "templates";
+    return {
+      tab: "emails",
+      view: directView,
+    };
+  }
+
+  const normalizedTab = TAB_ALIASES[rawTab] || DEFAULT_MARKETING_TAB;
+
+  let normalizedView = null;
+  if (normalizedTab === "emails") {
+    normalizedView = normalizeEmailSubPill(rawView);
+  }
+
+  return {
+    tab: normalizedTab,
+    view: normalizedView,
+  };
+}
+
+export const KPI_CARD_TOOLTIPS = {
+  delivered: "Total number and percentage of emails successfully accepted by recipient mail servers.",
+  bounced: "Emails that could not be delivered due to invalid addresses, full mailboxes, or server rejection.",
+  unsubscribed: "Recipients who clicked the unsubscribe link to opt out of future email communications.",
+  spam: "Recipients who flagged your email as spam or junk. Keep this rate below 0.1% to preserve sender reputation.",
+};
+
+export const SAMPLE_EMAIL_STATISTICS = {
+  totalSent: 24978,
+  totalDelivered: 24580,
+  totalOpened: 9232,       // 37.56% of Delivered
+  totalClicked: 2704,      // 11.00% of Delivered
+  totalOrdered: 246,       // 1.00% of Delivered
+  totalBounced: 398,       // 1.59% of Sent
+  totalUnsubscribed: 42,   // 0.17% of Delivered
+  totalSpam: 3,            // 0.01% of Delivered
+
+  // Funnel Stages: Delivered (100%), Opened (38%), Clicked (11%), Ordered (1%)
+  funnel: [
+    { key: "delivered", label: "Delivered", count: 24580, percentage: 100, color: "bg-blue-600" },
+    { key: "opened", label: "Opened", count: 9232, percentage: 38, color: "bg-indigo-600" },
+    { key: "clicked", label: "Clicked", count: 2704, percentage: 11, color: "bg-emerald-600" },
+    { key: "ordered", label: "Ordered", count: 246, percentage: 1, color: "bg-amber-600" },
+  ],
+
+  // Channel Distribution
+  channels: [
+    { key: "email_campaign", label: "Email Campaign", count: 14200, percentage: 57.8, color: "#3b82f6" },
+    { key: "workflow_campaign", label: "Workflow Campaign", count: 5800, percentage: 23.6, color: "#6366f1" },
+    { key: "bulk_action", label: "Bulk Action Campaign", count: 3200, percentage: 13.0, color: "#10b981" },
+    { key: "email_sequences", label: "Email sequences", count: 1380, percentage: 5.6, color: "#f59e0b" },
+  ],
+
+  // 4 KPI Cards
+  kpiCards: [
+    {
+      id: "delivered",
+      label: "Email Delivered",
+      count: 24580,
+      rate: "98.40%",
+      subtext: "Delivery rate",
+      tooltip: KPI_CARD_TOOLTIPS.delivered,
+      icon: "CheckCircle2",
+      color: "text-blue-600",
+    },
+    {
+      id: "bounced",
+      label: "Bounced",
+      count: 398,
+      rate: "1.60%",
+      subtext: "Hard & soft bounces",
+      tooltip: KPI_CARD_TOOLTIPS.bounced,
+      icon: "AlertOctagon",
+      color: "text-rose-600",
+    },
+    {
+      id: "unsubscribed",
+      label: "Unsubscribed",
+      count: 42,
+      rate: "0.17%",
+      subtext: "Opt-outs",
+      tooltip: KPI_CARD_TOOLTIPS.unsubscribed,
+      icon: "UserMinus",
+      color: "text-amber-600",
+    },
+    {
+      id: "spam",
+      label: "Spam Complaints",
+      count: 3,
+      rate: "0.01%",
+      subtext: "Reported as spam",
+      tooltip: KPI_CARD_TOOLTIPS.spam,
+      icon: "ShieldAlert",
+      color: "text-red-600",
+    },
+  ],
+
+  // Top Performing Campaigns Table
+  topPerformingEmails: [
+    {
+      id: "camp-001",
+      title: "Summer Promo Blast - 40% Off VIP Early Access",
+      subject: "Exclusive 40% VIP Discount Inside 🔥",
+      executionDate: "2026-10-04",
+      delivered: 6850,
+      opened: 2911,
+      openRate: 42.50,
+      clicked: 986,
+      clickRate: 14.39,
+      type: "Email Campaign",
+      channel: "email_campaign",
+    },
+    {
+      id: "camp-002",
+      title: "Customer Onboarding Sequence - Welcome & Setup Guide",
+      subject: "Welcome to Nirantar CRM! Here's how to get started",
+      executionDate: "2026-10-02",
+      delivered: 5420,
+      opened: 2276,
+      openRate: 41.99,
+      clicked: 759,
+      clickRate: 14.00,
+      type: "Workflow Campaign",
+      channel: "workflow_campaign",
+    },
+    {
+      id: "camp-003",
+      title: "Weekly Product Digest - Autumn Feature Drop",
+      subject: "What's new this week in your dashboard",
+      executionDate: "2026-09-28",
+      delivered: 5100,
+      opened: 1836,
+      openRate: 36.00,
+      clicked: 459,
+      clickRate: 9.00,
+      type: "Bulk Action Campaign",
+      channel: "bulk_action",
+    },
+    {
+      id: "camp-004",
+      title: "Re-engagement Flash Sale - We Miss You",
+      subject: "Still looking for an all-in-one CRM solution?",
+      executionDate: "2026-09-24",
+      delivered: 4210,
+      opened: 1389,
+      openRate: 32.99,
+      clicked: 337,
+      clickRate: 8.00,
+      type: "Email sequences",
+      channel: "email_sequences",
+    },
+    {
+      id: "camp-005",
+      title: "VIP Exclusive Webinar Invite - Scaling Sales Pipeline",
+      subject: "Invitation: Live Masterclass with Growth Leaders",
+      executionDate: "2026-09-20",
+      delivered: 3000,
+      opened: 820,
+      openRate: 27.33,
+      clicked: 163,
+      clickRate: 5.43,
+      type: "Email Campaign",
+      channel: "email_campaign",
+    },
+  ],
+
+  // Trend Series for AreaChart
+  trendSeries: {
+    open_rate: [
+      { date: "Sep 22", rate: 31.2, count: 624, total: 2000 },
+      { date: "Sep 24", rate: 33.0, count: 1389, total: 4210 },
+      { date: "Sep 26", rate: 35.4, count: 1062, total: 3000 },
+      { date: "Sep 28", rate: 36.0, count: 1836, total: 5100 },
+      { date: "Sep 30", rate: 38.2, count: 1528, total: 4000 },
+      { date: "Oct 02", rate: 42.0, count: 2276, total: 5420 },
+      { date: "Oct 04", rate: 42.5, count: 2911, total: 6850 },
+    ],
+    click_rate: [
+      { date: "Sep 22", rate: 6.5, count: 130, total: 2000 },
+      { date: "Sep 24", rate: 8.0, count: 337, total: 4210 },
+      { date: "Sep 26", rate: 9.2, count: 276, total: 3000 },
+      { date: "Sep 28", rate: 9.0, count: 459, total: 5100 },
+      { date: "Sep 30", rate: 10.5, count: 420, total: 4000 },
+      { date: "Oct 02", rate: 14.0, count: 759, total: 5420 },
+      { date: "Oct 04", rate: 14.4, count: 986, total: 6850 },
+    ],
+    bounce_rate: [
+      { date: "Sep 22", rate: 1.8, count: 36, total: 2000 },
+      { date: "Sep 24", rate: 1.7, count: 72, total: 4210 },
+      { date: "Sep 26", rate: 1.5, count: 45, total: 3000 },
+      { date: "Sep 28", rate: 1.6, count: 82, total: 5100 },
+      { date: "Sep 30", rate: 1.4, count: 56, total: 4000 },
+      { date: "Oct 02", rate: 1.5, count: 81, total: 5420 },
+      { date: "Oct 04", rate: 1.3, count: 89, total: 6850 },
+    ],
+    unsubscribe_rate: [
+      { date: "Sep 22", rate: 0.20, count: 4, total: 2000 },
+      { date: "Sep 24", rate: 0.19, count: 8, total: 4210 },
+      { date: "Sep 26", rate: 0.17, count: 5, total: 3000 },
+      { date: "Sep 28", rate: 0.18, count: 9, total: 5100 },
+      { date: "Sep 30", rate: 0.15, count: 6, total: 4000 },
+      { date: "Oct 02", rate: 0.15, count: 8, total: 5420 },
+      { date: "Oct 04", rate: 0.13, count: 9, total: 6850 },
+    ],
+  },
+};
+
+export function getSampleDataStorageKey(accountId) {
+  return `nirantar_crm_marketing_sample_data_${accountId || "default"}`;
+}
+
+export function calculateFunnelPercentages(metrics) {
+  const delivered = Number(metrics?.delivered ?? metrics?.totalDelivered ?? 0);
+  if (!delivered || delivered <= 0) {
+    return { delivered: 0, opened: 0, clicked: 0, ordered: 0 };
+  }
+  const opened = Number(metrics?.opened ?? metrics?.totalOpened ?? 0);
+  const clicked = Number(metrics?.clicked ?? metrics?.totalClicked ?? 0);
+  const ordered = Number(metrics?.ordered ?? metrics?.totalOrdered ?? 0);
+  return {
+    delivered: 100,
+    opened: Math.round((opened / delivered) * 100),
+    clicked: Math.round((clicked / delivered) * 100),
+    ordered: Math.round((ordered / delivered) * 100),
+  };
+}
+
+export function calculateKpiMetrics(campaigns = []) {
+  if (!Array.isArray(campaigns) || campaigns.length === 0) {
+    return {
+      sent: 0, delivered: 0, bounced: 0, unsubscribed: 0, spam: 0,
+      opened: 0, clicked: 0, ordered: 0,
+      deliveryRate: "0.00%", bounceRate: "0.00%", unsubscribeRate: "0.00%",
+      spamRate: "0.00%", openRate: "0.00%", clickRate: "0.00%",
+    };
+  }
+  let sent = 0, delivered = 0, bounced = 0, unsubscribed = 0, spam = 0, opened = 0, clicked = 0, ordered = 0;
+  for (const c of campaigns) {
+    sent += Number(c.sent_count ?? c.sent ?? c.delivered ?? 0);
+    delivered += Number(c.delivered_count ?? c.delivered ?? (c.sent_count ? c.sent_count - (c.bounce_count || 0) : 0));
+    bounced += Number(c.bounce_count ?? c.bounced ?? 0);
+    unsubscribed += Number(c.unsubscribe_count ?? c.unsubscribed ?? 0);
+    spam += Number(c.spam_count ?? c.spam ?? 0);
+    opened += Number(c.open_count ?? c.opened ?? 0);
+    clicked += Number(c.click_count ?? c.clicked ?? 0);
+    ordered += Number(c.ordered_count ?? c.ordered ?? 0);
+  }
+  if (delivered === 0 && sent > 0) delivered = Math.max(0, sent - bounced);
+  const base = sent > 0 ? sent : delivered;
+  return {
+    sent, delivered, bounced, unsubscribed, spam, opened, clicked, ordered,
+    deliveryRate: base > 0 ? `${((delivered / base) * 100).toFixed(2)}%` : "0.00%",
+    bounceRate: base > 0 ? `${((bounced / base) * 100).toFixed(2)}%` : "0.00%",
+    unsubscribeRate: delivered > 0 ? `${((unsubscribed / delivered) * 100).toFixed(2)}%` : "0.00%",
+    spamRate: delivered > 0 ? `${((spam / delivered) * 100).toFixed(2)}%` : "0.00%",
+    openRate: delivered > 0 ? `${((opened / delivered) * 100).toFixed(2)}%` : "0.00%",
+    clickRate: delivered > 0 ? `${((clicked / delivered) * 100).toFixed(2)}%` : "0.00%",
+  };
+}
+
+export function sortTopPerformingEmails(emails = [], sortBy = "open_rate", direction = "desc") {
+  const sorted = [...emails];
+  sorted.sort((a, b) => {
+    let aVal, bVal;
+    switch (sortBy) {
+      case "open_rate":
+      case "openRate":
+        aVal = Number(a.openRate ?? (a.delivered ? (a.opened / a.delivered) * 100 : 0));
+        bVal = Number(b.openRate ?? (b.delivered ? (b.opened / b.delivered) * 100 : 0));
+        break;
+      case "click_rate":
+      case "clickRate":
+        aVal = Number(a.clickRate ?? (a.delivered ? (a.clicked / a.delivered) * 100 : 0));
+        bVal = Number(b.clickRate ?? (b.delivered ? (b.clicked / b.delivered) * 100 : 0));
+        break;
+      case "delivered":
+        aVal = Number(a.delivered ?? a.delivered_count ?? 0);
+        bVal = Number(b.delivered ?? b.delivered_count ?? 0);
+        break;
+      case "execution_date":
+      case "executionDate":
+      default:
+        aVal = new Date(a.executionDate || a.execution_date || a.created_date || 0).getTime();
+        bVal = new Date(b.executionDate || b.execution_date || b.created_date || 0).getTime();
+        break;
+    }
+    if (isNaN(aVal)) aVal = 0;
+    if (isNaN(bVal)) bVal = 0;
+    return direction === "asc" ? aVal - bVal : bVal - aVal;
+  });
+  return sorted;
+}
+
+export function getMetricTrendSeries(metricKey = "open_rate") {
+  const cleanKey = (metricKey || "").toLowerCase();
+  if (SAMPLE_EMAIL_STATISTICS.trendSeries[cleanKey]) {
+    return SAMPLE_EMAIL_STATISTICS.trendSeries[cleanKey];
+  }
+  return SAMPLE_EMAIL_STATISTICS.trendSeries.open_rate;
+}
+
+export function getHeadlineMetrics(metricKey, summaryData = SAMPLE_EMAIL_STATISTICS) {
+  const cleanKey = (metricKey || "").toLowerCase();
+  const delivered = summaryData?.totalDelivered ?? 24580;
+  const sent = summaryData?.totalSent ?? 24978;
+
+  switch (cleanKey) {
+    case "click_rate": {
+      const clicked = summaryData?.totalClicked ?? 2704;
+      const rate = delivered > 0 ? `${((clicked / delivered) * 100).toFixed(2)}%` : "0.00%";
+      return {
+        rate,
+        primaryLabel: "Total Clicked",
+        primaryCount: clicked,
+        secondaryLabel: "Total Delivery",
+        secondaryCount: delivered,
+      };
+    }
+    case "bounce_rate": {
+      const bounced = summaryData?.totalBounced ?? 398;
+      const rate = sent > 0 ? `${((bounced / sent) * 100).toFixed(2)}%` : "0.00%";
+      return {
+        rate,
+        primaryLabel: "Total Bounced",
+        primaryCount: bounced,
+        secondaryLabel: "Total Sent",
+        secondaryCount: sent,
+      };
+    }
+    case "unsubscribe_rate": {
+      const unsubscribed = summaryData?.totalUnsubscribed ?? 42;
+      const rate = delivered > 0 ? `${((unsubscribed / delivered) * 100).toFixed(2)}%` : "0.00%";
+      return {
+        rate,
+        primaryLabel: "Total Unsubscribed",
+        primaryCount: unsubscribed,
+        secondaryLabel: "Total Delivery",
+        secondaryCount: delivered,
+      };
+    }
+    case "open_rate":
+    default: {
+      const opened = summaryData?.totalOpened ?? 9232;
+      const rate = delivered > 0 ? `${((opened / delivered) * 100).toFixed(2)}%` : "0.00%";
+      return {
+        rate,
+        primaryLabel: "Total Opened",
+        primaryCount: opened,
+        secondaryLabel: "Total Delivery",
+        secondaryCount: delivered,
+      };
+    }
+  }
+}
+
+export function formatTableMetric(count, rate, showNumbers) {
+  if (showNumbers) {
+    const safeCount = Number(count || 0);
+    const safeRate = Number(rate || 0);
+    return `${safeCount.toLocaleString()} (${safeRate.toFixed(1)}%)`;
+  }
+  const safeRate = Number(rate || 0);
+  return `${safeRate.toFixed(2)}%`;
+}
