@@ -279,7 +279,9 @@ async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }
     throw new HttpsError("invalid-argument", "Invalid phone number format. Please provide a valid number.");
   }
 
-  // Uniqueness validation if BOTH email and phone were explicitly provided
+  // Uniqueness validation if BOTH email and phone were explicitly provided.
+  // Only block when phone is already claimed by a DIFFERENT user.
+  // Allow the flow when the phone has no account yet (e.g. Google sign-in linking).
   if (cleanEmail && phoneNumber) {
     try {
       const emailSnap = await db.collection("Users").where("email", "==", cleanEmail).get();
@@ -289,17 +291,10 @@ async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }
           const uRawPhone = uData.phone_number || "";
           const uPhoneNorm = uRawPhone ? normalizePhoneNumber(uRawPhone) : null;
           if (uPhoneNorm && uPhoneNorm !== normalizedPhone) {
-            if (mode === "signup") {
-              throw new HttpsError(
-                "already-exists",
-                "This email is already registered to a different phone number. An email cannot be linked to multiple phone numbers."
-              );
-            } else {
-              throw new HttpsError(
-                "permission-denied",
-                "The email entered does not match the phone number registered for this account."
-              );
-            }
+            throw new HttpsError(
+              "permission-denied",
+              "This email is already registered to a different phone number."
+            );
           }
         }
       }
