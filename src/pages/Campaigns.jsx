@@ -106,18 +106,22 @@ export default function Campaigns() {
     load();
   };
 
-  const executeCampaign = async (id) => {
+  const executeCampaign = async (campaign) => {
     try {
-      const res = await httpsCallable(functions, "invoke")({ action: "executeCampaign", campaignId: id }).then(r => r.data);
-      if (res.data?.error) {
-        alert(res.data.error);
-      } else {
-        alert(`Campaign executed successfully. Delivered: ${res.data.delivered}`);
-      }
-    } catch (e) {
-      alert("Error executing campaign: " + e.message);
+      const accountId = campaign.sub_account_id;
+      if (!accountId) throw new Error("This campaign has no sub-account assigned.");
+
+      const result = await httpsCallable(functions, "dispatchCampaign")({
+        campaignId: campaign.id,
+        accountId,
+      });
+      const { sent, failed, total } = result.data;
+      window.alert(`Campaign dispatched. ${sent} sent, ${failed} failed, ${total} total.`);
+    } catch (error) {
+      window.alert(`Campaign dispatch failed: ${error.message}`);
+    } finally {
+      load();
     }
-    load();
   };
 
   const stats = {
@@ -199,7 +203,7 @@ export default function Campaigns() {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => openEdit(c)}><Edit className="w-4 h-4 mr-2" />Edit</DropdownMenuItem>
-                      {c.type === "sms" && <DropdownMenuItem onClick={() => executeCampaign(c.id)}><Send className="w-4 h-4 mr-2" />Send Now</DropdownMenuItem>}
+                      {c.type === "sms" && <DropdownMenuItem onClick={() => executeCampaign(c)}><Send className="w-4 h-4 mr-2" />Send Now</DropdownMenuItem>}
                       {c.status === "draft" && <DropdownMenuItem onClick={() => updateStatus(c.id, "active")}><Send className="w-4 h-4 mr-2" />Activate</DropdownMenuItem>}
                       {c.status === "active" && <DropdownMenuItem onClick={() => updateStatus(c.id, "paused")}><Pause className="w-4 h-4 mr-2" />Pause</DropdownMenuItem>}
                       <DropdownMenuItem onClick={() => handleDelete(c.id)} className="text-destructive"><Trash2 className="w-4 h-4 mr-2" />Delete</DropdownMenuItem>

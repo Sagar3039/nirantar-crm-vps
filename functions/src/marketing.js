@@ -237,9 +237,9 @@ const dispatchCampaign = onCall({ secrets: MAILBOX_SECRETS }, async (request) =>
 
   // Batch-write recipients
   const batch = db.batch();
-  recipients.forEach(r => {
+  recipients.forEach((r) => {
     const ref = db.collection("CampaignRecipient").doc();
-    ref.set({ campaign_id: campaign.id, sub_account_id: accountId, ...r });
+    batch.set(ref, { campaign_id: campaign.id, sub_account_id: accountId, ...r });
   });
   await batch.commit();
 
