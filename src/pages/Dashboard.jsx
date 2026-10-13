@@ -454,7 +454,7 @@ export default function Dashboard() {
   // --- Real-time Interactive Time Tracker State (with localStorage persistence) ---
   const [timerSeconds, setTimerSeconds] = useState(() => {
     const saved = localStorage.getItem("nirantar_timer_seconds");
-    return saved ? parseInt(saved, 10) || 0 : 5048; // default start at 01:24:08 for new sessions
+    return saved ? parseInt(saved, 10) || 0 : 0;
   });
   const [timerIsRunning, setTimerIsRunning] = useState(() => {
     const saved = localStorage.getItem("nirantar_timer_running");
@@ -662,7 +662,7 @@ export default function Dashboard() {
           </div>
           <div className="my-4">
             <div className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-              {subAccounts.length || 1}
+              {subAccounts.length}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -864,13 +864,14 @@ export default function Dashboard() {
             {contacts.slice(0, 4).map((c, idx) => {
               const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || "Contact";
               const emojis = ["👨‍💼", "👩‍💻", "🧑‍🔬", "👩‍💼"];
-              const statuses = [
-                { label: "Active", class: "bg-blue-50 text-blue-700 border-blue-200/60" },
-                { label: "In-Progress", class: "bg-amber-50 text-amber-700 border-amber-200/60" },
-                { label: "Lead", class: "bg-indigo-50 text-indigo-700 border-indigo-200/60" },
-                { label: "Customer", class: "bg-emerald-50 text-emerald-700 border-emerald-200/60" },
-              ];
-              const st = statuses[idx % statuses.length];
+              const statusStyles = {
+                active: "bg-blue-50 text-blue-700 border-blue-200/60",
+                in_progress: "bg-amber-50 text-amber-700 border-amber-200/60",
+                lead: "bg-indigo-50 text-indigo-700 border-indigo-200/60",
+                customer: "bg-emerald-50 text-emerald-700 border-emerald-200/60",
+              };
+              const statusLabel = String(c.status || "lead").replace(/_/g, " ");
+              const statusClass = statusStyles[String(c.status || "lead").toLowerCase()] || statusStyles.lead;
               return (
                 <div
                   key={c.id}
@@ -886,8 +887,8 @@ export default function Dashboard() {
                       <p className="text-[10px] text-slate-400 truncate max-w-[170px]">{c.company || c.email || "Lead Record"}</p>
                     </div>
                   </div>
-                  <span className={cn("text-[10px] font-bold px-2.5 py-0.5 rounded-full border", st.class)}>
-                    {st.label}
+                  <span className={cn("text-[10px] font-bold px-2.5 py-0.5 rounded-full border capitalize", statusClass)}>
+                    {statusLabel}
                   </span>
                 </div>
               );
@@ -916,9 +917,9 @@ export default function Dashboard() {
                 <PieChart>
                   <Pie
                     data={[
-                      { name: "Completed", value: metrics.wonDealsCount || 4, color: "#2563EB" },
-                      { name: "In Progress", value: metrics.openOpportunitiesCount || 6, color: "#60A5FA" },
-                      { name: "Pending", value: 3, color: "#E2E8F0" },
+                      { name: "Completed", value: metrics.wonDealsCount, color: "#2563EB" },
+                      { name: "In Progress", value: metrics.openOpportunitiesCount, color: "#60A5FA" },
+                      { name: "Pending", value: Math.max(0, metrics.totalDealsCount - metrics.wonDealsCount - metrics.openOpportunitiesCount), color: "#E2E8F0" },
                     ]}
                     cx="50%"
                     cy="80%"
@@ -936,7 +937,7 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </div>
             <div className="text-center mt-[-20px]">
-              <p className="text-2xl font-black text-slate-900">{metrics.winRate || 41}%</p>
+              <p className="text-2xl font-black text-slate-900">{metrics.winRate}%</p>
               <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Deals Won Ratio</p>
             </div>
           </div>

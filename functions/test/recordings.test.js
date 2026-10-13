@@ -606,7 +606,7 @@ test("inbound call: announcement + record only when the policy says inbound/all"
   assert.doesNotMatch(out.body, /record=/);
 });
 
-test("voicemailRecorded: signed request stores a playable voicemail; unsigned one only touches the Activity like before", async () => {
+test("voicemailRecorded: signed request stores a playable voicemail; forged request is rejected", async () => {
   const vmCall = "CA" + "9".repeat(32);
   store.Activity[`call_${vmCall}`] = { type: "call", sub_account_id: "a1", direction: "inbound", from_number: "+15559990000", contact_name: "Sam" };
   const body = { AccountSid: TW_ACCOUNT, CallSid: vmCall, From: "+15559990000", RecordingSid: REC2, RecordingUrl: "https://api.twilio.com/x/" + REC2, RecordingDuration: "14" };
@@ -614,9 +614,9 @@ test("voicemailRecorded: signed request stores a playable voicemail; unsigned on
 
   // forged (bad signature)
   let out = await callWebhook(webhooks.voicemailRecorded, "voicemailRecorded", body, query, "wrong-token");
-  assert.strictEqual(out.statusCode, 200);
+  assert.strictEqual(out.statusCode, 403);
   assert.deepStrictEqual(Object.keys(store.CallRecording || {}), []);
-  assert.strictEqual(store.Activity[`call_${vmCall}`].status, "voicemail"); // legacy behaviour intact
+  assert.strictEqual(store.Activity[`call_${vmCall}`].status, undefined);
 
   // genuine
   out = await callWebhook(webhooks.voicemailRecorded, "voicemailRecorded", body, query);

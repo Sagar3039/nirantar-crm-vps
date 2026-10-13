@@ -264,9 +264,9 @@ async function requirePermission(request, accountId, moduleName, action) {
 
   // staff
   const perms = caller.profile.permissions?.[moduleName];
-  if (action === "delete") {
-    if (perms?.delete === true) return caller;
-    throw new HttpsError("permission-denied", `You do not have permission to delete ${moduleName}.`);
+  if (action === "delete" || action === "dispatch") {
+    if (perms?.[action] === true) return caller;
+    throw new HttpsError("permission-denied", `You do not have permission to ${action} ${moduleName}.`);
   }
   // create / edit default to allowed for staff unless explicitly revoked
   if (perms && perms[action] === false) {

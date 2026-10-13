@@ -74,6 +74,12 @@ function callActivityRef(callSid) {
   return db.collection("Activity").doc(`call_${callSid}`);
 }
 
+async function verifyCallActivityScope(callSid, accountId) {
+  if (!callSid || !accountId) return true;
+  const snap = await callActivityRef(callSid).get();
+  return !snap.exists || snap.data()?.sub_account_id === accountId;
+}
+
 function formatCallDuration(totalSeconds) {
   const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
   const hrs = Math.floor(sec / 3600);
@@ -178,6 +184,24 @@ const outboundCallStatus = onRequest(async (req, res) => {
   const callSid = req.body.CallSid;
   const dialStatus = req.body.DialCallStatus;
   const duration = req.body.DialCallDuration;
+  const requestedAccountId = req.query.accountId || req.body.accountId || "";
+  const cred = req.body.AccountSid ? await getTwilioCredDocByAccountSid(req.body.AccountSid) : null;
+
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+    res.status(403).send("Invalid Twilio signature");
+    return;
+  }
+  if (requestedAccountId) {
+    const requestedCred = await getTwilioCredDoc(requestedAccountId);
+    if (!requestedCred || requestedCred.account_sid !== req.body.AccountSid) {
+      res.status(403).send("Invalid account scope");
+      return;
+    }
+  }
+  if (callSid && requestedAccountId && !(await verifyCallActivityScope(callSid, requestedAccountId))) {
+    res.status(403).send("Invalid account scope");
+    return;
+  }
 
   if (callSid) {
     try {
@@ -244,7 +268,16 @@ const voiceInbound = onRequest(async (req, res) => {
   const recordingSettings = await loadRecordingSettings(cred.sub_account_id);
   const autoRecord = shouldAutoRecord(recordingSettings, "inbound");
   const activeStaff = await db.collection("Users").where("status", "==", "active").get();
-  const identities = activeStaff.docs.map((d) => d.id);
+  const subAccount = await db.collection("SubAccount").doc(cred.sub_account_id).get();
+  const agencyId = subAccount.exists ? subAccount.data().agency_id : null;
+  const identities = activeStaff.docs
+    .filter((doc) => {
+      const user = doc.data();
+      const assigned = Array.isArray(user.assigned_subaccounts) && user.assigned_subaccounts.includes(cred.sub_account_id);
+      const agencyOwner = ["agency_owner", "agency_admin", "admin", "owner"].includes(user.role) && agencyId && user.agency_id === agencyId;
+      return assigned || agencyOwner;
+    })
+    .map((doc) => doc.id);
   const voicemailUrl = getCallbackUrl(req, "/webhooks/voicemail-greeting", `accountId=${encodeURIComponent(cred.sub_account_id)}&from=${encodeURIComponent(from || "")}&callSid=${encodeURIComponent(callSid || "")}`);
 
   if (identities.length === 0) {
@@ -273,6 +306,17 @@ const voicemailGreeting = onRequest(async (req, res) => {
   const dialStatus = req.body.DialCallStatus;
   const duration = req.body.DialCallDuration;
   const callSid = req.query.callSid || req.body.CallSid;
+  const requestedAccountId = req.query.accountId || req.body.accountId || "";
+  const cred = req.body.AccountSid ? await getTwilioCredDocByAccountSid(req.body.AccountSid) : null;
+
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+    res.status(403).send("Invalid Twilio signature");
+    return;
+  }
+  if (requestedAccountId && requestedAccountId !== cred.sub_account_id) {
+    res.status(403).send("Invalid account scope");
+    return;
+  }
 
   if (callSid) {
     try {
@@ -284,7 +328,7 @@ const voicemailGreeting = onRequest(async (req, res) => {
           duration_seconds: durSec,
           description: answered
             ? `Duration: ${formatCallDuration(durSec)}. Status: completed.`
-            : `Status: missed call.`,
+            : "Status: missed call.",
         },
         { merge: true }
       );
@@ -298,11 +342,10 @@ const voicemailGreeting = onRequest(async (req, res) => {
     return;
   }
 
-  const accountId = req.query.accountId || req.body.accountId || "";
   const twiml = new VoiceResponse();
   twiml.say("Sorry we missed you. Please leave a message after the tone.");
   twiml.record({
-    action: getCallbackUrl(req, "/webhooks/voicemail-recorded", `accountId=${encodeURIComponent(accountId)}&callSid=${encodeURIComponent(callSid || "")}`),
+    action: getCallbackUrl(req, "/webhooks/voicemail-recorded", `accountId=${encodeURIComponent(cred.sub_account_id)}&callSid=${encodeURIComponent(callSid || "")}`),
     maxLength: 120,
     playBeep: true,
   });
@@ -322,24 +365,35 @@ const voicemailRecorded = onRequest(async (req, res) => {
   const recordingUrl = req.body.RecordingUrl;
   const recordingSid = req.body.RecordingSid;
   const duration = req.body.RecordingDuration;
+  const accountSid = req.body.AccountSid;
+  const cred = accountSid ? await getTwilioCredDocByAccountSid(accountSid) : null;
 
-  // Make the voicemail playable in the app (Recordings page + dialer Voicemail
-  // tab). Only when Twilio's signature checks out - this endpoint has always
-  // been open, and a forged POST must not be able to create records.
-  if (recordingSid && accountId) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+    res.status(403).send("Invalid Twilio signature");
+    return;
+  }
+
+  const verifiedAccountId = cred.sub_account_id;
+  if (accountId && accountId !== verifiedAccountId) {
+    res.status(403).send("Invalid account scope");
+    return;
+  }
+  const scopedAccountId = verifiedAccountId;
+
+  if (callSid && !(await verifyCallActivityScope(callSid, cred.sub_account_id))) {
+    res.status(403).send("Invalid account scope");
+    return;
+  }
+
+  if (recordingSid && scopedAccountId) {
     try {
-      const cred = await getTwilioCredDoc(accountId);
-      if (cred && isValidTwilioRequest(req, cred.auth_token)) {
-        await saveVoicemailRecording({
-          accountId,
-          callSid,
-          recordingSid,
-          durationSeconds: duration ? Number(duration) : 0,
-          from,
-        });
-      } else {
-        console.warn("[voicemailRecorded] Signature check failed - voicemail not added to Recordings.");
-      }
+      await saveVoicemailRecording({
+        accountId: scopedAccountId,
+        callSid,
+        recordingSid,
+        durationSeconds: duration ? Number(duration) : 0,
+        from,
+      });
     } catch (err) {
       console.error("Failed to store voicemail recording:", err);
     }
@@ -358,9 +412,9 @@ const voicemailRecorded = onRequest(async (req, res) => {
       // No CallSid (shouldn't normally happen) - fall back to a standalone record.
       let contactId = null;
       let contactName = from;
-      if (accountId && from) {
+      if (scopedAccountId && from) {
         const digits = from.replace(/\D/g, "");
-        const contact = await findContactByPhone(accountId, digits);
+        const contact = await findContactByPhone(scopedAccountId, digits);
         if (contact) {
           contactId = contact.id;
           contactName = contact.name || from;
@@ -371,7 +425,7 @@ const voicemailRecorded = onRequest(async (req, res) => {
         title: `Voicemail from ${from}`,
         contact_id: contactId,
         contact_name: contactName,
-        sub_account_id: accountId || null,
+        sub_account_id: scopedAccountId || null,
         owner_email: "",
         created_date: new Date().toISOString(),
         ...patch,

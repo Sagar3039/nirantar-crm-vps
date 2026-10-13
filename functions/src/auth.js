@@ -100,7 +100,28 @@ const bootstrapFirstAdmin = onCall(async (request) => {
     updated_at: new Date().toISOString(),
     ...(existing ? {} : { created_at: new Date().toISOString() }),
   };
-  await db.collection("Users").doc(auth.uid).set(data, { merge: true });
+  const bootstrapRef = db.collection("System").doc("bootstrap");
+  await db.runTransaction(async (transaction) => {
+    const [lockSnap, adminsSnap] = await Promise.all([
+      transaction.get(bootstrapRef),
+      transaction.get(
+        db.collection("Users")
+          .where("status", "==", "active")
+          .where("role", "==", ROLES.PLATFORM_ADMIN)
+      ),
+    ]);
+    if (lockSnap.exists || !adminsSnap.empty) {
+      throw new HttpsError(
+        "already-exists",
+        "A platform admin is already set up for this app. Ask them to approve your account from the Team page."
+      );
+    }
+    transaction.set(bootstrapRef, {
+      uid: auth.uid,
+      created_at: data.created_at || data.updated_at,
+    });
+    transaction.set(db.collection("Users").doc(auth.uid), data, { merge: true });
+  });
 
   // Bootstrap a default agency so legacy/first-run sub-accounts have an
   // owner. Idempotent: only runs if no agency exists yet.
@@ -134,9 +155,8 @@ const bootstrapFirstAdmin = onCall(async (request) => {
 /**
  * Called on every sign-in. Creates the user's profile doc on first sight,
  * or refreshes safe display fields (name/photo/email) on return visits.
- * New-signup default: when a user creates an account for the first time,
- * they become the active Agency Owner (Agency Admin) of their own brand-new
- * agency immediately with active status.
+ * New self-service sign-ups receive an isolated active agency. Invited users
+ * keep their administrator-assigned role and scope.
  */
 const ensureUserProfile = onCall(async (request) => {
   const auth = requireAuth(request);
@@ -220,15 +240,10 @@ const ensureUserProfile = onCall(async (request) => {
       return _profileResponse(data);
     }
 
-    // Brand new independent user (not invited): Create an Agency and assign as Agency Owner
+    // Brand-new user: create an isolated agency and assign ownership. The
+    // transaction prevents two concurrent first sign-ins from sharing state.
     const displayName = auth.token.name || auth.token.email || "New Agency";
-    const agencyRef = await db.collection("Agency").add({
-      name: `${displayName}'s Agency`,
-      owner_email: auth.token.email || null,
-      status: "active",
-      created_at: now,
-      updated_at: now,
-    });
+    const agencyRef = db.collection("Agency").doc();
     const data = {
       email: auth.token.email || null,
       display_name: auth.token.name || null,
@@ -243,8 +258,20 @@ const ensureUserProfile = onCall(async (request) => {
       updated_at: now,
     };
 
-    await db.collection("Users").doc(auth.uid).set(data);
-    return _profileResponse(data);
+    await db.runTransaction(async (transaction) => {
+      const userSnap = await transaction.get(db.collection("Users").doc(auth.uid));
+      if (userSnap.exists) return;
+      transaction.set(agencyRef, {
+        name: `${displayName}'s Agency`,
+        owner_email: data.email,
+        status: "active",
+        created_at: now,
+        updated_at: now,
+      });
+      transaction.set(db.collection("Users").doc(auth.uid), data);
+    });
+    const persisted = await getUserDoc(auth.uid);
+    return _profileResponse(persisted || data);
   }
 
   // If user profile doc exists:

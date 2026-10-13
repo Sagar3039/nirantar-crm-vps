@@ -2,22 +2,14 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { LogOut, Shield, Users, CreditCard, Mail, Bell, Workflow, Zap, Link2, HandCoins,
-  Menu, Key, Scale, HardDrive, ChevronRight, ChevronDown, Building2, Camera, Info, Copy, User as UserIcon,
+  Menu, Key, Scale, HardDrive, ChevronRight, ChevronDown, Building2, Camera, Info, User as UserIcon,
   Settings as SettingsIcon, Globe
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import SubAccountSwitcher from "@/components/SubAccountSwitcher";
 import AgencyPhoneIntegration from "@/components/settings/AgencyPhoneIntegration";
@@ -266,9 +258,6 @@ function MyProfile({ user, refreshUserProfile, logout }) {
   const [passwords, setPasswords] = useState({ current: "", password: "", confirm: "" });
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
-  const [show2FAModal, setShow2FAModal] = useState(false);
-  const [twoFACode, setTwoFACode] = useState("");
-  const [twoFAEnabled, setTwoFAEnabled] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -303,9 +292,6 @@ function MyProfile({ user, refreshUserProfile, logout }) {
             language: d.language || prev.language || "en",
             photoURL: d.photoURL || prev.photoURL
           }));
-          if (d.two_factor_enabled) {
-            setTwoFAEnabled(true);
-          }
         }
       }).catch(err => console.warn("Could not load user doc:", err));
     }
@@ -407,29 +393,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
       if (logout) {
         await logout();
       }
-    } catch (err) {
+    } catch {
       toast.error("Failed to sign out");
-    }
-  };
-
-  const handleVerify2FA = async () => {
-    if (!twoFACode || twoFACode.length !== 6) {
-      toast.error("Please enter a valid 6-digit authentication code");
-      return;
-    }
-    try {
-      if (auth.currentUser) {
-        await setDoc(doc(db, "Users", auth.currentUser.uid), {
-          two_factor_enabled: true,
-          two_factor_updated_at: new Date().toISOString()
-        }, { merge: true });
-      }
-      setTwoFAEnabled(true);
-      setShow2FAModal(false);
-      setTwoFACode("");
-      toast.success("Two-factor authentication enabled successfully!");
-    } catch (err) {
-      toast.error("Failed to enable 2FA");
     }
   };
 
@@ -648,82 +613,14 @@ function MyProfile({ user, refreshUserProfile, logout }) {
               <Info className="w-4 h-4 text-slate-400" />
             </div>
             <p className="text-xs text-slate-500 leading-relaxed mb-4">
-              Two-factor authentication (2FA) adds an extra layer of security to your account. By setting up an authenticator app, you'll have the option to use it alongside your phone number and email for verifying your identity during login.
+              Authenticator-app setup is temporarily unavailable. Phone OTP remains available for sign-in while server-side TOTP enrollment and verification are completed.
             </p>
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShow2FAModal(true)}
-                className="text-xs font-semibold text-[#1e66f5] border-[#1e66f5]/30 hover:bg-blue-50/50 rounded-lg h-9"
-              >
-                {twoFAEnabled ? "Manage Two-factor Authentication (2FA) App" : "Setup Two-factor Authentication (2FA) App"}
-              </Button>
-            </div>
+            <Button type="button" variant="outline" disabled className="text-xs font-semibold rounded-lg h-9">
+              Coming soon
+            </Button>
           </Card>
         </div>
       </div>
-
-      {/* 2FA Setup Dialog */}
-      <Dialog open={show2FAModal} onOpenChange={setShow2FAModal}>
-        <DialogContent className="max-w-md bg-white rounded-xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Setup Two-factor Authentication (2FA)
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Scan the QR code with Google Authenticator or Authy to configure 2FA.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            {/* QR Mockup */}
-            <div className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="w-36 h-36 bg-white p-2 border border-slate-300 rounded-lg flex items-center justify-center shadow-xs">
-                <div className="w-full h-full border-4 border-dashed border-slate-700 flex flex-col items-center justify-center text-center p-2">
-                  <span className="text-[10px] font-mono font-bold text-slate-700">AUTHENTICATOR QR</span>
-                </div>
-              </div>
-              <div className="mt-3 flex items-center gap-2">
-                <code className="text-xs font-mono bg-white px-2.5 py-1 rounded border border-slate-200 text-slate-800">
-                  JBSWY3DPEHPK3PXP
-                </code>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText("JBSWY3DPEHPK3PXP");
-                    toast.success("Secret key copied!");
-                  }}
-                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded"
-                  title="Copy secret key"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Enter 6-digit Code</Label>
-              <Input
-                placeholder="123456"
-                maxLength={6}
-                value={twoFACode}
-                onChange={e => setTwoFACode(e.target.value.replace(/\D/g, ''))}
-                className="text-center font-mono text-base tracking-widest h-10 border-slate-200"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setShow2FAModal(false)} className="text-xs">
-              Cancel
-            </Button>
-            <Button onClick={handleVerify2FA} className="bg-[#4f80ff] hover:bg-[#3b6fe8] text-white text-xs font-semibold">
-              Verify & Enable
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

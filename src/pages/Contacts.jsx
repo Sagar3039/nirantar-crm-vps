@@ -9,7 +9,7 @@ import TasksTab from "@/components/contacts/TasksTab";
 import CompaniesTab from "@/components/contacts/CompaniesTab";
 
 const TABS = [
-
+  "Contacts",
   "Smart Lists",
   "Bulk Actions",
   "Custom Fields",

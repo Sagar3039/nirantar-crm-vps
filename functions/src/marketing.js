@@ -1,7 +1,7 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const sgMail = require("@sendgrid/mail");
 const twilio = require("twilio");
-const { requireActiveUser, requireAccountAccess, requireString } = require("./lib/guard");
+const { requireActiveUser, requireAccountAccess, requirePermission, requireString } = require("./lib/guard");
 const { getEmailSettingsDoc, getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { db } = require("./lib/admin");
@@ -180,9 +180,9 @@ async function sendSmsToContact({ campaign, contact, accountId }) {
 // ─── callable functions ──────────────────────────────────────────────────────
 
 const dispatchCampaign = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
-  const caller = await requireActiveUser(request);
   const campaignId = requireString(request.data?.campaignId, "campaignId");
   const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const caller = await requirePermission(request, accountId, "marketing", "dispatch");
 
   const campaignSnap = await db.collection("Campaign").doc(campaignId).get();
   if (!campaignSnap.exists) {
@@ -197,8 +197,11 @@ const dispatchCampaign = onCall({ secrets: MAILBOX_SECRETS }, async (request) =>
   if (contacts.length === 0) {
     throw new HttpsError("failed-precondition", "No contacts to send to.");
   }
+  if (contacts.length > 500) {
+    throw new HttpsError("failed-precondition", "Campaign exceeds the 500 recipient dispatch limit.");
+  }
 
-  await enforceRateLimit(campaign.type === "sms" ? "sms" : "email", accountId, 60);
+  await enforceRateLimit(campaign.type === "sms" ? "sms" : "email", accountId, 60, contacts.length);
 
   const senderEmail = caller.profile?.email || request.auth?.token?.email || "";
   const senderName = caller.profile?.display_name ||

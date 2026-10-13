@@ -150,9 +150,13 @@ const smsStatusCallback = onRequest(async (req, res) => {
 
   if (messageSid && messageStatus) {
     try {
-      const snap = await db.collection("Activity").where("provider_sid", "==", messageSid).limit(1).get();
-      if (!snap.empty) {
-        await snap.docs[0].ref.set(
+      const snap = await db.collection("Activity")
+        .where("provider_sid", "==", messageSid)
+        .limit(1)
+        .get();
+      const activity = snap.empty ? null : snap.docs[0];
+      if (activity && activity.data().sub_account_id === cred.sub_account_id) {
+        await activity.ref.set(
           {
             status: messageStatus, // queued | sent | delivered | undelivered | failed
             ...(errorCode ? { error_code: errorCode } : {}),

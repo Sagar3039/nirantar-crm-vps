@@ -57,13 +57,19 @@ export default function Reports() {
   const [deals, setDeals] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     Promise.all([
-      _listDocs("Contact", "-created_date", 500).catch(() => []),
-      _listDocs("Deal", "-created_date", 500).catch(() => []),
-      _listDocs("Campaign", "-created_date", 100).catch(() => []),
+      _listDocs("Contact", "-created_date", 500).catch((err) => ({ __error: err })),
+      _listDocs("Deal", "-created_date", 500).catch((err) => ({ __error: err })),
+      _listDocs("Campaign", "-created_date", 100).catch((err) => ({ __error: err })),
     ]).then(([c, d, camp]) => {
+      const errors = [c, d, camp].filter((r) => r && r.__error);
+      if (errors.length) {
+        console.error("Reports load failed:", errors[0].__error);
+        setLoadError("Some report data could not be loaded. Showing what is available.");
+      }
       setContacts(Array.isArray(c) ? c : []);
       setDeals(Array.isArray(d) ? d : []);
       setCampaigns(Array.isArray(camp) ? camp : []);
@@ -100,7 +106,7 @@ export default function Reports() {
       if (d.status !== "won" || !d.updated_date) return false;
       const ud = new Date(d.updated_date);
       return ud.getMonth() === month.getMonth() && ud.getFullYear() === month.getFullYear();
-    }).reduce((s, d) => s + (d.value || 0), 0);
+    }).reduce((s, d) => s + (Number(d.value) || 0), 0);
     return { month: label, revenue: rev };
   });
 
@@ -112,7 +118,7 @@ export default function Reports() {
   const kpis = [
     { label: "Total Contacts", value: contactList.length, icon: Users, color: "text-primary bg-primary/10" },
     { label: "Total Deals", value: dealList.length, icon: Target, color: "text-blue-600 bg-blue-100" },
-    { label: "Revenue Won", value: `$${dealList.filter(d => d.status === "won").reduce((s, d) => s + (d.value || 0), 0).toLocaleString()}`, icon: DollarSign, color: "text-green-600 bg-green-100" },
+    { label: "Revenue Won", value: `$${dealList.filter(d => d.status === "won").reduce((s, d) => s + (Number(d.value) || 0), 0).toLocaleString()}`, icon: DollarSign, color: "text-green-600 bg-green-100" },
     { label: "Campaigns Sent", value: campaignList.filter(c => c.status === "completed" || c.status === "active").length, icon: BarChart2, color: "text-orange-600 bg-orange-100" },
   ];
 
@@ -128,6 +134,12 @@ export default function Reports() {
         <h1 className="text-2xl font-bold text-foreground">Reports & Analytics</h1>
         <p className="text-sm text-muted-foreground mt-0.5">Business performance at a glance</p>
       </div>
+
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {loadError}
+        </div>
+      )}
 
       {/* KPIs */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
