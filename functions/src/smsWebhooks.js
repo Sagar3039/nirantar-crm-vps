@@ -49,8 +49,14 @@ const smsInbound = onRequest(async (req, res) => {
     const cleanFrom = (from || "").replace("whatsapp:", "").replace(/\D/g, "");
     const contactsSnap = await db.collection("Contact").where("sub_account_id", "==", accountId).get();
     let match = contactsSnap.docs.find((d) => {
-      const p = (d.data().phone || "").replace(/\D/g, "");
-      return p && cleanFrom && (p.includes(cleanFrom) || cleanFrom.includes(p));
+      const data = d.data();
+      const p = (data.phone || "").replace(/\D/g, "");
+      const fn = (data.first_name || "").replace(/\D/g, "");
+      const n = (data.name || "").replace(/\D/g, "");
+      if (p && cleanFrom && (p.includes(cleanFrom) || cleanFrom.includes(p))) return true;
+      if (fn && fn.length >= 7 && cleanFrom && (fn.includes(cleanFrom) || cleanFrom.includes(fn))) return true;
+      if (n && n.length >= 7 && cleanFrom && (n.includes(cleanFrom) || cleanFrom.includes(n))) return true;
+      return false;
     });
 
     // Fallback: If contact phone was empty or not matched, check if we sent an outbound SMS to cleanFrom

@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useParams } from "react-router-dom";
 import { Search, Mail, Phone, MoreHorizontal,
   Trash2, Edit, Download, ArrowUpDown, ArrowUp,
-  ArrowDown, X, Plus, Filter, Settings, LayoutGrid
+  ArrowDown, X, Plus, Filter, Settings, LayoutGrid, MessageSquare
 } from "lucide-react";
+import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -20,6 +22,7 @@ import {
 } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive } from "@/utils/validation";
 import TagBadge from "@/components/common/TagBadge";
+import ImportWizard from "@/components/contacts/ImportWizard";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
 import { db } from "@/lib/firebase";
@@ -103,11 +106,13 @@ const getAvatarColor = (name) => {
 };
 
 export default function ContactsTab() {
+  const { accountId } = useParams();
   const [contacts, setContacts] = useState([]);
   const [smartLists, setSmartLists] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [activeSmartList, setActiveSmartList] = useState("All");
+  const [showImportWizard, setShowImportWizard] = useState(false);
 
   // Sorting
   const [sortField, setSortField] = useState("created_date");
@@ -116,6 +121,7 @@ export default function ContactsTab() {
   // Selection & Bulk
   const [selected, setSelected] = useState([]);
   const [showBulkStatusModal, setShowBulkStatusModal] = useState(false);
+  const [showBulkSmsModal, setShowBulkSmsModal] = useState(false);
   const [bulkNewStatus, setBulkNewStatus] = useState("lead");
 
   // Pagination
@@ -160,6 +166,20 @@ export default function ContactsTab() {
       if (activeSmartList === "Prospects" && c.status !== "prospect") return false;
       if (activeSmartList === "Churned" && c.status !== "churned") return false;
 
+      // Custom SmartList
+      if (activeSmartList !== "All" && !["Leads", "Customers", "Prospects", "Churned"].includes(activeSmartList)) {
+        const customSL = smartLists.find(s => s.name === activeSmartList);
+        if (customSL) {
+          if (customSL.contact_ids && Array.isArray(customSL.contact_ids)) {
+            if (!customSL.contact_ids.includes(c.id)) return false;
+          } else if (customSL.tag) {
+            if (!(c.tags || []).includes(customSL.tag)) return false;
+          } else if (customSL.status && c.status !== customSL.status) {
+            return false;
+          }
+        }
+      }
+
       // Multi-field search
       if (search.trim()) {
         const q = search.trim().toLowerCase();
@@ -177,7 +197,7 @@ export default function ContactsTab() {
       }
       return true;
     });
-  }, [contacts, search]);
+  }, [contacts, search, activeSmartList, smartLists]);
 
   // Sort contacts
   const sorted = useMemo(() => {
@@ -392,7 +412,7 @@ export default function ContactsTab() {
         </div>
         <div className="flex items-center gap-3">
           <input type="file" accept=".csv" ref={fileInputRef} onChange={handleImportCsv} className="hidden" />
-          <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} className="h-9 px-4 text-[#188bf6] border-[#188bf6] hover:bg-blue-50 font-medium rounded-md shadow-sm">
+          <Button variant="outline" size="sm" onClick={() => setShowImportWizard(true)} className="h-9 px-4 text-[#188bf6] border-[#188bf6] hover:bg-blue-50 font-medium rounded-md shadow-sm">
             <Download className="w-4 h-4 mr-2" /> Import
           </Button>
           <Button size="sm" onClick={openNew} className="h-9 px-4 bg-[#188bf6] hover:bg-blue-600 text-white font-medium rounded-md shadow-sm">
@@ -464,6 +484,12 @@ export default function ContactsTab() {
               {selected.length} Selected
             </span>
             <div className="h-4 w-px bg-blue-200" />
+            <button
+              onClick={() => setShowBulkSmsModal(true)}
+              className="text-sm font-semibold text-[#188bf6] hover:underline flex items-center gap-1"
+            >
+              <MessageSquare className="w-4 h-4" /> Send SMS
+            </button>
             <button onClick={handleBulkAddTag} className="text-sm font-medium text-blue-700 hover:underline">Add Tag</button>
             <button onClick={handleExportCsv} className="text-sm font-medium text-blue-700 hover:underline">Export</button>
             <button onClick={handleBulkDelete} className="text-sm font-medium text-red-600 hover:underline">Delete</button>
@@ -645,6 +671,32 @@ export default function ContactsTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Full GoHighLevel 4-Step Import Wizard */}
+      {showImportWizard && (
+        <ImportWizard
+          onClose={() => setShowImportWizard(false)}
+          onComplete={(result) => {
+            setShowImportWizard(false);
+            load();
+            if (result?.smartListName) {
+              setActiveSmartList(result.smartListName);
+            }
+          }}
+        />
+      )}
+
+      {/* Bulk SMS Broadcast Modal */}
+      <BulkSmsModal
+        open={showBulkSmsModal}
+        onClose={() => setShowBulkSmsModal(false)}
+        selectedContacts={contacts.filter((c) => selected.includes(c.id))}
+        accountId={accountId}
+        onComplete={() => {
+          setSelected([]);
+          load();
+        }}
+      />
     </div>
   );
 }

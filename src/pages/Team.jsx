@@ -151,7 +151,7 @@ const COUNTRY_CODES = [
   { code: "1", flag: "🇨🇦", label: "+1 (CA)" },
 ];
 
-export default function Team() {
+export default function Team({ inSettings = false }) {
   const { user, activeAgencyId, setActiveAgencyId } = useAuth();
   const [members, setMembers] = useState([]);
   const [subAccounts, setSubAccounts] = useState([]);
@@ -588,7 +588,7 @@ export default function Team() {
 
   if (!isAdmin) {
     return (
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className={cn("max-w-7xl mx-auto space-y-6", inSettings ? "pb-12" : "p-6")}>
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-white shadow-2xl relative overflow-hidden">
           <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-600/20 rounded-full blur-3xl"></div>
           <AlertCircle className="w-12 h-12 text-amber-400 mx-auto mb-4" />
@@ -602,7 +602,7 @@ export default function Team() {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className={cn("max-w-7xl mx-auto space-y-6", inSettings ? "pb-12" : "p-6")}>
       {/* Hero Header Banner */}
       <div className="relative overflow-hidden bg-slate-900 text-white rounded-3xl p-6 md:p-8 shadow-xl border border-slate-800">
         {/* Subtle background glow circles */}

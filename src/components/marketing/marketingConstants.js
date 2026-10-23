@@ -86,7 +86,7 @@ export const EMAIL_SUB_PILLS = [
     id: "templates",
     label: "Templates",
     icon: FileText,
-    description: "Centralized email and SMS template library",
+    description: "Centralized email template library",
   },
 ];
 

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
+import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
@@ -82,7 +83,7 @@ const emptyForm = {
   name: "", business_type: "", first_name: "", last_name: "",
   email: "", phone: "", phone_country_code: "", address: "",
   city: "", state: "", country: "", postal_code: "", website: "",
-  owner_email: "", timezone: "", status: "active", plan: "starter", social_links: {}
+  timezone: "", status: "active", plan: "starter", social_links: {}
 };
 
 export default function SubAccounts() {
@@ -153,10 +154,14 @@ export default function SubAccounts() {
       }
 
       if (editing) {
-        await _updateDoc("SubAccount", editing, { ...form, agency_id: targetAgencyId });
+        const cleanForm = stripLegacyOwnerEmail(form);
+        await _updateDoc("SubAccount", editing, { ...cleanForm, agency_id: targetAgencyId });
+        await assignSubAccountOwnerAfterSave(editing, cleanForm);
         toast.success("Sub-account updated successfully");
       } else {
-        await _addDoc("SubAccount", { ...form, agency_id: targetAgencyId });
+        const cleanForm = stripLegacyOwnerEmail(form);
+        const created = await _addDoc("SubAccount", { ...cleanForm, agency_id: targetAgencyId });
+        await assignSubAccountOwnerAfterSave(created.id, cleanForm);
         toast.success("Sub-account created successfully");
       }
       setShowForm(false);
@@ -200,8 +205,7 @@ export default function SubAccounts() {
       a.name?.toLowerCase().includes(q) ||
       a.business_type?.toLowerCase().includes(q) ||
       a.email?.toLowerCase().includes(q) ||
-      a.city?.toLowerCase().includes(q) ||
-      a.owner_email?.toLowerCase().includes(q);
+      a.city?.toLowerCase().includes(q);
 
     const matchesAgency =
       !user?.isPlatformAdmin ||

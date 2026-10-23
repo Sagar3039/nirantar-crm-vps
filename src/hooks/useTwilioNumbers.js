@@ -1,5 +1,5 @@
 import { functions } from "@/lib/firebase";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { httpsCallable } from "firebase/functions";
 
 /**
@@ -14,41 +14,49 @@ import { httpsCallable } from "firebase/functions";
  */
 export default function useTwilioNumbers(accountId) {
   const [numbers, setNumbers] = useState([]);
+  const [availableNumbers, setAvailableNumbers] = useState([]);
+  const [allNumbers, setAllNumbers] = useState([]);
   const [defaultNumber, setDefaultNumber] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
+  const fetchNumbers = useCallback(async () => {
     if (!accountId) {
       setLoading(false);
       return;
     }
 
-    let cancelled = false;
     setLoading(true);
     setError(null);
 
-    httpsCallable(functions, "getTwilioNumbers")({ accountId })
-      .then((res) => {
-        if (cancelled) return;
-        const { all = [], defaultNumber: defNum = null } = res.data || {};
-        const nums = all.map((n) => n.phone_number || n);
-        setNumbers(nums);
-        setDefaultNumber(defNum || nums[0] || null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error("Failed to load Twilio numbers:", err);
-        setError(err);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const res = await httpsCallable(functions, "getTwilioNumbers")({ accountId });
+      // Only assigned numbers are usable senders for this sub-account.
+      // `all` is every number on the shared Twilio account and must not
+      // leak into senders/pickers.
+      const { assigned = [], available = [], all = [], defaultNumber: defNum = null } = res.data || {};
+      const nums = assigned.map((n) => n.phone_number || n);
+      const avail = available.map((n) => n.phone_number || n);
+      const allNums = all.map((n) => n.phone_number || n);
+      const def = defNum && nums.includes(defNum) ? defNum : nums[0] || null;
+      // Prioritize the default number at the top of the numbers array
+      const sorted = def && nums.includes(def) ? [def, ...nums.filter((n) => n !== def)] : nums;
+      setNumbers(sorted);
+      setAvailableNumbers(avail);
+      setAllNumbers(allNums);
+      setDefaultNumber(def);
+    } catch (err) {
+      console.error("Failed to load Twilio numbers:", err);
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
   }, [accountId]);
 
-  return { numbers, defaultNumber, loading, error };
+  useEffect(() => {
+    fetchNumbers();
+  }, [fetchNumbers]);
+
+  return { numbers, availableNumbers, allNumbers, defaultNumber, loading, error, refetch: fetchNumbers };
 }
+

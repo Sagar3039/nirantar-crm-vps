@@ -16,7 +16,6 @@ import Automations from './pages/Automations';
 import Reports from './pages/Reports';
 import SubAccounts from './pages/SubAccounts';
 import SubAccountConfig from './pages/SubAccountConfig';
-import Team from './pages/Team';
 import Settings from './pages/Settings';
 import SubAccountLayout from './components/SubAccountLayout';
 import Launchpad from './pages/account/Launchpad';
@@ -34,6 +33,7 @@ import AccountReputation from './pages/account/AccountReputation';
 import AccountReporting from './pages/account/AccountReporting';
 import AccountSettings from './pages/account/AccountSettings';
 import ContactDetail from './pages/account/ContactDetail';
+import ContactsImportPage from './pages/account/ContactsImportPage';
 import AccountPhoneSystem from './pages/account/AccountPhoneSystem';
 import AccountRecordings from './pages/account/AccountRecordings';
 
@@ -160,13 +160,14 @@ const AuthenticatedApp = () => {
         <Route element={<Layout />}>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/contacts" element={<Contacts />} />
+          <Route path="/contacts/import" element={<ContactsImportPage />} />
           <Route path="/pipelines" element={<Pipelines />} />
           <Route path="/campaigns" element={<Campaigns />} />
           <Route path="/automations" element={<Automations />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/sub-accounts" element={<SubAccounts />} />
           <Route path="/sub-accounts/:accountId/config" element={<SubAccountConfig />} />
-          <Route path="/team" element={<Team />} />
+          <Route path="/team" element={<Navigate to="/settings?tab=team" replace />} />
           <Route path="/prospecting" element={<Prospecting />} />
           <Route path="/snapshots" element={<AccountSnapshots />} />
           <Route path="/reselling" element={<Reselling />} />
@@ -190,6 +191,7 @@ const AuthenticatedApp = () => {
         <Route path="conversations" element={<Conversations />} />
         <Route path="calendars" element={<AccountCalendars />} />
         <Route path="contacts" element={<AccountContacts />} />
+        <Route path="contacts/import" element={<ContactsImportPage />} />
         <Route path="opportunities" element={<Opportunities />} />
         <Route path="payments" element={<AccountPayments />} />
         <Route path="ai-agents" element={<AccountAIAgents />} />
@@ -207,6 +209,8 @@ const AuthenticatedApp = () => {
         <Route path="app-marketplace" element={<AccountAppMarketplace />} />
         <Route path="mobile-app" element={<AccountMobileApp />} />
       </Route>
+      {/* Exact GoHighLevel URL format support */}
+      <Route path="/v2/location/:accountId/contacts/import" element={<ContactsImportPage />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
     </>

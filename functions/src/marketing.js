@@ -139,8 +139,10 @@ async function sendSmsToContact({ campaign, contact, accountId }) {
   if (!cred?.account_sid) throw new HttpsError("failed-precondition", "Twilio not configured.");
 
   const client = twilio(cred.account_sid.trim(), (cred.auth_token || "").trim(), { timeout: 15000 });
-  const senderNumber = cred.default_number || cred.phone_numbers?.[0]?.phone_number;
-  if (!senderNumber) throw new HttpsError("failed-precondition", "No Twilio phone number.");
+  // Only send from a number assigned to this sub-account; never fall back to
+  // the shared account's cached phone_numbers list.
+  const senderNumber = cred.default_number || (cred.assigned_numbers || [])[0];
+  if (!senderNumber) throw new HttpsError("failed-precondition", "No Twilio phone number assigned to this sub-account.");
 
   let body = resolveMergeTags(campaign.content || "", contact);
   if (body.length > 1600) body = body.slice(0, 1597) + "...";

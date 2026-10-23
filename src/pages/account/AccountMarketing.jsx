@@ -78,35 +78,24 @@ export default function AccountMarketing() {
   );
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-foreground">Marketing Hub</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Omnichannel outreach, campaigns, email analytics, social planner, and conversion assets
-          </p>
-        </div>
-      </div>
-
+    <div className="flex flex-col min-h-screen bg-slate-50">
       {/* 9 GoHighLevel Navigation Tabs */}
-      <div className="border-b border-border">
-        <div className="flex overflow-x-auto scrollbar-none gap-1 -mb-px">
+      <div className="border-b border-slate-200 bg-white px-6 pt-3 flex items-center gap-6 overflow-x-auto scrollbar-none sticky top-0 z-20">
+        <span className="text-sm font-bold text-slate-900 shrink-0 pb-2.5">Marketing</span>
+        <div className="flex items-center gap-1 -mb-px">
           {MARKETING_TABS.map((tab) => {
-            const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleTabChange(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
+                className={`px-3.5 py-2 text-xs sm:text-[13px] font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                   isActive
-                    ? "border-primary text-primary font-semibold"
-                    : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
+                    ? "border-blue-600 text-blue-600"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -140,7 +129,7 @@ export default function AccountMarketing() {
       )}
 
       {/* Main View Router */}
-      <div className="pt-1">
+      <div className="flex-1 flex flex-col min-h-0">
         {/* TAB 1: EMAILS */}
         {activeTab === "emails" && (
           <>

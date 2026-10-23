@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { LogOut, Shield, Users, CreditCard, Mail, Bell, Workflow, Zap, Link2, HandCoins,
   Menu, Key, Scale, HardDrive, ChevronRight, ChevronDown, Building2, Camera, Info, User as UserIcon,
@@ -21,6 +21,7 @@ import { auth, db } from "@/lib/firebase";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { toast } from "sonner";
+import Team from "@/pages/Team";
 
 const navItems = [
   { id: "my-profile", label: "My Profile" },
@@ -48,7 +49,22 @@ const navItems = [
 export default function Settings() {
   const { user, logout, refreshUserProfile, activeAgencyId } = useAuth();
   const navigate = useNavigate();
-  const [active, setActive] = useState("my-profile");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab = (tabParam && navItems.some((n) => n.id === tabParam)) ? tabParam : "my-profile";
+  const [active, setActive] = useState(initialTab);
+
+  useEffect(() => {
+    const currentTab = searchParams.get("tab");
+    if (currentTab && navItems.some((n) => n.id === currentTab) && currentTab !== active) {
+      setActive(currentTab);
+    }
+  }, [searchParams]);
+
+  const handleTabSelect = (tabId) => {
+    setActive(tabId);
+    setSearchParams({ tab: tabId }, { replace: true });
+  };
 
   return (
     <div className="flex h-screen bg-background overflow-hidden">
@@ -86,7 +102,7 @@ export default function Settings() {
           {navItems.map((item) => (
             <button
               key={item.id}
-              onClick={() => setActive(item.id)}
+              onClick={() => handleTabSelect(item.id)}
               className={cn(
                 "w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-all group cursor-pointer",
                 active === item.id
@@ -628,28 +644,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
 
 
 /* ---- Team ---- */
-// The full Team & Agency permission management UI lives on the
-// dedicated /team page (5-role hierarchy: Platform Admin, Agency Owner,
-// Sub-Account Admin, Staff, Viewer, all USER+ROLE+SCOPE enforced). This
-// used to be a second, independent copy of that logic embedded here -
-// consolidated into a single implementation so role/permission changes
-// only ever need to be made in one place.
 function TeamSettings() {
-  const navigate = useNavigate();
-  return (
-    <div className="max-w-lg mx-auto text-center py-16 px-6">
-      <div className="w-12 h-12 mx-auto rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mb-4">
-        <Users className="w-6 h-6" />
-      </div>
-      <h3 className="text-base font-bold text-slate-900 mb-1.5">Team management has moved</h3>
-      <p className="text-sm text-slate-500 mb-5">
-        Roles, agencies, and sub-account access are now managed from the dedicated Team page.
-      </p>
-      <Button onClick={() => navigate("/team")} className="rounded-xl">
-        Go to Team
-      </Button>
-    </div>
-  );
+  return <Team inSettings={true} />;
 }
 
 /* ---- Billing ---- */

@@ -35,6 +35,7 @@ import { exportContactsToCsv, downloadCsvFile } from "@/utils/csvHelper";
 import { requestDialer } from "@/lib/dialerStore";
 import { sendEmail } from "@/lib/emailService";
 import { sendSmsMessage } from "@/lib/smsService";
+import { renderTemplate } from "@/lib/templateRender";
 import {
   collection,
   query,
@@ -133,6 +134,71 @@ function activityToMessage(a) {
   };
 }
 
+/* ── Normalization helpers ─────────────────────── */
+
+function isPhoneNumber(str) {
+  if (!str || typeof str !== "string") return false;
+  const cleaned = str.trim().replace(/^whatsapp:/i, "");
+  const digitCount = (cleaned.match(/\d/g) || []).length;
+  if (digitCount < 7 || digitCount > 16) return false;
+  return /^[\d\s+\-().ext]+$/i.test(cleaned);
+}
+
+function normalizePhoneKey(phone) {
+  if (!phone || typeof phone !== "string") return "";
+  const cleaned = phone.trim().toLowerCase().replace(/^whatsapp:/, "");
+  const digits = cleaned.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 11 && digits.startsWith("1")) return digits.slice(1);
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
+function normalizeEmailKey(email) {
+  if (!email || typeof email !== "string") return "";
+  return email.trim().toLowerCase();
+}
+
+function isPhoneOnlyName(name, phone) {
+  if (!name) return false;
+  if (isPhoneNumber(name)) return true;
+  if (phone && normalizePhoneKey(name) === normalizePhoneKey(phone)) return true;
+  return false;
+}
+
+function sanitizeContact(c) {
+  if (!c) return c;
+  let phone = c.phone || "";
+  let firstName = c.first_name || "";
+  let lastName = c.last_name || "";
+  let email = c.email || "";
+  let name = c.name || "";
+
+  if (!phone) {
+    if (isPhoneNumber(firstName)) phone = firstName.trim();
+    else if (isPhoneNumber(lastName)) phone = lastName.trim();
+    else if (isPhoneNumber(name)) phone = name.trim();
+  }
+
+  // If firstName was set to the phone number and we have a human name in c.name
+  if (isPhoneNumber(firstName) && name && !isPhoneNumber(name)) {
+    const parts = name.trim().split(/\s+/);
+    firstName = parts[0] || firstName;
+    if (parts.length > 1 && !lastName) {
+      lastName = parts.slice(1).join(" ");
+    }
+  }
+
+  return {
+    ...c,
+    phone,
+    first_name: firstName,
+    last_name: lastName,
+    email,
+    name: name || `${firstName} ${lastName}`.trim(),
+  };
+}
+
 /* ── Horizontal nav items ──────────────────────── */
 
 const horizontalNavItems = [
@@ -194,10 +260,16 @@ export default function Conversations() {
   const { numbers: phoneNumbers, defaultNumber } = useTwilioNumbers(accountId);
   const [selectedNumber, setSelectedNumber] = useState("");
 
+  const prevDefaultRef = useRef(defaultNumber);
   useEffect(() => {
-    if (!selectedNumber && (phoneNumbers.length > 0 || defaultNumber)) {
-      setSelectedNumber(phoneNumbers[0] || defaultNumber || "");
+    if (!selectedNumber || !phoneNumbers.includes(selectedNumber)) {
+      setSelectedNumber(defaultNumber || phoneNumbers[0] || "");
+    } else if (prevDefaultRef.current !== defaultNumber && defaultNumber) {
+      if (selectedNumber === prevDefaultRef.current) {
+        setSelectedNumber(defaultNumber);
+      }
     }
+    prevDefaultRef.current = defaultNumber;
   }, [phoneNumbers, defaultNumber, selectedNumber]);
 
   const [contacts, setContacts] = useState([]);
@@ -238,17 +310,149 @@ export default function Conversations() {
     setUser(auth.currentUser || null);
   }, []);
 
+  /* ── Canonical Contact & Message Unification ─── */
+
+  const { canonicalContacts, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap } = useMemo(() => {
+    const phoneMap = new Map();
+    const emailMap = new Map();
+    const aliasMap = new Map();
+    const canonicalList = [];
+
+    contacts.forEach((rawC) => {
+      const c = sanitizeContact(rawC);
+      const pKey = normalizePhoneKey(c.phone);
+      const eKey = normalizeEmailKey(c.email);
+
+      let canonical = null;
+      if (pKey && phoneMap.has(pKey)) {
+        canonical = phoneMap.get(pKey);
+      } else if (eKey && emailMap.has(eKey)) {
+        canonical = emailMap.get(eKey);
+      }
+
+      if (canonical) {
+        aliasMap.set(c.id, canonical.id);
+        if (!canonical._allIds.includes(c.id)) canonical._allIds.push(c.id);
+
+        const isCanonPhoneOnly = isPhoneNumber(canonical.first_name) || !canonical.first_name;
+        const isCRealName = c.first_name && !isPhoneNumber(c.first_name);
+        if (isCanonPhoneOnly && isCRealName) {
+          canonical.first_name = c.first_name;
+          if (c.last_name) canonical.last_name = c.last_name;
+        } else if (!canonical.last_name && c.last_name) {
+          canonical.last_name = c.last_name;
+        }
+
+        if (!canonical.phone && c.phone) {
+          canonical.phone = c.phone;
+          if (pKey) phoneMap.set(pKey, canonical);
+        }
+        if (!canonical.email && c.email) {
+          canonical.email = c.email;
+          if (eKey) emailMap.set(eKey, canonical);
+        }
+        if (!canonical.assigned_to && c.assigned_to) {
+          canonical.assigned_to = c.assigned_to;
+        }
+        if (!canonical.company && c.company) {
+          canonical.company = c.company;
+        }
+        if (Array.isArray(c.tags) && c.tags.length > 0) {
+          const merged = new Set([...(canonical.tags || []), ...c.tags]);
+          canonical.tags = Array.from(merged);
+        }
+      } else {
+        const canonObj = {
+          ...c,
+          _allIds: [c.id],
+        };
+        canonicalList.push(canonObj);
+        aliasMap.set(c.id, c.id);
+        if (pKey) phoneMap.set(pKey, canonObj);
+        if (eKey) emailMap.set(eKey, canonObj);
+      }
+    });
+
+    return {
+      canonicalContacts: canonicalList,
+      aliasToCanonicalMap: aliasMap,
+      phoneToCanonicalMap: phoneMap,
+      emailToCanonicalMap: emailMap,
+    };
+  }, [contacts]);
+
+  const canonicalMessages = useMemo(() => {
+    const result = {};
+
+    const resolveCanonicalId = (rawId, msg) => {
+      if (aliasToCanonicalMap.has(rawId)) {
+        return aliasToCanonicalMap.get(rawId);
+      }
+      const pKey = normalizePhoneKey(
+        msg?.from_number || msg?.to_number || (isPhoneNumber(rawId) ? rawId : null)
+      );
+      if (pKey && phoneToCanonicalMap.has(pKey)) {
+        return phoneToCanonicalMap.get(pKey).id;
+      }
+      const eKey = normalizeEmailKey(
+        msg?.sender_email || msg?.owner_email || (!isPhoneNumber(rawId) && rawId?.includes("@") ? rawId : null)
+      );
+      if (eKey && emailToCanonicalMap.has(eKey)) {
+        return emailToCanonicalMap.get(eKey).id;
+      }
+      if (pKey) return `phone_${pKey}`;
+      return rawId;
+    };
+
+    Object.entries(messages).forEach(([rawId, thread]) => {
+      (thread || []).forEach((msg) => {
+        const canonId = resolveCanonicalId(rawId, msg);
+        if (!result[canonId]) result[canonId] = [];
+        result[canonId].push(msg);
+      });
+    });
+
+    Object.keys(result).forEach((cid) => {
+      const seenMsgIds = new Set();
+      const deduped = [];
+      result[cid].forEach((m) => {
+        const mKey = m.id || `${m.timestamp}_${m.text}`;
+        if (!seenMsgIds.has(mKey)) {
+          seenMsgIds.add(mKey);
+          deduped.push(m);
+        }
+      });
+      deduped.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+      result[cid] = deduped;
+    });
+
+    return result;
+  }, [messages, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap]);
+
+  const activeSelected = useMemo(() => {
+    if (!selected) return null;
+    const canonId = aliasToCanonicalMap.get(selected.id) || selected.id;
+    const found = canonicalContacts.find((c) => c.id === canonId || (Array.isArray(c._allIds) && c._allIds.includes(selected.id))) || selected;
+    return sanitizeContact(found);
+  }, [selected, aliasToCanonicalMap, canonicalContacts]);
+
+  const selectedThreadMessages = useMemo(() => {
+    if (!activeSelected) return [];
+    return canonicalMessages[activeSelected.id] || [];
+  }, [activeSelected, canonicalMessages]);
+
   // Auto-select contact if ?contactId= is in URL
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const targetCid = params.get("contactId");
-    if (targetCid && contacts.length > 0) {
-      const match = contacts.find((c) => c.id === targetCid);
+    if (targetCid && canonicalContacts.length > 0) {
+      const canonId = aliasToCanonicalMap.get(targetCid) || targetCid;
+      const match = canonicalContacts.find((c) => c.id === canonId || (Array.isArray(c._allIds) && c._allIds.includes(targetCid)));
       if (match) {
         setSelected(match);
       }
     }
-  }, [location.search, contacts]);
+  }, [location.search, canonicalContacts, aliasToCanonicalMap]);
 
   // Persist starred and read receipts to localStorage
   useEffect(() => {
@@ -306,9 +510,10 @@ export default function Conversations() {
 
       const msgsByContact = {};
       allDocs.forEach((a) => {
-        if (!a.contact_id) return;
-        if (!msgsByContact[a.contact_id]) msgsByContact[a.contact_id] = [];
-        msgsByContact[a.contact_id].push(activityToMessage(a));
+        const rawCid = a.contact_id || a.from_number || a.to_number;
+        if (!rawCid) return;
+        if (!msgsByContact[rawCid]) msgsByContact[rawCid] = [];
+        msgsByContact[rawCid].push(activityToMessage(a));
       });
 
       Object.keys(msgsByContact).forEach((contactId) => {
@@ -344,14 +549,53 @@ export default function Conversations() {
     return () => unsubscribe();
   }, [accountId, loadContactsAndStaff]);
 
+  // Real-time listener for Snippets in this sub-account
+  useEffect(() => {
+    if (!accountId) return;
+    const qSnip = query(
+      collection(db, "Snippet"),
+      where("sub_account_id", "==", accountId)
+    );
+    const unsub = onSnapshot(
+      qSnip,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => {
+          const dateA = new Date(a.updated_date || a.created_date || 0);
+          const dateB = new Date(b.updated_date || b.created_date || 0);
+          return dateB - dateA;
+        });
+        setSnippetsList(list);
+      },
+      (err) => {
+        console.warn("Snippet onSnapshot error in Conversations:", err);
+      }
+    );
+    return () => unsub();
+  }, [accountId]);
+
   /* ── Send Message ────────────────────────────── */
 
   const sendMessage = async () => {
-    if (!message.trim() || !selected || msgSending) return;
+    const targetContact = activeSelected;
+    if (!message.trim() || !targetContact || msgSending) return;
 
-    const text = message.trim();
+    const u = auth.currentUser;
+    // Resolve merge tags so recipient gets actual personalized data instead of {{contact.name}}, etc.
+    const text = renderTemplate(message.trim(), {
+      contact: targetContact,
+      user: u,
+      location: { name: accountId }
+    });
+    const renderedSubject = emailSubject.trim()
+      ? renderTemplate(emailSubject.trim(), {
+          contact: targetContact,
+          user: u,
+          location: { name: accountId }
+        })
+      : "";
     const msgId = Date.now();
-    const fromNumber = selectedNumber || phoneNumbers[0] || defaultNumber;
+    const fromNumber = selectedNumber || defaultNumber || phoneNumbers[0];
 
     setMsgError("");
     setMsgSending(true);
@@ -359,13 +603,12 @@ export default function Conversations() {
     // INTERNAL NOTE channel
     if (channel === "Note") {
       try {
-        const u = auth.currentUser;
         await _addDoc("Activity", {
           type: "note",
           title: "Internal Note",
           description: text,
-          contact_id: selected.id,
-          contact_name: `${selected.first_name || ""} ${selected.last_name || ""}`.trim() || selected.phone || "",
+          contact_id: targetContact.id,
+          contact_name: `${targetContact.first_name || ""} ${targetContact.last_name || ""}`.trim() || targetContact.phone || "",
           sub_account_id: accountId,
           owner_email: u?.email || "",
           owner_name: u?.displayName || u?.email?.split("@")[0] || "Agent",
@@ -391,7 +634,7 @@ export default function Conversations() {
 
     // EMAIL channel
     if (channel === "Email") {
-      if (!selected.email) {
+      if (!targetContact.email) {
         setMsgError("Contact has no email address");
         setMsgSending(false);
         return;
@@ -402,13 +645,12 @@ export default function Conversations() {
         return;
       }
       try {
-        const u = auth.currentUser;
         const sendRes = await sendEmail({
-          to: selected.email,
-          subject: emailSubject.trim(),
+          to: targetContact.email,
+          subject: renderedSubject || emailSubject.trim(),
           text: text,
           subAccountId: accountId,
-          contactId: selected.id,
+          contactId: targetContact.id,
           senderName: u?.displayName || u?.email?.split("@")[0] || "Agent",
           senderPhoto: u?.photoURL || "",
           mailboxProvider: mailboxProvider || undefined,
@@ -418,10 +660,10 @@ export default function Conversations() {
         // Record Activity
         await _addDoc("Activity", {
           type: "email",
-          title: `Email: ${emailSubject.trim()}`,
+          title: `Email: ${renderedSubject || emailSubject.trim()}`,
           description: text,
-          contact_id: selected.id,
-          contact_name: `${selected.first_name || ""} ${selected.last_name || ""}`.trim() || selected.email,
+          contact_id: targetContact.id,
+          contact_name: `${targetContact.first_name || ""} ${targetContact.last_name || ""}`.trim() || targetContact.email,
           sub_account_id: accountId,
           owner_email: actualFrom,
           owner_name: u?.displayName || u?.email?.split("@")[0] || "Agent",
@@ -437,7 +679,7 @@ export default function Conversations() {
 
         setEmailSubject("");
         setMessage("");
-        toast.success(`Email sent successfully to ${selected.email}!`);
+        toast.success(`Email sent successfully to ${targetContact.email}!`);
       } catch (err) {
         setMsgError(err.message || "Failed to send email");
         toast.error(err.message || "Failed to send email");
@@ -448,18 +690,17 @@ export default function Conversations() {
     }
 
     // SMS / WhatsApp channels
-    if (!selected.phone) {
+    if (!targetContact.phone) {
       setMsgError("Contact has no phone number");
       setMsgSending(false);
       return;
     }
 
-    const u = auth.currentUser;
     // Optimistic UI: add sending bubble immediately
     setMessages((prev) => ({
       ...prev,
-      [selected.id]: [
-        ...(prev[selected.id] || []),
+      [targetContact.id]: [
+        ...(prev[targetContact.id] || []),
         {
           id: msgId,
           text: text,
@@ -485,14 +726,14 @@ export default function Conversations() {
       // sendSms Cloud Function creates the Activity doc — no client-side duplicate needed
       await sendSmsMessage({
         accountId,
-        to: isWhatsApp ? `whatsapp:${selected.phone}` : selected.phone,
+        to: isWhatsApp ? `whatsapp:${targetContact.phone}` : targetContact.phone,
         from: isWhatsApp
           ? fromNumber?.startsWith("whatsapp:")
             ? fromNumber
             : `whatsapp:${fromNumber}`
           : fromNumber,
         message: text,
-        contactId: selected.id,  // Forward contactId to avoid server-side phone lookup
+        contactId: targetContact.id,  // Forward contactId to avoid server-side phone lookup
         senderName: u?.displayName || u?.email?.split("@")[0] || "Agent",
         senderPhoto: u?.photoURL || ""
       });
@@ -500,7 +741,7 @@ export default function Conversations() {
       // Remove optimistic bubble — the onSnapshot listener will pick up the real Activity doc
       setMessages((prev) => ({
         ...prev,
-        [selected.id]: (prev[selected.id] || []).filter((m) => m.id !== msgId)
+        [targetContact.id]: (prev[targetContact.id] || []).filter((m) => m.id !== msgId)
       }));
       toast.success(`${isWhatsApp ? "WhatsApp" : "SMS"} sent successfully!`);
     } catch (err) {
@@ -509,7 +750,7 @@ export default function Conversations() {
       toast.error(errMsg);
       setMessages((prev) => ({
         ...prev,
-        [selected.id]: (prev[selected.id] || []).map((m) =>
+        [targetContact.id]: (prev[targetContact.id] || []).map((m) =>
           m.id === msgId ? { ...m, status: "failed" } : m
         )
       }));
@@ -521,12 +762,19 @@ export default function Conversations() {
   /* ── Delete Conversation ─────────────────────── */
 
   const deleteConversation = async () => {
-    if (!selected || !confirm("Delete all messages in this conversation?")) return;
-    const thread = messages[selected.id] || [];
+    if (!activeSelected || !confirm("Delete all messages in this conversation?")) return;
+    const thread = canonicalMessages[activeSelected.id] || [];
     await Promise.all(
       thread.filter((m) => typeof m.id === "string").map((m) => _deleteDoc("Activity", m.id))
     );
-    setMessages((prev) => ({ ...prev, [selected.id]: [] }));
+    const allIds = activeSelected._allIds || [activeSelected.id];
+    setMessages((prev) => {
+      const next = { ...prev };
+      allIds.forEach((cid) => {
+        delete next[cid];
+      });
+      return next;
+    });
     toast.success("Conversation deleted");
   };
 
@@ -534,54 +782,42 @@ export default function Conversations() {
 
   const markConversationAsRead = useCallback(async (contactId) => {
     if (!contactId) return;
-
+    const canonId = aliasToCanonicalMap.get(contactId) || contactId;
     const now = Date.now();
+
     setReadReceipts((prev) => {
-      const next = { ...prev, [contactId]: now };
+      const next = { ...prev, [canonId]: now, [contactId]: now };
       saveReadReceipts(accountId, next);
       return next;
     });
 
-    setMessages((prev) => {
-      const thread = prev[contactId];
-      if (!thread || !thread.some((m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read)) {
-        return prev;
-      }
-      return {
-        ...prev,
-        [contactId]: thread.map((m) =>
-          (m.isIncoming || m.from === "contact" || m.direction === "inbound") ? { ...m, read: true } : m
-        ),
-      };
-    });
-
-    try {
-      const thread = messages[contactId] || [];
-      const unreadActs = thread.filter(
-        (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read && typeof m.id === "string"
-      );
-      if (unreadActs.length > 0) {
+    const thread = canonicalMessages[canonId] || [];
+    const unreadActs = thread.filter(
+      (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read && typeof m.id === "string"
+    );
+    if (unreadActs.length > 0) {
+      try {
         await Promise.all(
           unreadActs.map((m) => _updateDoc("Activity", m.id, { read: true, read_at: new Date().toISOString() }))
         );
+      } catch (err) {
+        console.warn("Failed to mark activities as read in Firestore:", err);
       }
-    } catch (err) {
-      console.warn("Failed to mark activities as read in Firestore:", err);
     }
-  }, [accountId, messages]);
+  }, [accountId, aliasToCanonicalMap, canonicalMessages]);
 
   // Automatically mark active conversation as read when viewed
   useEffect(() => {
-    if (selected?.id) {
-      const thread = messages[selected.id] || [];
+    if (activeSelected?.id) {
+      const thread = canonicalMessages[activeSelected.id] || [];
       const hasUnread = thread.some(
         (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read
       );
       if (hasUnread) {
-        markConversationAsRead(selected.id);
+        markConversationAsRead(activeSelected.id);
       }
     }
-  }, [selected?.id, messages, markConversationAsRead]);
+  }, [activeSelected?.id, canonicalMessages, markConversationAsRead]);
 
   /* ── BULK HANDLERS ───────────────────────────── */
 
@@ -591,28 +827,20 @@ export default function Conversations() {
     try {
       setReadReceipts((prev) => {
         const next = { ...prev };
-        checked.forEach((cid) => { next[cid] = now; });
+        checked.forEach((cid) => {
+          next[cid] = now;
+          const c = canonicalContacts.find((item) => item.id === cid);
+          (c?._allIds || []).forEach((id) => { next[id] = now; });
+        });
         saveReadReceipts(accountId, next);
         return next;
       });
 
-      setMessages((prev) => {
-        const updated = { ...prev };
-        checked.forEach((cid) => {
-          if (updated[cid]) {
-            updated[cid] = updated[cid].map((m) =>
-              (m.isIncoming || m.from === "contact" || m.direction === "inbound") ? { ...m, read: true } : m
-            );
-          }
-        });
-        return updated;
-      });
-
       const updates = [];
       checked.forEach((cid) => {
-        const thread = messages[cid] || [];
+        const thread = canonicalMessages[cid] || [];
         const inbounds = thread.filter(
-          (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && typeof m.id === "string"
+          (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read && typeof m.id === "string"
         );
         inbounds.forEach((m) => {
           updates.push(_updateDoc("Activity", m.id, { read: true, read_at: new Date().toISOString() }));
@@ -650,7 +878,7 @@ export default function Conversations() {
     try {
       const deletePromises = [];
       checked.forEach((cid) => {
-        const thread = messages[cid] || [];
+        const thread = canonicalMessages[cid] || [];
         thread.forEach((m) => {
           if (typeof m.id === "string") {
             deletePromises.push(_deleteDoc("Activity", m.id));
@@ -663,7 +891,11 @@ export default function Conversations() {
       setMessages((prev) => {
         const next = { ...prev };
         checked.forEach((cid) => {
-          next[cid] = [];
+          const c = canonicalContacts.find((item) => item.id === cid);
+          const allIds = c?._allIds || [cid];
+          allIds.forEach((id) => {
+            delete next[id];
+          });
         });
         return next;
       });
@@ -677,7 +909,7 @@ export default function Conversations() {
 
   const handleBulkExport = () => {
     if (checked.length === 0) return;
-    const targetContacts = contacts.filter((c) => checked.includes(c.id));
+    const targetContacts = canonicalContacts.filter((c) => checked.includes(c.id));
     if (targetContacts.length === 0) return toast.error("No contacts found to export");
     downloadCsvFile(exportContactsToCsv(targetContacts), "selected_conversations.csv");
     toast.success(`Exported ${targetContacts.length} contacts to CSV`);
@@ -690,8 +922,15 @@ export default function Conversations() {
       return;
     }
     try {
+      const allTargetDocIds = [];
+      checked.forEach((cid) => {
+        const c = canonicalContacts.find((item) => item.id === cid);
+        if (c?._allIds?.length) allTargetDocIds.push(...c._allIds);
+        else allTargetDocIds.push(cid);
+      });
+
       await Promise.all(
-        checked.map((cid) =>
+        allTargetDocIds.map((cid) =>
           _updateDoc("Contact", cid, {
             assigned_to: selectedStaffEmail,
             updated_at: new Date().toISOString()
@@ -700,7 +939,7 @@ export default function Conversations() {
       );
 
       setContacts((prev) =>
-        prev.map((c) => (checked.includes(c.id) ? { ...c, assigned_to: selectedStaffEmail } : c))
+        prev.map((c) => (allTargetDocIds.includes(c.id) ? { ...c, assigned_to: selectedStaffEmail } : c))
       );
 
       toast.success(`Assigned ${checked.length} contacts to ${selectedStaffEmail}`);
@@ -719,8 +958,15 @@ export default function Conversations() {
       return;
     }
     try {
+      const allTargetDocIds = [];
+      checked.forEach((cid) => {
+        const c = canonicalContacts.find((item) => item.id === cid);
+        if (c?._allIds?.length) allTargetDocIds.push(...c._allIds);
+        else allTargetDocIds.push(cid);
+      });
+
       await Promise.all(
-        checked.map(async (cid) => {
+        allTargetDocIds.map(async (cid) => {
           const contact = contacts.find((c) => c.id === cid);
           const currentTags = Array.isArray(contact?.tags) ? contact.tags : [];
           if (!currentTags.includes(tag)) {
@@ -735,7 +981,7 @@ export default function Conversations() {
 
       setContacts((prev) =>
         prev.map((c) => {
-          if (checked.includes(c.id)) {
+          if (allTargetDocIds.includes(c.id)) {
             const cur = Array.isArray(c.tags) ? c.tags : [];
             return cur.includes(tag) ? c : { ...c, tags: [...cur, tag] };
           }
@@ -755,41 +1001,71 @@ export default function Conversations() {
   /* ── Derived data ────────────────────────────── */
 
   const items = useMemo(() => {
-    const contactMap = new Map();
-    contacts.forEach((c) => contactMap.set(c.id, c));
+    const seenKeys = new Set();
+    const rows = [];
 
-    // Include contacts referenced in messages but not yet in contacts list
-    Object.keys(messages).forEach((cid) => {
-      if (!contactMap.has(cid)) {
-        const thread = messages[cid] || [];
-        const lastMsg = thread[thread.length - 1];
-        if (lastMsg) {
-          contactMap.set(cid, {
-            id: cid,
-            first_name: lastMsg.contact_name || lastMsg.from_number || "Contact",
-            last_name: "",
-            phone: lastMsg.from_number || "",
-            sub_account_id: accountId,
-          });
-        }
-      }
-    });
+    // 1. Process all canonical contacts
+    canonicalContacts.forEach((c) => {
+      const pKey = normalizePhoneKey(c.phone);
+      const eKey = normalizeEmailKey(c.email);
+      const dedupKey = pKey ? `p_${pKey}` : eKey ? `e_${eKey}` : `id_${c.id}`;
 
-    const rows = Array.from(contactMap.values()).map((c) => {
-      const thread = (messages[c.id] || []).filter((m) => m.type !== "note"); // Exclude notes from inbox preview
+      if (seenKeys.has(dedupKey)) return;
+      seenKeys.add(dedupKey);
+
+      const thread = (canonicalMessages[c.id] || []).filter((m) => m.type !== "note");
       const lastMsg = thread[thread.length - 1] || null;
 
       const lastReadTs = readReceipts[c.id] || 0;
       const isInbound = lastMsg && (lastMsg.isIncoming || lastMsg.from === "contact" || lastMsg.direction === "inbound");
-      const isRead = !isInbound || lastMsg.read === true || (lastReadTs && lastReadTs >= (lastMsg.timestamp || 0)) || (selected?.id === c.id);
+      const isRead = !isInbound || lastMsg.read === true || (lastReadTs && lastReadTs >= (lastMsg.timestamp || 0)) || (activeSelected?.id === c.id);
       const isUnread = Boolean(isInbound && !isRead);
 
-      return {
+      rows.push({
         contact: c,
         last: lastMsg,
         count: thread.length,
         isUnread,
-      };
+      });
+    });
+
+    // 2. Include any messages that didn't match an existing canonical contact (synthetic entries)
+    Object.keys(canonicalMessages).forEach((cid) => {
+      if (canonicalContacts.some((c) => c.id === cid)) return;
+
+      const thread = (canonicalMessages[cid] || []).filter((m) => m.type !== "note");
+      const lastMsg = thread[thread.length - 1];
+      if (!lastMsg) return;
+
+      const phone = lastMsg.from_number || lastMsg.to_number || (isPhoneNumber(cid) ? cid : "");
+      const pKey = normalizePhoneKey(phone);
+      const eKey = normalizeEmailKey(lastMsg.contact_email || lastMsg.owner_email || (!isPhoneNumber(cid) && cid.includes("@") ? cid : ""));
+      const dedupKey = pKey ? `p_${pKey}` : eKey ? `e_${eKey}` : `id_${cid}`;
+
+      if (seenKeys.has(dedupKey)) return;
+      seenKeys.add(dedupKey);
+
+      const syntheticContact = sanitizeContact({
+        id: cid,
+        first_name: lastMsg.contact_name || phone || "Contact",
+        last_name: "",
+        phone: phone,
+        email: eKey ? (lastMsg.contact_email || lastMsg.owner_email || cid) : "",
+        sub_account_id: accountId,
+        _allIds: [cid],
+      });
+
+      const lastReadTs = readReceipts[cid] || 0;
+      const isInbound = lastMsg.isIncoming || lastMsg.from === "contact" || lastMsg.direction === "inbound";
+      const isRead = !isInbound || lastMsg.read === true || (lastReadTs && lastReadTs >= (lastMsg.timestamp || 0)) || (activeSelected?.id === cid);
+      const isUnread = Boolean(isInbound && !isRead);
+
+      rows.push({
+        contact: syntheticContact,
+        last: lastMsg,
+        count: thread.length,
+        isUnread,
+      });
     });
 
     const filtered = rows.filter((r) => {
@@ -797,8 +1073,7 @@ export default function Conversations() {
       if (railFilter === "unassigned" && r.contact.assigned_to) return false;
       if (railFilter === "unanswered" && r.last?.from !== "contact") return false;
       if (railFilter === "internal") {
-        // Show contacts that have internal notes
-        const allThread = messages[r.contact.id] || [];
+        const allThread = canonicalMessages[r.contact.id] || [];
         if (!allThread.some((m) => m.type === "note")) return false;
       }
 
@@ -815,22 +1090,19 @@ export default function Conversations() {
     });
 
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [contacts, messages, inboxTab, starred, railFilter, search, user, accountId, readReceipts, selected?.id]);
+  }, [canonicalContacts, canonicalMessages, inboxTab, starred, railFilter, search, user, accountId, readReceipts, activeSelected?.id]);
 
   const unreadCount = useMemo(() => {
     let count = 0;
-    Object.keys(messages).forEach((cid) => {
-      const thread = (messages[cid] || []).filter((m) => m.type !== "note");
-      const lastMsg = thread[thread.length - 1];
-      const lastReadTs = readReceipts[cid] || 0;
-      const isInbound = lastMsg && (lastMsg.isIncoming || lastMsg.from === "contact" || lastMsg.direction === "inbound");
-      const isRead = !isInbound || lastMsg.read === true || (lastReadTs && lastReadTs >= (lastMsg.timestamp || 0)) || (selected?.id === cid);
-      if (isInbound && !isRead) {
+    const seen = new Set();
+    items.forEach((item) => {
+      if (item.isUnread && !seen.has(item.contact.id)) {
+        seen.add(item.contact.id);
         count++;
       }
     });
     return count;
-  }, [messages, readReceipts, selected?.id]);
+  }, [items]);
 
   const toggleStar = (id) =>
     setStarred((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -839,10 +1111,10 @@ export default function Conversations() {
   const handleContactUpdated = useCallback((updatedContact) => {
     if (!updatedContact?.id) return;
     setContacts(prev => prev.map(c => c.id === updatedContact.id ? { ...c, ...updatedContact } : c));
-    if (selected?.id === updatedContact.id) {
+    if (activeSelected?.id === updatedContact.id || (Array.isArray(activeSelected?._allIds) && activeSelected._allIds.includes(updatedContact.id))) {
       setSelected(prev => ({ ...prev, ...updatedContact }));
     }
-  }, [selected]);
+  }, [activeSelected]);
 
   // Auto-select the first recent conversation on initial load if none selected
   const hasAutoSelected = useRef(false);
@@ -916,7 +1188,7 @@ export default function Conversations() {
                     search={search}
                     setSearch={setSearch}
                     items={items}
-                    selectedId={selected?.id}
+                    selectedId={activeSelected?.id}
                     onSelect={(c) => {
                       setSelected(c);
                       markConversationAsRead(c.id);
@@ -946,21 +1218,21 @@ export default function Conversations() {
                 <ResizableHandle withHandle />
 
                 {/* Chat Thread */}
-                <ResizablePanel defaultSize={showContextPanel && selected ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
+                <ResizablePanel defaultSize={showContextPanel && activeSelected ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
                   <ChatThread
-                    contact={selected}
-                    messages={selected ? messages[selected.id] || [] : []}
+                    contact={activeSelected}
+                    messages={selectedThreadMessages}
                     message={message}
                     setMessage={setMessage}
                     onSend={sendMessage}
                     sending={msgSending}
                     error={msgError}
-                    starred={selected ? starred.includes(selected.id) : false}
-                    onToggleStar={() => selected && toggleStar(selected.id)}
-                    onOpenContact={() => selected && navigate(`/account/${accountId}/contacts/${selected.id}`)}
+                    starred={activeSelected ? starred.includes(activeSelected.id) : false}
+                    onToggleStar={() => activeSelected && toggleStar(activeSelected.id)}
+                    onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
                     onCall={() => {
-                      if (selected?.phone) {
-                        requestDialer(selected.phone, true);
+                      if (activeSelected?.phone) {
+                        requestDialer(activeSelected.phone, true);
                       } else {
                         toast.error("This contact does not have a phone number");
                       }
@@ -971,6 +1243,7 @@ export default function Conversations() {
                     phoneNumbers={phoneNumbers}
                     selectedNumber={selectedNumber}
                     setSelectedNumber={setSelectedNumber}
+                    defaultNumber={defaultNumber}
                     emailSubject={emailSubject}
                     setEmailSubject={setEmailSubject}
                     snippets={snippetsList}
@@ -992,22 +1265,22 @@ export default function Conversations() {
                 </ResizablePanel>
 
                 {/* Right Context Panel (GoHighLevel-style) */}
-                {showContextPanel && selected && (
+                {showContextPanel && activeSelected && (
                   <>
                     <ResizableHandle withHandle />
                     <ResizablePanel defaultSize={26} minSize={15} maxSize={45} className="h-full min-h-0 flex flex-col overflow-hidden">
                       <ConversationContextPanel
-                        contact={selected}
+                        contact={activeSelected}
                         accountId={accountId}
                         onContactUpdated={handleContactUpdated}
                         onClose={toggleContextPanel}
                         visible={showContextPanel}
-                        allContacts={contacts}
+                        allContacts={canonicalContacts}
                         onSelectContact={(c) => setSelected(c)}
                         activeTab={contextPanelTab}
                         onTabChange={setContextPanelTab}
                         onCall={() => {
-                          if (selected?.phone) requestDialer(selected.phone, true);
+                          if (activeSelected?.phone) requestDialer(activeSelected.phone, true);
                           else toast.error("No phone number");
                         }}
                         onEmail={() => {
@@ -1028,8 +1301,8 @@ export default function Conversations() {
             <div className="flex-1 overflow-y-auto min-h-0 bg-background">
               <ConversationsBusinessView
                 accountId={accountId}
-                contacts={contacts}
-                messages={messages}
+                contacts={canonicalContacts}
+                messages={canonicalMessages}
                 onSelectContact={(c) => {
                   setSelected(c);
                   setCurrentView("Conversations");
@@ -1052,7 +1325,7 @@ export default function Conversations() {
             </div>
           ) : currentView === "Analytics" ? (
             <div className="flex-1 overflow-y-auto min-h-0 bg-background">
-              <ConversationsAnalyticsView contacts={contacts} messages={messages} />
+              <ConversationsAnalyticsView contacts={canonicalContacts} messages={canonicalMessages} />
             </div>
           ) : (
             <div className="flex-1 overflow-y-auto min-h-0 bg-background">
@@ -1064,7 +1337,7 @@ export default function Conversations() {
         {/* MODAL 1: New Conversation */}
         {showNew && (
           <NewConversationModal
-            contacts={contacts}
+            contacts={canonicalContacts}
             onPick={setSelected}
             onClose={() => setShowNew(false)}
           />

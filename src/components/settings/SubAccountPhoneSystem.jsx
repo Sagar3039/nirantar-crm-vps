@@ -121,9 +121,12 @@ export default function SubAccountPhoneSystem() {
     </div>
   );
 
-  const assignedNumbers = status.assigned_numbers || [];
-  const storedNumbers = status.cached_numbers || [];
+  const rawAssigned = status.assigned_numbers || [];
   const defaultNumber = status.default_number;
+  const assignedNumbers = defaultNumber && rawAssigned.includes(defaultNumber)
+    ? [defaultNumber, ...rawAssigned.filter((n) => n !== defaultNumber)]
+    : rawAssigned;
+  const storedNumbers = status.cached_numbers || [];
   const availableList = allNumbers.length > 0 ? allNumbers : storedNumbers;
 
   return (

@@ -790,7 +790,7 @@ export default function Dashboard() {
 
             <button
               type="button"
-              onClick={() => navigate("/team")}
+              onClick={() => navigate("/settings?tab=team")}
               className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <Phone className="w-3.5 h-3.5" />

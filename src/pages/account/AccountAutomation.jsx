@@ -137,14 +137,22 @@ export default function AccountAutomation() {
   const fetchTemplates = async () => {
     if (!accountId) return;
     try {
-      const [emailSnap, smsSnap] = await Promise.all([
+      const [emailSnap, smsSnap, snippetSnap] = await Promise.all([
         getDocs(query(collection(db, "EmailTemplate"), where("sub_account_id", "==", accountId))),
         getDocs(query(collection(db, "SmsTemplate"), where("sub_account_id", "==", accountId))),
+        getDocs(query(collection(db, "Snippet"), where("sub_account_id", "==", accountId))),
       ]);
       setEmailTemplates(emailSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setSmsTemplates(smsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const rawSms = smsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const rawSnippets = snippetSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((s) => s.type !== "email");
+      const map = new Map();
+      rawSms.forEach((t) => map.set(t.id, t));
+      rawSnippets.forEach((t) => map.set(t.id, t));
+      setSmsTemplates(Array.from(map.values()));
     } catch (err) {
-      console.warn("Could not load templates for workflow builder:", err);
+      console.warn("Could not load templates/snippets for workflow builder:", err);
     }
   };
 
@@ -1153,10 +1161,10 @@ export default function AccountAutomation() {
                           {/* ACTION 2: SEND SMS */}
                           {act.type === "send_sms" && (
                             <div className="space-y-2 pt-1 border-t border-border/50">
-                              <Label className="text-[11px] font-semibold block">Select SMS Template *</Label>
+                              <Label className="text-[11px] font-semibold block">Select Snippet / SMS Template *</Label>
                               {smsTemplates.length === 0 ? (
                                 <p className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-                                  No SMS templates found in this sub-account. Create one in Marketing → SMS Templates first.
+                                  No snippets found in this sub-account. Create one in Marketing → Snippets first.
                                 </p>
                               ) : (
                                 <>
@@ -1166,7 +1174,7 @@ export default function AccountAutomation() {
                                     className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-background outline-none font-medium"
                                     required
                                   >
-                                    <option value="">-- Choose SMS Template --</option>
+                                    <option value="">-- Choose Snippet / Template --</option>
                                     {smsTemplates.map((t) => (
                                       <option key={t.id} value={t.id}>
                                         {t.name}

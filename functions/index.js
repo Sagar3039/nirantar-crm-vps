@@ -32,6 +32,7 @@ const recordings = require("./src/recordings");
 const smsWebhooks = require("./src/smsWebhooks");
 const otp = require("./src/otp");
 const automation = require("./src/automation/triggers");
+const bulkActions = require("./src/bulkActions");
 
 module.exports = {
   // OTP Authentication (Twilio Verify)
@@ -48,6 +49,7 @@ module.exports = {
   setUserStatus: authUsers.setUserStatus,
   listSubAccountStaff: authUsers.listSubAccountStaff,
   inviteSubAccountStaff: authUsers.inviteSubAccountStaff,
+  assignSubAccountOwner: authUsers.assignSubAccountOwner,
   updateSubAccountStaff: authUsers.updateSubAccountStaff,
   assignSubAccountStaff: authUsers.assignSubAccountStaff,
   removeSubAccountStaff: authUsers.removeSubAccountStaff,
@@ -122,4 +124,9 @@ module.exports = {
   // Marketing
   dispatchCampaign: marketing.dispatchCampaign,
   getCampaignStats: marketing.getCampaignStats,
+
+  // Bulk Actions (Scheduled & Drip Delivery)
+  executeBulkAction: bulkActions.executeBulkAction,
+  updateBulkActionStatus: bulkActions.updateBulkActionStatus,
+  processDueBulkActionsSchedule: bulkActions.processDueBulkActionsSchedule,
 };

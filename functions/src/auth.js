@@ -835,6 +835,203 @@ const inviteSubAccountStaff = onCall(async (request) => {
 });
 
 /**
+ * Assigns the sub-account's contact email as its owner (GoHighLevel-style:
+ * one Email field on the create form, and that person signs in as the
+ * sub-account admin of exactly this location).
+ *
+ * Callable by: platform_admin, agency_owner (of this agency), or
+ * sub_account_admin (assigned to accountId). Idempotent - safe to call on
+ * every create AND every edit.
+ *
+ * - Existing platform_admin / same-agency agency_owner: already have access,
+ *   only stamps owner_uid/owner_email on the SubAccount.
+ * - Existing member of the SAME agency: promoted to sub_account_admin and
+ *   assigned to this sub-account.
+ * - Member of ANOTHER agency: refused (one person belongs to one agency -
+ *   use a different email).
+ * - Brand-new email: creates a real Firebase Auth user WITH a password plus
+ *   a sub_account_admin Users doc, and emails the credentials so the owner
+ *   can actually sign in.
+ */
+const assignSubAccountOwner = onCall(async (request) => {
+  const { accountId, email, firstName, lastName } = request.data || {};
+  const accId = requireString(accountId, "accountId");
+  const rawEmail = requireString(email, "email").toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+    throw new HttpsError("invalid-argument", "That email address doesn't look valid.");
+  }
+
+  const caller = await requireSubAccountAdmin(request, accId);
+  const subAccount = await loadSubAccount(accId);
+  if (!subAccount) throw new HttpsError("not-found", "Sub-account not found.");
+  const agencyId = subAccount.agency_id || caller.profile.agency_id || null;
+  if (!agencyId && !isPlatformAdmin(caller.profile)) {
+    throw new HttpsError("failed-precondition", "This sub-account is not linked to an agency yet.");
+  }
+
+  const now = new Date().toISOString();
+  const cleanFirst = typeof firstName === "string" && firstName.trim()
+    ? firstName.trim()
+    : (subAccount.first_name || "").trim() || null;
+  const cleanLast = typeof lastName === "string" && lastName.trim()
+    ? lastName.trim()
+    : (subAccount.last_name || "").trim() || null;
+  const fullName = cleanFirst || cleanLast
+    ? `${cleanFirst || ""} ${cleanLast || ""}`.trim()
+    : rawEmail.split("@")[0];
+
+  // 1. Existing Users doc by email?
+  let targetDoc = null;
+  let targetUid = null;
+  const snap = await db.collection("Users").where("email", "==", rawEmail).limit(1).get();
+  if (!snap.empty) {
+    targetDoc = snap.docs[0].data();
+    targetUid = snap.docs[0].id;
+  }
+
+  // 2. Existing Firebase Auth user by email (may have no Users doc yet)?
+  let authUser = null;
+  if (!targetUid) {
+    try {
+      authUser = await admin.auth().getUserByEmail(rawEmail);
+    } catch {}
+    if (authUser) {
+      targetUid = authUser.uid;
+      const userSnap = await db.collection("Users").doc(targetUid).get();
+      if (userSnap.exists) targetDoc = userSnap.data();
+    }
+  } else if (!targetDoc) {
+    const userSnap = await db.collection("Users").doc(targetUid).get();
+    if (userSnap.exists) targetDoc = userSnap.data();
+  }
+
+  const stampOwner = async (uid) => {
+    await db.collection("SubAccount").doc(accId).set(
+      { owner_uid: uid, owner_email: rawEmail, updated_at: now },
+      { merge: true }
+    );
+  };
+
+  // 3a. Existing user: owners/admins of this scope need no change beyond the stamp.
+  if (targetUid && targetDoc) {
+    if (targetDoc.role === ROLES.PLATFORM_ADMIN) {
+      await stampOwner(targetUid);
+      return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
+    }
+    if (targetDoc.role === ROLES.AGENCY_OWNER) {
+      if (targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId) {
+        throw new HttpsError("permission-denied", "This email belongs to another agency. Use a different email for this sub-account's owner.");
+      }
+      await stampOwner(targetUid);
+      return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
+    }
+    // One person belongs to one agency - never pull another agency's member in.
+    if (targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId) {
+      throw new HttpsError("permission-denied", "This email is already registered under another agency. Use a different email.");
+    }
+    const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+    const patch = {
+      agency_id: agencyId || targetDoc.agency_id || null,
+      role: ROLES.SUB_ACCOUNT_ADMIN,
+      status: "active",
+      assigned_subaccounts: Array.from(new Set([...currentAssigned, accId])),
+      onboarding_completed: true,
+      updated_at: now,
+    };
+    if (!targetDoc.email) patch.email = rawEmail;
+    if (cleanFirst && !targetDoc.first_name) patch.first_name = cleanFirst;
+    if (cleanLast && !targetDoc.last_name) patch.last_name = cleanLast;
+    if ((cleanFirst || cleanLast) && !targetDoc.display_name) patch.display_name = fullName;
+    await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+    await stampOwner(targetUid);
+    return { success: true, isNew: false, uid: targetUid };
+  }
+
+  // 3b. Auth user exists but never got a Users doc: create the owner profile under their uid.
+  if (targetUid && !targetDoc) {
+    const ownerData = {
+      email: rawEmail,
+      first_name: cleanFirst,
+      last_name: cleanLast,
+      display_name: authUser?.displayName || fullName,
+      photo_url: authUser?.photoURL || null,
+      status: "active",
+      role: ROLES.SUB_ACCOUNT_ADMIN,
+      agency_id: agencyId,
+      assigned_subaccounts: [accId],
+      permissions: {},
+      onboarding_completed: true,
+      created_at: now,
+      updated_at: now,
+    };
+    await db.collection("Users").doc(targetUid).set(ownerData, { merge: true });
+    await stampOwner(targetUid);
+    return { success: true, isNew: false, uid: targetUid };
+  }
+
+  // 3c. Brand-new email: real Auth user WITH a password, so the owner can sign in.
+  const tempPassword = generateTempPassword();
+  try {
+    authUser = await admin.auth().createUser({ email: rawEmail, displayName: fullName, password: tempPassword });
+    targetUid = authUser.uid;
+  } catch (err2) {
+    throw new HttpsError("invalid-argument", `Could not create the owner login: ${err2.message}`);
+  }
+
+  const newOwnerData = {
+    email: rawEmail,
+    first_name: cleanFirst,
+    last_name: cleanLast,
+    display_name: fullName,
+    status: "active",
+    role: ROLES.SUB_ACCOUNT_ADMIN,
+    agency_id: agencyId,
+    assigned_subaccounts: [accId],
+    permissions: {},
+    onboarding_completed: true,
+    created_at: now,
+    updated_at: now,
+  };
+  await db.collection("Users").doc(targetUid).set(newOwnerData, { merge: true });
+  await stampOwner(targetUid);
+
+  const subAccountName = subAccount.name || "your workspace";
+  const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
+  const loginUrl = `https://${project}.web.app/login`;
+  let emailSent = false;
+  let emailError = null;
+  try {
+    await sendEmailInternal({
+      to: rawEmail,
+      subject: `Your ${subAccountName} owner login`,
+      html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
+        <p>Hello ${fullName},</p>
+        <p>Your <strong>${subAccountName}</strong> workspace is ready. Sign in as the sub-account owner:</p>
+        <p><strong>Email:</strong> ${rawEmail}<br/>
+        <strong>Temporary password:</strong> ${tempPassword}</p>
+        <p><a href="${loginUrl}">Log in to your account</a> and change your password from Settings once you're in.</p>
+      </div>`,
+      text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready. Sign in as the sub-account owner.\n\nEmail: ${rawEmail}\nTemporary password: ${tempPassword}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
+      subAccountId: accId,
+      senderName: subAccountName,
+    });
+    emailSent = true;
+  } catch (err) {
+    console.warn("Could not dispatch owner invite email:", err.message);
+    emailError = err.message;
+  }
+
+  return {
+    success: true,
+    isNew: true,
+    emailSent,
+    emailError,
+    tempPassword: !emailSent ? tempPassword : undefined,
+    uid: targetUid,
+  };
+});
+
+/**
  * Updates a staff member's role or permissions within this sub-account.
  */
 const PROFILE_FIELDS = [
@@ -1324,6 +1521,7 @@ module.exports = {
   setUserStatus,
   listSubAccountStaff,
   inviteSubAccountStaff,
+  assignSubAccountOwner,
   updateSubAccountStaff,
   assignSubAccountStaff,
   removeSubAccountStaff,

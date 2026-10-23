@@ -1,8 +1,8 @@
 import { db, functions, auth } from "@/lib/firebase";
 import { sendEmail } from "@/lib/emailService";
 import { sendSmsMessage } from "@/lib/smsService";
-import { useParams, useNavigate } from "react-router-dom";
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { requestDialer } from "@/lib/dialerStore";
 import {
   Plus, Search, Download, Settings2, SlidersHorizontal,
@@ -16,6 +16,7 @@ import ContactDetailDrawer from "@/components/ContactDetailDrawer";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import ImportDataModal from "@/components/contacts/ImportDataModal";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
+import ImportWizard from "@/components/contacts/ImportWizard";
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
@@ -34,7 +35,7 @@ import {
 } from "@/utils/csvHelper";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } from "@/utils/validation";
 import { captureContactsSnapshot } from "@/utils/versionHistory";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
 import { httpsCallable } from "firebase/functions";
 
@@ -124,6 +125,7 @@ const STATUS_CONFIG = {
 export default function AccountContacts() {
   const { accountId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Core Data
   const [contacts, setContacts] = useState([]);
@@ -133,7 +135,11 @@ export default function AccountContacts() {
 
   // Search, Smart Lists & Filter States
   const [search, setSearch] = useState("");
-  const [activeSmartList, setActiveSmartList] = useState("All");
+  const [activeSmartList, setActiveSmartList] = useState(() => {
+    const slParam = new URLSearchParams(window.location.search).get("smartList");
+    if (slParam) return slParam;
+    return "All";
+  });
   const [customSmartLists, setCustomSmartLists] = useState([]);
   const [showAddSmartListModal, setShowAddSmartListModal] = useState(false);
   const [newSmartListName, setNewSmartListName] = useState("");
@@ -207,7 +213,8 @@ export default function AccountContacts() {
   const [csvImporting, setCsvImporting] = useState(false);
 
   // Load Contacts & Custom Fields
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    if (!accountId) return;
     setLoading(true);
     try {
       const res = await _getDocs("Contact", { sub_account_id: accountId });
@@ -218,7 +225,45 @@ export default function AccountContacts() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [accountId]);
+
+  const loadSmartLists = useCallback(async () => {
+    if (!accountId) return;
+    try {
+      const res = await _getDocs("SmartList", { sub_account_id: accountId });
+      setCustomSmartLists(res || []);
+    } catch (err) {
+      console.warn("Could not load smart lists:", err);
+    }
+  }, [accountId]);
+
+  // Real-time synchronization of SmartLists
+  useEffect(() => {
+    if (!accountId) return;
+    const q = query(collection(db, "SmartList"), where("sub_account_id", "==", accountId));
+    const unsubscribe = onSnapshot(q, (snap) => {
+      const lists = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setCustomSmartLists(lists);
+    }, (err) => {
+      console.warn("SmartList onSnapshot listener warning:", err);
+    });
+    return () => unsubscribe();
+  }, [accountId]);
+
+  // Synchronize URL parameters into active tab and active smart list
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const slParam = params.get("smartList");
+    if (slParam) {
+      setActiveSmartList(slParam);
+      setActiveTab("Contacts");
+    }
+    const tabParam = params.get("tab");
+    if (tabParam) {
+      if (tabParam === "Business" || tabParam === "Companies") setActiveTab("Companies");
+      else setActiveTab(tabParam);
+    }
+  }, [location.search]);
 
   useEffect(() => {
     loadData();
@@ -227,18 +272,11 @@ export default function AccountContacts() {
       .then(res => { if (res) setSubAccountData(res); })
       .catch(() => {});
 
-    _getDocs("SmartList", { sub_account_id: accountId })
-      .then(res => setCustomSmartLists(res || []))
-      .catch(() => setCustomSmartLists([]));
-
     _listDocs("CustomField", ).then(res => {
       const all = res || [];
       setCustomFields(all.filter(f => !f.sub_account_id || f.sub_account_id === accountId));
     });
-
-    // Real-time custom field subscription
-    const unsubscribe = () => {}; return unsubscribe;
-  }, [accountId]);
+  }, [accountId, loadData]);
 
   // Reset page when filter / search / smart list changes
   useEffect(() => {
@@ -257,8 +295,24 @@ export default function AccountContacts() {
       if (activeSmartList === "Churned" && c.status !== "churned") return false;
 
       // Custom Smart List Match
-      const customSL = customSmartLists.find(sl => sl.name === activeSmartList);
-      if (customSL && customSL.status !== "all" && c.status !== customSL.status) return false;
+      if (activeSmartList !== "All" && !DEFAULT_SMART_LISTS.includes(activeSmartList)) {
+        const customSL = customSmartLists.find(sl => sl.name === activeSmartList);
+        if (customSL) {
+          if (customSL.status && customSL.status !== "all" && c.status !== customSL.status) return false;
+          if (Array.isArray(customSL.contact_ids) && customSL.contact_ids.length > 0) {
+            const hasId = customSL.contact_ids.includes(c.id);
+            const hasTag = customSL.tag && (c.tags || []).some(t => t.toLowerCase() === customSL.tag.toLowerCase());
+            if (!hasId && !hasTag) return false;
+          } else if (customSL.tag) {
+            if (!(c.tags || []).some(t => t.toLowerCase() === customSL.tag.toLowerCase())) return false;
+          }
+        } else {
+          // Fallback if smart list metadata is still syncing: match by import tag
+          const fallbackTag = `import_${activeSmartList.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`;
+          const hasFallbackTag = (c.tags || []).some(t => t.toLowerCase() === fallbackTag);
+          if (!hasFallbackTag) return false;
+        }
+      }
 
       // 2. Advanced Filters
       if (filters.status !== "all" && c.status !== filters.status) return false;
@@ -733,7 +787,37 @@ export default function AccountContacts() {
     filters.hasEmail
   ].filter(Boolean).length;
 
-  const allSmartListTabs = [...DEFAULT_SMART_LISTS, ...customSmartLists.map(sl => sl.name)];
+  const handleDeleteSmartList = async (id, name) => {
+    if (!confirm(`Delete smart list '${name}'?`)) return;
+    try {
+      await _deleteDoc("SmartList", id);
+      setCustomSmartLists(prev => prev.filter(l => l.id !== id));
+      if (activeSmartList === name) {
+        setActiveSmartList("All");
+      }
+      toast.success("Smart list deleted");
+    } catch (err) {
+      console.error("Failed to delete smart list:", err);
+      toast.error("Failed to delete smart list");
+    }
+  };
+
+  const allSmartListTabs = useMemo(() => {
+    const seen = new Set();
+    const result = [];
+    DEFAULT_SMART_LISTS.forEach(name => {
+      seen.add(name);
+      result.push({ key: `default-${name}`, name });
+    });
+    customSmartLists.forEach(sl => {
+      if (!sl?.name) return;
+      if (!seen.has(sl.name)) {
+        seen.add(sl.name);
+        result.push({ key: sl.id || `custom-${sl.name}`, name: sl.name, id: sl.id });
+      }
+    });
+    return result;
+  }, [customSmartLists]);
 
   return (
     <div className="flex flex-col h-full bg-background min-h-0">
@@ -767,6 +851,8 @@ export default function AccountContacts() {
         <SmartListsView
           accountId={accountId}
           contacts={contacts}
+          lists={customSmartLists}
+          onDeleteList={handleDeleteSmartList}
           onCreate={() => setShowAddSmartListModal(true)}
           onOpenList={(name) => { setActiveSmartList(name); setActiveTab("Contacts"); }}
         />
@@ -838,18 +924,18 @@ export default function AccountContacts() {
       <div className="flex items-center gap-1 px-6 py-2 bg-white border-b border-border overflow-x-auto flex-shrink-0">
         {allSmartListTabs.map(tab => (
           <button
-            key={tab}
+            key={tab.key}
             type="button"
-            onClick={() => setActiveSmartList(tab)}
+            onClick={() => setActiveSmartList(tab.name)}
             className={cn(
               "flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors",
-              activeSmartList === tab
+              activeSmartList === tab.name
                 ? "bg-primary/10 text-primary border border-primary/30"
                 : "text-muted-foreground hover:bg-muted border border-transparent"
             )}
           >
             <LayoutGrid className="w-3 h-3 flex-shrink-0" />
-            <span className="truncate max-w-[140px]" title={tab}>{tab}</span>
+            <span className="truncate max-w-[140px]" title={tab.name}>{tab.name}</span>
           </button>
         ))}
 
@@ -1724,14 +1810,26 @@ export default function AccountContacts() {
         />
       )}
 
-      {/* Import Data Modal */}
-      <ImportDataModal
-        open={showImportModal}
-        onClose={() => setShowImportModal(false)}
-        onStartCsv={() => { setShowImportModal(false); setTimeout(() => fileInputRef.current?.click(), 100); }}
-        onHubSpotImport={handleHubSpotImport}
-        history={importHistory}
-      />
+      {/* Full GoHighLevel 4-Step Import Wizard */}
+      {showImportModal && (
+        <ImportWizard
+          accountId={accountId}
+          onClose={() => setShowImportModal(false)}
+          onComplete={(result) => {
+            setShowImportModal(false);
+            loadData();
+            loadSmartLists();
+            if (result?.smartListName) {
+              setActiveSmartList(result.smartListName);
+              setActiveTab("Contacts");
+            }
+          }}
+          onViewBulkActions={() => {
+            setShowImportModal(false);
+            setActiveTab("Bulk Actions");
+          }}
+        />
+      )}
 
       {/* CSV Import Confirmation Preview */}
       <ImportConfirmModal

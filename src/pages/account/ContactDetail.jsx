@@ -6,6 +6,7 @@ import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import { requestDialer } from "@/lib/dialerStore";
 import { sendEmail } from "@/lib/emailService";
 import { sendSmsMessage } from "@/lib/smsService";
+import { renderTemplate } from "@/lib/templateRender";
 import { ChevronDown,
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
@@ -159,7 +160,7 @@ export default function ContactDetail() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user: authUser } = useAuth();
-  const { numbers: twilioNumbers } = useTwilioNumbers(accountId);
+  const { numbers: twilioNumbers, defaultNumber } = useTwilioNumbers(accountId);
 
   // Core Data
   const [contact, setContact] = useState(null);
@@ -267,11 +268,17 @@ export default function ContactDetail() {
   useEffect(() => { contactRef.current = contact; }, [contact]);
   useEffect(() => { selectedNumberRef.current = selectedNumber; }, [selectedNumber]);
 
+  const prevDefaultRef = useRef(defaultNumber);
   useEffect(() => {
-    if (twilioNumbers.length > 0 && !selectedNumber) {
-      setSelectedNumber(twilioNumbers[0]);
+    if (!selectedNumber || !twilioNumbers.includes(selectedNumber)) {
+      setSelectedNumber(defaultNumber || twilioNumbers[0] || "");
+    } else if (prevDefaultRef.current !== defaultNumber && defaultNumber) {
+      if (selectedNumber === prevDefaultRef.current) {
+        setSelectedNumber(defaultNumber);
+      }
     }
-  }, [twilioNumbers, selectedNumber]);
+    prevDefaultRef.current = defaultNumber;
+  }, [twilioNumbers, defaultNumber, selectedNumber]);
 
   // Load Contact, Custom Fields, User, Activities, and Associated Deals
   const loadAll = async () => {
@@ -503,6 +510,31 @@ export default function ContactDetail() {
     return () => unsub();
   }, [contactId]);
 
+  // Real-time listener for Snippets in this sub-account
+  useEffect(() => {
+    if (!accountId) return;
+    const qSnip = query(
+      collection(db, "Snippet"),
+      where("sub_account_id", "==", accountId)
+    );
+    const unsub = onSnapshot(
+      qSnip,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => {
+          const dateA = new Date(a.updated_date || a.created_date || 0);
+          const dateB = new Date(b.updated_date || b.created_date || 0);
+          return dateB - dateA;
+        });
+        setSnippets(list);
+      },
+      (err) => {
+        console.warn("Snippet onSnapshot error in ContactDetail:", err);
+      }
+    );
+    return () => unsub();
+  }, [accountId]);
+
   // Left Column Handlers
   const handleFieldChange = (key, val) => {
     setForm(p => ({ ...p, [key]: val }));
@@ -703,7 +735,20 @@ export default function ContactDetail() {
       return;
     }
 
-    const text = msgInput.trim();
+    const activeContact = mergedContact || contact || form;
+    const activeUser = user || auth.currentUser;
+    const text = renderTemplate(msgInput.trim(), {
+      contact: activeContact,
+      user: activeUser,
+      location: subAccountData || { name: accountId }
+    });
+    const renderedSubject = emailSubject.trim()
+      ? renderTemplate(emailSubject.trim(), {
+          contact: activeContact,
+          user: activeUser,
+          location: subAccountData || { name: accountId }
+        })
+      : "";
     const msgId = Date.now();
     const now = new Date();
 
@@ -718,6 +763,7 @@ export default function ContactDetail() {
       }
 
       const senderDisplayName = user?.displayName || user?.name || user?.email?.split("@")[0] || "You";
+      const activeFrom = selectedNumber || defaultNumber || twilioNumbers[0] || undefined;
       const tempMsg = {
         id: msgId,
         sender: senderDisplayName,
@@ -733,7 +779,7 @@ export default function ContactDetail() {
         isIncoming: false,
         direction: "outbound",
         status: "sending",
-        from: selectedNumber || "Default",
+        from: activeFrom || "Default",
         to: form.phone,
         type: "SMS"
       };
@@ -749,7 +795,7 @@ export default function ContactDetail() {
         await sendSmsMessage({
           accountId,
           to: form.phone,
-          from: selectedNumber,
+          from: activeFrom,
           message: text,
           contactId,
           senderName: senderDisplayName,
@@ -775,6 +821,8 @@ export default function ContactDetail() {
       }
 
       const senderDisplayName = user?.displayName || user?.name || user?.email?.split("@")[0] || "You";
+      const activeFrom = selectedNumber || defaultNumber || twilioNumbers[0] || undefined;
+      const formattedFrom = activeFrom ? (activeFrom.startsWith("whatsapp:") ? activeFrom : `whatsapp:${activeFrom}`) : undefined;
       const tempMsg = {
         id: msgId,
         sender: senderDisplayName,
@@ -790,7 +838,7 @@ export default function ContactDetail() {
         isIncoming: false,
         direction: "outbound",
         status: "sending",
-        from: selectedNumber || "Default",
+        from: activeFrom || "Default",
         to: form.phone,
         type: "WhatsApp"
       };
@@ -801,7 +849,7 @@ export default function ContactDetail() {
         await sendSmsMessage({
           accountId,
           to: `whatsapp:${form.phone}`,
-          from: selectedNumber ? (selectedNumber.startsWith("whatsapp:") ? selectedNumber : `whatsapp:${selectedNumber}`) : undefined,
+          from: formattedFrom,
           message: text,
           contactId,
           senderName: senderDisplayName,
@@ -836,7 +884,7 @@ export default function ContactDetail() {
         // sendEmail now creates the Activity record server-side too.
         await sendEmail({
           to: form.email,
-          subject: emailSubject.trim(),
+          subject: renderedSubject || emailSubject.trim(),
           text: text,
           subAccountId: accountId,
           contactId,
@@ -899,13 +947,15 @@ export default function ContactDetail() {
     setMsgError("");
 
     const isWhatsApp = msg.type === "WhatsApp";
+    const activeFrom = selectedNumber || defaultNumber || twilioNumbers[0] || undefined;
+    const formattedFrom = isWhatsApp
+      ? (activeFrom ? (activeFrom.startsWith("whatsapp:") ? activeFrom : `whatsapp:${activeFrom}`) : undefined)
+      : activeFrom;
     try {
       await sendSmsMessage({
         accountId,
         to: isWhatsApp ? `whatsapp:${form.phone}` : form.phone,
-        from: isWhatsApp
-          ? (selectedNumber ? (selectedNumber.startsWith("whatsapp:") ? selectedNumber : `whatsapp:${selectedNumber}`) : undefined)
-          : selectedNumber,
+        from: formattedFrom,
         message: msg.content,
         contactId
       });
@@ -1352,6 +1402,7 @@ export default function ContactDetail() {
           onMailboxProviderChange={setMailboxProvider}
           selectedNumber={selectedNumber}
           setSelectedNumber={setSelectedNumber}
+          defaultNumber={defaultNumber}
           twilioNumbers={twilioNumbers}
           msgSending={msgSending}
           msgError={msgError}

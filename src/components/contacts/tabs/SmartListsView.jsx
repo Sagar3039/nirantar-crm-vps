@@ -32,27 +32,48 @@ const _getDoc = async (coll, id) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
-export default function SmartListsView({ accountId, contacts, onOpenList, onCreate }) {
-  const [lists, setLists] = useState([]);
-  const [loading, setLoading] = useState(true);
+export default function SmartListsView({ accountId, contacts = [], lists: propLists, loadingLists = false, onDeleteList, onOpenList, onCreate }) {
+  const [internalLists, setInternalLists] = useState([]);
+  const [internalLoading, setInternalLoading] = useState(false);
+
+  const lists = propLists !== undefined ? propLists : internalLists;
+  const loading = propLists !== undefined ? loadingLists : internalLoading;
 
   const load = async () => {
-    setLoading(true);
+    if (propLists !== undefined) return;
+    setInternalLoading(true);
     const data = await _getDocs("SmartList", { sub_account_id: accountId });
-    setLists(data || []);
-    setLoading(false);
+    setInternalLists(data || []);
+    setInternalLoading(false);
   };
 
-  useEffect(() => { load(); }, [accountId]);
+  useEffect(() => { load(); }, [accountId, propLists]);
 
-  const countFor = (status) =>
-    !status || status === "all" ? contacts.length : contacts.filter(c => c.status === status).length;
+  const countForList = (l) => {
+    if (!l) return 0;
+    if (Array.isArray(l.contact_ids) && l.contact_ids.length > 0) {
+      return contacts.filter(c => l.contact_ids.includes(c.id)).length;
+    }
+    if (l.tag) {
+      return contacts.filter(c => (c.tags || []).some(t => t.toLowerCase() === l.tag.toLowerCase())).length;
+    }
+    if (!l.status || l.status === "all") return contacts.length;
+    return contacts.filter(c => c.status === l.status).length;
+  };
 
-  const remove = async (id) => {
-    if (!confirm("Delete this smart list?")) return;
-    await _deleteDoc("SmartList", id);
-    setLists(p => p.filter(l => l.id !== id));
-    toast.success("Smart list deleted");
+  const remove = async (id, name) => {
+    if (onDeleteList) {
+      onDeleteList(id, name);
+      return;
+    }
+    if (!confirm(`Delete smart list '${name || ""}'?`)) return;
+    try {
+      await _deleteDoc("SmartList", id);
+      setInternalLists(p => p.filter(l => l.id !== id));
+      toast.success("Smart list deleted");
+    } catch (e) {
+      toast.error("Failed to delete smart list");
+    }
   };
 
   return (
@@ -98,12 +119,20 @@ export default function SmartListsView({ accountId, contacts, onOpenList, onCrea
                       <LayoutGrid className="w-3.5 h-3.5 text-muted-foreground" /> {l.name}
                     </button>
                   </td>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground capitalize">{l.status || "all"}</td>
-                  <td className="px-4 py-2.5 text-xs font-semibold text-foreground">{countFor(l.status)}</td>
+                  <td className="px-4 py-2.5 text-xs text-muted-foreground">
+                    {l.import_file ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                        Import
+                      </span>
+                    ) : (
+                      <span className="capitalize">{l.status || "all"}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5 text-xs font-semibold text-foreground">{countForList(l)}</td>
                   <td className="px-4 py-2.5 text-right">
                     <button
                       type="button"
-                      onClick={() => remove(l.id)}
+                      onClick={() => remove(l.id, l.name)}
                       className="p-1 text-muted-foreground hover:text-red-600 rounded"
                       title="Delete smart list"
                     >

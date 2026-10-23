@@ -175,7 +175,11 @@ export default function Login({ defaultMode = 'login' }) {
       setOtp('');
       setCountdown(60);
     } catch (err) {
-      setError(err.message || 'Failed to send OTP. Please check your phone number or email.');
+      let msg = err.message || 'Failed to send OTP. Please check your phone number or email.';
+      if (msg.includes('SMS authentication service is not configured') || msg.includes('SMS authentication')) {
+        msg = 'SMS authentication is not configured yet. Please sign in using your Password, or contact your administrator to configure SMS.';
+      }
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -425,9 +429,22 @@ export default function Login({ defaultMode = 'login' }) {
           </div>
 
           {error && (
-            <div className="mb-4 flex items-start gap-2.5 rounded-2xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 animate-in fade-in">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-500" />
-              <span>{error}</span>
+            <div className="mb-4 rounded-2xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 animate-in fade-in">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-500" />
+                <div className="flex-1 space-y-1.5">
+                  <p>{error}</p>
+                  {!isSignUp && !isGoogleLinking && loginMethod === 'otp' && (
+                    <button
+                      type="button"
+                      onClick={() => { setLoginMethod('password'); setError(null); }}
+                      className="font-bold text-blue-700 hover:text-blue-900 underline cursor-pointer text-[11px] block mt-1"
+                    >
+                      Sign in with Password instead →
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -674,7 +691,7 @@ export default function Login({ defaultMode = 'login' }) {
                       className="h-10 w-32 rounded-2xl border border-slate-200 bg-slate-50/80 px-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
                     >
                       {COUNTRY_CODES.map((item) => (
-                        <option key={item.code} value={item.code} className="bg-white text-slate-900">
+                        <option key={item.country} value={item.code} className="bg-white text-slate-900">
                           {item.label}
                         </option>
                       ))}

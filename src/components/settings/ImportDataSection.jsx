@@ -12,6 +12,7 @@ import { collection, query, where, getDocs, addDoc, onSnapshot } from "firebase/
 import { db, auth } from "@/lib/firebase";
 import { parseContactsCsv, batchImportContacts } from "@/utils/csvHelper";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
+import ImportWizard from "@/components/contacts/ImportWizard";
 import { cn } from "@/lib/utils";
 
 const SAMPLE_CSV_CONTENT = `first_name,last_name,email,phone,company,job_title,status,tags,address,city,state,postal_code,country
@@ -53,6 +54,7 @@ export default function ImportDataSection({ accountId }) {
   const fileInputRef = useRef(null);
 
   // Import State
+  const [showWizard, setShowWizard] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [csvPreview, setCsvPreview] = useState(null);
   const [importing, setImporting] = useState(false);
@@ -302,16 +304,28 @@ export default function ImportDataSection({ accountId }) {
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={downloadSampleCsv}
-          className="text-xs font-medium self-start sm:self-auto flex items-center gap-1.5 cursor-pointer shadow-xs"
-        >
-          <Download className="w-3.5 h-3.5 text-blue-600" />
-          Download Sample CSV
-        </Button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={downloadSampleCsv}
+            className="text-xs font-medium flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Download className="w-3.5 h-3.5 text-blue-600" />
+            Download Sample CSV
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setShowWizard(true)}
+            className="text-xs font-semibold bg-[#188bf6] hover:bg-blue-600 text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Start Import Wizard
+          </Button>
+        </div>
       </div>
 
       {/* Import Methods Grid */}
@@ -341,7 +355,7 @@ export default function ImportDataSection({ accountId }) {
               onDragLeave={handleDrag}
               onDragOver={handleDrag}
               onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => setShowWizard(true)}
               className={cn(
                 "border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2",
                 dragActive
@@ -354,10 +368,10 @@ export default function ImportDataSection({ accountId }) {
               </div>
               <div className="space-y-0.5">
                 <p className="text-xs font-semibold text-slate-800">
-                  Click to upload or drag &amp; drop
+                  Click to open GoHighLevel Import Wizard
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Comma-separated values (.csv) up to 5,000 rows
+                  4-Step wizard: Select objects, upload CSV, map columns &amp; verify
                 </p>
               </div>
             </div>
@@ -371,10 +385,10 @@ export default function ImportDataSection({ accountId }) {
             <Button
               type="button"
               size="sm"
-              onClick={() => fileInputRef.current?.click()}
-              className="text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer h-8 rounded-lg"
+              onClick={() => setShowWizard(true)}
+              className="text-xs font-semibold bg-[#188bf6] hover:bg-blue-600 text-white cursor-pointer h-8 rounded-lg"
             >
-              Select CSV File
+              Start CSV Import
             </Button>
           </div>
         </div>
@@ -604,6 +618,17 @@ export default function ImportDataSection({ accountId }) {
           </div>
         </div>
       </div>
+
+      {/* Full GoHighLevel 4-Step Import Wizard */}
+      {showWizard && (
+        <ImportWizard
+          accountId={accountId}
+          onClose={() => setShowWizard(false)}
+          onComplete={() => {
+            setShowWizard(false);
+          }}
+        />
+      )}
 
       {/* CSV Preview Confirmation Modal */}
       {csvPreview && (

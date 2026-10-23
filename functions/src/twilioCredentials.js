@@ -193,6 +193,24 @@ const saveTwilioCredentials = onCall(async (request) => {
     assignedNums.push(defNum);
   }
 
+  let verifyServiceSid = existing?.verify_service_sid || null;
+  if (!verifyServiceSid && sid && token) {
+    try {
+      const client = twilio(sid, token, { timeout: 15000 });
+      const services = await client.verify.v2.services.list({ limit: 10 });
+      let service = services.find((s) => s.friendlyName === "Nirantar CRM" || s.friendlyName === "Nirantar") || services[0];
+      if (!service) {
+        service = await client.verify.v2.services.create({
+          friendlyName: "Nirantar CRM",
+          codeLength: 6,
+        });
+      }
+      verifyServiceSid = service.sid;
+    } catch (vErr) {
+      console.warn("Twilio Verify auto-provisioning note:", vErr.message);
+    }
+  }
+
   const saved = await upsertTwilioCredDoc(
     accountId,
     accountName,
@@ -200,6 +218,7 @@ const saveTwilioCredentials = onCall(async (request) => {
       account_sid: account_sid?.trim(),
       auth_token: auth_token?.trim(),
       ...voiceFields,
+      ...(verifyServiceSid ? { verify_service_sid: verifyServiceSid } : {}),
       whatsapp_number: whatsapp_number?.trim(),
       ...(defNum ? { default_number: defNum } : {}),
       ...(assignedNums.length > 0 ? { assigned_numbers: assignedNums } : {}),

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useParams } from "react-router-dom";
 import {
   MessageSquare, X, Send, Phone, AlertCircle, CheckCircle2,
   Users, Sparkles, Loader2, Eye, EyeOff
@@ -28,9 +29,22 @@ export default function BulkSmsModal({
   open,
   onClose,
   selectedContacts = [],
-  accountId,
+  accountId: propAccountId,
   onComplete,
 }) {
+  const { accountId: urlAccountId } = useParams();
+  const accountId = useMemo(() => {
+    return (
+      propAccountId ||
+      urlAccountId ||
+      selectedContacts.find((c) => c?.sub_account_id || c?.subAccountId)?.sub_account_id ||
+      selectedContacts.find((c) => c?.sub_account_id || c?.subAccountId)?.subAccountId ||
+      localStorage.getItem("nirantar_last_active_account") ||
+      localStorage.getItem("currentAccountId") ||
+      ""
+    );
+  }, [propAccountId, urlAccountId, selectedContacts]);
+
   const [message, setMessage] = useState("");
   const [templates, setTemplates] = useState([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
@@ -50,44 +64,62 @@ export default function BulkSmsModal({
 
   const skippedCount = selectedContacts.length - validContacts.length;
 
-  // Load Twilio numbers and SMS templates on modal open
+  // Load Twilio numbers and SMS templates / snippets on modal open
   useEffect(() => {
-    if (!open || !accountId) return;
+    if (!open) return;
 
     let isMounted = true;
     setLoadingNumbers(true);
     setLoadingTemplates(true);
 
-    httpsCallable(functions, "getTwilioNumbers")({ accountId })
-      .then((res) => {
-        if (!isMounted) return;
-        const data = res?.data || {};
-        const nums = data.all || [];
-        setAvailableNumbers(nums);
-        const def = data.defaultNumber || nums[0]?.phone_number || "";
-        setSenderNumber(def);
-      })
-      .catch((err) => {
-        console.warn("Could not load Twilio numbers for modal:", err);
-      })
-      .finally(() => {
-        if (isMounted) setLoadingNumbers(false);
-      });
+    if (accountId) {
+      httpsCallable(functions, "getTwilioNumbers")({ accountId })
+        .then((res) => {
+          if (!isMounted) return;
+          const data = res?.data || {};
+          const nums = data.all || [];
+          setAvailableNumbers(nums);
+          const def = data.defaultNumber || nums[0]?.phone_number || "";
+          setSenderNumber(def);
+        })
+        .catch((err) => {
+          console.warn("Could not load Twilio numbers for modal:", err);
+        })
+        .finally(() => {
+          if (isMounted) setLoadingNumbers(false);
+        });
+    } else {
+      setLoadingNumbers(false);
+    }
 
-    const q = query(
-      collection(db, "SmsTemplate"),
-      where("sub_account_id", "==", accountId)
-    );
-    getDocs(q)
-      .then((snap) => {
-        if (isMounted) {
-          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-          setTemplates(list);
-        }
+    const qSnippet = accountId
+      ? query(collection(db, "Snippet"), where("sub_account_id", "==", accountId))
+      : query(collection(db, "Snippet"));
+
+    const qSms = accountId
+      ? query(collection(db, "SmsTemplate"), where("sub_account_id", "==", accountId))
+      : query(collection(db, "SmsTemplate"));
+
+    Promise.all([
+      getDocs(qSnippet).catch(() => ({ docs: [] })),
+      getDocs(qSms).catch(() => ({ docs: [] })),
+    ])
+      .then(([snipSnap, smsSnap]) => {
+        if (!isMounted) return;
+        const snipList = snipSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((s) => s.type !== "email");
+        const smsList = smsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+        const map = new Map();
+        smsList.forEach((t) => map.set(t.id, t));
+        snipList.forEach((t) => map.set(t.id, t));
+        const list = Array.from(map.values());
+        list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+        setTemplates(list);
       })
       .catch((err) => {
-        console.warn("Could not load SMS templates for modal:", err);
+        console.warn("Could not load SMS templates / snippets for modal:", err);
       })
       .finally(() => {
         if (isMounted) setLoadingTemplates(false);
@@ -104,7 +136,7 @@ export default function BulkSmsModal({
     const tpl = templates.find((t) => t.id === id);
     if (tpl) {
       setMessage(tpl.body || "");
-      toast.info(`Loaded SMS template "${tpl.name}"`);
+      toast.info(`Loaded snippet/template "${tpl.name}"`);
     }
   };
 
@@ -294,17 +326,24 @@ export default function BulkSmsModal({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> Use Saved SMS Template
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> Use Saved Snippet / Template
               </Label>
-              {selectedTemplateId && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedTemplateId("")}
-                  className="text-[11px] text-muted-foreground hover:text-foreground font-medium"
-                >
-                  Clear Selection
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {loadingTemplates && (
+                  <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                    <Loader2 className="w-3 h-3 animate-spin text-primary" /> Loading snippets...
+                  </span>
+                )}
+                {selectedTemplateId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTemplateId("")}
+                    className="text-[11px] text-muted-foreground hover:text-foreground font-medium"
+                  >
+                    Clear Selection
+                  </button>
+                )}
+              </div>
             </div>
             <select
               value={selectedTemplateId}
@@ -312,7 +351,7 @@ export default function BulkSmsModal({
               disabled={sending}
               className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-white text-foreground outline-none focus:ring-1 focus:ring-primary font-medium"
             >
-              <option value="">-- Choose an SMS Template (Optional) --</option>
+              <option value="">-- Choose a Snippet / Template (Optional) --</option>
               {templates.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}

@@ -28,7 +28,12 @@ import {
   Delete,
   Eye,
   Minus,
-  Expand
+  Expand,
+  Search,
+  Plus,
+  Sparkles,
+  Filter,
+  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -51,7 +56,10 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { storage, auth } from "@/lib/firebase";
+import { storage, auth, db } from "@/lib/firebase";
+import { collection, query, where, onSnapshot, addDoc } from "firebase/firestore";
+import { renderTemplate } from "@/lib/templateRender";
+import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
 import ConversationBubble, { formatSessionDateHeader, BubbleAvatar } from "@/components/conversations/ConversationBubble";
 
 function formatDayLabel(ts) {
@@ -71,11 +79,37 @@ const CHANNELS = [
   { id: "Note", icon: StickyNote, label: "Internal Note", color: "text-amber-600 bg-amber-50 dark:bg-amber-950 dark:text-amber-400", needs: null },
 ];
 
-const DEFAULT_TEMPLATES = [
-  { name: "Meeting Booking Link", text: "Hi {{name}}, here is the link to book a quick 15-minute intro call on my calendar: https://nirantarcrm.web.app/calendar" },
-  { name: "Pricing Proposal Followup", text: "Hi {{name}}, just checking in to see if you had any questions regarding the proposal we sent over. Happy to hop on a quick call!" },
-  { name: "Thank You & Next Steps", text: "Thank you for reaching out to us! We have received your inquiry and our team is already reviewing the details." },
-  { name: "Quick Callback Request", text: "Hi {{name}}, I tried calling you regarding your inquiry. Please let me know what time works best for a quick chat!" },
+const STARTER_SNIPPETS = [
+  {
+    name: "Quick Callback Request",
+    body: "Hi {{contact.first_name}}, I tried reaching you regarding your inquiry. Please let me know what time works best for a quick chat!",
+    type: "text",
+    folder: "General",
+  },
+  {
+    name: "Appointment Confirmation",
+    body: "Hi {{contact.first_name}}, your appointment with {{user.name}} has been confirmed. If you need to reschedule or have any questions, please reply to this message.",
+    type: "text",
+    folder: "Appointments",
+  },
+  {
+    name: "Follow-up After Inquiry",
+    body: "Hi {{contact.first_name}}, thank you for reaching out to us! We received your details and wanted to check how we can best assist you today.",
+    type: "text",
+    folder: "Follow-ups",
+  },
+  {
+    name: "Thank You & Next Steps",
+    body: "Thank you {{contact.first_name}}! We have received your inquiry and our team is already reviewing the details. We will be in touch shortly.",
+    type: "text",
+    folder: "General",
+  },
+  {
+    name: "Introduction & Welcome",
+    body: "Hello {{contact.first_name}}, welcome! My name is {{user.name}}, and I will be your primary point of contact. Feel free to text me here anytime.",
+    type: "text",
+    folder: "General",
+  },
 ];
 
 const CHANNEL_BADGE = {
@@ -105,6 +139,7 @@ export default function ChatThread({
   phoneNumbers = [],
   selectedNumber = "",
   setSelectedNumber,
+  defaultNumber = "",
   emailSubject,
   setEmailSubject,
   snippets = [],
@@ -121,6 +156,11 @@ export default function ChatThread({
   const prevContactIdRef = useRef(null);
   const fileInputRef = useRef(null);
   const [showSnippetModal, setShowSnippetModal] = useState(false);
+  const [showCreateSnippetModal, setShowCreateSnippetModal] = useState(false);
+  const [snippetSearch, setSnippetSearch] = useState("");
+  const [snippetFilter, setSnippetFilter] = useState("all"); // "all" | "text" | "email"
+  const [isSeedingSnippets, setIsSeedingSnippets] = useState(false);
+  const [internalSnippets, setInternalSnippets] = useState([]);
   const [showNoteFilter, setShowNoteFilter] = useState(true);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -138,43 +178,117 @@ export default function ChatThread({
   const activeChannel = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
   const isNoteChannel = channel === "Note";
 
-  // Merge dynamic snippets with defaults as fallback
-  const allSnippets = useMemo(() => {
-    if (snippets.length > 0) return snippets;
-    return DEFAULT_TEMPLATES;
-  }, [snippets]);
-
+  // Real-time synchronization of Snippets from Firestore
   useEffect(() => {
-    const el = messagesContainerRef.current;
-    if (!el) return;
+    if (!accountId) return;
+    const q = query(
+      collection(db, "Snippet"),
+      where("sub_account_id", "==", accountId)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => {
+          const dateA = new Date(a.updated_date || a.created_date || 0);
+          const dateB = new Date(b.updated_date || b.created_date || 0);
+          return dateB - dateA;
+        });
+        setInternalSnippets(list);
+      },
+      (err) => {
+        console.warn("Snippet sync listener warning:", err);
+      }
+    );
+    return () => unsub();
+  }, [accountId]);
 
-    const contactChanged = prevContactIdRef.current !== contact?.id;
-    prevContactIdRef.current = contact?.id;
+  // Combined snippets: prioritize internal real-time Firestore snippets
+  const allRealSnippets = useMemo(() => {
+    if (internalSnippets.length > 0) return internalSnippets;
+    if (snippets && snippets.length > 0) return snippets;
+    return [];
+  }, [internalSnippets, snippets]);
 
-    if (contactChanged) {
-      el.scrollTop = el.scrollHeight;
-      const t = setTimeout(() => {
-        if (el) el.scrollTop = el.scrollHeight;
-      }, 50);
-      return () => clearTimeout(t);
+  // Filter snippets according to channel, category tab, and search term
+  const filteredSnippets = useMemo(() => {
+    return allRealSnippets.filter((item) => {
+      const itemType = (item.type || "text").toLowerCase();
+      if (snippetFilter === "text" && itemType !== "text") return false;
+      if (snippetFilter === "email" && itemType !== "email") return false;
+
+      if (snippetSearch.trim()) {
+        const q = snippetSearch.trim().toLowerCase();
+        const corpus = `${item.name || ""} ${item.body || item.text || ""} ${item.folder || ""}`.toLowerCase();
+        if (!corpus.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allRealSnippets, snippetFilter, snippetSearch]);
+
+  const handleOpenSnippetModal = () => {
+    if (channel === "Email") {
+      setSnippetFilter("email");
+    } else {
+      setSnippetFilter("text");
     }
+    setSnippetSearch("");
+    setShowSnippetModal(true);
+  };
 
-    // If new message arrived, only auto-scroll down if user is near the bottom
-    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 250;
-    if (isNearBottom) {
-      el.scrollTop = el.scrollHeight;
+  const handleSeedStarterSnippets = async () => {
+    if (!accountId) {
+      toast.error("Sub-account context missing");
+      return;
     }
-  }, [messages.length, contact?.id]);
+    setIsSeedingSnippets(true);
+    try {
+      const now = new Date().toISOString();
+      await Promise.all(
+        STARTER_SNIPPETS.map((s) =>
+          addDoc(collection(db, "Snippet"), {
+            ...s,
+            sub_account_id: accountId,
+            created_date: now,
+            updated_date: now,
+          })
+        )
+      );
+      toast.success("Standard starter snippets saved to your account!");
+    } catch (err) {
+      console.error("Failed to seed snippets:", err);
+      toast.error("Failed to add starter snippets");
+    } finally {
+      setIsSeedingSnippets(false);
+    }
+  };
+
+  const handleSaveNewSnippet = async (snippetData) => {
+    if (!accountId) {
+      toast.error("Missing account context");
+      return;
+    }
+    const now = new Date().toISOString();
+    await addDoc(collection(db, "Snippet"), {
+      name: snippetData.name,
+      body: snippetData.body,
+      folder: snippetData.folder || "",
+      type: snippetData.type || "text",
+      attachments: snippetData.attachments || [],
+      sub_account_id: accountId,
+      created_date: now,
+      updated_date: now,
+    });
+    toast.success("Snippet created successfully!");
+  };
 
   const handleInsertTemplate = (templateText) => {
-    const contactName = contact?.first_name || contact?.name || "there";
-    const populated = templateText
-      .replace(/{{name}}/g, contactName)
-      .replace(/{{first_name}}/g, contact?.first_name || "there")
-      .replace(/{{last_name}}/g, contact?.last_name || "")
-      .replace(/{{phone}}/g, contact?.phone || "")
-      .replace(/{{email}}/g, contact?.email || "")
-      .replace(/{{company}}/g, contact?.company || "");
+    if (!templateText) return;
+    const populated = renderTemplate(templateText, {
+      contact: contact || {},
+      user: currentUser || auth.currentUser || {},
+      subAccount: { id: accountId }
+    });
     setMessage((prev) => (prev ? `${prev}\n${populated}` : populated));
     setShowSnippetModal(false);
     toast.success("Snippet template inserted!");
@@ -291,7 +405,7 @@ export default function ChatThread({
     );
   }
 
-  const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.phone || "Unnamed Contact";
+  const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.name || contact.phone || "Unnamed Contact";
   const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
   const missingField = activeChannel.needs === "email" ? !contact.email : activeChannel.needs === "phone" ? !contact.phone : false;
 
@@ -624,13 +738,13 @@ export default function ChatThread({
                   ) : (channel === "SMS" || channel === "WhatsApp") && phoneNumbers && phoneNumbers.length > 0 ? (
                     <div className="relative inline-block">
                       <select
-                        value={selectedNumber || phoneNumbers[0] || ""}
+                        value={selectedNumber || defaultNumber || phoneNumbers[0] || ""}
                         onChange={(e) => setSelectedNumber?.(e.target.value)}
                         className="appearance-none bg-transparent pr-5 py-0.5 text-xs font-mono font-medium text-slate-700 dark:text-slate-300 outline-none cursor-pointer hover:text-slate-900"
                       >
                         {phoneNumbers.map((num) => (
                           <option key={num} value={num}>
-                            {num}
+                            {num}{defaultNumber && num === defaultNumber ? " (Default)" : ""}
                           </option>
                         ))}
                       </select>
@@ -670,7 +784,7 @@ export default function ChatThread({
                     )
                   ) : (
                     <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
-                      {selectedNumber || "Default"}
+                      {selectedNumber || defaultNumber || "Default"}
                     </span>
                   )}
                 </div>
@@ -776,7 +890,7 @@ export default function ChatThread({
                 {/* 3. FileText (Snippets / Templates) */}
                 <button
                   type="button"
-                  onClick={() => setShowSnippetModal(true)}
+                  onClick={handleOpenSnippetModal}
                   className="p-1 rounded hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   title="Insert template snippet"
                 >
@@ -799,7 +913,7 @@ export default function ChatThread({
                     <button
                       type="button"
                       onClick={() => {
-                        const link = "https://nirantarcrm.web.app/calendar";
+                        const link = `${window.location.origin}/account/${accountId || ""}/calendars`;
                         setMessage((p) => (p ? `${p}\nBook here: ${link}` : `Book here: ${link}`));
                         toast.success("Calendar link added");
                       }}
@@ -833,26 +947,35 @@ export default function ChatThread({
                   <PopoverContent className="w-56 p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg space-y-1" align="start">
                     <p className="text-[11px] font-bold text-slate-400 px-2 py-1">Contact Merge Tags</p>
                     {[
-                      { label: "First Name", tag: "{{first_name}}" },
-                      { label: "Last Name", tag: "{{last_name}}" },
-                      { label: "Full Name", tag: "{{name}}" },
-                      { label: "Phone", tag: "{{phone}}" },
-                      { label: "Email", tag: "{{email}}" },
-                      { label: "Company", tag: "{{company}}" },
-                    ].map(({ label, tag }) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => {
-                          setMessage((p) => (p ? `${p} ${tag}` : tag));
-                          toast.success(`Inserted ${tag}`);
-                        }}
-                        className="w-full flex items-center justify-between px-2 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
-                      >
-                        <span>{label}</span>
-                        <code className="text-[10px] text-blue-600 bg-blue-50 px-1 rounded">{tag}</code>
-                      </button>
-                    ))}
+                      { label: "First Name", tag: "{{contact.first_name}}" },
+                      { label: "Last Name", tag: "{{contact.last_name}}" },
+                      { label: "Full Name", tag: "{{contact.name}}" },
+                      { label: "Phone", tag: "{{contact.phone}}" },
+                      { label: "Email", tag: "{{contact.email}}" },
+                      { label: "User Name", tag: "{{user.name}}" },
+                    ].map(({ label, tag }) => {
+                      const sampleResolved = renderTemplate(tag, {
+                        contact: contact || {},
+                        user: currentUser || auth.currentUser || {},
+                        location: { name: accountId }
+                      });
+                      const previewVal = sampleResolved && sampleResolved !== tag ? sampleResolved : tag;
+
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => {
+                            setMessage((p) => (p ? `${p} ${previewVal}` : previewVal));
+                            toast.success(`Inserted ${label}: ${previewVal}`);
+                          }}
+                          className="w-full flex items-center justify-between px-2 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                        >
+                          <span>{label}</span>
+                          <code className="text-[10px] text-blue-600 bg-blue-50 dark:bg-blue-950/60 dark:text-blue-300 px-1.5 py-0.5 rounded font-mono truncate max-w-[120px]">{previewVal}</code>
+                        </button>
+                      );
+                    })}
                   </PopoverContent>
                 </Popover>
 
@@ -860,7 +983,7 @@ export default function ChatThread({
                 <button
                   type="button"
                   onClick={() => {
-                    const payText = `Hi ${contact?.first_name || "there"}, here is the link to complete your payment invoice: https://nirantarcrm.web.app/pay/${contact?.id || "invoice"}`;
+                    const payText = `Hi ${contact?.first_name || "there"}, here is the link to complete your payment invoice: ${window.location.origin}/account/${accountId || ""}/payments`;
                     setMessage((p) => (p ? `${p}\n${payText}` : payText));
                     toast.success("Payment link inserted");
                   }}
@@ -940,55 +1063,233 @@ export default function ChatThread({
           )}
         </div>
 
-        {/* MODAL: Insert Snippet Template */}
+        {/* MODAL: Insert Real Snippet Template */}
         {showSnippetModal && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setShowSnippetModal(false)}>
-            <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4 animate-in zoom-in-95 duration-150" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between pb-2 border-b border-border">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-primary" />
-                  <h3 className="text-sm font-bold text-foreground">Insert Snippet Template</h3>
-                </div>
-                <button
-                  onClick={() => setShowSnippetModal(false)}
-                  className="text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Choose a pre-written template to insert into your {channel} message:
-              </p>
-
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {allSnippets.map((tmpl, idx) => (
-                  <div
-                    key={tmpl.id || tmpl.name || idx}
-                    onClick={() => handleInsertTemplate(tmpl.body || tmpl.text)}
-                    className="p-3 rounded-xl border border-border bg-muted/30 hover:bg-muted hover:border-primary/50 transition-all cursor-pointer space-y-1 group"
-                  >
-                    <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
-                      {tmpl.name}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
-                      {tmpl.body || tmpl.text}
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150"
+            onClick={() => setShowSnippetModal(false)}
+          >
+            <div
+              className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0 bg-card">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                      Insert Snippet Template
+                      <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-muted text-muted-foreground rounded-full">
+                        {filteredSnippets.length}
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground">
+                      Select a snippet to insert with dynamic contact merge tags
                     </p>
                   </div>
-                ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateSnippetModal(true)}
+                    className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-primary/10 text-primary hover:bg-primary/20 flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New Snippet</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSnippetModal(false)}
+                    className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex justify-end pt-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setShowSnippetModal(false)}
-                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-border hover:bg-muted cursor-pointer"
-                >
-                  Cancel
-                </button>
+              {/* Filter Tabs & Search Bar */}
+              <div className="p-3 border-b border-border bg-muted/20 space-y-2 shrink-0">
+                <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
+                  {[
+                    { id: "all", label: "All Snippets" },
+                    { id: "text", label: "SMS / WhatsApp" },
+                    { id: "email", label: "Email" },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSnippetFilter(tab.id)}
+                      className={cn(
+                        "flex-1 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer text-center",
+                        snippetFilter === tab.id
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={snippetSearch}
+                    onChange={(e) => setSnippetSearch(e.target.value)}
+                    placeholder="Search snippets by name or content..."
+                    className="w-full bg-background border border-border rounded-xl pl-8 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
+                  />
+                  {snippetSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setSnippetSearch("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Snippet List / Empty State */}
+              <div className="p-4 overflow-y-auto space-y-2.5 flex-1 min-h-[220px]">
+                {allRealSnippets.length === 0 ? (
+                  /* Zero snippets in account: Provide friendly starter seed option */
+                  <div className="text-center py-8 px-4 flex flex-col items-center justify-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                      <FileText className="w-6 h-6" />
+                    </div>
+                    <div className="space-y-1 max-w-sm">
+                      <h4 className="text-sm font-bold text-foreground">No Snippets Found</h4>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        There are no snippets saved in your sub-account yet. Add standard starter CRM snippets or create your own custom one.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleSeedStarterSnippets}
+                        disabled={isSeedingSnippets}
+                        className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {isSeedingSnippets ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Adding Starter Snippets...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Add Starter Snippets</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowCreateSnippetModal(true)}
+                        className="px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-border hover:bg-muted transition-colors cursor-pointer"
+                      >
+                        + Create Custom
+                      </button>
+                    </div>
+                  </div>
+                ) : filteredSnippets.length === 0 ? (
+                  /* Snippets exist but filter/search yielded 0 */
+                  <div className="text-center py-10 px-4 space-y-2">
+                    <p className="text-xs font-medium text-foreground">No snippets match your current filter</p>
+                    <p className="text-[11px] text-muted-foreground">Try clearing your search term or selecting another channel tab.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSnippetSearch("");
+                        setSnippetFilter("all");
+                      }}
+                      className="px-3 py-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Reset filters
+                    </button>
+                  </div>
+                ) : (
+                  /* Real Snippets List */
+                  filteredSnippets.map((tmpl) => {
+                    const rawBody = tmpl.body || tmpl.text || "";
+                    const previewText = renderTemplate(rawBody, {
+                      contact: contact || {},
+                      user: currentUser || auth.currentUser || {},
+                      subAccount: { id: accountId }
+                    });
+
+                    return (
+                      <div
+                        key={tmpl.id || tmpl.name}
+                        onClick={() => handleInsertTemplate(rawBody)}
+                        className="p-3.5 rounded-xl border border-border/80 bg-card hover:bg-muted/40 hover:border-primary/50 transition-all cursor-pointer space-y-2 group shadow-2xs hover:shadow-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
+                              {tmpl.name}
+                            </span>
+                            {tmpl.folder && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground font-medium">
+                                📁 {tmpl.folder}
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={cn(
+                              "text-[10px] px-2 py-0.5 rounded-full font-semibold capitalize",
+                              tmpl.type === "email"
+                                ? "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
+                                : "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                            )}
+                          >
+                            {tmpl.type === "email" ? "Email" : "SMS/Text"}
+                          </span>
+                        </div>
+
+                        {/* Rendered Preview */}
+                        <div className="text-[11px] text-muted-foreground bg-muted/30 p-2.5 rounded-lg font-mono line-clamp-3 leading-relaxed border border-border/40 group-hover:bg-muted/60 transition-colors">
+                          {previewText || rawBody}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-5 py-3 border-t border-border flex items-center justify-between shrink-0 bg-muted/10">
+                <p className="text-[11px] text-muted-foreground">
+                  💡 Clicking a snippet inserts it into your message composer
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSnippetModal(false)}
+                    className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-border hover:bg-muted transition-colors cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
             </div>
           </div>
+        )}
+
+        {/* Sub-Modal: Create New Real Text Snippet */}
+        {showCreateSnippetModal && (
+          <CreateTextSnippetModal
+            open={showCreateSnippetModal}
+            onClose={() => setShowCreateSnippetModal(false)}
+            onSave={handleSaveNewSnippet}
+            accountId={accountId}
+          />
         )}
       </div>
     </TooltipProvider>

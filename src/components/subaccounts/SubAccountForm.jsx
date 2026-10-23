@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COUNTRIES, TIMEZONES, getDialCodeForCountry } from "@/utils/countries";
+import { BUSINESS_TYPES } from "@/utils/businessTypes";
 import PhoneInput from "@/components/ui/phone-input";
 
 const SOCIALS = [
@@ -53,11 +54,22 @@ export default function SubAccountForm({ form, setForm, agencies = [] }) {
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <div><Label className="text-xs font-medium">Business Type</Label><Input value={form.business_type || ""} onChange={set("business_type")} className="mt-1 rounded-xl" /></div>
+        <div>
+          <Label className="text-xs font-medium">Business Type</Label>
+          <Select
+            value={form.business_type || ""}
+            onValueChange={(v) => setForm((f) => ({ ...f, business_type: v }))}
+          >
+            <SelectTrigger className="mt-1 rounded-xl"><SelectValue placeholder="Select business type" /></SelectTrigger>
+            <SelectContent className="max-h-72">
+              {BUSINESS_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         <div><Label className="text-xs font-medium">Website</Label><Input value={form.website || ""} onChange={set("website")} className="mt-1 rounded-xl" /></div>
         <div><Label className="text-xs font-medium">First Name</Label><Input value={form.first_name || ""} onChange={set("first_name")} className="mt-1 rounded-xl" /></div>
         <div><Label className="text-xs font-medium">Last Name</Label><Input value={form.last_name || ""} onChange={set("last_name")} className="mt-1 rounded-xl" /></div>
-        <div><Label className="text-xs font-medium">Email</Label><Input value={form.email || ""} onChange={set("email")} className="mt-1 rounded-xl" /></div>
+        <div><Label className="text-xs font-medium">Email</Label><Input value={form.email || ""} onChange={set("email")} placeholder="Owner signs in with this email" className="mt-1 rounded-xl" /></div>
         <div>
           <Label className="text-xs font-medium">Phone</Label>
           <PhoneInput
@@ -93,7 +105,6 @@ export default function SubAccountForm({ form, setForm, agencies = [] }) {
             </SelectContent>
           </Select>
         </div>
-        <div><Label className="text-xs font-medium">Account Owner Email</Label><Input value={form.owner_email || ""} onChange={set("owner_email")} className="mt-1 rounded-xl" /></div>
 
         <div>
           <Label className="text-xs font-medium">Status</Label>

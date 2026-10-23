@@ -2,7 +2,7 @@ const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https")
 const twilio = require("twilio");
 const { admin, db } = require("./lib/admin");
 const { ROLES, findUserDocByPhone } = require("./lib/guard");
-const { getTwilioCredDoc } = require("./lib/credentialsStore");
+const { getTwilioCredDoc, listTwilioCredDocs, patchTwilioCredDoc } = require("./lib/credentialsStore");
 
 // Rate limit configurations
 const OTP_SEND_COOLDOWN_MS = 30 * 1000; // 30 seconds minimum between sends per phone
@@ -81,19 +81,55 @@ async function getTwilioVerifyCredentials() {
   }
 
   // Fallback: Check Firestore TwilioCredentials collection
-  const cred = await getTwilioCredDoc("agency_default");
-  if (cred?.account_sid && cred?.auth_token && (cred?.verify_service_sid || envServiceSid)) {
-    return {
-      accountSid: cred.account_sid.trim(),
-      authToken: cred.auth_token.trim(),
-      verifyServiceSid: (cred.verify_service_sid || envServiceSid).trim(),
-    };
+  // Look for "agency_default" first, or any active Twilio configuration across sub-accounts/agencies
+  let cred = await getTwilioCredDoc("agency_default");
+  if (!cred?.account_sid || !cred?.auth_token) {
+    try {
+      const allCreds = await listTwilioCredDocs();
+      cred = allCreds.find((d) => d.account_sid && d.auth_token && d.verify_service_sid)
+        || allCreds.find((d) => d.account_sid && d.auth_token)
+        || null;
+    } catch (listErr) {
+      console.warn("[getTwilioVerifyCredentials] Error querying all creds:", listErr.message);
+    }
+  }
+
+  const accountSid = (envSid || cred?.account_sid || "").trim() || null;
+  const authToken = (envToken || cred?.auth_token || "").trim() || null;
+  let verifyServiceSid = (envServiceSid || cred?.verify_service_sid || "").trim() || null;
+
+  // If Account SID & Auth Token exist but Verify Service SID is missing, auto-find or auto-provision one
+  if (accountSid && authToken && !verifyServiceSid) {
+    try {
+      const client = twilio(accountSid, authToken, { timeout: 15000 });
+      const services = await client.verify.v2.services.list({ limit: 20 });
+      let service = services.find(
+        (s) => s.friendlyName === "Nirantar CRM" || s.friendlyName === "Nirantar"
+      ) || services[0];
+
+      if (!service) {
+        service = await client.verify.v2.services.create({
+          friendlyName: "Nirantar CRM",
+          codeLength: 6,
+        });
+        console.log(`[getTwilioVerifyCredentials] Auto-created Twilio Verify service: ${service.sid}`);
+      } else {
+        console.log(`[getTwilioVerifyCredentials] Using existing Twilio Verify service: ${service.sid}`);
+      }
+
+      verifyServiceSid = service.sid;
+      if (cred?.id) {
+        await patchTwilioCredDoc(cred.id, { verify_service_sid: service.sid });
+      }
+    } catch (autoErr) {
+      console.warn("[getTwilioVerifyCredentials] Auto-provisioning Verify service failed:", autoErr.message);
+    }
   }
 
   return {
-    accountSid: envSid || cred?.account_sid || null,
-    authToken: envToken || cred?.auth_token || null,
-    verifyServiceSid: envServiceSid || cred?.verify_service_sid || null,
+    accountSid,
+    authToken,
+    verifyServiceSid,
   };
 }
 

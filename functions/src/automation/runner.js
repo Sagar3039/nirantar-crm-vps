@@ -120,9 +120,12 @@ async function actionSendEmail(cfg, run) {
 
 async function actionSendSms(cfg, run) {
   const { automation, contact, runId } = run;
-  const template = await loadDoc("SmsTemplate", cfg.template_id);
+  let template = await loadDoc("Snippet", cfg.template_id);
+  if (!template) {
+    template = await loadDoc("SmsTemplate", cfg.template_id);
+  }
   if (!template || template.sub_account_id !== automation.sub_account_id) {
-    failStep("SMS template not found in this sub-account (it may have been deleted).");
+    failStep("Snippet or SMS template not found in this sub-account (it may have been deleted).");
   }
   const phone = String(contact.phone || "").trim();
   if (phone.replace(/\D/g, "").length < 7) failStep("Contact has no valid phone number.");

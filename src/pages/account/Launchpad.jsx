@@ -246,7 +246,9 @@ export default function Launchpad() {
       let assignedNums = [];
       try {
         const twilioRes = await httpsCallable(functions, "getTwilioNumbers")({ accountId });
-        assignedNums = twilioRes.data?.assigned || [];
+        const rawAssigned = twilioRes.data?.assigned || [];
+        const def = twilioRes.data?.defaultNumber;
+        assignedNums = def && rawAssigned.includes(def) ? [def, ...rawAssigned.filter((n) => n !== def)] : rawAssigned;
       } catch (twErr) {
         console.warn("Notice checking callable Twilio numbers:", twErr.message);
       }

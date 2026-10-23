@@ -5,6 +5,7 @@ import { Device } from '@twilio/voice-sdk';
 import { describeTwilioError } from '@/lib/twilioError';
 import { formatCallDuration, formatCallTimer } from '@/lib/callUtils';
 import { HoldAudioManager } from "@/utils/holdAudio";
+import { renderTemplate } from "@/lib/templateRender";
 
 // --- Web Audio tone helpers ---
 
@@ -172,12 +173,13 @@ import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import { subscribeDialer } from "@/lib/dialerStore";
 import { RecentsTab, ContactsTab, VoicemailTab, QueueTab } from "./DialerTabs";
 import CallRecordingControl from "@/components/recordings/CallRecordingControl";
+import { assignTwilioNumber, setDefaultTwilioNumber } from "@/lib/twilioCredentialsService";
 import {
   Phone, PhoneOff, X, Delete, ChevronDown,
   Clock, Users, Grid3X3, Voicemail, List, GripHorizontal,
   Pin, Maximize2, Check, MessageSquare, FileText,
   ArrowRightLeft, Pause, Play, Mic, MicOff, BookOpen, Hash, Loader2, AlertCircle,
-  Send
+  Send, Settings, ExternalLink, Plus, RefreshCw
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { httpsCallable } from "firebase/functions";
@@ -294,11 +296,16 @@ function InCallView({
   const handleSendQuickSms = async () => {
     if (!smsText.trim() || !accountId || sendingSms) return;
     setSendingSms(true);
+    const renderedMsg = renderTemplate(smsText.trim(), {
+      contact: { phone: callee, name: callee },
+      user: user || auth?.currentUser || {},
+      location: { name: accountId }
+    });
     try {
       const res = await httpsCallable(functions, "sendSms")({
         accountId,
         to: callee,
-        message: smsText.trim(),
+        message: renderedMsg,
         from: callingFrom,
       });
       if (res?.data?.success) {
@@ -766,8 +773,9 @@ export default function Dialer({ accountId: propAccountId }) {
     return propAccountId || urlAccountId || localStorage.getItem("nirantar_last_active_account") || user?.assigned_subaccounts?.[0] || null;
   });
 
-  const accountId = propAccountId || urlAccountId || selectedAccountId;
-  const { numbers: phoneNumbers, defaultNumber, loading: loadingNumbers } = useTwilioNumbers(accountId);
+  const accountId = selectedAccountId || propAccountId || urlAccountId;
+  const { numbers: phoneNumbers, availableNumbers = [], defaultNumber, loading: loadingNumbers, refetch: refetchNumbers } = useTwilioNumbers(accountId);
+  const [assigningNumber, setAssigningNumber] = useState(null);
 
   useEffect(() => {
     if (urlAccountId) {
@@ -777,23 +785,28 @@ export default function Dialer({ accountId: propAccountId }) {
   }, [urlAccountId]);
 
   useEffect(() => {
-    if (!urlAccountId && user) {
-      let q = collection(db, "SubAccount");
-      const targetAgency = activeAgencyId || user.agency_id;
-      if (targetAgency && !user.isPlatformAdmin) {
-        q = query(q, where("agency_id", "==", targetAgency));
-      }
-      getDocs(q).then((snap) => {
-        const accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        setAgencySubAccounts(accs);
-        if (accs.length > 0 && (!selectedAccountId || !accs.some(a => a.id === selectedAccountId))) {
-          const matched = accs.find(a => a.id === localStorage.getItem("nirantar_last_active_account")) || accs[0];
-          setSelectedAccountId(matched.id);
-          localStorage.setItem("nirantar_last_active_account", matched.id);
-        }
-      }).catch(e => console.warn("Could not load sub-accounts for agency dialer:", e));
+    if (!user) return;
+    let isMounted = true;
+    let q = collection(db, "SubAccount");
+    const targetAgency = activeAgencyId || user.agency_id;
+    if (targetAgency && !user.isPlatformAdmin) {
+      q = query(q, where("agency_id", "==", targetAgency));
     }
-  }, [urlAccountId, user, activeAgencyId]);
+    getDocs(q).then((snap) => {
+      if (!isMounted) return;
+      let accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!user.isPlatformAdmin && !user.isAgencyOwner && Array.isArray(user.assigned_subaccounts) && user.assigned_subaccounts.length > 0) {
+        accs = accs.filter(a => user.assigned_subaccounts.includes(a.id));
+      }
+      setAgencySubAccounts(accs);
+      if (!selectedAccountId && accs.length > 0) {
+        const matched = (urlAccountId && accs.find(a => a.id === urlAccountId)) ||
+          accs.find(a => a.id === localStorage.getItem("nirantar_last_active_account")) || accs[0];
+        setSelectedAccountId(matched.id);
+      }
+    }).catch(e => console.warn("Could not load sub-accounts for agency dialer:", e));
+    return () => { isMounted = false; };
+  }, [user, activeAgencyId, urlAccountId]);
 
   const [open, setOpen] = useState(false);
   const [selectedNumber, setSelectedNumber] = useState(defaultNumber || phoneNumbers[0] || "");
@@ -832,14 +845,22 @@ export default function Dialer({ accountId: propAccountId }) {
   }, []);
 
   useEffect(() => {
-    if (defaultNumber && defaultNumber !== selectedNumber) {
-      setSelectedNumber(defaultNumber);
-    } else if (phoneNumbers.length > 0 && (!selectedNumber || !phoneNumbers.includes(selectedNumber))) {
-      setSelectedNumber(phoneNumbers[0]);
-    } else if (phoneNumbers.length === 0) {
+    if (phoneNumbers.length === 0) {
       setSelectedNumber("");
+      return;
     }
-  }, [defaultNumber, phoneNumbers]);
+    // If we have no selected number or current selection is not in this account's numbers:
+    if (!selectedNumber || !phoneNumbers.includes(selectedNumber)) {
+      const saved = localStorage.getItem("nirantar_last_caller_number");
+      if (saved && phoneNumbers.includes(saved)) {
+        setSelectedNumber(saved);
+      } else if (defaultNumber && phoneNumbers.includes(defaultNumber)) {
+        setSelectedNumber(defaultNumber);
+      } else {
+        setSelectedNumber(phoneNumbers[0]);
+      }
+    }
+  }, [defaultNumber, phoneNumbers, selectedNumber]);
 
   const redirectToAssignNumber = () => {
     setCallState(null);
@@ -851,6 +872,36 @@ export default function Dialer({ accountId: propAccountId }) {
       navigate(`/account/${accountId}/phone-system`);
     } else {
       navigate(`/settings`);
+    }
+  };
+
+  const goToPhoneSettings = () => {
+    setShowNumberPicker(false);
+    setOpen(false);
+    if (accountId) {
+      navigate(`/account/${accountId}/phone-system`);
+    } else {
+      navigate(`/settings`);
+    }
+  };
+
+  const handleQuickAssign = async (numToAssign) => {
+    if (!accountId || assigningNumber) return;
+    setAssigningNumber(numToAssign);
+    try {
+      await assignTwilioNumber(accountId, numToAssign);
+      toast.success(`Assigned ${numToAssign} to this account`);
+      if (typeof refetchNumbers === "function") {
+        await refetchNumbers();
+      }
+      setSelectedNumber(numToAssign);
+      localStorage.setItem("nirantar_last_caller_number", numToAssign);
+      setShowNumberPicker(false);
+    } catch (err) {
+      console.error("Failed to assign number:", err);
+      toast.error(err?.message || "Failed to assign number");
+    } finally {
+      setAssigningNumber(null);
     }
   };
 
@@ -1359,33 +1410,28 @@ export default function Dialer({ accountId: propAccountId }) {
             />
           ) : (
             <>
-              {/* Calling From with Dropdown */}
-              <div className="px-4 py-3 border-b border-border/50 relative" ref={pickerRef}>
-                {agencySubAccounts.length > 1 && (
-                  <div className="mb-2 pb-2 border-b border-border/40 flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Account</span>
-                    <select
-                      value={accountId || ""}
-                      onChange={(e) => {
-                        setSelectedAccountId(e.target.value);
-                        localStorage.setItem("nirantar_last_active_account", e.target.value);
-                      }}
-                      className="bg-transparent text-xs font-bold text-foreground outline-none cursor-pointer max-w-[170px] truncate"
+              {/* Calling From with Dropdown & Change Option */}
+              <div className="px-4 py-2.5 border-b border-border/50 relative bg-slate-50/50" ref={pickerRef}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Calling From</span>
+                  {phoneNumbers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowNumberPicker(p => !p)}
+                      className="text-[11px] font-semibold text-primary hover:text-primary/80 flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Change calling number or manage numbers"
                     >
-                      {agencySubAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name || acc.id}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <p className="text-xs font-semibold text-foreground mb-0.5">Calling From</p>
+                      <span>Change</span>
+                      <ChevronDown className={cn("w-3 h-3 transition-transform", showNumberPicker && "rotate-180")} />
+                    </button>
+                  )}
+                </div>
+
                 {phoneNumbers.length === 0 ? (
                   <button
                     type="button"
                     onClick={redirectToAssignNumber}
-                    className="flex items-center gap-1.5 text-xs text-amber-600 hover:text-amber-700 font-medium transition-colors"
+                    className="flex items-center gap-1.5 text-xs text-amber-600 hover:text-amber-700 font-medium transition-colors cursor-pointer"
                   >
                     <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
                     <span className="underline underline-offset-2">No number assigned — Click to set up</span>
@@ -1393,30 +1439,162 @@ export default function Dialer({ accountId: propAccountId }) {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => phoneNumbers.length > 1 && setShowNumberPicker(p => !p)}
-                    className={cn("flex items-center gap-1.5", phoneNumbers.length > 1 && "cursor-pointer hover:opacity-75 transition-opacity")}
+                    onClick={() => setShowNumberPicker(p => !p)}
+                    className="w-full flex items-center justify-between p-1.5 -ml-1.5 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer group text-left"
                   >
-                    <span className="text-xs text-primary font-mono font-semibold">{selectedNumber || phoneNumbers[0]}</span>
-                    {phoneNumbers.length > 1 && (
-                      <ChevronDown className={cn("w-3.5 h-3.5 text-muted-foreground transition-transform", showNumberPicker && "rotate-180")} />
-                    )}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+                      <span className="text-xs font-mono font-bold text-foreground group-hover:text-primary transition-colors truncate">
+                        {selectedNumber || phoneNumbers[0]}
+                      </span>
+                      {defaultNumber === (selectedNumber || phoneNumbers[0]) && (
+                        <span className="text-[9px] px-1.5 py-0.2 bg-muted text-muted-foreground font-sans rounded">Default</span>
+                      )}
+                    </div>
+                    <ChevronDown className={cn("w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-transform flex-shrink-0", showNumberPicker && "rotate-180")} />
                   </button>
                 )}
-                {showNumberPicker && phoneNumbers.length > 1 && (
-                  <div className="absolute left-3 right-3 top-full mt-1 bg-white border border-border rounded-xl shadow-xl z-50 overflow-hidden">
-                    <p className="px-3 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wide border-b border-border/50">Select Number</p>
-                    {phoneNumbers.map(n => (
+
+                {/* Popover / Dropdown Menu for Number Selection */}
+                {showNumberPicker && (
+                  <div className="absolute left-2 right-2 top-full mt-1 bg-white border border-border rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col max-h-80">
+                    {/* Header */}
+                    <div className="px-3 py-2 bg-slate-50 border-b border-border/50 flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wide">
+                        Caller ID Settings
+                      </span>
                       <button
                         type="button"
-                        key={n}
-                        onClick={() => { setSelectedNumber(n); setShowNumberPicker(false); }}
-                        className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-muted/60 transition-colors"
+                        onClick={() => setShowNumberPicker(false)}
+                        className="p-0.5 hover:bg-slate-200 rounded text-slate-500 cursor-pointer"
                       >
-                        <Phone className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                        <span className="text-xs font-mono flex-1">{n}</span>
-                        {selectedNumber === n && <Check className="w-3 h-3 text-primary" />}
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    </div>
+
+                    {/* Account Switcher if multiple accounts */}
+                    {agencySubAccounts.length > 1 && (
+                      <div className="px-3 py-2 bg-slate-50/60 border-b border-border/50 flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Account</span>
+                        <select
+                          value={accountId || ""}
+                          onChange={(e) => {
+                            setSelectedAccountId(e.target.value);
+                            localStorage.setItem("nirantar_last_active_account", e.target.value);
+                          }}
+                          className="bg-white border border-border text-xs font-semibold text-foreground rounded px-1.5 py-0.5 outline-none cursor-pointer max-w-[150px] truncate"
+                        >
+                          {agencySubAccounts.map((acc) => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.name || acc.id}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="overflow-y-auto divide-y divide-border/40 flex-1">
+                      {/* Section: Assigned Numbers */}
+                      <div>
+                        <div className="px-3 py-1 bg-slate-100/70 text-[9px] font-bold text-slate-600 uppercase tracking-wider flex items-center justify-between">
+                          <span>Assigned Numbers ({phoneNumbers.length})</span>
+                          {phoneNumbers.length > 0 && <span className="text-[9px] text-slate-400 font-normal">Click to switch</span>}
+                        </div>
+                        {phoneNumbers.length === 0 ? (
+                          <div className="p-3 text-center text-xs text-muted-foreground">
+                            No numbers assigned to this account yet.
+                          </div>
+                        ) : (
+                          phoneNumbers.map((n) => (
+                            <button
+                              type="button"
+                              key={n}
+                              onClick={() => {
+                                setSelectedNumber(n);
+                                localStorage.setItem("nirantar_last_caller_number", n);
+                                setShowNumberPicker(false);
+                              }}
+                              className={cn(
+                                "w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/70 transition-colors cursor-pointer",
+                                (selectedNumber || phoneNumbers[0]) === n && "bg-primary/5"
+                              )}
+                            >
+                              <Phone className={cn("w-3.5 h-3.5 flex-shrink-0", (selectedNumber || phoneNumbers[0]) === n ? "text-primary" : "text-muted-foreground")} />
+                              <div className="flex-1 min-w-0">
+                                <span className={cn("text-xs font-mono block truncate", (selectedNumber || phoneNumbers[0]) === n ? "font-bold text-primary" : "text-foreground")}>
+                                  {n}
+                                </span>
+                                {defaultNumber === n && (
+                                  <span className="text-[9px] text-muted-foreground font-sans">Default caller ID</span>
+                                )}
+                              </div>
+                              {(selectedNumber || phoneNumbers[0]) === n && (
+                                <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      {/* Section: Available Twilio Pool Numbers */}
+                      {availableNumbers && availableNumbers.length > 0 && (
+                        <div>
+                          <div className="px-3 py-1 bg-blue-50/70 text-[9px] font-bold text-blue-700 uppercase tracking-wider flex items-center justify-between">
+                            <span>Twilio Pool ({availableNumbers.length})</span>
+                            <span className="text-[9px] text-blue-500 font-normal">Unassigned</span>
+                          </div>
+                          {availableNumbers.map((n) => (
+                            <div
+                              key={n}
+                              className="flex items-center justify-between gap-1.5 px-3 py-1.5 hover:bg-muted/40 transition-colors"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                <Phone className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+                                <span className="text-xs font-mono text-muted-foreground truncate">{n}</span>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={assigningNumber === n}
+                                onClick={() => handleQuickAssign(n)}
+                                className="px-2 py-0.5 text-[10px] font-semibold bg-primary text-white hover:bg-primary/90 rounded transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                              >
+                                {assigningNumber === n ? (
+                                  <>
+                                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                    <span>Assigning</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus className="w-2.5 h-2.5" />
+                                    <span>Assign & Use</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Note if only 1 number and 0 available */}
+                      {phoneNumbers.length === 1 && availableNumbers.length === 0 && (
+                        <div className="p-2.5 text-[11px] text-muted-foreground bg-slate-50/50">
+                          <p>Only 1 phone number is assigned to this account. You can assign or buy more numbers in Phone System Settings.</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Footer: Manage in Phone System */}
+                    <div className="p-2 border-t border-border/50 bg-slate-50">
+                      <button
+                        type="button"
+                        onClick={goToPhoneSettings}
+                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Manage Numbers in Phone System</span>
+                        <ExternalLink className="w-3 h-3 text-slate-400" />
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

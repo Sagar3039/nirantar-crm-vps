@@ -293,8 +293,8 @@ export default function InboxList({
             </div>
           ) : (
             items.map(({ contact: c, last, isUnread: itemIsUnread }) => {
-              const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Unnamed Contact";
-              const isSelected = selectedId === c.id;
+              const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "Unnamed Contact";
+              const isSelected = selectedId === c.id || (Array.isArray(c._allIds) && c._allIds.includes(selectedId));
               const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
               const isUnread = isSelected ? false : (itemIsUnread !== undefined ? itemIsUnread : Boolean(last && (last.isIncoming || last.from === "contact") && !last.read));
               const channelType = last?.type || "sms";

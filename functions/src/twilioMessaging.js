@@ -4,6 +4,7 @@ const { requireAccountAccess, requireActiveUser, requireString } = require("./li
 const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { db } = require("./lib/admin");
+const { renderTemplate } = require("./lib/templateRender");
 
 const SMS_RATE_LIMIT_PER_MINUTE = 60;
 
@@ -55,12 +56,18 @@ function twilioErrorMessage(err, formattedTo) {
 async function findContactByPhone(accountId, phoneDigits) {
   const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).get();
   const match = snap.docs.find((d) => {
-    const p = (d.data().phone || "").replace(/\D/g, "");
-    return p && phoneDigits && (p.includes(phoneDigits) || phoneDigits.includes(p));
+    const data = d.data();
+    const p = (data.phone || "").replace(/\D/g, "");
+    const fn = (data.first_name || "").replace(/\D/g, "");
+    const n = (data.name || "").replace(/\D/g, "");
+    if (p && phoneDigits && (p.includes(phoneDigits) || phoneDigits.includes(p))) return true;
+    if (fn && fn.length >= 7 && phoneDigits && (fn.includes(phoneDigits) || phoneDigits.includes(fn))) return true;
+    if (n && n.length >= 7 && phoneDigits && (n.includes(phoneDigits) || phoneDigits.includes(n))) return true;
+    return false;
   });
   if (!match) return null;
   const data = match.data();
-  return { id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || null };
+  return { id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || null };
 }
 
 /**
@@ -107,11 +114,25 @@ async function deliverSms(accountId, { to, from, message }) {
     }
     formattedFrom = waSender.startsWith("whatsapp:") ? waSender : `whatsapp:${formatE164(waSender, defaultCountryCode)}`;
   } else {
-    const senderNumber = from || cred.default_number || cred.phone_numbers?.[0]?.phone_number;
-    if (!senderNumber) {
-      throw new HttpsError("failed-precondition", "No Twilio phone number assigned. Select one in Settings.");
+    // Only numbers ASSIGNED to this sub-account are valid senders. `from` is
+    // client-supplied, so validate it against assigned_numbers rather than
+    // trusting it; the fallback is the sub-account default, never the
+    // shared account's full `phone_numbers` list.
+    const assigned = Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers : [];
+    const senderNumber = cred.default_number || assigned[0] || null;
+    if (from) {
+      const cleanFrom = String(from).replace(/\D/g, "");
+      const allowed = assigned.some((n) => String(n).replace(/\D/g, "") === cleanFrom)
+        || (cred.default_number && String(cred.default_number).replace(/\D/g, "") === cleanFrom);
+      if (!allowed) {
+        throw new HttpsError("permission-denied", "That number is not assigned to this sub-account.");
+      }
     }
-    formattedFrom = formatE164(senderNumber, defaultCountryCode);
+    const chosen = from || senderNumber;
+    if (!chosen) {
+      throw new HttpsError("failed-precondition", "No Twilio phone number assigned to this sub-account. Assign one in Settings → Phone Numbers.");
+    }
+    formattedFrom = formatE164(chosen, defaultCountryCode);
   }
 
   // Routed through the Firebase Hosting rewrite (see firebase.json), same
@@ -158,17 +179,31 @@ const sendSms = onCall(async (request) => {
     throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account. Contact your administrator.");
   }
 
-  const message = requireString(request.data?.message, "message");
+  const rawMessage = requireString(request.data?.message, "message");
   const contactId = request.data?.contactId || null;
 
-  const { sid, status, formattedTo, isWhatsApp } = await deliverSms(accountId, {
-    to: request.data?.to,
-    from: request.data?.from,
-    message,
-  });
+  // Resolve contact data for merge tag rendering and activity linking
+  let contact = null;
+  if (contactId) {
+    try {
+      const cSnap = await db.collection("Contact").doc(contactId).get();
+      if (cSnap.exists) {
+        const cData = cSnap.data();
+        contact = {
+          id: cSnap.id,
+          ...cData,
+          name: `${cData.first_name || ""} ${cData.last_name || ""}`.trim() || cData.name || null
+        };
+      }
+    } catch (e) {
+      console.warn("Contact lookup error in sendSms:", e);
+    }
+  }
 
-  const cleanDigits = formattedTo.replace("whatsapp:", "").replace(/\D/g, "");
-  const contact = contactId ? { id: contactId, name: null } : await findContactByPhone(accountId, cleanDigits);
+  if (!contact && request.data?.to) {
+    const cleanDigits = String(request.data.to).replace("whatsapp:", "").replace(/\D/g, "");
+    contact = await findContactByPhone(accountId, cleanDigits);
+  }
 
   const senderId = request.auth?.uid || null;
   const senderEmail = caller.profile?.email || request.auth?.token?.email || "";
@@ -180,6 +215,33 @@ const sendSms = onCall(async (request) => {
     request.auth?.token?.displayName ||
     (senderEmail ? senderEmail.split("@")[0] : "Agent");
   const senderPhoto = request.data?.senderPhoto || caller.profile?.photo_url || request.auth?.token?.picture || "";
+
+  // Render any merge tags ({{contact.name}}, {{contact.first_name}}, {{user.name}}, etc.)
+  const effectiveContact = contact || {
+    name: "Friend",
+    first_name: "Friend",
+    last_name: "",
+    phone: request.data?.to || "",
+    email: "",
+    company_name: "",
+    company: ""
+  };
+  const message = renderTemplate(rawMessage, {
+    contact: effectiveContact,
+    user: { displayName: senderName, email: senderEmail },
+    location: { name: accountId }
+  });
+
+  const { sid, status, formattedTo, isWhatsApp } = await deliverSms(accountId, {
+    to: request.data?.to,
+    from: request.data?.from,
+    message,
+  });
+
+  const cleanDigits = formattedTo.replace("whatsapp:", "").replace(/\D/g, "");
+  if (!contact) {
+    contact = await findContactByPhone(accountId, cleanDigits);
+  }
 
   const activityRef = await db.collection("Activity").add({
     type: isWhatsApp ? "whatsapp" : "sms",

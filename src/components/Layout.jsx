@@ -5,7 +5,7 @@ import {
   Search, Bell, ChevronDown, UserSearch, PuzzleIcon,
   Globe, BookOpen, Handshake,
   Camera, Smartphone, Menu, ChevronLeft,
-  LogOut, Shield, Users, Check, Sparkles, X
+  LogOut, Shield, Check, Sparkles, X
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -37,7 +37,6 @@ import {
 const menuNavItems = [
   { label: "Agency Dashboard", icon: LayoutDashboard, path: "/dashboard" },
   { label: "Sub-Accounts", icon: Building2, path: "/sub-accounts" },
-  { label: "Team Management", icon: Users, path: "/team" },
   { label: "Prospecting", icon: UserSearch, path: "/prospecting" },
   { label: "Pipelines", icon: GitBranch, path: "/pipelines" },
 ];

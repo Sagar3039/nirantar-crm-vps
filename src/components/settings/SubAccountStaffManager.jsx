@@ -163,14 +163,16 @@ export default function SubAccountStaffManager({ accountId }) {
 
       setStaff(staffList.map((m) => (m.status === "suspended" ? { ...m, status: "disabled" } : m)));
 
-      // 2. Load Twilio numbers for call routing
+      // 2. Load Twilio numbers for call routing (assigned numbers only -
+      // the shared account's full list must not leak into this picker)
       try {
         const res = await httpsCallable(functions, "getTwilioNumbers")({ accountId });
-        const allNums = res.data?.all || [];
-        setTwilioNumbers(allNums.map(n => n.phone_number || n.friendlyName || n));
+        const assigned = res.data?.assigned || [];
+        const def = res.data?.defaultNumber;
+        const sorted = def && assigned.includes(def) ? [def, ...assigned.filter((n) => n !== def)] : assigned;
+        setTwilioNumbers(sorted);
       } catch {
-        // Fallback default
-        setTwilioNumbers(["+1 (555) 234-5678", "+1 (555) 876-5432"]);
+        setTwilioNumbers([]);
       }
     } catch (err) {
       console.error("Error loading staff:", err);

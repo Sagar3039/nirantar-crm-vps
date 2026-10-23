@@ -6,6 +6,7 @@ import {
   PhoneMissed, Timer, ArrowUpRight, ArrowDownLeft, Voicemail
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { renderTemplate } from "@/lib/templateRender";
 
 // Format time matching screenshot: "11:53 pm"
 export function formatBubbleTime(dateVal) {
@@ -344,7 +345,21 @@ export default function ConversationBubble({
   const isNote = message.type === "note" || message.type === "Internal Comment";
   const isEmail = message.type === "email" || message.type === "Email";
   const isCall = message.type === "call";
-  const text = message.text || message.content || "";
+  const rawText = message.text || message.content || "";
+  const text = React.useMemo(() => {
+    if (!rawText || !rawText.includes("{{")) return rawText;
+    const cleanName = contactName && contactName !== "Contact" ? contactName : "";
+    const fName = cleanName ? cleanName.split(/\s+/)[0] : "";
+    const lName = cleanName ? cleanName.split(/\s+/).slice(1).join(" ") : "";
+    return renderTemplate(rawText, {
+      contact: {
+        name: cleanName,
+        first_name: fName,
+        last_name: lName,
+      },
+      user: currentUser || {}
+    });
+  }, [rawText, contactName, currentUser]);
   const time = formatBubbleTime(message.timestamp || message.rawDate || message.created_date || message.time);
   const status = message.status;
 

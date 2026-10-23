@@ -12,6 +12,7 @@ export default function ConversationPanel({
   setEmailSubject,
   selectedNumber = "",
   setSelectedNumber,
+  defaultNumber = "",
   twilioNumbers = [],
   msgSending = false,
   msgError = "",
@@ -43,6 +44,7 @@ export default function ConversationPanel({
       phoneNumbers={twilioNumbers}
       selectedNumber={selectedNumber}
       setSelectedNumber={setSelectedNumber}
+      defaultNumber={defaultNumber}
       emailSubject={emailSubject}
       setEmailSubject={setEmailSubject}
       mailboxProvider={mailboxProvider}

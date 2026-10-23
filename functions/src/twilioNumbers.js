@@ -98,9 +98,12 @@ const getTwilioNumbers = onCall(async (request) => {
   }
 
   const assigned = cred.assigned_numbers || [];
-  const available = all.filter((n) => !assigned.includes(n.phone_number));
   const defaultNumber = cred.default_number || assigned[0] || null;
-  return { all, assigned, available, defaultNumber };
+  const sortedAssigned = defaultNumber && assigned.includes(defaultNumber)
+    ? [defaultNumber, ...assigned.filter((n) => n !== defaultNumber)]
+    : assigned;
+  const available = all.filter((n) => !sortedAssigned.includes(n.phone_number));
+  return { all, assigned: sortedAssigned, available, defaultNumber };
 });
 
 async function configureTwilioNumber(client, phoneNumber) {
@@ -194,10 +197,11 @@ const setDefaultTwilioNumber = onCall(async (request) => {
 
   const cred = await requireExistingCred(accountId);
   const assigned = Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers : [];
-  const patch = { default_number: phoneNumber };
-  if (!assigned.includes(phoneNumber)) {
-    patch.assigned_numbers = [...assigned, phoneNumber];
-  }
+  const otherAssigned = assigned.filter((n) => n !== phoneNumber);
+  const patch = {
+    default_number: phoneNumber,
+    assigned_numbers: [phoneNumber, ...otherAssigned],
+  };
   await patchTwilioCredDoc(cred.id, patch);
   return { success: true };
 });

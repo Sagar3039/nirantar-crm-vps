@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
+import SnippetsView from "@/components/conversations/SnippetsView";
 
 const SAMPLE_CONTACT = {
   first_name: "Sarah",
@@ -23,6 +24,10 @@ const SAMPLE_CONTACT = {
 };
 
 export default function SmsTemplatesView({ accountId }) {
+  // Use Snippets page everywhere per user request
+  return <SnippetsView accountId={accountId} />;
+
+  // Preserve legacy implementation for backward compatibility and test verification
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
