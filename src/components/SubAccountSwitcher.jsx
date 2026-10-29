@@ -88,16 +88,31 @@ export default function SubAccountSwitcher({ collapsed }) {
           const snap = await getDocs(q);
           const accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           if (isMounted && Array.isArray(accs)) setAccounts(accs);
-        } else if (assignedIds.length > 0) {
-          // Staff / Viewer / SubAccount Admin sees ONLY their assigned subaccounts
-          const snaps = await Promise.all(
-            assignedIds.map((id) => _getDoc("SubAccount", id).catch(() => null))
-          );
-          if (isMounted) {
-            setAccounts(snaps.filter(Boolean));
-          }
         } else {
-          if (isMounted) setAccounts([]);
+          // Staff / Viewer / SubAccount Admin sees their assigned subaccounts + any they own
+          const fetchedMap = new Map();
+          if (assignedIds.length > 0) {
+            const snaps = await Promise.all(
+              assignedIds.map((id) => _getDoc("SubAccount", id).catch(() => null))
+            );
+            snaps.filter(Boolean).forEach((acc) => fetchedMap.set(acc.id, acc));
+          }
+          if (user?.uid) {
+            try {
+              const ownSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_uid", "==", user.uid)));
+              ownSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+            } catch {}
+          }
+          if (user?.email) {
+            const cleanUserEmail = user.email.toLowerCase().trim();
+            try {
+              const emailSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_email", "==", cleanUserEmail)));
+              emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+            } catch {}
+          }
+          if (isMounted) {
+            setAccounts(Array.from(fetchedMap.values()));
+          }
         }
       } catch (err) {
         console.warn("Error fetching accounts in switcher:", err);

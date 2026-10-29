@@ -150,13 +150,19 @@ export default function SubAccountLayout() {
   // Access is decided per sub-account (never "any agency user can open any
   // /account/:id"): platform admins -> any; agency owners -> only when the
   // sub-account's own agency_id is theirs; everyone else -> assigned only.
+  const isOwner =
+    docReady &&
+    account &&
+    (account.owner_uid === user?.uid ||
+      (account.owner_email && user?.email && account.owner_email.toLowerCase() === user.email.toLowerCase()) ||
+      (account.email && user?.email && account.email.toLowerCase() === user.email.toLowerCase()));
   const hasAccessToAccount =
     user?.isPlatformAdmin === true ||
     assigned.includes(accountId) ||
-    (user?.isAgencyOwner === true && docReady && hasSubAccountAccess(user, accountId, account?.agency_id));
+    Boolean(isOwner) ||
+    (user?.isAgencyOwner === true && docReady && hasSubAccountAccess(user, accountId, account?.agency_id, account));
   const hasAgencyAccess = user?.agency_access === true; // only used for showing the "back to agency" link
-  const checkingAccess =
-    user?.isAgencyOwner === true && !user?.isPlatformAdmin && !assigned.includes(accountId) && !docReady;
+  const checkingAccess = !docReady && !assigned.includes(accountId) && !user?.isPlatformAdmin;
 
   const isSettingsRoute = location.pathname.includes('/settings-account');
   const searchParams = new URLSearchParams(location.search);
