@@ -294,10 +294,17 @@ export default function Team({ inSettings = false }) {
 
   // Matrix inline sub-account toggle
   const toggleMatrixAssignment = async (member, subAccountId) => {
-    const isCurrentlyAssigned = (member.assigned_subaccounts || []).includes(subAccountId);
+    const acc = agencySubAccounts.find((a) => a.id === subAccountId);
+    const isOwnerOfThis = acc && (
+      acc.owner_uid === member.id ||
+      (acc.owner_email && member.email && acc.owner_email.toLowerCase() === member.email.toLowerCase()) ||
+      (acc.email && member.email && acc.email.toLowerCase() === member.email.toLowerCase())
+    );
+    const isCurrentlyAssigned = (member.assigned_subaccounts || []).includes(subAccountId) || Boolean(isOwnerOfThis);
+    const currentList = Array.isArray(member.assigned_subaccounts) ? member.assigned_subaccounts : [];
     const newAssignments = isCurrentlyAssigned
-      ? (member.assigned_subaccounts || []).filter(id => id !== subAccountId)
-      : [...(member.assigned_subaccounts || []), subAccountId];
+      ? currentList.filter(id => id !== subAccountId)
+      : Array.from(new Set([...currentList, subAccountId]));
 
     setMembers(prev => prev.map(m => m.id === member.id ? { ...m, assigned_subaccounts: newAssignments } : m));
 
@@ -313,7 +320,13 @@ export default function Team({ inSettings = false }) {
 
   const openAssignModal = (member) => {
     setAssignModalUser(member);
-    setSelectedSubAccountIds(Array.isArray(member.assigned_subaccounts) ? [...member.assigned_subaccounts] : []);
+    const ownedAccIds = agencySubAccounts.filter((acc) =>
+      acc.owner_uid === member.id ||
+      (acc.owner_email && member.email && acc.owner_email.toLowerCase() === member.email.toLowerCase()) ||
+      (acc.email && member.email && acc.email.toLowerCase() === member.email.toLowerCase())
+    ).map((acc) => acc.id);
+    const combined = Array.from(new Set([...(member.assigned_subaccounts || []), ...ownedAccIds]));
+    setSelectedSubAccountIds(combined);
     setSubAccountSearch("");
   };
 
@@ -904,7 +917,13 @@ export default function Team({ inSettings = false }) {
                     const isMemberAdmin = m.role === "platform_admin" || m.role === "agency_owner";
                     const roleMeta = ROLE_META[m.role] || ROLE_META.staff;
                     const canEditRole = canGrantOwnerRoles || (!isMemberAdmin && m.role !== "platform_admin");
-                    const assignedCount = (m.assigned_subaccounts || []).length;
+                    const ownedAccIds = agencySubAccounts.filter((acc) =>
+                      acc.owner_uid === m.id ||
+                      (acc.owner_email && m.email && acc.owner_email.toLowerCase() === m.email.toLowerCase()) ||
+                      (acc.email && m.email && acc.email.toLowerCase() === m.email.toLowerCase())
+                    ).map((acc) => acc.id);
+                    const effectiveAssigned = Array.from(new Set([...(m.assigned_subaccounts || []), ...ownedAccIds]));
+                    const assignedCount = effectiveAssigned.length;
                     const initials = (m.display_name || m.email || "?")[0]?.toUpperCase();
 
                     return (
@@ -997,7 +1016,7 @@ export default function Team({ inSettings = false }) {
                             </span>
                           ) : assignedCount > 0 ? (
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              {(m.assigned_subaccounts || []).slice(0, 2).map((accId) => (
+                              {effectiveAssigned.slice(0, 2).map((accId) => (
                                 <span key={accId} className="bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md text-xs font-medium truncate max-w-[120px]">
                                   {subAccountLookup[accId] || accId}
                                 </span>
@@ -1174,7 +1193,11 @@ export default function Team({ inSettings = false }) {
 
                         {/* Sub-account matrix cells */}
                         {agencySubAccounts.map((acc) => {
-                          const isAssigned = isMemberAdmin || (m.assigned_subaccounts || []).includes(acc.id);
+                          const isOwnerOfThis =
+                            acc.owner_uid === m.id ||
+                            (acc.owner_email && m.email && acc.owner_email.toLowerCase() === m.email.toLowerCase()) ||
+                            (acc.email && m.email && acc.email.toLowerCase() === m.email.toLowerCase());
+                          const isAssigned = isMemberAdmin || isOwnerOfThis || (m.assigned_subaccounts || []).includes(acc.id);
 
                           return (
                             <td key={acc.id} className="py-3 px-4 text-center">

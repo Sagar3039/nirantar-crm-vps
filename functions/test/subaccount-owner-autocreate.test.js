@@ -192,6 +192,7 @@ test("provisionSubAccountOwnerInternal: agency owner entering their own email st
   const subDoc = store.SubAccount["sub_1"];
   assert.strictEqual(subDoc.owner_uid, "owner1");
   assert.strictEqual(subDoc.owner_email, "owner@agency1.com");
+  assert.ok(store.Users["owner1"].assigned_subaccounts.includes("sub_1"), "Agency owner must have subaccount in assigned_subaccounts");
 });
 
 test("provisionSubAccountOwnerInternal: email belonging to another agency is rejected", async () => {

@@ -312,9 +312,9 @@ export default function Launchpad() {
             where("assigned_subaccounts", "array-contains", accountId)
           )
         ).catch(() => ({ docs: [] }));
-        numStaff = usersSnap.docs?.length || 0;
+        numStaff = usersSnap.docs?.length || (accData?.owner_uid || accData?.owner_email ? 1 : 0);
       } catch (uErr) {
-        numStaff = 0;
+        numStaff = accData?.owner_uid || accData?.owner_email ? 1 : 0;
       }
       setStaffCount(numStaff);
 
@@ -355,7 +355,7 @@ export default function Launchpad() {
       const hasEmailSettings = Boolean(
         accData?.sender_email || accData?.email || accData?.launchpad_steps?.email_settings
       );
-      const hasStaff = numStaff > 0 || Boolean(accData?.launchpad_steps?.team_staff);
+      const hasStaff = numStaff > 0 || Boolean(accData?.owner_uid || accData?.owner_email) || Boolean(accData?.launchpad_steps?.team_staff);
 
       const manualSteps = accData?.launchpad_steps || {};
 
