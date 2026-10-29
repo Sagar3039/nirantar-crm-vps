@@ -110,12 +110,18 @@ export { canPerform } from "./permissions";
  * subAccountAgencyId is the sub-account's own agency_id (load the SubAccount
  * doc first). Without it an owner is NOT granted access (fail closed).
  */
-export function hasSubAccountAccess(user, accountId, subAccountAgencyId = null) {
+export function hasSubAccountAccess(user, accountId, subAccountAgencyId = null, subAccount = null) {
   if (!user || !accountId) return false;
   if (user.isPlatformAdmin) return true;
   if (user.isAgencyOwner) {
     return Boolean(subAccountAgencyId) && subAccountAgencyId === user.agency_id;
   }
+  const isOwner =
+    subAccount &&
+    (subAccount.owner_uid === user.uid ||
+      (subAccount.owner_email && user.email && subAccount.owner_email.toLowerCase() === user.email.toLowerCase()) ||
+      (subAccount.email && user.email && subAccount.email.toLowerCase() === user.email.toLowerCase()));
+  if (isOwner) return true;
   return (user.assigned_subaccounts || []).includes(accountId);
 }
 
