@@ -1071,7 +1071,16 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     }
     targetUid = authUser.uid;
   } catch (err2) {
-    throw new HttpsError("invalid-argument", `Could not create the owner login: ${err2.message}`);
+    if (err2.code === "auth/email-already-in-use" || (err2.message && err2.message.includes("already in use"))) {
+      try {
+        authUser = await admin.auth().getUserByEmail(rawEmail);
+        targetUid = authUser.uid;
+      } catch (getErr) {
+        throw new HttpsError("invalid-argument", `Could not create the owner login: ${err2.message}`);
+      }
+    } else {
+      throw new HttpsError("invalid-argument", `Could not create the owner login: ${err2.message}`);
+    }
   }
 
   const newOwnerData = {
