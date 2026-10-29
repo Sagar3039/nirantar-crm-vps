@@ -640,8 +640,11 @@ const listSubAccountStaff = onCall(async (request) => {
     const assigned = Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [];
     const isAssigned = assigned.includes(accountId);
     const isOwner = Boolean(agencyId) && data.agency_id === agencyId && data.role === ROLES.AGENCY_OWNER;
+    const isSubOwner = doc.id === subAccount.owner_uid ||
+      (data.email && subAccount.owner_email && data.email.toLowerCase() === subAccount.owner_email.toLowerCase()) ||
+      (data.email && subAccount.email && data.email.toLowerCase() === subAccount.email.toLowerCase());
 
-    if (isAssigned || isOwner) {
+    if (isAssigned || isOwner || isSubOwner) {
       staff.push({
         id: doc.id,
         uid: doc.id,
@@ -982,6 +985,11 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
   // 3a. Existing user: owners/admins of this scope need no change beyond the stamp.
   if (targetUid && targetDoc) {
     if (targetDoc.role === ROLES.PLATFORM_ADMIN) {
+      const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+      await db.collection("Users").doc(targetUid).set({
+        assigned_subaccounts: Array.from(new Set([...currentAssigned, accId])),
+        updated_at: now,
+      }, { merge: true });
       await stampOwner(targetUid);
       return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
     }
@@ -989,6 +997,11 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       if (targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId) {
         throw new HttpsError("permission-denied", "This email belongs to another agency. Use a different email for this sub-account's owner.");
       }
+      const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+      await db.collection("Users").doc(targetUid).set({
+        assigned_subaccounts: Array.from(new Set([...currentAssigned, accId])),
+        updated_at: now,
+      }, { merge: true });
       await stampOwner(targetUid);
       return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
     }
