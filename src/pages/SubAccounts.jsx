@@ -88,7 +88,7 @@ const emptyForm = {
 
 export default function SubAccounts() {
   const navigate = useNavigate();
-  const { user, activeAgencyId, setActiveAgencyId } = useAuth();
+  const { user, activeAgencyId, setActiveAgencyId, refreshUserProfile } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [agencies, setAgencies] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -167,12 +167,30 @@ export default function SubAccounts() {
       if (editing) {
         const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
         await _updateDoc("SubAccount", editing, { ...cleanForm, agency_id: targetAgencyId });
-        await assignSubAccountOwnerAfterSave(editing, cleanForm);
+        const assignResult = await assignSubAccountOwnerAfterSave(editing, cleanForm);
+        if (assignResult?.uid) {
+          await _updateDoc("SubAccount", editing, {
+            owner_uid: assignResult.uid,
+            owner_email: cleanEmail,
+          }).catch(() => {});
+        }
+        if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") {
+          await refreshUserProfile();
+        }
         toast.success("Sub-account updated successfully");
       } else {
         const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
         const created = await _addDoc("SubAccount", { ...cleanForm, agency_id: targetAgencyId });
         const assignResult = await assignSubAccountOwnerAfterSave(created.id, cleanForm);
+        if (assignResult?.uid) {
+          await _updateDoc("SubAccount", created.id, {
+            owner_uid: assignResult.uid,
+            owner_email: cleanEmail,
+          }).catch(() => {});
+        }
+        if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") {
+          await refreshUserProfile();
+        }
         if (assignResult?.isNew && assignResult?.tempPassword) {
           setCreatedCredentials({
             accountName: form.name,
