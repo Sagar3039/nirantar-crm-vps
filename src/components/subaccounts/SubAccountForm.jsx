@@ -69,9 +69,24 @@ export default function SubAccountForm({ form, setForm, agencies = [] }) {
         <div><Label className="text-xs font-medium">Website</Label><Input value={form.website || ""} onChange={set("website")} className="mt-1 rounded-xl" /></div>
         <div><Label className="text-xs font-medium">First Name</Label><Input value={form.first_name || ""} onChange={set("first_name")} className="mt-1 rounded-xl" /></div>
         <div><Label className="text-xs font-medium">Last Name</Label><Input value={form.last_name || ""} onChange={set("last_name")} className="mt-1 rounded-xl" /></div>
-        <div><Label className="text-xs font-medium">Email</Label><Input value={form.email || ""} onChange={set("email")} placeholder="Owner signs in with this email" className="mt-1 rounded-xl" /></div>
-        <div>
-          <Label className="text-xs font-medium">Phone</Label>
+        <div className="col-span-2">
+          <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+            Owner Email *
+          </Label>
+          <Input
+            type="email"
+            value={form.email || ""}
+            onChange={set("email")}
+            placeholder="client.owner@example.com"
+            className="mt-1 rounded-xl"
+            required
+          />
+          <p className="text-[11px] text-slate-500 mt-1">
+            A sub-account owner login will be automatically created in the database for this email.
+          </p>
+        </div>
+        <div className="col-span-2">
+          <Label className="text-xs font-medium">Owner Phone</Label>
           <PhoneInput
             value={form.phone || ""}
             onChange={(e) => {

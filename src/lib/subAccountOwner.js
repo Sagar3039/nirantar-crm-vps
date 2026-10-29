@@ -12,7 +12,7 @@ import { toast } from "sonner";
  * Never throws: a failure warns but must not roll back the saved sub-account.
  */
 export async function assignSubAccountOwnerAfterSave(subAccountId, form) {
-  const ownerEmail = (form?.email || "").trim();
+  const ownerEmail = (form?.email || form?.owner_email || "").trim().toLowerCase();
   if (!subAccountId || !ownerEmail) return null;
   try {
     const res = await httpsCallable(functions, "assignSubAccountOwner")({
@@ -20,6 +20,7 @@ export async function assignSubAccountOwnerAfterSave(subAccountId, form) {
       email: ownerEmail,
       firstName: form.first_name || "",
       lastName: form.last_name || "",
+      phoneNumber: form.phone || form.phone_number || "",
     });
     if (res.data?.isNew && res.data?.emailSent === false) {
       toast.warning("Owner login created, but the invite email couldn't be sent.");
@@ -42,8 +43,17 @@ export async function assignSubAccountOwnerAfterSave(subAccountId, form) {
   }
 }
 
-/** The legacy owner_email field is dead - strip it so old values never resurrect. */
+/** Prepares form data ensuring owner_email and email are aligned. */
+export function prepareSubAccountDoc(form) {
+  const cleanEmail = (form?.email || form?.owner_email || "").trim().toLowerCase();
+  return {
+    ...form,
+    email: cleanEmail,
+    owner_email: cleanEmail,
+  };
+}
+
+/** Compatibility helper */
 export function stripLegacyOwnerEmail(form) {
-  const { owner_email: _dropped, ...rest } = form || {};
-  return rest;
+  return prepareSubAccountDoc(form);
 }

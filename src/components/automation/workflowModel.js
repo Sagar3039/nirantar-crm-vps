@@ -1,0 +1,728 @@
+/**
+ * Workflow builder - pure logic (no React, no Firestore).
+ *
+ * A workflow document (collection `Automation`) looks like:
+ *   {
+ *     name, status: "draft" | "active" | "inactive",     // "active" == Published
+ *     triggers: [{ id, type, config, conditions?, condition_match? }],
+ *     trigger_types: ["contact_created", ...],             // denormalised, lets the backend query
+ *     steps: [ action | wait | if_else ... ]               // nested tree, see below
+ *     settings: { allow_reenrollment, stop_on_response },
+ *     folder_id, sub_account_id, owner_uid, ...
+ *   }
+ *
+ * The backend (functions/src/automation/engine.js) executes exactly this shape.
+ * Keep trigger / action type strings and config keys in sync with it - the
+ * tests in tests/workflow-builder.test.js check that.
+ */
+
+// ---- Option lists ----------------------------------------------------------
+
+export const CONTACT_STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
+export const OPPORTUNITY_STATUSES = ["open", "won", "lost", "abandoned"];
+export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "completed", "cancelled", "no_show"];
+export const MESSAGE_CHANNELS = ["sms", "whatsapp"];
+export const WAIT_UNITS = ["minutes", "hours", "days", "weeks"];
+
+export const STANDARD_CONTACT_FIELDS = [
+  { value: "first_name", label: "First name" },
+  { value: "last_name", label: "Last name" },
+  { value: "email", label: "Email" },
+  { value: "phone", label: "Phone" },
+  { value: "company", label: "Company" },
+  { value: "job_title", label: "Job title" },
+  { value: "status", label: "Status" },
+  { value: "source", label: "Lead source" },
+];
+
+/** Fields the "Update contact field" action may write (matches UPDATABLE_CONTACT_FIELDS in the backend). */
+export const UPDATABLE_FIELDS = [
+  { value: "status", label: "Status" },
+  { value: "source", label: "Lead source" },
+  { value: "company", label: "Company" },
+  { value: "job_title", label: "Job title" },
+];
+
+export const CONDITION_OPERATORS = [
+  { value: "equals", label: "is", needsValue: true },
+  { value: "not_equals", label: "is not", needsValue: true },
+  { value: "contains", label: "contains", needsValue: true },
+  { value: "not_contains", label: "does not contain", needsValue: true },
+  { value: "starts_with", label: "starts with", needsValue: true },
+  { value: "has_tag", label: "has tag", needsValue: true },
+  { value: "not_has_tag", label: "does not have tag", needsValue: true },
+  { value: "is_not_empty", label: "is not empty", needsValue: false },
+  { value: "is_empty", label: "is empty", needsValue: false },
+  { value: "greater_than", label: "is greater than", needsValue: true },
+  { value: "less_than", label: "is less than", needsValue: true },
+];
+
+export const CONDITION_FIELDS = [
+  { value: "contact.tags", label: "Contact tags", operators: ["has_tag", "not_has_tag", "is_empty", "is_not_empty"] },
+  { value: "contact.status", label: "Contact status", operators: ["equals", "not_equals"], options: CONTACT_STATUSES },
+  { value: "contact.first_name", label: "First name" },
+  { value: "contact.last_name", label: "Last name" },
+  { value: "contact.email", label: "Email" },
+  { value: "contact.phone", label: "Phone" },
+  { value: "contact.company", label: "Company" },
+  { value: "contact.job_title", label: "Job title" },
+  { value: "contact.source", label: "Lead source" },
+  { value: "contact.assigned_to", label: "Assigned user" },
+  { value: "workflow.last_wait_result", label: "Result of last Wait (reply / click)", operators: ["equals", "not_equals"], options: ["replied", "clicked", "timeout"], ifElseOnly: true },
+];
+
+const TEXT_OPERATORS = ["equals", "not_equals", "contains", "not_contains", "starts_with", "is_empty", "is_not_empty"];
+
+export const DND_CHANNELS = [
+  { value: "all", label: "All channels" }, { value: "sms", label: "SMS" }, { value: "email", label: "Email" },
+  { value: "calls", label: "Calls" }, { value: "inbound", label: "Inbound calls & SMS" }, { value: "whatsapp", label: "WhatsApp" },
+];
+
+export function operatorsForField(field) {
+  const def = CONDITION_FIELDS.find((f) => f.value === field);
+  const allowed = def?.operators || TEXT_OPERATORS;
+  return CONDITION_OPERATORS.filter((o) => allowed.includes(o.value));
+}
+
+export function operatorNeedsValue(operator) {
+  return CONDITION_OPERATORS.find((o) => o.value === operator)?.needsValue !== false;
+}
+
+// ---- Trigger catalog -------------------------------------------------------
+//
+// `fields` describe the config form. kinds:
+//   select   -> options: [{value,label}] (empty value = "any")
+//   text / contact_field / tag / pipeline / stage
+// Only triggers the backend can really observe are listed.
+
+const anyOption = { value: "", label: "Any" };
+const toOptions = (list) => list.map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) }));
+
+export const TRIGGER_CATALOG = [
+  {
+    group: "Contact",
+    items: [
+      { type: "contact_created", label: "Contact created", icon: "UserPlus", desc: "Runs when a new contact is added to this sub-account.", fields: [] },
+      { type: "contact_updated", label: "Contact changed", icon: "Users", desc: "Runs when any field or tag of a contact changes.", fields: [] },
+      {
+        type: "contact_field_changed", label: "Contact field changed", icon: "PenLine", desc: "Runs when one specific contact field changes.",
+        fields: [{ key: "field", kind: "contact_field", label: "Field", required: true }],
+      },
+      {
+        type: "contact_status_changed", label: "Contact status changed", icon: "Flag", desc: "Runs when the contact's lifecycle status changes.",
+        fields: [
+          { key: "from", kind: "select", label: "Changed from", options: [anyOption, ...toOptions(CONTACT_STATUSES)] },
+          { key: "to", kind: "select", label: "Changed to", options: [anyOption, ...toOptions(CONTACT_STATUSES)] },
+        ],
+      },
+      { type: "tag_added", label: "Contact tag added", icon: "Tag", desc: "Runs when a tag is added to a contact.", fields: [{ key: "tag", kind: "tag", label: "Tag (leave empty for any tag)" }] },
+      { type: "tag_removed", label: "Contact tag removed", icon: "Tag", desc: "Runs when a tag is removed from a contact.", fields: [{ key: "tag", kind: "tag", label: "Tag (leave empty for any tag)" }] },
+      {
+        type: "contact_dnd", label: "Contact DND", icon: "BellOff", desc: "Runs when Do Not Disturb is switched on or off for a contact.",
+        fields: [
+          { key: "channel", kind: "select", label: "Channel", options: [anyOption, ...DND_CHANNELS] },
+          { key: "state", kind: "select", label: "Changed to", options: [{ value: "", label: "On or off" }, { value: "on", label: "On" }, { value: "off", label: "Off" }] },
+        ],
+      },
+      { type: "birthday_reminder", label: "Birthday reminder", icon: "Cake", desc: "Runs once a year on the contact's date of birth (checked daily at 04:00 UTC).", fields: [] },
+    ],
+  },
+  {
+    group: "Tasks",
+    items: [
+      { type: "task_added", label: "Task added", icon: "ListPlus", desc: "Runs when someone adds a task to a contact. Tasks created by workflows don't trigger workflows.", fields: [] },
+      { type: "task_completed", label: "Task completed", icon: "CheckCheck", desc: "Runs when a contact's task is marked completed.", fields: [] },
+    ],
+  },
+  {
+    group: "Opportunities",
+    items: [
+      { type: "opportunity_created", label: "Opportunity created", icon: "Briefcase", desc: "Runs when a deal is added to a pipeline.", fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }] },
+      {
+        type: "opportunity_stage_changed", label: "Pipeline stage changed", icon: "GitBranch", desc: "Runs when a deal moves to another stage.",
+        fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }, { key: "stage", kind: "stage", label: "Moved to stage" }],
+      },
+      {
+        type: "opportunity_status_changed", label: "Opportunity status changed", icon: "Trophy", desc: "Runs when a deal is marked open, won, lost or abandoned.",
+        fields: [{ key: "status", kind: "select", label: "New status", options: [anyOption, ...toOptions(OPPORTUNITY_STATUSES)] }],
+      },
+    ],
+  },
+  {
+    group: "Appointments",
+    items: [
+      { type: "appointment_created", label: "Appointment booked", icon: "CalendarPlus", desc: "Runs when an appointment is scheduled.", fields: [] },
+      {
+        type: "appointment_status_changed", label: "Appointment status changed", icon: "CalendarCheck", desc: "Runs when an appointment is confirmed, completed, cancelled or marked no-show.",
+        fields: [{ key: "status", kind: "select", label: "New status", options: [anyOption, ...toOptions(APPOINTMENT_STATUSES)] }],
+      },
+    ],
+  },
+  {
+    group: "Conversations",
+    items: [
+      {
+        type: "inbound_message_received", label: "Customer replied", icon: "MessageSquare", desc: "Runs when a contact sends an SMS or WhatsApp message.",
+        fields: [{ key: "channel", kind: "select", label: "Channel", options: [anyOption, ...toOptions(MESSAGE_CHANNELS)] }],
+      },
+    ],
+  },
+  {
+    group: "Marketing",
+    items: [
+      {
+        type: "trigger_link_clicked", label: "Trigger link clicked", icon: "MousePointerClick",
+        desc: "Runs when a contact clicks one of your Trigger Links (Marketing → Trigger Links) in an email, SMS or workflow message.",
+        fields: [{ key: "link_id", kind: "trigger_link", label: "Trigger link", required: true }],
+      },
+    ],
+  },
+  {
+    group: "Events",
+    items: [
+      { type: "inbound_webhook", label: "Inbound webhook", icon: "Webhook", desc: "Runs when another system POSTs to this workflow's unique URL. The contact is created (or matched) from the posted data.", fields: [], special: "webhook" },
+    ],
+  },
+];
+
+export const TRIGGER_BY_TYPE = Object.fromEntries(TRIGGER_CATALOG.flatMap((g) => g.items.map((t) => [t.type, t])));
+
+// ---- Step catalog ----------------------------------------------------------
+
+export const ACTION_CATALOG = [
+  {
+    group: "Communication",
+    items: [
+      { kind: "action", type: "send_sms", label: "Send SMS", icon: "MessageSquare", desc: "Send a text message from a saved SMS snippet." },
+      { kind: "action", type: "send_email", label: "Send email", icon: "Mail", desc: "Send an email from the workflow owner's connected mailbox." },
+      { kind: "action", type: "internal_notification", label: "Send internal notification", icon: "Bell", desc: "Email your team members about this contact." },
+    ],
+  },
+  {
+    group: "Contact",
+    items: [
+      { kind: "action", type: "add_tag", label: "Add tag", icon: "Tag", desc: "Add a tag to the contact." },
+      { kind: "action", type: "remove_tag", label: "Remove tag", icon: "Tag", desc: "Remove a tag from the contact." },
+      { kind: "action", type: "update_contact_field", label: "Update contact field", icon: "UserCheck", desc: "Change status, source, company, job title or a custom field." },
+      { kind: "action", type: "create_task", label: "Create task", icon: "CheckSquare", desc: "Add a task for this contact to the Tasks list." },
+      { kind: "action", type: "add_note", label: "Add note", icon: "StickyNote", desc: "Add an internal note to the contact's timeline." },
+      { kind: "action", type: "assign_user", label: "Assign to user", icon: "UserCog", desc: "Assign the contact to a team member." },
+      { kind: "action", type: "remove_assigned_user", label: "Remove assigned user", icon: "UserMinus", desc: "Clear the contact's assigned team member." },
+      { kind: "action", type: "set_dnd", label: "Update Do Not Disturb", icon: "BellOff", desc: "Turn DND on or off for a channel." },
+    ],
+  },
+  {
+    group: "Opportunities & appointments",
+    items: [
+      { kind: "action", type: "create_update_opportunity", label: "Create / update opportunity", icon: "Briefcase", desc: "Create a deal, or move the contact's open deal to another stage." },
+      { kind: "action", type: "update_appointment_status", label: "Update appointment status", icon: "CalendarCheck", desc: "Confirm, complete, cancel or mark no-show on the contact's appointment." },
+    ],
+  },
+  {
+    group: "Flow control",
+    items: [
+      { kind: "wait", type: "wait", label: "Wait", icon: "Clock", desc: "Pause the contact here for minutes, hours, days or weeks, then continue." },
+      { kind: "if_else", type: "if_else", label: "If / Else", icon: "Split", desc: "Send contacts down different paths based on their data." },
+      { kind: "go_to", type: "go_to", label: "Go to", icon: "CornerUpLeft", desc: "Jump to another step in this workflow (up to 10 jumps per contact)." },
+      { kind: "action", type: "add_to_workflow", label: "Add to workflow", icon: "ListPlus", desc: "Enroll the contact in another published workflow." },
+      { kind: "action", type: "remove_from_workflow", label: "Remove from workflow", icon: "ListX", desc: "Take the contact out of another workflow (or all) while they are waiting." },
+    ],
+  },
+  {
+    group: "Integrations",
+    items: [
+      { kind: "action", type: "custom_webhook", label: "Webhook", icon: "Webhook", desc: "Send contact data to another system with an HTTP request." },
+    ],
+  },
+];
+
+export const STEP_BY_TYPE = Object.fromEntries(ACTION_CATALOG.flatMap((g) => g.items.map((s) => [s.type, s])));
+
+// ---- ids ------------------------------------------------------------------
+
+let counter = 0;
+export function newId(prefix = "n") {
+  counter += 1;
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}_${Date.now().toString(36)}${counter.toString(36)}${rand}`;
+}
+
+export function newWebhookSecret() {
+  const bytes = new Uint8Array(18);
+  (globalThis.crypto || { getRandomValues: (a) => a.map(() => Math.floor(Math.random() * 256)) }).getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function buildWebhookUrl(baseUrl, workflowId, secret) {
+  return `${String(baseUrl).replace(/\/$/, "")}/automationWebhook/${workflowId}/${secret}`;
+}
+
+// ---- Creating things ------------------------------------------------------
+
+export function createTrigger(type) {
+  const def = TRIGGER_BY_TYPE[type];
+  if (!def) throw new Error(`Unknown trigger "${type}"`);
+  const config = {};
+  if (def.special === "webhook") config.webhook_secret = newWebhookSecret();
+  return { id: newId("trg"), type, config, conditions: [], condition_match: "all" };
+}
+
+export function createStep(type) {
+  const def = STEP_BY_TYPE[type];
+  if (!def) throw new Error(`Unknown step "${type}"`);
+  const id = newId("stp");
+  if (def.kind === "wait") return { id, kind: "wait", config: { mode: "duration", amount: 1, unit: "days" } };
+  if (def.kind === "go_to") return { id, kind: "go_to", config: { target_step_id: "" } };
+  if (def.kind === "if_else") {
+    return {
+      id, kind: "if_else", name: "If / Else",
+      branches: [{ id: newId("brn"), name: "Branch 1", match: "all", conditions: [{ field: "contact.tags", operator: "has_tag", value: "" }], steps: [] }],
+      else_steps: [],
+    };
+  }
+  const config = {};
+  if (type === "create_task") Object.assign(config, { title: "", description: "", due_in_days: 1 });
+  if (type === "custom_webhook") Object.assign(config, { method: "POST", url: "", headers: [] });
+  if (type === "add_note") config.body = "";
+  if (type === "assign_user") config.user = "";
+  if (type === "set_dnd") Object.assign(config, { channel: "sms", enabled: true });
+  if (type === "internal_notification") Object.assign(config, { recipients: [], subject: "", body: "" });
+  if (type === "create_update_opportunity") Object.assign(config, { pipeline_id: "", stage: "", title: "{{full_name}}", value: "", status: "open", allow_duplicate: false });
+  if (type === "update_appointment_status") config.status = "confirmed";
+  if (type === "add_to_workflow") config.workflow_id = "";
+  if (type === "remove_from_workflow") config.workflow_id = "";
+  if (type === "update_contact_field") Object.assign(config, { field: "status", value: "" });
+  return { id, kind: "action", type, config };
+}
+
+export function browserTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
+}
+
+/** Same defaults as HighLevel: contacts enter once unless "Allow re-entry" is switched on. */
+export function defaultSettings() {
+  return { allow_reenrollment: false, stop_on_response: false, time_window: { enabled: false, days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", timezone: browserTimeZone() } };
+}
+
+export function emptyWorkflow({ name, subAccountId, ownerUid, folderId = null }) {
+  const now = new Date().toISOString();
+  return {
+    name,
+    sub_account_id: subAccountId,
+    owner_uid: ownerUid || null,
+    folder_id: folderId,
+    status: "draft",
+    triggers: [],
+    trigger_types: [],
+    steps: [],
+    settings: defaultSettings(),
+    enrolled_total: 0,
+    enrolled_active: 0,
+    run_count: 0,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+// ---- Tree operations (immutable) -------------------------------------------
+//
+// A "slot" names a list of steps inside the workflow:
+//   { parentId: null, slot: "root" }                  -> workflow.steps
+//   { parentId: <if_else id>, slot: <branch id> }     -> that branch's steps
+//   { parentId: <if_else id>, slot: "else" }          -> the else path
+
+function slotList(steps, parentId, slot) {
+  if (!parentId) return steps;
+  const parent = findStep(steps, parentId)?.step;
+  if (!parent || parent.kind !== "if_else") return null;
+  if (slot === "else") return parent.else_steps || [];
+  return parent.branches.find((b) => b.id === slot)?.steps || null;
+}
+
+export function findStep(steps, id) {
+  for (const step of steps || []) {
+    if (step.id === id) return { step };
+    if (step.kind === "if_else") {
+      for (const b of step.branches || []) {
+        const hit = findStep(b.steps, id);
+        if (hit) return hit;
+      }
+      const hit = findStep(step.else_steps, id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function mapSteps(steps, fn) {
+  return (steps || []).map((step) => {
+    const next = fn(step);
+    if (next.kind !== "if_else") return next;
+    return {
+      ...next,
+      branches: (next.branches || []).map((b) => ({ ...b, steps: mapSteps(b.steps, fn) })),
+      else_steps: mapSteps(next.else_steps, fn),
+    };
+  });
+}
+
+/** Insert `step` at `index` of the given slot. Returns new steps (unchanged if the slot is missing). */
+export function insertStep(steps, { parentId = null, slot = "root", index }, step) {
+  const target = slotList(steps, parentId, slot);
+  if (!target) return steps;
+  const at = index === undefined ? target.length : Math.max(0, Math.min(index, target.length));
+  const inserted = [...target.slice(0, at), step, ...target.slice(at)];
+  return replaceSlot(steps, parentId, slot, inserted);
+}
+
+function replaceSlot(steps, parentId, slot, list) {
+  if (!parentId) return list;
+  return mapSteps(steps, (s) => {
+    if (s.id !== parentId) return s;
+    if (slot === "else") return { ...s, else_steps: list };
+    return { ...s, branches: s.branches.map((b) => (b.id === slot ? { ...b, steps: list } : b)) };
+  });
+}
+
+export function removeStep(steps, id) {
+  const filter = (list) =>
+    (list || [])
+      .filter((s) => s.id !== id)
+      .map((s) =>
+        s.kind === "if_else"
+          ? { ...s, branches: s.branches.map((b) => ({ ...b, steps: filter(b.steps) })), else_steps: filter(s.else_steps) }
+          : s
+      );
+  return filter(steps);
+}
+
+export function updateStep(steps, id, patch) {
+  return mapSteps(steps, (s) => (s.id === id ? { ...s, ...(typeof patch === "function" ? patch(s) : patch) } : s));
+}
+
+/** Where a step currently sits: { parentId, slot, index } (the same shape insertStep takes), or null. */
+export function locateStep(steps, id, parentId = null, slot = "root") {
+  const list = parentId ? slotList(steps, parentId, slot) : steps;
+  for (let i = 0; i < (list || []).length; i++) {
+    const step = list[i];
+    if (step.id === id) return { parentId, slot, index: i };
+    if (step.kind === "if_else") {
+      for (const b of step.branches || []) {
+        const hit = locateStep(steps, id, step.id, b.id);
+        if (hit) return hit;
+      }
+      const hit = locateStep(steps, id, step.id, "else");
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** Is `maybeChildId` anywhere inside `step` (its branches, at any depth)? */
+export function containsStep(step, maybeChildId) {
+  if (!step || step.kind !== "if_else") return false;
+  const inList = (list) => (list || []).some((s) => s.id === maybeChildId || containsStep(s, maybeChildId));
+  return (step.branches || []).some((b) => inList(b.steps)) || inList(step.else_steps);
+}
+
+/**
+ * Can `id` be dropped at `loc`? Not into itself or its own branches, and not where it already is
+ * (dropping on the connector just above or below a step changes nothing).
+ */
+export function canMoveStep(steps, id, loc) {
+  const here = locateStep(steps, id);
+  const step = findStep(steps, id)?.step;
+  if (!here || !step) return false;
+  if (loc.parentId && (loc.parentId === id || containsStep(step, loc.parentId))) return false;
+  if (slotList(steps, loc.parentId || null, loc.slot || "root") === null) return false;
+  const sameList = (here.parentId || null) === (loc.parentId || null) && here.slot === (loc.slot || "root");
+  if (sameList && (loc.index === here.index || loc.index === here.index + 1)) return false;
+  return true;
+}
+
+/**
+ * Move a step (with everything inside it) to another position or branch. Ids are kept, so Go-to jumps
+ * that point at the step keep working. Returns the same array when the move is not allowed or is a no-op.
+ */
+export function moveStep(steps, id, loc) {
+  if (!canMoveStep(steps, id, loc)) return steps;
+  const here = locateStep(steps, id);
+  const step = findStep(steps, id).step;
+  const sameList = (here.parentId || null) === (loc.parentId || null) && here.slot === (loc.slot || "root");
+  const index = sameList && here.index < loc.index ? loc.index - 1 : loc.index; // the list shrinks by one once the step is lifted out
+  return insertStep(removeStep(steps, id), { parentId: loc.parentId || null, slot: loc.slot || "root", index }, step);
+}
+
+export function addBranch(steps, ifElseId) {
+  return updateStep(steps, ifElseId, (s) => ({
+    branches: [...s.branches, { id: newId("brn"), name: `Branch ${s.branches.length + 1}`, match: "all", conditions: [{ field: "contact.tags", operator: "has_tag", value: "" }], steps: [] }],
+  }));
+}
+
+export function removeBranch(steps, ifElseId, branchId) {
+  return updateStep(steps, ifElseId, (s) => (s.branches.length <= 1 ? {} : { branches: s.branches.filter((b) => b.id !== branchId) }));
+}
+
+/** Deep copy with fresh ids (duplicate step). */
+export function cloneStep(step) {
+  const copy = JSON.parse(JSON.stringify(step));
+  const reid = (s) => {
+    s.id = newId("stp");
+    if (s.kind === "if_else") {
+      s.branches.forEach((b) => { b.id = newId("brn"); b.steps.forEach(reid); });
+      s.else_steps.forEach(reid);
+    }
+  };
+  reid(copy);
+  return copy;
+}
+
+export function flattenSteps(steps) {
+  const out = [];
+  const walk = (list) => (list || []).forEach((s) => {
+    out.push(s);
+    if (s.kind === "if_else") {
+      s.branches.forEach((b) => walk(b.steps));
+      walk(s.else_steps);
+    }
+  });
+  walk(steps);
+  return out;
+}
+
+export const countSteps = (steps) => flattenSteps(steps).length;
+
+export function triggerTypesOf(workflow) {
+  return Array.from(new Set((workflow.triggers || []).map((t) => t.type)));
+}
+
+// ---- Validation ------------------------------------------------------------
+
+/**
+ * Problems that would stop a workflow from doing what it says. A workflow with
+ * issues can be saved as a draft but cannot be published.
+ * ctx: { emailTemplateIds, smsTemplateIds, pipelines:[{id,stages:[{name}]}], workflowIds:Set, staffEmails:Set }  (optional - skips existence checks when absent)
+ */
+export function validateWorkflow(workflow, ctx = {}) {
+  const issues = [];
+  const triggers = workflow.triggers || [];
+  if (!triggers.length) issues.push({ scope: "workflow", message: "Add a trigger - it decides when contacts enter this workflow." });
+
+  for (const t of triggers) {
+    const def = TRIGGER_BY_TYPE[t.type];
+    if (!def) { issues.push({ scope: "trigger", id: t.id, message: `Unknown trigger "${t.type}".` }); continue; }
+    for (const f of def.fields) {
+      if (f.required && !String(t.config?.[f.key] ?? "").trim()) issues.push({ scope: "trigger", id: t.id, message: `${def.label}: choose a ${f.label.toLowerCase()}.` });
+    }
+    if (t.type === "trigger_link_clicked" && t.config?.link_id && ctx.triggerLinkIds && !ctx.triggerLinkIds.has(t.config.link_id)) {
+      issues.push({ scope: "trigger", id: t.id, message: "Trigger link clicked: the selected trigger link no longer exists." });
+    }
+    if (def.special === "webhook" && !t.config?.webhook_secret) issues.push({ scope: "trigger", id: t.id, message: "Inbound webhook has no secret. Re-add the trigger." });
+    for (const c of t.conditions || []) {
+      const problem = conditionProblem(c);
+      if (problem) issues.push({ scope: "trigger", id: t.id, message: `${def.label} filter: ${problem}` });
+    }
+  }
+
+  const tw = workflow.settings?.time_window;
+  if (tw?.enabled) {
+    if (!Array.isArray(tw.days) || !tw.days.length) issues.push({ scope: "workflow", message: "Time window: choose at least one day." });
+    else if (!(tw.start && tw.end && tw.start < tw.end)) issues.push({ scope: "workflow", message: "Time window: the start time must be before the end time." });
+    if (!isValidTimeZone(tw.timezone)) issues.push({ scope: "workflow", message: "Time window: choose a valid time zone." });
+  }
+
+  const steps = workflow.steps || [];
+  const allIds = new Set(flattenSteps(steps).map((x) => x.id));
+  if (!steps.length) issues.push({ scope: "workflow", message: "Add at least one action." });
+
+  for (const s of flattenSteps(steps)) {
+    const label = s.name || STEP_BY_TYPE[s.type || s.kind]?.label || s.kind;
+    const c = s.config || {};
+    if (s.kind === "wait") {
+      if (c.mode === "until") {
+        if (!Number.isFinite(Date.parse(c.until))) issues.push({ scope: "step", id: s.id, message: "Wait: choose a date and time." });
+        continue;
+      }
+      if (c.mode === "click") {
+        if (!c.link_id) { issues.push({ scope: "step", id: s.id, message: "Wait for link click: choose the trigger link." }); continue; }
+        if (ctx.triggerLinkIds && !ctx.triggerLinkIds.has(c.link_id)) { issues.push({ scope: "step", id: s.id, message: "Wait for link click: the selected trigger link no longer exists." }); continue; }
+      }
+      const amount = Number(c.amount);
+      const what = c.mode === "reply" || c.mode === "click" ? "Wait: enter a timeout greater than 0." : "Wait: enter an amount greater than 0.";
+      if (!Number.isFinite(amount) || amount <= 0) issues.push({ scope: "step", id: s.id, message: what });
+      else if (!WAIT_UNITS.includes(c.unit)) issues.push({ scope: "step", id: s.id, message: "Wait: choose a unit." });
+      continue;
+    }
+    if (s.kind === "go_to") {
+      if (!c.target_step_id) issues.push({ scope: "step", id: s.id, message: "Go to: choose the step to jump to." });
+      else if (c.target_step_id === s.id || !allIds.has(c.target_step_id)) issues.push({ scope: "step", id: s.id, message: "Go to: the target step no longer exists." });
+      continue;
+    }
+    if (s.kind === "if_else") {
+      for (const b of s.branches || []) {
+        const real = (b.conditions || []).filter((x) => x.field && x.operator);
+        if (!real.length) issues.push({ scope: "step", id: s.id, message: `${label}: branch "${b.name}" needs at least one condition.` });
+        for (const cond of b.conditions || []) {
+          const problem = conditionProblem(cond);
+          if (problem) issues.push({ scope: "step", id: s.id, message: `${label} (${b.name}): ${problem}` });
+        }
+      }
+      continue;
+    }
+    switch (s.type) {
+      case "send_sms":
+        if (!c.template_id) issues.push({ scope: "step", id: s.id, message: "Send SMS: choose a message." });
+        else if (ctx.smsTemplateIds && !ctx.smsTemplateIds.has(c.template_id)) issues.push({ scope: "step", id: s.id, message: "Send SMS: the selected message no longer exists." });
+        break;
+      case "send_email":
+        if (!c.template_id) issues.push({ scope: "step", id: s.id, message: "Send email: choose an email template." });
+        else if (ctx.emailTemplateIds && !ctx.emailTemplateIds.has(c.template_id)) issues.push({ scope: "step", id: s.id, message: "Send email: the selected template no longer exists." });
+        break;
+      case "add_tag":
+      case "remove_tag":
+        if (!String(c.tag || "").trim()) issues.push({ scope: "step", id: s.id, message: `${label}: enter a tag.` });
+        break;
+      case "update_contact_field":
+        if (!c.field) issues.push({ scope: "step", id: s.id, message: "Update contact field: choose a field." });
+        else if (!String(c.value ?? "").trim()) issues.push({ scope: "step", id: s.id, message: "Update contact field: enter the new value." });
+        else if (c.field === "status" && !CONTACT_STATUSES.includes(c.value)) issues.push({ scope: "step", id: s.id, message: "Update contact field: choose a valid status." });
+        break;
+      case "create_task":
+        if (!String(c.title || "").trim()) issues.push({ scope: "step", id: s.id, message: "Create task: enter a title." });
+        break;
+      case "add_note":
+        if (!String(c.body || "").trim()) issues.push({ scope: "step", id: s.id, message: "Add note: write the note." });
+        break;
+      case "assign_user":
+        if (!String(c.user || "").trim()) issues.push({ scope: "step", id: s.id, message: "Assign to user: choose a team member." });
+        break;
+      case "remove_assigned_user":
+        break;
+      case "set_dnd":
+        if (!DND_CHANNELS.some((d) => d.value === c.channel)) issues.push({ scope: "step", id: s.id, message: "Update DND: choose a channel." });
+        break;
+      case "internal_notification":
+        if (!(c.recipients || []).length) issues.push({ scope: "step", id: s.id, message: "Internal notification: choose at least one recipient." });
+        else if (ctx.staffEmails && c.recipients.some((e) => !ctx.staffEmails.has(String(e).toLowerCase()))) issues.push({ scope: "step", id: s.id, message: "Internal notification: a recipient no longer belongs to this sub-account." });
+        if (!String(c.subject || "").trim() || !String(c.body || "").trim()) issues.push({ scope: "step", id: s.id, message: "Internal notification: enter a subject and a message." });
+        break;
+      case "create_update_opportunity": {
+        const pipeline = ctx.pipelines?.find((p) => p.id === c.pipeline_id);
+        if (!c.pipeline_id) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: choose a pipeline." });
+        else if (ctx.pipelines && !pipeline) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: the pipeline no longer exists." });
+        else if (pipeline && c.stage && !pipeline.stages.some((st) => st.name === c.stage)) issues.push({ scope: "step", id: s.id, message: `Create / update opportunity: stage "${c.stage}" no longer exists.` });
+        if (c.value !== "" && c.value !== undefined && !Number.isFinite(Number(c.value))) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: the value must be a number." });
+        break;
+      }
+      case "update_appointment_status":
+        if (!APPOINTMENT_STATUSES.includes(c.status)) issues.push({ scope: "step", id: s.id, message: "Update appointment status: choose a status." });
+        break;
+      case "add_to_workflow":
+      case "remove_from_workflow":
+        if (!c.workflow_id) issues.push({ scope: "step", id: s.id, message: `${label}: choose a workflow.` });
+        else if (c.workflow_id !== "all" && ctx.workflowIds && !ctx.workflowIds.has(c.workflow_id)) issues.push({ scope: "step", id: s.id, message: `${label}: the selected workflow no longer exists.` });
+        break;
+      case "custom_webhook":
+        if (!/^https?:\/\/.+/i.test(String(c.url || "").trim())) issues.push({ scope: "step", id: s.id, message: "Webhook: enter a URL starting with https://." });
+        break;
+      default:
+        issues.push({ scope: "step", id: s.id, message: `Unknown step "${s.type}".` });
+    }
+  }
+  return issues;
+}
+
+export function isValidTimeZone(tz) {
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return Boolean(tz); } catch { return false; }
+}
+
+function conditionProblem(c) {
+  if (!c || !c.field || !c.operator) return "choose a field and an operator.";
+  if (operatorNeedsValue(c.operator) && !String(c.value ?? "").trim()) return "enter a value.";
+  return null;
+}
+
+// ---- Display helpers -------------------------------------------------------
+
+export const isPublished = (w) => w?.status === "active";
+export const statusLabel = (w) => (isPublished(w) ? "Published" : "Draft");
+
+export function describeTrigger(t, names = {}) {
+  const def = TRIGGER_BY_TYPE[t?.type];
+  if (!def) return "Unknown trigger";
+  const c = t.config || {};
+  const bits = [];
+  for (const f of def.fields) {
+    const v = f.kind === "trigger_link" ? names.triggerLinks?.[c[f.key]] || c[f.key] : c[f.key];
+    if (v) bits.push(`${f.label.split(" (")[0].toLowerCase()}: ${v}`);
+  }
+  if ((t.conditions || []).length) bits.push(`${t.conditions.length} filter${t.conditions.length > 1 ? "s" : ""}`);
+  return bits.join(" · ") || def.desc;
+}
+
+export function describeStep(step, lookups = {}) {
+  const c = step.config || {};
+  if (step.kind === "wait") {
+    if (c.mode === "until") return c.until ? `Wait until ${new Date(c.until).toLocaleString()}` : "Choose a date and time";
+    const span = c.amount ? `${c.amount} ${Number(c.amount) === 1 ? String(c.unit).replace(/s$/, "") : c.unit}` : "";
+    if (c.mode === "reply") return span ? `Wait for reply, up to ${span}` : "Set a timeout";
+    if (c.mode === "click") return c.link_id ? `Wait for “${lookups.triggerLinks?.[c.link_id] || "missing link"}” click, up to ${span || "?"}` : "Choose a trigger link";
+    return span ? `Wait ${span}` : "Set a wait time";
+  }
+  if (step.kind === "go_to") return c.target_step_id ? `Jump to “${lookups.stepNames?.[c.target_step_id] || "missing step"}”` : "Choose a step";
+  if (step.kind === "if_else") return `${(step.branches || []).length} branch${(step.branches || []).length === 1 ? "" : "es"} + else`;
+  switch (step.type) {
+    case "send_sms": return lookups.sms?.[c.template_id] || "Choose a message";
+    case "send_email": return lookups.email?.[c.template_id] || "Choose a template";
+    case "add_tag": case "remove_tag": return c.tag || "Enter a tag";
+    case "update_contact_field": return c.field ? `${c.field.replace("custom_fields.", "")} = ${c.value || "(empty)"}` : "Choose a field";
+    case "create_task": return c.title || "Enter a title";
+    case "add_note": return c.body ? c.body.slice(0, 60) : "Write a note";
+    case "assign_user": return c.user || "Choose a team member";
+    case "remove_assigned_user": return "Clear the assigned user";
+    case "set_dnd": return `${c.enabled === false ? "Turn off" : "Turn on"} DND · ${c.channel || "?"}`;
+    case "internal_notification": return (c.recipients || []).length ? `To ${c.recipients.length} team member${c.recipients.length > 1 ? "s" : ""}` : "Choose recipients";
+    case "create_update_opportunity": return c.stage ? `Stage: ${c.stage}` : c.pipeline_id ? "Pick a stage (default: first)" : "Choose a pipeline";
+    case "update_appointment_status": return c.status ? `Set to ${String(c.status).replace("_", " ")}` : "Choose a status";
+    case "add_to_workflow": return lookups.workflows?.[c.workflow_id] || "Choose a workflow";
+    case "remove_from_workflow": return c.workflow_id === "all" ? "All other workflows" : lookups.workflows?.[c.workflow_id] || "Choose a workflow";
+    case "custom_webhook": return c.url ? `${c.method || "POST"} ${safeHost(c.url)}` : "Enter a URL";
+    default: return "";
+  }
+}
+
+function safeHost(url) {
+  try { return new URL(url).host; } catch { return url; }
+}
+
+export function stepLabel(step) {
+  return step.name || STEP_BY_TYPE[step.type || step.kind]?.label || step.kind;
+}
+
+/** Contacts currently inside the workflow, never negative (counters predate some workflows). */
+export const activeEnrolled = (w) => Math.max(0, Number(w?.enrolled_active) || 0);
+export const totalEnrolled = (w) => Math.max(0, Number(w?.enrolled_total) || 0);
+
+/**
+ * Workflows created before the builder existed have `trigger` + `actions`.
+ * Upgrade them to `triggers` + `steps` on first open so everything edits the same way.
+ */
+export function upgradeLegacyWorkflow(w) {
+  if (Array.isArray(w.steps) && Array.isArray(w.triggers)) return w;
+  const triggers = w.trigger?.type ? [{ id: newId("trg"), type: w.trigger.type, config: w.trigger.config || {}, conditions: w.conditions || [], condition_match: w.condition_match || "all" }] : [];
+  const steps = (w.actions || []).map((a) => ({ id: newId("stp"), kind: "action", type: a.type, config: a.config || {} }));
+  const status = w.status === "active" ? "active" : "draft";
+  // Clear the legacy fields so they can never filter / run alongside the new ones.
+  return {
+    ...w, triggers, steps, status,
+    trigger: null, actions: [], conditions: [], condition_match: "all",
+    trigger_types: triggers.map((t) => t.type),
+    settings: w.settings || { ...defaultSettings(), allow_reenrollment: true }, // old workflows keep re-entry on
+  };
+}
+
+/** Fields to write when saving (never writes `id`). Keeps trigger_types in sync for the backend query. */
+export function toSavePayload(w) {
+  const { id: _id, ...rest } = w;
+  return { ...rest, trigger_types: triggerTypesOf(w), updated_at: new Date().toISOString() };
+}

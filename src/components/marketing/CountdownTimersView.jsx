@@ -20,8 +20,11 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+
+const embedSnippet = (id) => `<iframe src="${functionsBaseUrl()}/countdownTimer/${id}" width="100%" height="90" frameborder="0" scrolling="no" title="Countdown timer"></iframe>`;
 
 export default function CountdownTimersView({ accountId }) {
   const [timers, setTimers] = useState([]);
@@ -34,6 +37,7 @@ export default function CountdownTimersView({ accountId }) {
   const [newTitle, setNewTitle] = useState("");
   const [newType, setNewType] = useState("fixed");
   const [newEndDate, setNewEndDate] = useState("");
+  const [newMinutes, setNewMinutes] = useState(60);
   const [newRedirectUrl, setNewRedirectUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -66,13 +70,33 @@ export default function CountdownTimersView({ accountId }) {
     }
     setSubmitting(true);
     try {
-      const targetEnd = newEndDate || new Date(Date.now() + 86400000 * 3).toISOString();
+      let targetEnd = null;
+      if (newType === "fixed") {
+        const when = new Date(newEndDate); // datetime-local = the browser's time zone; stored as an absolute instant
+        if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+          toast.error("Choose an expiration date and time in the future.");
+          setSubmitting(false);
+          return;
+        }
+        targetEnd = when.toISOString();
+      } else if (!(Number(newMinutes) >= 1)) {
+        toast.error("Enter how many minutes each visitor gets.");
+        setSubmitting(false);
+        return;
+      }
+      let redirect = newRedirectUrl.trim();
+      if (redirect && !/^https?:\/\//i.test(redirect)) {
+        toast.error("The expiry link must start with http:// or https://");
+        setSubmitting(false);
+        return;
+      }
       const newTimer = {
         sub_account_id: accountId,
         title: newTitle.trim(),
         type: newType,
         endDate: targetEnd,
-        redirectUrl: newRedirectUrl.trim() || "",
+        duration_minutes: newType === "evergreen" ? Math.round(Number(newMinutes)) : null,
+        redirectUrl: redirect,
         status: "active",
         theme: "dark",
         created_at: new Date().toISOString(),
@@ -104,7 +128,7 @@ export default function CountdownTimersView({ accountId }) {
   };
 
   const handleCopyEmbed = (timer) => {
-    const embedCode = `<iframe src="https://embed.nirantarcrm.com/timer/${timer.id}" width="100%" height="90" frameborder="0" scrolling="no"></iframe>`;
+    const embedCode = embedSnippet(timer.id);
     navigator.clipboard.writeText(embedCode);
     setCopiedId(timer.id);
     toast.success("Embed HTML code copied to clipboard");
@@ -310,10 +334,17 @@ export default function CountdownTimersView({ accountId }) {
                   className="w-full border border-border rounded-xl px-3 py-2 text-sm bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
                 >
                   <option value="fixed">Fixed Date / Deadline (All visitors share same deadline)</option>
-                  <option value="evergreen">Evergreen / Per-User (Resets based on cookie or click)</option>
+                  <option value="evergreen">Evergreen / Per-visitor (starts when each visitor first sees it)</option>
                 </select>
               </div>
 
+              {newType === "evergreen" ? (
+              <div>
+                <label className="block text-xs font-medium text-foreground mb-1">Minutes each visitor gets</label>
+                <input type="number" min="1" max="129600" value={newMinutes} onChange={(e) => setNewMinutes(e.target.value)} className="w-full border border-border rounded-xl px-3 py-2 text-sm bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50" />
+                <p className="text-[11px] text-muted-foreground mt-1">The clock starts on a visitor's first view and is remembered in their browser.</p>
+              </div>
+              ) : (
               <div>
                 <label className="block text-xs font-medium text-foreground mb-1">Expiration Date & Time</label>
                 <input
@@ -324,6 +355,7 @@ export default function CountdownTimersView({ accountId }) {
                   className="w-full border border-border rounded-xl px-3 py-2 text-sm bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
                 />
               </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-foreground mb-1">Redirect URL on Expiry (Optional)</label>
@@ -371,10 +403,10 @@ export default function CountdownTimersView({ accountId }) {
               </button>
             </div>
             <p className="text-xs text-muted-foreground mb-3">
-              Paste this iframe snippet directly into email HTML templates or custom landing page code blocks:
+              Paste this iframe into a web page or landing page. Email apps do not run scripts, so in emails link to a page that shows the timer instead:
             </p>
             <div className="bg-muted p-3 rounded-xl border border-border font-mono text-xs break-all select-all text-foreground">
-              {`<iframe src="https://embed.nirantarcrm.com/timer/${embedModalTimer.id}" width="100%" height="90" frameborder="0" scrolling="no"></iframe>`}
+              {embedSnippet(embedModalTimer.id)}
             </div>
             <div className="mt-4 flex justify-end">
               <Button

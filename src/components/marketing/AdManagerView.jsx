@@ -28,6 +28,8 @@ export default function AdManagerView({ accountId }) {
   const [loading, setLoading] = useState(true);
   const [platformFilter, setPlatformFilter] = useState("all");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editing, setEditing] = useState(null); // campaign whose results are being updated
+  const [results, setResults] = useState({ spend: "", impressions: "", clicks: "", conversions: "", revenue: "" });
 
   // Form State
   const [newName, setNewName] = useState("");
@@ -54,6 +56,29 @@ export default function AdManagerView({ accountId }) {
       console.error("Error loading ad campaigns:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openResults = (camp) => {
+    setResults({ spend: camp.spend ?? 0, impressions: camp.impressions ?? 0, clicks: camp.clicks ?? 0, conversions: camp.conversions ?? 0, revenue: camp.revenue ?? 0 });
+    setEditing(camp);
+  };
+
+  const saveResults = async (e) => {
+    e.preventDefault();
+    const n = (v) => Math.max(0, Number(v) || 0);
+    const next = { spend: n(results.spend), impressions: Math.round(n(results.impressions)), clicks: Math.round(n(results.clicks)), conversions: Math.round(n(results.conversions)), revenue: n(results.revenue) };
+    if (next.clicks > next.impressions && next.impressions > 0) { toast.error("Clicks cannot be higher than impressions."); return; }
+    next.ctr = next.impressions > 0 ? Number(((next.clicks / next.impressions) * 100).toFixed(2)) : 0;
+    next.roas = next.spend > 0 && next.revenue > 0 ? Number((next.revenue / next.spend).toFixed(2)) : 0;
+    try {
+      await updateDoc(doc(db, "AdCampaign", editing.id), { ...next, results_updated_at: new Date().toISOString() });
+      setCampaigns((prev) => prev.map((c) => (c.id === editing.id ? { ...c, ...next } : c)));
+      setEditing(null);
+      toast.success("Results updated");
+    } catch (err) {
+      console.error(err);
+      toast.error("Could not save the results");
     }
   };
 
@@ -132,6 +157,24 @@ export default function AdManagerView({ accountId }) {
     ? campaigns
     : campaigns.filter((c) => (c.platform || "").toLowerCase().includes(platformFilter.toLowerCase()));
 
+  const resultsModal = editing && (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+      <form onSubmit={saveResults} className="bg-card w-full max-w-sm rounded-2xl p-5 shadow-xl border border-border space-y-3">
+        <h3 className="text-base font-semibold text-foreground">Update results - {editing.name}</h3>
+        <p className="text-[11px] text-muted-foreground">Copy these numbers from {editing.platform}. CTR and ROAS are calculated for you.</p>
+        {[["spend", "Spend ($)"], ["impressions", "Impressions"], ["clicks", "Clicks"], ["conversions", "Conversions"], ["revenue", "Revenue from the ads ($)"]].map(([k, label]) => (
+          <label key={k} className="block text-xs font-medium text-foreground">{label}
+            <input type="number" min="0" step="any" value={results[k]} onChange={(e) => setResults((r) => ({ ...r, [k]: e.target.value }))} className="mt-1 w-full border border-border rounded-xl px-3 py-2 text-sm bg-background" />
+          </label>
+        ))}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="outline" size="sm" onClick={() => setEditing(null)} className="rounded-xl">Cancel</Button>
+          <Button type="submit" size="sm" className="rounded-xl">Save</Button>
+        </div>
+      </form>
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -207,7 +250,7 @@ export default function AdManagerView({ accountId }) {
               <Target className="w-8 h-8 mx-auto opacity-30" />
               <p className="text-sm font-medium">No ad campaigns tracked yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Track external ad spend, impressions, and conversions from Google Ads, Meta Ads, and LinkedIn Ads.
+                Record your Google, Meta and LinkedIn ad campaigns here and type in their results. Nothing is imported automatically - there is no live connection to the ad platforms.
               </p>
               <Button
                 size="sm"
@@ -273,6 +316,7 @@ export default function AdManagerView({ accountId }) {
                     </td>
                     <td className="py-3 text-right pr-1">
                       <div className="flex items-center justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => openResults(camp)} className="h-7 px-2 text-[11px]">Update results</Button>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -381,6 +425,7 @@ export default function AdManagerView({ accountId }) {
           </div>
         </div>
       )}
+      {resultsModal}
     </div>
   );
 }

@@ -1,471 +1,191 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams } from "react-router-dom";
-import {
-  MessageSquare, X, Send, Phone, AlertCircle, CheckCircle2,
-  Users, Sparkles, Loader2, Eye, EyeOff
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
+import { MessageSquare, X, Send, Loader2, Eye, EyeOff, AlertTriangle, Link2 } from "lucide-react";
 import { toast } from "sonner";
-import { functions, db } from "@/lib/firebase";
-import { httpsCallable } from "firebase/functions";
 import { collection, query, where, getDocs } from "firebase/firestore";
-import { sendSmsMessage } from "@/lib/smsService";
+import { httpsCallable } from "firebase/functions";
+import { functions, db } from "@/lib/firebase";
 import { renderTemplate } from "@/lib/templateRender";
+import { startBulkMessage } from "@/lib/bulkMessagingApi";
+import { SKIP_LABELS, buildDeliveryPayload, defaultDelivery, smsSegments, summarizeRecipients, validateDelivery, MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
+import BulkDeliveryOptions, { RecipientSummary } from "./BulkDeliveryOptions";
 
 const MERGE_TAGS = [
-  { label: "First Name", tag: "first_name" },
-  { label: "Last Name", tag: "last_name" },
-  { label: "Full Name", tag: "full_name" },
-  { label: "Email", tag: "email" },
-  { label: "Phone", tag: "phone" },
-  { label: "Company", tag: "company" },
-  { label: "Job Title", tag: "job_title" },
+  { label: "First Name", tag: "first_name" }, { label: "Last Name", tag: "last_name" }, { label: "Full Name", tag: "full_name" },
+  { label: "Email", tag: "email" }, { label: "Phone", tag: "phone" }, { label: "Company", tag: "company" }, { label: "Job Title", tag: "job_title" },
 ];
+const MAX_LEN = 1600;
+const control = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/30";
 
-export default function BulkSmsModal({
-  open,
-  onClose,
-  selectedContacts = [],
-  accountId: propAccountId,
-  onComplete,
-}) {
+/**
+ * Contacts → select → Send SMS. Creates a bulk job that the SERVER runs (so closing this window or the tab is safe):
+ * all at once, scheduled, or drip. Contacts with SMS Do Not Disturb, no phone, or duplicate numbers are skipped.
+ */
+export default function BulkSmsModal({ open, onClose, selectedContacts = [], accountId: propAccountId, onComplete, onViewActions }) {
   const { accountId: urlAccountId } = useParams();
-  const accountId = useMemo(() => {
-    return (
-      propAccountId ||
-      urlAccountId ||
-      selectedContacts.find((c) => c?.sub_account_id || c?.subAccountId)?.sub_account_id ||
-      selectedContacts.find((c) => c?.sub_account_id || c?.subAccountId)?.subAccountId ||
-      localStorage.getItem("nirantar_last_active_account") ||
-      localStorage.getItem("currentAccountId") ||
-      ""
-    );
-  }, [propAccountId, urlAccountId, selectedContacts]);
+  const accountId = useMemo(() => propAccountId || urlAccountId || selectedContacts.find((c) => c?.sub_account_id)?.sub_account_id || localStorage.getItem("currentAccountId") || "", [propAccountId, urlAccountId, selectedContacts]);
 
+  const [actionName, setActionName] = useState("");
   const [message, setMessage] = useState("");
   const [templates, setTemplates] = useState([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [triggerLinks, setTriggerLinks] = useState([]);
+  const [templateId, setTemplateId] = useState("");
   const [senderNumber, setSenderNumber] = useState("");
-  const [availableNumbers, setAvailableNumbers] = useState([]);
-  const [loadingNumbers, setLoadingNumbers] = useState(false);
+  const [numbers, setNumbers] = useState([]);
+  const [numbersError, setNumbersError] = useState("");
+  const [delivery, setDelivery] = useState(defaultDelivery);
+  const [showPreview, setShowPreview] = useState(true);
   const [sending, setSending] = useState(false);
-  const [progress, setProgress] = useState({ current: 0, total: 0 });
-  const [showPreview, setShowPreview] = useState(false);
   const textareaRef = useRef(null);
 
-  // Filter contacts that have a phone number
-  const validContacts = useMemo(() => {
-    return selectedContacts.filter((c) => Boolean(c?.phone && String(c.phone).trim().length >= 7));
-  }, [selectedContacts]);
+  const summary = useMemo(() => summarizeRecipients("sms", selectedContacts), [selectedContacts]);
+  const seg = useMemo(() => smsSegments(message), [message]);
 
-  const skippedCount = selectedContacts.length - validContacts.length;
-
-  // Load Twilio numbers and SMS templates / snippets on modal open
   useEffect(() => {
-    if (!open) return;
-
-    let isMounted = true;
-    setLoadingNumbers(true);
-    setLoadingTemplates(true);
-
+    if (!open) return undefined;
+    setActionName(""); setMessage(""); setTemplateId(""); setDelivery(defaultDelivery()); setSending(false);
+    let alive = true;
     if (accountId) {
       httpsCallable(functions, "getTwilioNumbers")({ accountId })
         .then((res) => {
-          if (!isMounted) return;
-          const data = res?.data || {};
-          const nums = data.all || [];
-          setAvailableNumbers(nums);
-          const def = data.defaultNumber || nums[0]?.phone_number || "";
-          setSenderNumber(def);
+          if (!alive) return;
+          const d = res?.data || {};
+          const list = d.all || [];
+          setNumbers(list);
+          setSenderNumber(d.defaultNumber || list[0]?.phone_number || "");
+          setNumbersError(list.length ? "" : "No phone number is assigned to this sub-account yet (Settings → Phone Numbers).");
         })
-        .catch((err) => {
-          console.warn("Could not load Twilio numbers for modal:", err);
-        })
-        .finally(() => {
-          if (isMounted) setLoadingNumbers(false);
-        });
-    } else {
-      setLoadingNumbers(false);
-    }
-
-    const qSnippet = accountId
-      ? query(collection(db, "Snippet"), where("sub_account_id", "==", accountId))
-      : query(collection(db, "Snippet"));
-
-    const qSms = accountId
-      ? query(collection(db, "SmsTemplate"), where("sub_account_id", "==", accountId))
-      : query(collection(db, "SmsTemplate"));
-
-    Promise.all([
-      getDocs(qSnippet).catch(() => ({ docs: [] })),
-      getDocs(qSms).catch(() => ({ docs: [] })),
-    ])
-      .then(([snipSnap, smsSnap]) => {
-        if (!isMounted) return;
-        const snipList = snipSnap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((s) => s.type !== "email");
-        const smsList = smsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
+        .catch(() => { if (alive) setNumbersError("Could not load your phone numbers. Twilio may not be set up."); });
+      const scoped = (c) => getDocs(query(collection(db, c), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
+      Promise.all([scoped("Snippet"), scoped("SmsTemplate"), scoped("TriggerLink")]).then(([snips, sms, links]) => {
+        if (!alive) return;
         const map = new Map();
-        smsList.forEach((t) => map.set(t.id, t));
-        snipList.forEach((t) => map.set(t.id, t));
-        const list = Array.from(map.values());
-        list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-        setTemplates(list);
-      })
-      .catch((err) => {
-        console.warn("Could not load SMS templates / snippets for modal:", err);
-      })
-      .finally(() => {
-        if (isMounted) setLoadingTemplates(false);
+        sms.filter((t) => !t.migrated_to_snippet).forEach((t) => map.set(t.id, t));
+        snips.filter((s) => s.type !== "email").forEach((t) => map.set(t.id, t));
+        setTemplates(Array.from(map.values()).sort((a, b) => (a.name || "").localeCompare(b.name || "")));
+        setTriggerLinks(links);
       });
-
-    return () => {
-      isMounted = false;
-    };
+    }
+    return () => { alive = false; };
   }, [open, accountId]);
 
-  const handleSelectTemplate = (id) => {
-    setSelectedTemplateId(id);
-    if (!id) return;
-    const tpl = templates.find((t) => t.id === id);
-    if (tpl) {
-      setMessage(tpl.body || "");
-      toast.info(`Loaded snippet/template "${tpl.name}"`);
-    }
-  };
-
-  // Insert personalization tag at current cursor
   const insertTag = (tag) => {
     const el = textareaRef.current;
-    if (!el) {
-      setMessage((prev) => prev + `{{${tag}}}`);
-      return;
-    }
-    const start = el.selectionStart || 0;
-    const end = el.selectionEnd || 0;
-    const text = el.value || "";
-    const tagText = `{{${tag}}}`;
-    const next = text.slice(0, start) + tagText + text.slice(end);
-    setMessage(next);
-    setTimeout(() => {
-      el.focus();
-      el.setSelectionRange(start + tagText.length, start + tagText.length);
-    }, 0);
+    const text = `{{${tag}}}`;
+    if (!el) return setMessage((m) => m + text);
+    const start = el.selectionStart ?? message.length;
+    const end = el.selectionEnd ?? message.length;
+    setMessage(message.slice(0, start) + text + message.slice(end));
+    setTimeout(() => { el.focus(); el.setSelectionRange(start + text.length, start + text.length); }, 0);
   };
 
-  // Preview personalized message for the first recipient
-  const previewSample = useMemo(() => {
-    const target = validContacts[0] || selectedContacts[0] || {};
-    return {
-      name: `${target.first_name || ""} ${target.last_name || ""}`.trim() || target.phone || "Sample Contact",
-      phone: target.phone || "No phone",
-      text: renderTemplate(message, target) || "(Empty message)",
-    };
-  }, [message, validContacts, selectedContacts]);
+  const sample = summary.eligible[0] || selectedContacts[0] || {};
+  const preview = renderTemplate(message, sample) || "(empty message)";
 
-  // Character count & segment calculation
-  const charCount = message.length;
-  const segments = charCount === 0 ? 0 : charCount <= 160 ? 1 : Math.ceil(charCount / 153);
+  const deliveryErrors = validateDelivery(delivery);
+  const problems = [
+    !message.trim() && "Write the message.",
+    message.length > MAX_LEN && `The message is over ${MAX_LEN} characters.`,
+    summary.eligible.length === 0 && "None of the selected contacts can receive an SMS.",
+    selectedContacts.length > MAX_RECIPIENTS && `Select at most ${MAX_RECIPIENTS} contacts per bulk action.`,
+    numbersError,
+    ...deliveryErrors,
+  ].filter(Boolean);
 
-  // Send action
   const handleSend = async () => {
-    if (!message.trim()) {
-      toast.error("Please enter a message to broadcast.");
-      return;
-    }
-    if (!validContacts.length) {
-      toast.error("None of the selected contacts have a valid phone number.");
-      return;
-    }
-
+    if (problems.length) return toast.error(problems[0]);
+    const n = summary.eligible.length;
+    const when = delivery.mode === "scheduled" ? `on ${new Date(delivery.scheduledAt).toLocaleString()}` : delivery.mode === "drip" ? `in batches of ${delivery.batchQuantity}` : "now";
+    if (!window.confirm(`Send this SMS to ${n} contact${n === 1 ? "" : "s"} ${when}?${summary.skipped.length ? `\n${summary.skipped.length} will be skipped (Do Not Disturb, no number or duplicates).` : ""}`)) return;
     setSending(true);
-    setProgress({ current: 0, total: validContacts.length });
-    let sentCount = 0;
-    let failedCount = 0;
-
-    for (let i = 0; i < validContacts.length; i++) {
-      const c = validContacts[i];
-      setProgress({ current: i + 1, total: validContacts.length });
-
-      const personalized = renderTemplate(message, c).trim();
-
-      try {
-        await sendSmsMessage({
-          accountId,
-          to: c.phone,
-          from: senderNumber || undefined,
-          message: personalized,
-          contactId: c.id,
-        });
-        sentCount++;
-      } catch (err) {
-        console.error(`Failed to send SMS to ${c.phone}:`, err);
-        failedCount++;
-      }
-    }
-
-    setSending(false);
-    if (sentCount > 0) {
+    try {
+      const res = await startBulkMessage({
+        accountId, channel: "sms", action_name: actionName.trim(), message, from_number: senderNumber || undefined,
+        contactIds: selectedContacts.map((c) => c.id), delivery: buildDeliveryPayload(delivery),
+      });
       toast.success(
-        `Successfully sent SMS broadcast to ${sentCount} contact${sentCount > 1 ? "s" : ""}!`,
-        { duration: 5000 }
+        res.status === "scheduled" ? `Scheduled for ${res.eligible} contact${res.eligible === 1 ? "" : "s"}. It sends on the server - no need to keep this page open.`
+          : `Sending to ${res.eligible} contact${res.eligible === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Follow progress under Bulk Actions.`,
+        { duration: 8000, ...(onViewActions ? { action: { label: "View", onClick: onViewActions } } : {}) }
       );
-      if (failedCount > 0) {
-        toast.warning(`${failedCount} message${failedCount > 1 ? "s" : ""} could not be delivered.`);
-      }
-      onComplete?.();
+      onComplete?.(res);
       onClose();
-    } else {
-      toast.error("Failed to send broadcast. Check your Twilio sender number and account status.");
+    } catch (err) {
+      console.error("Bulk SMS failed to start:", err);
+      toast.error(err?.message || "Could not start the bulk SMS.");
+      setSending(false);
     }
   };
 
   if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-      <div className="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-border flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-slate-50 flex-shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="Send bulk SMS">
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-border bg-slate-50 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center text-blue-600 flex-shrink-0">
-              <MessageSquare className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-foreground">Send Bulk SMS</h2>
-              <p className="text-xs text-muted-foreground">
-                Broadcast an SMS message to {selectedContacts.length} selected contact{selectedContacts.length > 1 ? "s" : ""}
-              </p>
-            </div>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-blue-600"><MessageSquare className="h-5 w-5" /></div>
+            <div><h2 className="text-base font-bold text-foreground">Send Bulk SMS</h2><p className="text-xs text-muted-foreground">Text {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}</p></div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={sending}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-slate-200 transition-colors disabled:opacity-50"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <button type="button" onClick={onClose} disabled={sending} aria-label="Close" className="rounded-lg p-1.5 text-muted-foreground hover:bg-slate-200 disabled:opacity-50"><X className="h-4 w-4" /></button>
         </div>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          {/* Recipient summary cards */}
+        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          <RecipientSummary selected={selectedContacts.length} eligible={summary.eligible.length} counts={summary.counts} labels={SKIP_LABELS} channelLabel="SMS" />
+
           <div className="grid grid-cols-2 gap-3">
-            <div className="p-3 bg-slate-50 border border-border rounded-xl">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-blue-600" /> Selected
-              </span>
-              <p className="text-lg font-bold text-foreground mt-0.5">
-                {selectedContacts.length} <span className="text-xs font-normal text-muted-foreground">contact{selectedContacts.length > 1 ? "s" : ""}</span>
-              </p>
-            </div>
-            <div className="p-3 bg-blue-50/60 border border-blue-100 rounded-xl">
-              <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wide flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 text-blue-600" /> Valid Phone
-              </span>
-              <p className="text-lg font-bold text-blue-900 mt-0.5">
-                {validContacts.length} <span className="text-xs font-normal text-blue-700">receivable</span>
-              </p>
-            </div>
-          </div>
-
-          {/* Warning banner if any contacts lack phone numbers */}
-          {skippedCount > 0 && (
-            <div className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
-              <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">
-                  {skippedCount} contact{skippedCount > 1 ? "s do" : " does"} not have a phone number.
-                </p>
-                <p className="text-[11px] text-amber-700 mt-0.5">
-                  Only the {validContacts.length} contact{validContacts.length > 1 ? "s" : ""} with a phone number will receive this broadcast.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Sender Phone Number Picker */}
-          <div>
-            <Label className="text-xs font-semibold text-foreground flex items-center justify-between mb-1.5">
-              <span>Send From (Caller ID / Twilio Number)</span>
-              {loadingNumbers && <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />}
-            </Label>
-            {availableNumbers.length > 0 ? (
-              <select
-                value={senderNumber}
-                onChange={(e) => setSenderNumber(e.target.value)}
-                disabled={sending}
-                className="w-full border border-input rounded-xl px-3 py-2 text-xs font-mono bg-white outline-none focus:ring-1 focus:ring-primary"
-              >
-                {availableNumbers.map((n) => {
-                  const numStr = n.phone_number || n.phoneNumber;
-                  const friendly = n.friendly_name || n.friendlyName || numStr;
-                  return (
-                    <option key={numStr} value={numStr}>
-                      {friendly} {friendly !== numStr ? `(${numStr})` : ""}
-                    </option>
-                  );
-                })}
+            <label className="text-xs font-semibold text-foreground">Action name
+              <input className={`${control} mt-1`} value={actionName} maxLength={100} placeholder="e.g. October promo" onChange={(e) => setActionName(e.target.value)} />
+              <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">Shows in the Bulk Actions log.</span>
+            </label>
+            <label className="text-xs font-semibold text-foreground">From phone number
+              <select className={`${control} mt-1`} value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
+                {numbers.length === 0 && <option value="">No number available</option>}
+                {numbers.map((n) => <option key={n.phone_number || n} value={n.phone_number || n}>{n.friendly_name && n.friendly_name !== n.phone_number ? `${n.friendly_name} (${n.phone_number})` : n.phone_number || n}</option>)}
               </select>
-            ) : (
-              <div className="p-3 rounded-xl border border-dashed border-border bg-slate-50 text-xs text-muted-foreground flex items-center justify-between">
-                <span>{loadingNumbers ? "Loading sender numbers..." : "Using account default Twilio sender number"}</span>
-                <span className="font-mono text-[11px] font-semibold text-foreground">{senderNumber || "Default"}</span>
-              </div>
-            )}
+            </label>
           </div>
+          {numbersError && <p className="flex items-center gap-1.5 text-xs text-amber-700"><AlertTriangle className="h-3.5 w-3.5" /> {numbersError}</p>}
 
-          {/* Template Selector */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> Use Saved Snippet / Template
-              </Label>
-              <div className="flex items-center gap-2">
-                {loadingTemplates && (
-                  <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                    <Loader2 className="w-3 h-3 animate-spin text-primary" /> Loading snippets...
-                  </span>
-                )}
-                {selectedTemplateId && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTemplateId("")}
-                    className="text-[11px] text-muted-foreground hover:text-foreground font-medium"
-                  >
-                    Clear Selection
-                  </button>
-                )}
-              </div>
+            <div className="mb-1 flex items-center justify-between">
+              <label htmlFor="bulk-sms-message" className="text-xs font-semibold text-foreground">Message</label>
+              <select aria-label="Insert a snippet" className="rounded-md border border-border bg-white px-2 py-1 text-xs" value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) setMessage(t.body || ""); }}>
+                <option value="">Use a snippet…</option>
+                {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
+              </select>
             </div>
-            <select
-              value={selectedTemplateId}
-              onChange={(e) => handleSelectTemplate(e.target.value)}
-              disabled={sending}
-              className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-white text-foreground outline-none focus:ring-1 focus:ring-primary font-medium"
-            >
-              <option value="">-- Choose a Snippet / Template (Optional) --</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <textarea id="bulk-sms-message" ref={textareaRef} rows={5} className={`${control} resize-y`} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Hi {{first_name}}, …" />
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className="rounded-md border border-border bg-slate-50 px-2 py-0.5 text-[11px] hover:bg-slate-100">+ {t.label}</button>)}
+              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-700 hover:bg-blue-100"><Link2 className="h-3 w-3" />{l.name}</button>)}
+            </div>
+            <p className={`mt-2 text-xs ${message.length > MAX_LEN ? "text-rose-600" : "text-muted-foreground"}`} aria-live="polite">
+              {seg.characters} character{seg.characters === 1 ? "" : "s"} · {seg.segments} message segment{seg.segments === 1 ? "" : "s"} ({seg.encoding}, {seg.perSegment} per segment)
+              {seg.encoding === "Unicode" && " - an emoji or special character makes every segment hold fewer characters and costs more"}
+              {summary.eligible.length > 0 && seg.segments > 0 && ` · about ${seg.segments * summary.eligible.length} segments in total (before merge tags are filled in)`}
+            </p>
           </div>
 
-          {/* Message Composer */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs font-semibold text-foreground">Message Content</Label>
-              <button
-                type="button"
-                onClick={() => setShowPreview(!showPreview)}
-                className="text-[11px] text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1"
-              >
-                {showPreview ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                {showPreview ? "Edit Message" : "Live Preview"}
-              </button>
-            </div>
-
-            {showPreview ? (
-              <div className="border border-border rounded-xl p-4 bg-slate-50 space-y-2">
-                <div className="flex items-center justify-between text-[10px] text-muted-foreground border-b border-border/60 pb-1.5">
-                  <span className="font-medium">Previewing for: <strong>{previewSample.name}</strong></span>
-                  <span className="font-mono">{previewSample.phone}</span>
-                </div>
-                <div className="p-3 bg-white rounded-lg border border-border/80 text-xs text-foreground whitespace-pre-wrap leading-relaxed shadow-xs">
-                  {previewSample.text || <span className="text-muted-foreground italic">Message is empty...</span>}
-                </div>
-              </div>
-            ) : (
-              <Textarea
-                ref={textareaRef}
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                disabled={sending}
-                rows={5}
-                placeholder="Type your SMS message here... You can use personal tags like {{first_name}} below."
-                className="rounded-xl text-xs resize-none focus:ring-1 focus:ring-primary leading-relaxed"
-              />
-            )}
-
-            {/* Personalization Tags */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-[11px] text-muted-foreground flex items-center gap-1 mr-1">
-                <Sparkles className="w-3 h-3 text-blue-600" /> Insert tag:
-              </span>
-              {MERGE_TAGS.map((t) => (
-                <button
-                  key={t.tag}
-                  type="button"
-                  onClick={() => insertTag(t.tag)}
-                  disabled={sending}
-                  className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors border border-border"
-                >
-                  +{t.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Character & segment meter */}
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
-              <span>
-                {charCount} character{charCount !== 1 ? "s" : ""}
-              </span>
-              <span>
-                {segments} segment{segments !== 1 ? "s" : ""} {segments > 1 ? "(153 chars/segment)" : "(up to 160 chars)"}
-              </span>
-            </div>
+          <div className="rounded-xl border border-border">
+            <button type="button" onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-foreground">
+              <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || "the first contact"}</span>
+              {showPreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </button>
+            {showPreview && <p className="whitespace-pre-wrap break-words border-t border-border bg-blue-50/40 px-3 py-2.5 text-sm text-foreground">{preview}</p>}
           </div>
 
-          {/* Sending Progress */}
-          {sending && (
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
-                <span className="flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                  Broadcasting SMS...
-                </span>
-                <span>
-                  {progress.current} of {progress.total}
-                </span>
-              </div>
-              <div className="w-full bg-blue-200 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-blue-600 h-1.5 transition-all duration-200"
-                  style={{ width: `${(progress.current / Math.max(progress.total, 1)) * 100}%` }}
-                />
-              </div>
-            </div>
-          )}
+          <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-3.5 border-t border-border bg-slate-50 flex-shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={sending}
-            className="px-4 py-2 text-xs font-semibold border border-border rounded-xl hover:bg-white transition-colors disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <Button
-            type="button"
-            onClick={handleSend}
-            disabled={sending || !message.trim() || validContacts.length === 0}
-            className="rounded-xl text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5"
-          >
-            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            {sending ? `Sending (${progress.current}/${progress.total})...` : `Send to ${validContacts.length} Contact${validContacts.length > 1 ? "s" : ""}`}
-          </Button>
+        <div className="flex items-center justify-between gap-3 border-t border-border bg-slate-50 px-6 py-3">
+          <p className="min-w-0 truncate text-xs text-rose-600">{problems[0] && message.trim() ? problems[0] : ""}</p>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={onClose} disabled={sending} className="rounded-lg px-3.5 py-2 text-sm font-medium text-foreground hover:bg-slate-200 disabled:opacity-50">Cancel</button>
+            <button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50">
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {delivery.mode === "scheduled" ? "Schedule SMS" : delivery.mode === "drip" ? "Start drip" : "Send SMS"}{summary.eligible.length ? ` to ${summary.eligible.length}` : ""}
+            </button>
+          </div>
         </div>
       </div>
     </div>

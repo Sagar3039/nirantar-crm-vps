@@ -15,13 +15,15 @@ const challenger1File = path.join(__dirname, 'empirical-m4-challenger1.test.js')
 const permissionsFile = path.join(__dirname, 'agency-view-and-subaccount-permissions.test.js');
 const otpFile = path.join(__dirname, 'otp-authentication.test.js');
 const marketingFile = path.join(__dirname, 'ghl-marketing-hub.test.js');
+const workflowFile = path.join(__dirname, 'workflow-builder.test.js');
+const bulkFile = path.join(__dirname, 'bulk-messaging.test.js');
 
 console.log('================================================================');
 console.log('🚀 Running GoHighLevel CRM, Pipeline & Marketing Hub Test Track');
 console.log('================================================================\n');
 
 const testStream = run({
-  files: [testFile, adversarialFile, challenger1File, permissionsFile, otpFile, marketingFile],
+  files: [testFile, adversarialFile, challenger1File, permissionsFile, otpFile, marketingFile, workflowFile, bulkFile],
 });
 
 testStream

@@ -1,26 +1,20 @@
-import { useState } from "react";
 import EmailTemplatesView from "./EmailTemplatesView";
-import SmsTemplatesView from "./SmsTemplatesView";
 
+/**
+ * Marketing → Emails → Templates.
+ * Email templates only, like HighLevel. Reusable text / email replies are Snippets (Marketing → Snippets);
+ * reusable SMS content is a Text Snippet - there is no separate SMS-template list.
+ */
 export default function TemplatesHubView({ accountId }) {
-  const [templateType, setTemplateType] = useState("email");
-
   return (
     <div className="space-y-6">
-      {/* GoHighLevel Style Email Templates Header */}
       <div className="border-b border-border pb-4">
         <h2 className="text-base font-semibold text-foreground">Email Templates</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Create and maintain reusable email message templates with dynamic merge tags
+          Full emails you reuse in campaigns, bulk email and workflows, with merge tags and trigger links. Short replies for conversations are Snippets.
         </p>
       </div>
-
-      {/* Render Selected View */}
-      {templateType === "email" ? (
-        <EmailTemplatesView accountId={accountId} />
-      ) : (
-        <SmsTemplatesView accountId={accountId} />
-      )}
+      <EmailTemplatesView accountId={accountId} />
     </div>
   );
 }

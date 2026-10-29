@@ -24,7 +24,12 @@ const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("../li
 const { deliverSms } = require("../twilioMessaging");
 const { resolveSendingMailbox, sendFromMailbox } = require("../mailbox");
 
+const dns = require("node:dns").promises;
+const net = require("node:net");
+
 const EMAIL_RATE_LIMIT_PER_MINUTE = 60;
+const MAX_STEPS_PER_PASS = 100;
+const WEBHOOK_TIMEOUT_MS = 10000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CUSTOM_FIELD_PATH = /^custom_fields\.[A-Za-z0-9_-]{1,128}$/;
 
@@ -54,6 +59,12 @@ function userCanAccessSubAccount(profile, subAccount) {
   return assignedSubaccountsOf(profile).includes(subAccount.id);
 }
 
+/** Contact "Do not disturb" (Contact → DND tab) blocks workflow messages, same as manual sends. */
+function isDnd(contact, channel) {
+  const dnd = contact?.dnd_settings || {};
+  return Boolean(dnd.all || dnd[channel]);
+}
+
 function failStep(message) {
   const err = new Error(message);
   err.isStepFailure = true;
@@ -73,6 +84,7 @@ async function actionSendEmail(cfg, run) {
     failStep("Email template not found in this sub-account (it may have been deleted).");
   }
   const to = String(contact.email || "").trim();
+  if (isDnd(contact, "email")) failStep("Contact has Do Not Disturb enabled for email - not sent.");
   if (!EMAIL_REGEX.test(to)) failStep("Contact has no valid email address.");
 
   const owner = await loadDoc("Users", automation.owner_uid);
@@ -128,6 +140,7 @@ async function actionSendSms(cfg, run) {
     failStep("Snippet or SMS template not found in this sub-account (it may have been deleted).");
   }
   const phone = String(contact.phone || "").trim();
+  if (isDnd(contact, "sms")) failStep("Contact has Do Not Disturb enabled for SMS - not sent.");
   if (phone.replace(/\D/g, "").length < 7) failStep("Contact has no valid phone number.");
 
   const message = renderTemplate(template.body, contact).trim();
@@ -182,6 +195,9 @@ async function actionUpdateField(cfg, run) {
     failStep(`Field "${field}" cannot be updated by a workflow.`);
   }
   const value = cfg.value === undefined || cfg.value === null ? "" : String(cfg.value);
+  if (field === "status" && !["lead", "prospect", "customer", "churned", "unqualified"].includes(value)) {
+    failStep(`"${value}" is not a valid contact status.`);
+  }
   const current = isCustom ? run.contact.custom_fields?.[field.split(".")[1]] : run.contact[field];
   if (String(current ?? "") === value) return `"${field}" already set to "${value}".`;
 
@@ -192,6 +208,267 @@ async function actionUpdateField(cfg, run) {
     run.contact[field] = value;
   }
   return `"${field}" set to "${value}".`;
+}
+
+// ---- Task + webhook actions -----------------------------------------------
+
+async function actionCreateTask(cfg, run) {
+  const { automation, contact, runId } = run;
+  const title = renderTemplate(String(cfg.title || ""), contact).trim();
+  if (!title) failStep("Task title is empty.");
+  const description = renderTemplate(String(cfg.description || ""), contact).trim();
+  const dueDays = Number(cfg.due_in_days);
+  const due = Number.isFinite(dueDays) && dueDays > 0 ? new Date(Date.now() + dueDays * 86400000).toISOString().slice(0, 10) : "";
+  // Same shape as tasks created from the Tasks page (Activity, type "task").
+  await db.collection("Activity").add({
+    type: "task",
+    title,
+    description: description || title,
+    contact_id: contact.id,
+    contact_name: contactName(contact),
+    sub_account_id: automation.sub_account_id,
+    due_date: due,
+    status: "pending",
+    automation_id: automation.id,
+    automation_name: automation.name || "",
+    automation_run_id: runId,
+    created_date: new Date().toISOString(),
+  });
+  return `Task "${title}" created${due ? ` (due ${due})` : ""}.`;
+}
+
+function isPrivateAddress(ip) {
+  if (net.isIPv6(ip)) {
+    const v = ip.toLowerCase();
+    if (v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80")) return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
+    return mapped ? isPrivateAddress(mapped[1]) : false;
+  }
+  const [a, b] = ip.split(".").map(Number);
+  return (
+    a === 10 || a === 127 || a === 0 || a >= 224 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+/** Webhook URLs must be public http(s) - workflows must not reach internal services / metadata endpoints. */
+async function assertPublicUrl(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    failStep("Webhook URL is not a valid URL.");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") failStep("Webhook URL must start with http:// or https://.");
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const addresses = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true }).catch(() => []);
+  if (!addresses.length) failStep(`Could not resolve ${host}.`);
+  if (addresses.some((a) => isPrivateAddress(a.address))) failStep("Webhook URL points to a private or internal address, which is not allowed.");
+  return url;
+}
+
+async function actionCustomWebhook(cfg, run) {
+  const { automation, contact, runId } = run;
+  const url = await assertPublicUrl(String(cfg.url || "").trim());
+  const method = String(cfg.method || "POST").toUpperCase();
+  if (!["POST", "PUT", "PATCH", "GET"].includes(method)) failStep(`Unsupported HTTP method "${method}".`);
+
+  const headers = { "Content-Type": "application/json", "User-Agent": "Nirantar-Workflow/1.0" };
+  for (const h of Array.isArray(cfg.headers) ? cfg.headers : []) {
+    const key = String(h?.key || "").trim();
+    if (key && /^[A-Za-z0-9-]+$/.test(key)) headers[key] = renderTemplate(String(h.value || ""), contact);
+  }
+  const payload = {
+    workflow: { id: automation.id, name: automation.name || "", run_id: runId },
+    contact: {
+      id: contact.id,
+      first_name: contact.first_name || "",
+      last_name: contact.last_name || "",
+      email: contact.email || "",
+      phone: contact.phone || "",
+      company: contact.company || "",
+      status: contact.status || "",
+      tags: engine.normalizeTags(contact.tags),
+    },
+    trigger: { type: run.triggerType || "", ...(run.triggerPayload || {}) },
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers,
+      body: method === "GET" ? undefined : JSON.stringify(payload),
+      signal: controller.signal,
+      redirect: "error", // a redirect could bounce us to an internal address
+    });
+    if (!res.ok) failStep(`Webhook responded with HTTP ${res.status}.`);
+    return `Webhook ${method} ${url.host} returned HTTP ${res.status}.`;
+  } catch (err) {
+    if (err?.isStepFailure) throw err;
+    failStep(err?.name === "AbortError" ? "Webhook timed out after 10 seconds." : `Webhook request failed: ${err?.message || "network error"}.`);
+  } finally {
+    clearTimeout(timer);
+  }
+  return "";
+}
+
+// ---- CRM actions: notes, assignment, opportunities, appointments, DND -------
+
+const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "completed", "cancelled", "no_show"];
+const DND_CHANNELS = ["all", "sms", "email", "calls", "inbound", "whatsapp"];
+
+async function actionAddNote(cfg, run) {
+  const { automation, contact, runId } = run;
+  const body = renderTemplate(String(cfg.body || ""), contact).trim();
+  if (!body) failStep("Note is empty.");
+  const label = `Automation: ${automation.name || "Workflow"}`;
+  await db.collection("Activity").add({
+    type: "note", title: "Workflow note", description: body,
+    contact_id: contact.id, contact_name: contactName(contact), sub_account_id: automation.sub_account_id,
+    owner_email: "", owner_name: label, visibility: "internal", direction: "internal", status: "completed",
+    automation_id: automation.id, automation_name: automation.name || "", automation_run_id: runId,
+    created_date: new Date().toISOString(),
+  });
+  return "Note added to the contact.";
+}
+
+async function actionAssignUser(cfg, run, assign) {
+  const value = assign ? String(cfg.user || "").trim() : "";
+  if (assign && !value) failStep("No team member selected.");
+  if (String(run.contact.assigned_to || "") === value) return assign ? `Already assigned to ${value}.` : "Contact was not assigned.";
+  await db.collection("Contact").doc(run.contact.id).update({ assigned_to: value, ...automationStamp(run.runId) });
+  run.contact.assigned_to = value;
+  return assign ? `Assigned to ${value}.` : "Assigned user removed.";
+}
+
+async function actionUpsertOpportunity(cfg, run) {
+  const { automation, contact } = run;
+  const pipeline = await loadDoc("Pipeline", cfg.pipeline_id);
+  if (!pipeline || pipeline.sub_account_id !== automation.sub_account_id) failStep("Pipeline not found in this sub-account (it may have been deleted).");
+  const stages = (pipeline.stages || []).map((s) => s.name);
+  const stage = cfg.stage || stages[0];
+  if (!stage || !stages.includes(stage)) failStep(`Stage "${cfg.stage || ""}" does not exist in pipeline "${pipeline.name || ""}".`);
+  const status = ["open", "won", "lost", "abandoned"].includes(cfg.status) ? cfg.status : "open";
+  const value = Number(cfg.value);
+  const now = new Date().toISOString();
+
+  const candidates = await db.collection("Deal").where("sub_account_id", "==", automation.sub_account_id).where("contact_id", "==", contact.id).get();
+  const existing = candidates.docs.map((d) => ({ id: d.id, ...d.data() })).find((d) => d.pipeline_id === pipeline.id && (d.status || "open") === "open");
+
+  if (existing && !cfg.allow_duplicate) {
+    const update = { stage, status, updated_at: now, automation_meta: { last_run_id: run.runId, updated_at: now } };
+    if (Number.isFinite(value) && cfg.value !== "" && cfg.value !== undefined) update.value = value;
+    await db.collection("Deal").doc(existing.id).update(update);
+    await db.collection("Opportunity").doc(existing.id).set(update, { merge: true }).catch(() => null);
+    return `Opportunity "${existing.title || existing.id}" moved to "${stage}"${status !== "open" ? ` (${status})` : ""}.`;
+  }
+
+  const title = renderTemplate(String(cfg.title || "{{full_name}}"), contact).trim() || contactName(contact);
+  const deal = {
+    title, value: Number.isFinite(value) ? value : 0, currency: "USD", pipeline_id: pipeline.id, stage, status, probability: 0,
+    close_date: null, notes: "", tags: [],
+    contact_id: contact.id, contact_name: contactName(contact), contact_email: contact.email || null,
+    contact_phone: contact.phone || null, contact_company: contact.company || null,
+    sub_account_id: automation.sub_account_id,
+    created_by_automation_id: automation.id, created_at: now, updated_at: now,
+  };
+  const ref = await db.collection("Deal").add(deal);
+  await db.collection("Opportunity").doc(ref.id).set(deal).catch(() => null); // the pipeline board keeps this mirror too
+  return `Opportunity "${title}" created in "${stage}".`;
+}
+
+async function actionUpdateAppointmentStatus(cfg, run) {
+  const { automation, contact } = run;
+  const status = String(cfg.status || "");
+  if (!APPOINTMENT_STATUSES.includes(status)) failStep("Choose an appointment status.");
+  let appt = null;
+  if (run.recordCollection === "Appointment" && run.recordId) appt = await loadDoc("Appointment", run.recordId);
+  if (!appt) {
+    const snap = await db.collection("Appointment").where("sub_account_id", "==", automation.sub_account_id).where("contact_id", "==", contact.id).get();
+    appt = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.start_time || "").localeCompare(String(a.start_time || "")))[0] || null;
+  }
+  if (!appt || appt.sub_account_id !== automation.sub_account_id) failStep("This contact has no appointment to update.");
+  if (appt.status === status) return `Appointment already "${status}".`;
+  await db.collection("Appointment").doc(appt.id).update({ status, updated_at: new Date().toISOString() });
+  return `Appointment "${appt.title || appt.id}" set to "${status}".`;
+}
+
+async function actionSetDnd(cfg, run) {
+  const channel = String(cfg.channel || "");
+  if (!DND_CHANNELS.includes(channel)) failStep("Choose a DND channel.");
+  const enabled = cfg.enabled !== false && cfg.enabled !== "off";
+  const current = run.contact.dnd_settings || {};
+  if (Boolean(current[channel]) === enabled) return `DND "${channel}" already ${enabled ? "on" : "off"}.`;
+  const next = { ...current, [channel]: enabled };
+  await db.collection("Contact").doc(run.contact.id).update({ dnd_settings: next, ...automationStamp(run.runId) });
+  run.contact.dnd_settings = next;
+  return `DND "${channel}" turned ${enabled ? "on" : "off"}.`;
+}
+
+async function actionInternalNotification(cfg, run) {
+  const { automation, contact, subAccount } = run;
+  const recipients = Array.from(new Set((Array.isArray(cfg.recipients) ? cfg.recipients : []).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean)));
+  if (!recipients.length) failStep("No recipients selected.");
+  const subject = renderTemplate(String(cfg.subject || ""), contact).trim();
+  const body = renderTemplate(String(cfg.body || ""), contact).trim();
+  if (!subject || !body) failStep("Notification needs a subject and a message.");
+
+  const owner = await loadDoc("Users", automation.owner_uid);
+  if (!userCanAccessSubAccount(owner, subAccount)) failStep("The workflow owner is inactive or no longer has access to this sub-account.");
+  const mailbox = await resolveSendingMailbox(automation.owner_uid, null);
+  if (!mailbox) failStep(`${owner.email || "The workflow owner"} has no synchronized mailbox. Connect Gmail or Outlook in Settings → Email Synchronization.`);
+
+  const sent = [];
+  const skipped = [];
+  for (const to of recipients) {
+    // only people who really belong to this sub-account may be notified
+    const snap = await db.collection("Users").where("email", "==", to).limit(1).get();
+    const profile = snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+    if (!userCanAccessSubAccount(profile, subAccount)) { skipped.push(to); continue; }
+    await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
+    await sendFromMailbox(mailbox, { to, subject, text: body, fromName: displayName(owner) });
+    sent.push(to);
+  }
+  if (!sent.length) failStep(`None of the recipients belong to this sub-account (${skipped.join(", ")}).`);
+  return `Notification sent to ${sent.join(", ")}${skipped.length ? `; skipped (no access): ${skipped.join(", ")}` : ""}.`;
+}
+
+async function actionAddToWorkflow(cfg, run) {
+  const target = await loadDoc("Automation", cfg.workflow_id);
+  if (!target || target.sub_account_id !== run.automation.sub_account_id) failStep("Target workflow not found in this sub-account.");
+  if (target.id === run.automation.id) failStep("A workflow cannot add a contact to itself.");
+  if (target.status !== "active" || target.deleted_at) failStep(`"${target.name || "Workflow"}" is not published.`);
+  const event = { subAccountId: target.sub_account_id, contactId: run.contact.id, collection: "Contact", type: "added_from_workflow", payload: { from_workflow_id: run.automation.id, from_workflow_name: run.automation.name || "" } };
+  const ctx = { contact: { ...run.contact }, opportunity: null, appointment: null };
+  const status = await enroll(target, event, ctx, `${run.runId}_add_${target.id}`, run.subAccount, { id: null }, { viaAction: true });
+  return status ? `Added to "${target.name || "workflow"}".` : `Not added to "${target.name || "workflow"}" (already in it, or re-entry is off).`;
+}
+
+async function actionRemoveFromWorkflow(cfg, run) {
+  const scope = String(cfg.workflow_id || "");
+  if (!scope) failStep("Choose a workflow.");
+  const snap = await db.collection("AutomationRun").where("sub_account_id", "==", run.automation.sub_account_id).where("contact_id", "==", run.contact.id).where("status", "==", "waiting").get();
+  let removed = 0;
+  for (const doc of snap.docs) {
+    const data = doc.data();
+    if (data.automation_id === run.automation.id) continue; // never removes the run that is executing
+    if (scope !== "all" && data.automation_id !== scope) continue;
+    await stopRun(doc, data, "Removed by another workflow's \"Remove from workflow\" step.");
+    removed++;
+  }
+  return removed ? `Removed from ${removed} workflow${removed > 1 ? "s" : ""}.` : "Contact was not waiting in the selected workflow(s).";
+}
+
+/** Shared by manual removal, stop-on-response and Remove-from-workflow. */
+async function stopRun(doc, data, message) {
+  const steps = [...(data.steps || []), { index: (data.steps || []).length, kind: "info", status: "stopped", message, at: new Date().toISOString() }];
+  await doc.ref.update({ status: "stopped", steps, resume_at: null, wait_for_reply: false, wait_for_link: null, current_node_id: null, finished_at: new Date().toISOString() });
+  await db.collection("Automation").doc(data.automation_id).update({ enrolled_active: FieldValue.increment(-1) }).catch(() => null);
 }
 
 async function executeAction(action, run) {
@@ -208,12 +485,45 @@ async function executeAction(action, run) {
       return actionTag(cfg, run, false);
     case engine.ACTION_TYPES.UPDATE_CONTACT_FIELD:
       return actionUpdateField(cfg, run);
+    case engine.ACTION_TYPES.CREATE_TASK:
+      return actionCreateTask(cfg, run);
+    case engine.ACTION_TYPES.CUSTOM_WEBHOOK:
+      return actionCustomWebhook(cfg, run);
+    case engine.ACTION_TYPES.ADD_NOTE:
+      return actionAddNote(cfg, run);
+    case engine.ACTION_TYPES.ASSIGN_USER:
+      return actionAssignUser(cfg, run, true);
+    case engine.ACTION_TYPES.REMOVE_ASSIGNED_USER:
+      return actionAssignUser(cfg, run, false);
+    case engine.ACTION_TYPES.UPSERT_OPPORTUNITY:
+      return actionUpsertOpportunity(cfg, run);
+    case engine.ACTION_TYPES.UPDATE_APPOINTMENT_STATUS:
+      return actionUpdateAppointmentStatus(cfg, run);
+    case engine.ACTION_TYPES.SET_DND:
+      return actionSetDnd(cfg, run);
+    case engine.ACTION_TYPES.INTERNAL_NOTIFICATION:
+      return actionInternalNotification(cfg, run);
+    case engine.ACTION_TYPES.ADD_TO_WORKFLOW:
+      return actionAddToWorkflow(cfg, run);
+    case engine.ACTION_TYPES.REMOVE_FROM_WORKFLOW:
+      return actionRemoveFromWorkflow(cfg, run);
     default:
       return failStep(`Unsupported action "${action?.type}".`);
   }
 }
 
 // ---- Orchestration ---------------------------------------------------------
+//
+// One AutomationRun doc = one contact's enrollment in one workflow. It holds
+// the position (current_node_id), the wake-up time while the contact sits in
+// a Wait step (resume_at) and the per-step log. Statuses:
+//   running  -> a worker is executing steps right now
+//   waiting  -> parked in a Wait step until resume_at
+//   success | partial | failed | skipped -> finished
+//   stopped  -> removed early (contact replied, workflow was unpublished, ...)
+
+const ACTIVE_STATUSES = new Set(["running", "waiting"]);
+const MAX_GO_TO_JUMPS = 10;
 
 async function buildContext(event) {
   let contact = event.contactId ? await loadDoc("Contact", event.contactId) : null;
@@ -223,11 +533,163 @@ async function buildContext(event) {
     contact,
     opportunity: event.collection === "Deal" ? event.record || null : null,
     appointment: event.collection === "Appointment" ? event.record || null : null,
+    workflow: {},
   };
 }
 
-async function runAutomation(automation, event, ctx, runId, subAccount) {
-  if (!engine.evaluateConditions(automation.conditions, automation.condition_match, ctx)) return null;
+function finalStatus(steps) {
+  const real = steps.filter((s) => s.status === "success" || s.status === "failed");
+  if (!real.length) return "skipped";
+  const ok = real.filter((s) => s.status === "success").length;
+  return ok === real.length ? "success" : ok === 0 ? "failed" : "partial";
+}
+
+function stepLabel(node) {
+  return node.name || (node.kind === engine.STEP_KINDS.ACTION ? node.type : node.kind);
+}
+
+/**
+ * Execute steps from `startId` until the workflow ends or a Wait step / the time
+ * window parks the contact. The position is persisted after every step so a
+ * crash never repeats an already-delivered email / SMS.
+ */
+async function advance({ runRef, steps, startId, automation, ctx, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection, jumps = 0 }) {
+  let program;
+  try {
+    program = engine.compileProgram(engine.getSteps(automation));
+  } catch (err) {
+    steps.push({ index: steps.length, node_id: null, kind: "error", status: "failed", message: err.message, at: new Date().toISOString() });
+    return finish(runRef, automation, steps, "failed");
+  }
+
+  const run = { automation, contact: ctx.contact ? { ...ctx.contact } : null, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection };
+  const timeWindow = automation.settings?.time_window;
+  let cursor = startId;
+  let guard = 0;
+
+  while (cursor) {
+    if (++guard > MAX_STEPS_PER_PASS) {
+      steps.push({ index: steps.length, node_id: cursor, kind: "error", status: "failed", message: "Step limit reached - workflow stopped.", at: new Date().toISOString() });
+      return finish(runRef, automation, steps, "failed");
+    }
+    const entry = program.nodes[cursor];
+    if (!entry) {
+      // The step was deleted while this contact was waiting.
+      steps.push({ index: steps.length, node_id: cursor, kind: "info", status: "skipped", message: "The next step no longer exists in this workflow; enrollment ended.", at: new Date().toISOString() });
+      break;
+    }
+    const { node } = entry;
+    const at = new Date().toISOString();
+    const log = { index: steps.length, node_id: node.id, kind: node.kind, type: node.type || null, name: stepLabel(node), at };
+
+    // Business hours: hold the contact before any action until the window opens.
+    if (node.kind === engine.STEP_KINDS.ACTION && engine.windowActive(timeWindow) && !engine.inTimeWindow(timeWindow)) {
+      const resumeAt = engine.nextWindowOpen(timeWindow);
+      const last = steps[steps.length - 1];
+      if (!(last && last.node_id === node.id && last.status === "waiting")) {
+        steps.push({ ...log, status: "waiting", message: `Outside the time window (${timeWindow.timezone}); continues ${resumeAt}.` });
+      }
+      await runRef.update({ status: "waiting", steps, current_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, last_wait_result: ctx.workflow?.last_wait_result || null });
+      return "waiting";
+    }
+
+    if (node.kind === engine.STEP_KINDS.WAIT) {
+      const forReply = node.config?.mode === "reply";
+      const forLink = node.config?.mode === "click" ? node.config.link_id || null : null;
+      let resumeAt;
+      try {
+        resumeAt = engine.computeResumeAt(node.config);
+      } catch (err) {
+        steps.push({ ...log, status: "failed", message: err.message });
+        cursor = entry.next;
+        await runRef.update({ steps, current_node_id: cursor });
+        continue;
+      }
+      steps.push({ ...log, status: "waiting", message: forReply ? `Waiting for a reply until ${resumeAt}.` : forLink ? `Waiting for a click on the trigger link until ${resumeAt}.` : `Waiting until ${resumeAt}.` });
+      await runRef.update({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: forReply, wait_for_link: forLink, claimed_at: null, jump_count: jumps });
+      return "waiting";
+    }
+
+    if (node.kind === engine.STEP_KINDS.GO_TO) {
+      if (entry.brokenGoTo) {
+        steps.push({ ...log, status: "failed", message: "Go To target step no longer exists." });
+        cursor = null;
+        break;
+      }
+      if (++jumps > MAX_GO_TO_JUMPS) {
+        steps.push({ ...log, status: "failed", message: `Go To was used more than ${MAX_GO_TO_JUMPS} times - workflow stopped to avoid an endless loop.` });
+        return finish(runRef, automation, steps, "failed");
+      }
+      steps.push({ ...log, status: "success", message: `Jumped to "${stepLabel(program.nodes[entry.next].node)}".` });
+      cursor = entry.next;
+      await runRef.update({ steps, current_node_id: cursor, jump_count: jumps });
+      continue;
+    }
+
+    if (node.kind === engine.STEP_KINDS.IF_ELSE) {
+      const branchId = engine.chooseBranch(node, ctx);
+      const taken = branchId === "else" ? "Else" : (node.branches.find((b) => b.id === branchId)?.name || "Branch");
+      steps.push({ ...log, status: "success", message: `Took branch "${taken}".` });
+      cursor = branchId === "else" ? entry.elseNext : entry.branchNext[branchId];
+      await runRef.update({ steps, current_node_id: cursor || null });
+      continue;
+    }
+
+    try {
+      const message = await executeAction(node, run);
+      steps.push({ ...log, status: "success", message });
+      if (run.contact) ctx.contact = { ...run.contact }; // later If/Else steps see tag / field changes
+    } catch (err) {
+      console.warn(`[automation] ${automation.id} step ${node.id} (${node.type}) failed:`, err?.message);
+      steps.push({ ...log, status: "failed", message: err?.message || "Failed" });
+    }
+    cursor = entry.next;
+    await runRef.update({ steps, current_node_id: cursor || null });
+  }
+
+  return finish(runRef, automation, steps, finalStatus(steps));
+}
+
+async function finish(runRef, automation, steps, status) {
+  const finishedAt = new Date().toISOString();
+  await runRef.update({ status, steps, current_node_id: null, resume_at: null, claimed_at: null, wait_for_reply: false, wait_for_link: null, finished_at: finishedAt });
+  await db
+    .collection("Automation")
+    .doc(automation.id)
+    .update({
+      run_count: FieldValue.increment(1),
+      enrolled_active: FieldValue.increment(-1),
+      last_run_at: finishedAt,
+      last_run_status: status,
+    })
+    .catch((err) => console.warn(`[automation] could not update stats for ${automation.id}:`, err?.message));
+  return status;
+}
+
+/**
+ * Re-entry rules (same as HighLevel):
+ *  - a contact can never be in the same workflow twice at once;
+ *  - with "Allow re-entry" off, a contact who was ever enrolled is not enrolled again
+ *    (appointment triggers always allow repeat entries);
+ *  - workflows created before this setting existed (no value stored) keep allowing re-entry.
+ */
+async function enrollmentBlocked(automation, contactId, event) {
+  if (!contactId) return false;
+  const runs = db.collection("AutomationRun").where("automation_id", "==", automation.id).where("contact_id", "==", contactId);
+  for (const status of ["running", "waiting"]) {
+    if (!(await runs.where("status", "==", status).limit(1).get()).empty) return true;
+  }
+  const isAppointment = String(event.type || "").startsWith("appointment_");
+  if (automation.settings?.allow_reenrollment === false && !isAppointment) {
+    if (!(await runs.where("is_test", "==", false).limit(1).get()).empty) return true;
+  }
+  return false;
+}
+
+/** Enroll one contact into one workflow for one event and run it. Returns the status, or null if skipped. */
+async function enroll(automation, event, ctx, runId, subAccount, trigger) {
+  const contactId = ctx.contact?.id || event.contactId || null;
+  if (await enrollmentBlocked(automation, contactId, event)) return null;
 
   const runRef = db.collection("AutomationRun").doc(runId);
   const startedAt = new Date().toISOString();
@@ -237,50 +699,102 @@ async function runAutomation(automation, event, ctx, runId, subAccount) {
       automation_id: automation.id,
       automation_name: automation.name || "",
       trigger_type: event.type,
+      trigger_id: trigger?.id || null,
       trigger_payload: event.payload || {},
-      contact_id: ctx.contact?.id || event.contactId || null,
-      contact_name: ctx.contact ? contactName(ctx.contact) : "",
       record_id: event.recordId || null,
+      record_collection: event.collection || null,
+      contact_id: contactId,
+      contact_name: ctx.contact ? contactName(ctx.contact) : "",
       status: "running",
       steps: [],
+      current_node_id: null,
+      resume_at: null,
+      wait_for_reply: false,
+      wait_for_link: null,
+      last_wait_result: null,
+      jump_count: 0,
+      claimed_at: startedAt,
+      is_test: false,
       created_at: startedAt,
     });
   } catch (err) {
     if (err?.code === 6 || /already exists/i.test(err?.message || "")) return null; // duplicate delivery
     throw err;
   }
-
-  const run = { automation, contact: ctx.contact ? { ...ctx.contact } : null, subAccount, runId };
-  const actions = Array.isArray(automation.actions) ? automation.actions : [];
-  const steps = [];
-  for (let i = 0; i < actions.length; i++) {
-    const action = actions[i];
-    try {
-      const message = await executeAction(action, run);
-      steps.push({ index: i, type: action?.type || "unknown", status: "success", message });
-    } catch (err) {
-      console.warn(`[automation] ${automation.id} step ${i} (${action?.type}) failed:`, err?.message);
-      steps.push({ index: i, type: action?.type || "unknown", status: "failed", message: err?.message || "Failed" });
-    }
-  }
-
-  const ok = steps.filter((s) => s.status === "success").length;
-  const status = !steps.length ? "skipped" : ok === steps.length ? "success" : ok === 0 ? "failed" : "partial";
-  const finishedAt = new Date().toISOString();
-  await runRef.update({ status, steps, finished_at: finishedAt });
   await db
     .collection("Automation")
     .doc(automation.id)
-    .update({ run_count: FieldValue.increment(1), last_run_at: finishedAt, last_run_status: status })
-    .catch((err) => console.warn(`[automation] could not update stats for ${automation.id}:`, err?.message));
-  return status;
+    .update({ enrolled_total: FieldValue.increment(1), enrolled_active: FieldValue.increment(1) })
+    .catch(() => null);
+
+  let startId = null;
+  try {
+    startId = engine.compileProgram(engine.getSteps(automation)).startId;
+  } catch {
+    /* advance() reports the compile error in the run log */
+  }
+  if (!startId) {
+    return finish(runRef, automation, [{ index: 0, kind: "info", status: "skipped", message: "This workflow has no steps.", at: startedAt }], "skipped");
+  }
+  return advance({
+    runRef, steps: [], startId, automation, ctx: { ...ctx, workflow: {} }, subAccount, runId,
+    triggerType: event.type, triggerPayload: event.payload, recordId: event.recordId || null, recordCollection: event.collection || null,
+  });
+}
+
+/**
+ * A contact replying (SMS / WhatsApp):
+ *  - wakes runs parked in a "Wait for reply" step (they continue within a minute, with
+ *    workflow.last_wait_result = "replied");
+ *  - removes runs of workflows with "Stop on response" - but only when that workflow has
+ *    actually sent the contact an SMS, i.e. the contact is answering the workflow.
+ */
+async function handleReply(event) {
+  if (event.type !== engine.TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED || !event.contactId) return;
+  const waiting = await db
+    .collection("AutomationRun")
+    .where("sub_account_id", "==", event.subAccountId)
+    .where("contact_id", "==", event.contactId)
+    .where("status", "==", "waiting")
+    .get();
+  for (const doc of waiting.docs) {
+    const run = doc.data();
+    if (run.wait_for_reply) {
+      const steps = [...(run.steps || []), { index: (run.steps || []).length, kind: "info", status: "success", message: "Contact replied - continuing.", at: new Date().toISOString() }];
+      await doc.ref.update({ steps, resume_at: new Date().toISOString(), wait_for_reply: false, last_wait_result: "replied" });
+      continue;
+    }
+    const automation = await loadDoc("Automation", run.automation_id);
+    if (!automation || !automation.settings?.stop_on_response) continue;
+    const messaged = (run.steps || []).some((s) => s.type === engine.ACTION_TYPES.SEND_SMS && s.status === "success");
+    if (!messaged) continue;
+    await stopRun(doc, run, "Contact replied - removed from the workflow (Stop on response).");
+  }
+}
+
+/** A click on a trigger link wakes runs parked in a "Wait for trigger link click" step for that link. */
+async function handleLinkClick(event) {
+  if (event.type !== engine.TRIGGER_TYPES.TRIGGER_LINK_CLICKED || !event.contactId) return;
+  const waiting = await db
+    .collection("AutomationRun")
+    .where("sub_account_id", "==", event.subAccountId)
+    .where("contact_id", "==", event.contactId)
+    .where("status", "==", "waiting")
+    .get();
+  for (const doc of waiting.docs) {
+    const run = doc.data();
+    if (!run.wait_for_link || run.wait_for_link !== event.payload?.link_id) continue;
+    const steps = [...(run.steps || []), { index: (run.steps || []).length, kind: "info", status: "success", message: "Contact clicked the link - continuing.", at: new Date().toISOString() }];
+    await doc.ref.update({ steps, resume_at: new Date().toISOString(), wait_for_link: null, last_wait_result: "clicked" });
+  }
 }
 
 /**
  * Entry point used by the Firestore triggers. `eventId` is the Cloud
- * Event id (stable across redeliveries).
+ * Event id (stable across redeliveries). `onlyAutomationId` restricts
+ * matching to one workflow (used by the inbound-webhook endpoint).
  */
-async function processEvents(events, eventId) {
+async function processEvents(events, eventId, { onlyAutomationId = null } = {}) {
   if (!Array.isArray(events) || !events.length) return [];
   const automationsBySub = new Map();
   const subAccounts = new Map();
@@ -291,25 +805,36 @@ async function processEvents(events, eventId) {
     const subId = event.subAccountId;
     if (!subId) continue;
 
+    await handleReply(event).catch((err) => console.warn("[automation] reply handling failed:", err?.message));
+    await handleLinkClick(event).catch((err) => console.warn("[automation] link click handling failed:", err?.message));
+
     if (!automationsBySub.has(subId)) {
       const snap = await db
         .collection("Automation")
         .where("sub_account_id", "==", subId)
         .where("status", "==", "active")
         .get();
-      automationsBySub.set(subId, snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      automationsBySub.set(subId, snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.deleted_at));
     }
-    const matching = automationsBySub
+    // A workflow is never re-triggered by a record it created itself (deal / task made by its own action).
+    const madeBy = event.record?.created_by_automation_id || event.record?.automation_id || null;
+    const candidates = automationsBySub
       .get(subId)
-      .filter((a) => a.sub_account_id === subId && engine.triggerMatches(a.trigger, event));
+      .filter((a) => a.sub_account_id === subId && (!onlyAutomationId || a.id === onlyAutomationId) && a.id !== madeBy);
+    if (!candidates.length) continue;
+
+    const ctx = await buildContext(event);
+    // Legacy workflows keep their workflow-level conditions.
+    const matching = candidates
+      .map((a) => ({ automation: a, trigger: engine.findMatchingTrigger(a, event, ctx) }))
+      .filter((m) => m.trigger && engine.evaluateConditions(m.automation.conditions, m.automation.condition_match, ctx));
     if (!matching.length) continue;
 
     if (!subAccounts.has(subId)) subAccounts.set(subId, await loadDoc("SubAccount", subId));
-    const ctx = await buildContext(event);
 
-    for (const automation of matching) {
+    for (const { automation, trigger } of matching) {
       try {
-        const status = await runAutomation(automation, event, ctx, `${eventId}_${i}_${automation.id}`, subAccounts.get(subId));
+        const status = await enroll(automation, event, { ...ctx }, `${eventId}_${i}_${automation.id}`, subAccounts.get(subId), trigger);
         if (status) results.push({ automationId: automation.id, type: event.type, status });
       } catch (err) {
         console.error(`[automation] workflow ${automation.id} crashed on ${event.type}:`, err);
@@ -319,4 +844,131 @@ async function processEvents(events, eventId) {
   return results;
 }
 
-module.exports = { processEvents, userCanAccessSubAccount, executeAction };
+/**
+ * Wake up contacts whose Wait step has ended. Safe to run concurrently: each
+ * run is claimed in a transaction first. Runs stuck in "running" (a worker
+ * died mid-step) are failed after STALE_RUN_MS rather than retried, because a
+ * retry could send the same message twice.
+ */
+const STALE_RUN_MS = 15 * 60 * 1000;
+
+async function resumeDueRuns({ batchSize = 100 } = {}) {
+  const nowIso = new Date().toISOString();
+  const due = await db.collection("AutomationRun").where("status", "==", "waiting").where("resume_at", "<=", nowIso).limit(batchSize).get();
+  let resumed = 0;
+
+  for (const doc of due.docs) {
+    const claimed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref);
+      const data = snap.data();
+      if (!snap.exists || data.status !== "waiting" || !data.resume_at || data.resume_at > nowIso) return null;
+      tx.update(doc.ref, { status: "running", claimed_at: nowIso });
+      return data;
+    });
+    if (!claimed) continue;
+
+    try {
+      const automation = await loadDoc("Automation", claimed.automation_id);
+      const steps = [...(claimed.steps || [])];
+      if (!automation || automation.sub_account_id !== claimed.sub_account_id || automation.status !== "active" || automation.deleted_at) {
+        const why = !automation ? "Workflow was deleted." : "Workflow is no longer published.";
+        steps.push({ index: steps.length, kind: "info", status: "stopped", message: why, at: new Date().toISOString() });
+        await doc.ref.update({ status: "stopped", steps, resume_at: null, wait_for_reply: false, current_node_id: null, finished_at: new Date().toISOString() });
+        if (automation) await db.collection("Automation").doc(automation.id).update({ enrolled_active: FieldValue.increment(-1) }).catch(() => null);
+        continue;
+      }
+      // Fresh data: the contact may have changed during the wait.
+      const subAccount = await loadDoc("SubAccount", claimed.sub_account_id);
+      const contact = claimed.contact_id ? await loadDoc("Contact", claimed.contact_id) : null;
+      const record = claimed.record_id && claimed.record_collection ? await loadDoc(claimed.record_collection, claimed.record_id) : null;
+      // A "wait for reply" that is still flagged when it wakes up ran out of time.
+      const waitResult = claimed.wait_for_reply || claimed.wait_for_link ? "timeout" : claimed.last_wait_result || null;
+      const ctx = {
+        contact: contact && contact.sub_account_id === claimed.sub_account_id ? contact : null,
+        opportunity: claimed.record_collection === "Deal" ? record : null,
+        appointment: claimed.record_collection === "Appointment" ? record : null,
+        workflow: { last_wait_result: waitResult },
+      };
+      if (!ctx.contact) {
+        steps.push({ index: steps.length, kind: "info", status: "stopped", message: "Contact no longer exists.", at: new Date().toISOString() });
+        await doc.ref.update({ status: "stopped", steps, resume_at: null, wait_for_reply: false, current_node_id: null, finished_at: new Date().toISOString() });
+        await db.collection("Automation").doc(automation.id).update({ enrolled_active: FieldValue.increment(-1) }).catch(() => null);
+        continue;
+      }
+      if (claimed.wait_for_reply || claimed.wait_for_link) {
+        steps.push({ index: steps.length, kind: "info", status: "success", message: claimed.wait_for_link ? "No click before the timeout - continuing." : "No reply before the timeout - continuing.", at: new Date().toISOString() });
+      }
+      await doc.ref.update({ wait_for_reply: false, wait_for_link: null, last_wait_result: waitResult });
+      if (!claimed.current_node_id) {
+        await finish(doc.ref, automation, steps, finalStatus(steps));
+      } else {
+        await advance({
+          runRef: doc.ref, steps, startId: claimed.current_node_id, automation, ctx, subAccount,
+          runId: doc.id, triggerType: claimed.trigger_type, triggerPayload: claimed.trigger_payload,
+          recordId: claimed.record_id, recordCollection: claimed.record_collection, jumps: claimed.jump_count || 0,
+        });
+      }
+      resumed++;
+    } catch (err) {
+      console.error(`[automation] resume of ${doc.id} crashed:`, err);
+    }
+  }
+
+  // Fail runs whose worker died.
+  const staleCutoff = new Date(Date.now() - STALE_RUN_MS).toISOString();
+  const stale = await db.collection("AutomationRun").where("status", "==", "running").where("claimed_at", "<", staleCutoff).limit(50).get();
+  for (const doc of stale.docs) {
+    const data = doc.data();
+    const steps = [...(data.steps || []), { index: (data.steps || []).length, kind: "error", status: "failed", message: "Run was interrupted (server restart). It was not retried to avoid duplicate messages.", at: new Date().toISOString() }];
+    await doc.ref.update({ status: "failed", steps, finished_at: new Date().toISOString(), claimed_at: null });
+    await db.collection("Automation").doc(data.automation_id).update({ enrolled_active: FieldValue.increment(-1) }).catch(() => null);
+  }
+  return { resumed, stale: stale.size };
+}
+
+/**
+ * Test run from the builder: executes the workflow's steps once for a chosen
+ * contact, for real (messages are actually sent), but Wait steps are skipped
+ * instead of parking the contact. Returns the step log.
+ */
+async function runTest(automation, contact, subAccount, runId) {
+  const program = engine.compileProgram(engine.getSteps(automation));
+  const ctx = { contact: { ...contact }, opportunity: null, appointment: null, workflow: {} };
+  const run = { automation, contact: ctx.contact, subAccount, runId, triggerType: "manual_test", triggerPayload: {} };
+  const steps = [];
+  let cursor = program.startId;
+  let guard = 0;
+  let jumps = 0;
+  while (cursor && ++guard <= MAX_STEPS_PER_PASS) {
+    const entry = program.nodes[cursor];
+    if (!entry) break;
+    const { node } = entry;
+    const log = { index: steps.length, node_id: node.id, kind: node.kind, type: node.type || null, name: stepLabel(node), at: new Date().toISOString() };
+    if (node.kind === engine.STEP_KINDS.WAIT) {
+      steps.push({ ...log, status: "skipped", message: "Wait skipped in test run." });
+      ctx.workflow = { last_wait_result: node.config?.mode === "reply" || node.config?.mode === "click" ? "timeout" : null };
+      cursor = entry.next;
+    } else if (node.kind === engine.STEP_KINDS.GO_TO) {
+      if (entry.brokenGoTo || ++jumps > MAX_GO_TO_JUMPS) { steps.push({ ...log, status: "failed", message: entry.brokenGoTo ? "Go To target step no longer exists." : "Go To loop limit reached." }); break; }
+      steps.push({ ...log, status: "success", message: "Jumped to the target step." });
+      cursor = entry.next;
+    } else if (node.kind === engine.STEP_KINDS.IF_ELSE) {
+      const branchId = engine.chooseBranch(node, ctx);
+      const taken = branchId === "else" ? "Else" : (node.branches.find((b) => b.id === branchId)?.name || "Branch");
+      steps.push({ ...log, status: "success", message: `Took branch "${taken}".` });
+      cursor = branchId === "else" ? entry.elseNext : entry.branchNext[branchId];
+    } else {
+      try {
+        const message = await executeAction(node, run);
+        steps.push({ ...log, status: "success", message });
+        ctx.contact = { ...run.contact };
+      } catch (err) {
+        steps.push({ ...log, status: "failed", message: err?.message || "Failed" });
+      }
+      cursor = entry.next;
+    }
+  }
+  return steps;
+}
+
+module.exports = { runTest, stopRun, processEvents, resumeDueRuns, advance, finalStatus, userCanAccessSubAccount, executeAction, isPrivateAddress, ACTIVE_STATUSES };

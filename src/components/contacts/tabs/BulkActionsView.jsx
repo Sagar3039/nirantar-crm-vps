@@ -17,7 +17,6 @@ import {
   Pause,
   FastForward,
   Ban,
-  Check,
   Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -33,13 +32,9 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
-import {
-  useBulkActionScheduler,
-  executeBulkActionBatchClient,
-  pauseBulkAction,
-  resumeBulkAction,
-  cancelBulkAction,
-} from "@/lib/bulkActionRunner";
+import { getDocs, limit as fsLimit } from "firebase/firestore";
+import { controlBulkAction } from "@/lib/bulkMessagingApi";
+import { SKIP_LABELS, canCancel, canPause, canResume, describeDelivery, filterActions, progressOf } from "@/lib/bulkMessagingModel";
 
 const _listDocs = async (coll, sortField, limitNum) => {
   let results = await listScoped(coll);
@@ -74,20 +69,24 @@ const _deleteDoc = async (coll, id) => {
 
 const STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
 
+const isPendingStatus = (status) => ["preparing", "scheduled", "in_progress", "paused"].includes(status);
+
 export default function BulkActionsView({ contacts = [], onDone }) {
   const [subTab, setSubTab] = useState("history"); // "history" | "tools"
   const [actions, setActions] = useState([]);
   const [loadingActions, setLoadingActions] = useState(true);
   const [selectedAction, setSelectedAction] = useState(null);
   const [processingActionId, setProcessingActionId] = useState(null);
+  const [recipients, setRecipients] = useState(null);
+  const [recipientFilter, setRecipientFilter] = useState("all");
 
   // Effective accountId for tenant isolation
   const accountId = useMemo(() => {
     return contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
   }, [contacts]);
 
-  // Activate background scheduler that auto-executes due scheduled/drip batches
-  useBulkActionScheduler(accountId);
+  // Sends, schedules and drip batches are run by the server (Cloud Functions), so nothing here needs to stay open.
+  const [logView, setLogView] = useState("pending"); // "pending" | "completed"
 
   // Batch tools state
   const [targetStatus, setTargetStatus] = useState("all");
@@ -196,52 +195,51 @@ export default function BulkActionsView({ contacts = [], onDone }) {
     return <Sparkles className="w-4 h-4 text-purple-600" />;
   };
 
-  const handleRunNow = async (action) => {
+  const control = async (action, op, okMessage) => {
     setProcessingActionId(action.id);
-    toast.loading(`Processing broadcast for "${action.action_name || action.name}"...`, { id: `exec-${action.id}` });
     try {
-      const res = await executeBulkActionBatchClient(action);
-      if (res.completed) {
-        toast.success(`Bulk broadcast completed! Sent: ${res.sent || 0}, Failed: ${res.failed || 0}`, { id: `exec-${action.id}` });
-      } else {
-        toast.success(`Batch sent (${res.sentInBatch || 0} messages). Next batch scheduled for ${new Date(res.nextRunAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`, { id: `exec-${action.id}` });
-      }
-      loadActions();
+      await controlBulkAction(accountId, action.id, op);
+      if (okMessage) toast.success(okMessage);
     } catch (err) {
-      console.error("Manual action execution failed:", err);
-      toast.error(`Execution failed: ${err.message || "Unknown error"}`, { id: `exec-${action.id}` });
+      console.error(`Bulk action ${op} failed:`, err);
+      toast.error(err?.message || `Could not ${op.replace("_", " ")} the action.`);
     } finally {
       setProcessingActionId(null);
     }
   };
 
-  const handlePause = async (action) => {
-    try {
-      await pauseBulkAction(action.id);
-      loadActions();
-    } catch (err) {
-      toast.error("Failed to pause action");
-    }
-  };
-
-  const handleResume = async (action) => {
-    try {
-      await resumeBulkAction(action.id);
-      loadActions();
-    } catch (err) {
-      toast.error("Failed to resume action");
-    }
-  };
-
+  const handleRunNow = (action) => control(action, "run_now", action.mode === "drip" ? "Next batch will go out within a minute." : "It will start within a minute.");
+  const handlePause = (action) => control(action, "pause", "Paused. Nothing more is sent until you resume.");
+  const handleResume = (action) => control(action, "resume", "Resumed.");
   const handleCancel = async (action) => {
-    if (!confirm(`Cancel "${action.action_name || action.name}"? Unsent messages will not be delivered.`)) return;
+    if (!confirm(`Cancel "${action.action_name || action.name}"? Messages not yet sent will not be sent.`)) return;
+    await control(action, "cancel", "Cancelled.");
+  };
+  const handleRemove = async (action) => {
+    if (!confirm(`Remove "${action.action_name || action.name}" from the log? Its report is deleted.`)) return;
     try {
-      await cancelBulkAction(action.id);
-      loadActions();
-    } catch (err) {
-      toast.error("Failed to cancel action");
+      await deleteDoc(doc(db, "BulkAction", action.id));
+      toast.success("Removed from the log");
+    } catch {
+      toast.error("Could not remove it (you may not have permission).");
     }
   };
+
+  // keep the open details dialog live, and load its per-contact results
+  useEffect(() => {
+    setSelectedAction((cur) => (cur ? actions.find((a) => a.id === cur.id) || cur : cur));
+  }, [actions]);
+  const selectedId = selectedAction?.id;
+  const selectedStatus = selectedAction?.status;
+  useEffect(() => {
+    if (!selectedId || !accountId) { setRecipients(null); return undefined; }
+    let alive = true;
+    setRecipients(null);
+    getDocs(query(collection(db, "CampaignRecipient"), where("sub_account_id", "==", accountId), where("campaign_id", "==", selectedId), fsLimit(500)))
+      .then((snap) => { if (alive) setRecipients(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); })
+      .catch(() => { if (alive) setRecipients([]); });
+    return () => { alive = false; };
+  }, [selectedId, selectedStatus, accountId]);
 
   const renderStatusBadge = (action) => {
     const status = action?.status || "in_progress";
@@ -274,10 +272,16 @@ export default function BulkActionsView({ contacts = [], onDone }) {
           </div>
         );
       }
+      case "preparing":
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Preparing
+          </span>
+        );
       case "paused":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-            <Pause className="w-3.5 h-3.5 text-amber-600" /> Drip Paused
+            <Pause className="w-3.5 h-3.5 text-amber-600" /> Paused
           </span>
         );
       case "cancelled":
@@ -295,7 +299,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
       default:
         if (mode === "drip") {
           const currentBatch = action.drip_config?.currentBatch || 1;
-          const totalBatches = action.drip_config?.totalBatches || "?";
+          const totalBatches = Math.max(1, Math.ceil((action.stats?.eligible || action.stats?.total || 0) / (Number(action.drip_config?.batchQuantity) || 10))) || "?";
           return (
             <div className="space-y-0.5">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
@@ -361,8 +365,13 @@ export default function BulkActionsView({ contacts = [], onDone }) {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-              Recent Action History ({actions.length})
+              {logView === "pending" ? "Pending" : "Completed"} actions ({filterActions(actions, logView).length})
             </span>
+            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5" role="tablist" aria-label="Bulk action status">
+              {[["pending", "Pending"], ["completed", "Completed"]].map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={logView === id} onClick={() => setLogView(id)} className={`rounded-md px-3 py-1 text-xs font-semibold ${logView === id ? "bg-white text-slate-800 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}>{label}</button>
+              ))}
+            </div>
             <button
               onClick={loadActions}
               disabled={loadingActions}
@@ -377,10 +386,10 @@ export default function BulkActionsView({ contacts = [], onDone }) {
             <div className="flex justify-center py-20 bg-white rounded-xl border border-border">
               <div className="w-7 h-7 border-3 border-[#188bf6]/30 border-t-[#188bf6] rounded-full animate-spin" />
             </div>
-          ) : actions.length === 0 ? (
+          ) : filterActions(actions, logView).length === 0 ? (
             <div className="text-center py-16 bg-white rounded-xl border border-border text-slate-500">
               <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-              <p className="text-sm font-semibold text-slate-700">No bulk actions executed yet.</p>
+              <p className="text-sm font-semibold text-slate-700">{actions.length ? `No ${logView} bulk actions.` : "No bulk actions yet."}</p>
               <p className="text-xs text-slate-400 mt-1">
                 Select contacts from the Contacts tab and trigger &quot;Send SMS&quot; or other bulk actions to see tracking reports here.
               </p>
@@ -393,13 +402,13 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                     <th className="px-6 py-3.5">Action Name</th>
                     <th className="px-6 py-3.5">Action Type</th>
                     <th className="px-6 py-3.5">Status</th>
-                    <th className="px-6 py-3.5">Records Affected</th>
-                    <th className="px-6 py-3.5">Date</th>
+                    <th className="px-6 py-3.5">Results</th>
+                    <th className="px-6 py-3.5">Created</th>
                     <th className="px-6 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {actions.map((action) => {
+                  {filterActions(actions, logView).map((action) => {
                     const title = action.action_name || action.name || "Bulk Action";
                     const count = action.count || action.total || 0;
                     const isProcessing = processingActionId === action.id;
@@ -426,22 +435,34 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                           </div>
                         </td>
                         <td className="px-6 py-3.5 font-medium text-slate-600 capitalize text-xs">
-                          {action.mode ? `${action.mode.replace(/_/g, " ")} SMS` : (action.type ? action.type.replace(/_/g, " ") : "Action")}
+                          {action.channel ? `Bulk ${action.channel === "email" ? "Email" : "SMS"}` : (action.type ? action.type.replace(/_/g, " ") : "Action")}
+                          {action.channel && <span className="block text-[11px] font-normal normal-case text-slate-400">{describeDelivery(action)}</span>}
                         </td>
                         <td className="px-6 py-3.5">{renderStatusBadge(action)}</td>
                         <td className="px-6 py-3.5 text-slate-700 font-medium text-xs">
-                          {count} contact{count === 1 ? "" : "s"}
-                          {action.stats && (
-                            <span className="text-[11px] text-slate-400 block mt-0.5">
-                              {action.stats.sent || 0} sent • {action.stats.failed || 0} failed
-                            </span>
-                          )}
+                          {action.stats ? (
+                            <>
+                              <span className="block">{action.stats.sent || 0} sent of {action.stats.eligible ?? count}{action.stats.skipped ? ` · ${action.stats.skipped} skipped` : ""}</span>
+                              <span className="mt-0.5 block text-[11px] text-slate-400">
+                                {action.channel === "sms"
+                                  ? `${action.stats.delivered || 0} delivered · ${(action.stats.failed || 0) + (action.stats.undelivered || 0)} failed`
+                                  : action.channel === "email"
+                                  ? `${action.stats.opened || 0} opened · ${action.stats.clicked || 0} clicked · ${action.stats.unsubscribed || 0} unsubscribed · ${action.stats.failed || 0} failed`
+                                  : `${action.stats.failed || 0} failed`}
+                              </span>
+                              {action.channel && isPendingStatus(action.status) && (
+                                <span className="mt-1 block h-1 w-28 overflow-hidden rounded bg-slate-200" role="progressbar" aria-valuenow={progressOf(action).percent} aria-valuemin={0} aria-valuemax={100}>
+                                  <span className="block h-full bg-blue-500" style={{ width: `${progressOf(action).percent}%` }} />
+                                </span>
+                              )}
+                            </>
+                          ) : (<>{count} contact{count === 1 ? "" : "s"}</>)}
                         </td>
-                        <td className="px-6 py-3.5 text-slate-500 text-xs">{dateStr}</td>
+                        <td className="px-6 py-3.5 text-slate-500 text-xs">{dateStr}{action.created_by && <span className="block text-[11px] text-slate-400">{action.created_by}</span>}</td>
                         <td className="px-6 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
                             {/* Run Now for scheduled */}
-                            {action.status === "scheduled" && (
+                            {action.status === "scheduled" && action.channel && (
                               <button
                                 type="button"
                                 disabled={isProcessing}
@@ -478,8 +499,14 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                               </>
                             )}
 
-                            {/* Drip paused: Resume */}
-                            {action.mode === "drip" && action.status === "paused" && (
+                            {canPause(action) && action.channel && !(action.mode === "drip" && action.status === "in_progress") && (
+                              <button type="button" onClick={() => handlePause(action)} className="p-1 hover:bg-slate-100 text-slate-500 hover:text-amber-600 rounded transition-colors cursor-pointer" title="Pause this bulk action">
+                                <Pause className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {/* Paused: Resume */}
+                            {canResume(action) && (
                               <button
                                 type="button"
                                 onClick={() => handleResume(action)}
@@ -492,7 +519,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                             )}
 
                             {/* Cancel for active or scheduled actions */}
-                            {(action.status === "scheduled" || action.status === "in_progress" || action.status === "paused") && (
+                            {canCancel(action) && action.status !== "preparing" && (
                               <button
                                 type="button"
                                 onClick={() => handleCancel(action)}
@@ -500,6 +527,12 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                 title="Cancel this bulk action"
                               >
                                 <Ban className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {!isPendingStatus(action.status) && (
+                              <button type="button" onClick={() => handleRemove(action)} className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer" title="Remove from the log">
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
 
@@ -626,7 +659,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
       {/* Action Details Dialog */}
       {selectedAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-white rounded-xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
               <div className="flex items-center gap-2.5">
                 {getActionIcon(selectedAction.type)}
@@ -643,7 +676,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs">
+            <div className="p-6 space-y-4 text-xs overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                   <span className="text-slate-400 font-medium block">Status</span>
@@ -652,7 +685,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                   <span className="text-slate-400 font-medium block">Records Affected</span>
                   <p className="text-sm font-bold text-slate-800 mt-1">
-                    {selectedAction.count || 0} Contacts
+                    {selectedAction.stats?.total ?? selectedAction.count ?? 0} selected · {selectedAction.stats?.eligible ?? selectedAction.count ?? 0} eligible
                   </p>
                 </div>
               </div>
@@ -679,6 +712,30 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                 </div>
               )}
 
+              {selectedAction.channel && (
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-slate-700">
+                  <span className="text-slate-400 font-medium block mb-1">Delivery</span>
+                  {describeDelivery(selectedAction)}
+                  {selectedAction.send_on_days?.length > 0 && <span className="block text-[11px] text-slate-500">Only on {selectedAction.send_on_days.map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]).join(", ")} ({selectedAction.window?.timezone})</span>}
+                  {selectedAction.window && (selectedAction.window.start !== "00:00" || selectedAction.window.end !== "24:00") && <span className="block text-[11px] text-slate-500">Between {selectedAction.window.start} and {selectedAction.window.end} ({selectedAction.window.timezone})</span>}
+                  {selectedAction.next_run_at && isPendingStatus(selectedAction.status) && <span className="block text-[11px] text-blue-700">Next run: {new Date(selectedAction.next_run_at).toLocaleString()}</span>}
+                  {selectedAction.last_error && <span className="mt-1 block text-[11px] text-rose-600">{selectedAction.last_error}</span>}
+                </div>
+              )}
+
+              {selectedAction.content?.message && (
+                <div>
+                  <label className="text-slate-500 font-medium block mb-1.5">Message</label>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 whitespace-pre-wrap leading-relaxed">{selectedAction.content.message}</div>
+                </div>
+              )}
+              {selectedAction.content?.subject && (
+                <div>
+                  <label className="text-slate-500 font-medium block mb-1.5">Subject</label>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800">{selectedAction.content.subject}</div>
+                </div>
+              )}
+
               {selectedAction.message_body && (
                 <div>
                   <label className="text-slate-500 font-medium block mb-1.5">Message Content</label>
@@ -700,28 +757,38 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                   <span className="text-slate-400 font-medium block mb-1">Delivery Stats</span>
                   <div className="flex items-center gap-4 text-xs font-semibold">
                     <span className="text-emerald-600">✓ {selectedAction.stats.sent || 0} Sent</span>
-                    <span className="text-rose-600">✗ {selectedAction.stats.failed || 0} Failed</span>
+                    {selectedAction.channel === "sms" && <span className="text-emerald-700">{selectedAction.stats.delivered || 0} Delivered</span>}
+                    <span className="text-rose-600">✗ {(selectedAction.stats.failed || 0) + (selectedAction.stats.undelivered || 0)} Failed</span>
+                    <span className="text-amber-600">{selectedAction.stats.skipped || 0} Skipped</span>
+                    {selectedAction.channel === "email" && <><span className="text-blue-600">{selectedAction.stats.opened || 0} Opened</span><span className="text-indigo-600">{selectedAction.stats.clicked || 0} Clicked</span><span className="text-slate-600">{selectedAction.stats.unsubscribed || 0} Unsubscribed</span></>}
                   </div>
                 </div>
               )}
 
-              {/* Target Contacts List */}
-              {selectedAction.target_contacts && selectedAction.target_contacts.length > 0 && (
+              {/* Per-contact results */}
+              {selectedAction.channel && (
                 <div>
-                  <label className="text-slate-500 font-medium block mb-1">
-                    Recipients ({selectedAction.target_contacts.length})
-                  </label>
-                  <div className="max-h-28 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-lg space-y-1 text-[11px]">
-                    {selectedAction.target_contacts.slice(0, 50).map((tc, idx) => (
-                      <div key={idx} className="flex items-center justify-between py-0.5 border-b border-slate-100 last:border-none">
-                        <span className="font-medium text-slate-800">{tc.name || tc.first_name || "Contact"}</span>
-                        <span className="font-mono text-slate-500">{tc.phone}</span>
-                      </div>
-                    ))}
-                    {selectedAction.target_contacts.length > 50 && (
-                      <p className="text-[10px] text-slate-400 italic pt-1">
-                        + {selectedAction.target_contacts.length - 50} more recipients
-                      </p>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-slate-500 font-medium">Recipients{recipients ? ` (${recipients.length}${recipients.length >= 500 ? "+" : ""})` : ""}</label>
+                    <select aria-label="Filter recipients" className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px]" value={recipientFilter} onChange={(e) => setRecipientFilter(e.target.value)}>
+                      {["all", "pending", "sent", "failed", "skipped", "cancelled"].map((f) => <option key={f} value={f}>{f}</option>)}
+                    </select>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 text-[11px]">
+                    {!recipients ? <p className="p-3 text-center text-slate-400">Loading…</p> : (
+                      (() => {
+                        const rows = recipients.filter((r) => recipientFilter === "all" || r.status === recipientFilter);
+                        if (!rows.length) return <p className="p-3 text-center text-slate-400">Nothing to show.</p>;
+                        return rows.slice(0, 200).map((r) => (
+                          <div key={r.id} className="flex items-center justify-between gap-3 border-b border-slate-100 px-2.5 py-1.5 last:border-none">
+                            <span className="min-w-0 truncate font-medium text-slate-800">{r.contact_name || r.email || r.phone || r.contact_id}</span>
+                            <span className={`shrink-0 text-right ${r.status === "failed" ? "text-rose-600" : r.status === "skipped" ? "text-amber-600" : r.status === "sent" ? "text-emerald-600" : "text-slate-500"}`}>
+                              {r.status}{r.delivery_status === "delivered" ? " · delivered" : r.delivery_status === "undelivered" ? " · undelivered" : ""}{r.opened ? " · opened" : ""}{r.clicked ? " · clicked" : ""}
+                              {r.error && <span className="block max-w-[220px] truncate text-[10px] text-slate-400" title={r.error}>{SKIP_LABELS[r.error] || r.error}</span>}
+                            </span>
+                          </div>
+                        ));
+                      })()
                     )}
                   </div>
                 </div>
@@ -730,7 +797,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
             <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                {selectedAction.status === "scheduled" && (
+                {selectedAction.status === "scheduled" && selectedAction.channel && (
                   <button
                     type="button"
                     onClick={() => {
@@ -760,7 +827,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                   </button>
                 )}
 
-                {(selectedAction.status === "scheduled" || selectedAction.status === "in_progress" || selectedAction.status === "paused") && (
+                {canCancel(selectedAction) && selectedAction.status !== "preparing" && (
                   <button
                     type="button"
                     onClick={() => {

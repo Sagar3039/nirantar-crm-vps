@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
+import { assignSubAccountOwnerAfterSave, prepareSubAccountDoc } from "@/lib/subAccountOwner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
@@ -58,19 +59,28 @@ export default function PlatformSubAccounts() {
 
   const handleSaveSubAccount = async (formData) => {
     try {
+      const cleanEmail = (formData.email || "").trim().toLowerCase();
+      const preparedData = prepareSubAccountDoc({ ...formData, email: cleanEmail });
+
       if (editingSubAccount) {
         await updateDoc(doc(db, "SubAccount", editingSubAccount.id), {
-          ...formData,
+          ...preparedData,
           updated_date: new Date().toISOString(),
         });
+        if (cleanEmail) {
+          await assignSubAccountOwnerAfterSave(editingSubAccount.id, preparedData);
+        }
         toast.success(`Sub-account "${formData.name}" updated`);
       } else {
-        await addDoc(collection(db, "SubAccount"), {
-          ...formData,
+        const createdRef = await addDoc(collection(db, "SubAccount"), {
+          ...preparedData,
           status: "active",
           created_date: new Date().toISOString(),
           updated_date: new Date().toISOString(),
         });
+        if (cleanEmail) {
+          await assignSubAccountOwnerAfterSave(createdRef.id, preparedData);
+        }
         toast.success(`Sub-account "${formData.name}" created`);
       }
       setShowCreateModal(false);

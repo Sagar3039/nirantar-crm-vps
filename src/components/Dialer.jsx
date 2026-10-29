@@ -1,6 +1,7 @@
 import { db, functions, auth } from "@/lib/firebase";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Device } from '@twilio/voice-sdk';
 import { describeTwilioError } from '@/lib/twilioError';
 import { formatCallDuration, formatCallTimer } from '@/lib/callUtils';
@@ -177,9 +178,9 @@ import { assignTwilioNumber, setDefaultTwilioNumber } from "@/lib/twilioCredenti
 import {
   Phone, PhoneOff, X, Delete, ChevronDown,
   Clock, Users, Grid3X3, Voicemail, List, GripHorizontal,
-  Pin, Maximize2, Check, MessageSquare, FileText,
+  Pin, Maximize2, Minimize2, Check, MessageSquare, FileText,
   ArrowRightLeft, Pause, Play, Mic, MicOff, BookOpen, Hash, Loader2, AlertCircle,
-  Send, Settings, ExternalLink, Plus, RefreshCw
+  Send, Settings, ExternalLink, Plus, RefreshCw, PhoneCall
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { httpsCallable } from "firebase/functions";
@@ -238,9 +239,10 @@ function InCallView({
   accountId,
   onTickTimer,
   onRecordingStateChange,
+  isExpanded = false,
 }) {
   const timer = useCallTimer(callState === "connected", onTickTimer);
-  const [activeDrawer, setActiveDrawer] = useState(null); // 'notes' | 'message' | 'scripts' | 'transfer'
+  const [activeDrawer, setActiveDrawer] = useState(null); // 'notes' | 'message' | 'scripts' | 'blind_transfer' | 'warm_transfer'
   const [showDtmf, setShowDtmf] = useState(false);
   const [transferNum, setTransferNum] = useState("");
   const [transferring, setTransferring] = useState(false);
@@ -248,7 +250,15 @@ function InCallView({
   const [sendingSms, setSendingSms] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [scriptTab, setScriptTab] = useState("intro");
+  const [quickContacts, setQuickContacts] = useState([]);
   const { user } = useAuth();
+
+  useEffect(() => {
+    if (!accountId) return;
+    _getDocs("Contact", { sub_account_id: accountId })
+      .then((res) => setQuickContacts((res || []).filter((c) => c.phone)))
+      .catch(() => {});
+  }, [accountId]);
 
   const initials = getInitials(callee);
   const now = new Date();
@@ -261,14 +271,14 @@ function InCallView({
     callRef?.current?.sendDigits(k);
   };
 
-  const handleTransfer = async () => {
+  const handleExecuteTransfer = async (mode = "blind") => {
     if (!transferNum || transferring) return;
     setTransferring(true);
     try {
-      await onTransfer(transferNum);
+      await onTransfer(transferNum, mode);
       setActiveDrawer(null);
     } catch (e) {
-      alert("Transfer failed: " + (e?.message || "unknown error"));
+      toast.error("Transfer failed: " + (e?.message || "unknown error"));
     } finally {
       setTransferring(false);
     }
@@ -331,8 +341,8 @@ function InCallView({
   const actionBtns = [
     { label: "Message", icon: MessageSquare, active: activeDrawer === "message", onClick: () => toggleDrawer("message") },
     { label: "Notes", icon: FileText, active: activeDrawer === "notes", onClick: () => toggleDrawer("notes") },
-    { label: "Blind Transfer", icon: ArrowRightLeft, active: activeDrawer === "transfer", onClick: () => toggleDrawer("transfer") },
-    { label: "Warm Transfer", icon: Phone, active: activeDrawer === "transfer", onClick: () => toggleDrawer("transfer") },
+    { label: "Blind Transfer", icon: ArrowRightLeft, active: activeDrawer === "blind_transfer", onClick: () => toggleDrawer("blind_transfer") },
+    { label: "Warm Transfer", icon: PhoneCall, active: activeDrawer === "warm_transfer", onClick: () => toggleDrawer("warm_transfer") },
   ];
 
   const controlBtns = [
@@ -343,7 +353,7 @@ function InCallView({
   ];
 
   return (
-    <div className="flex flex-col bg-white">
+    <div className={cn("flex flex-col bg-white", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
       {/* Header bar */}
       <div className="px-4 py-2.5 border-b border-border/50 bg-white">
         <div className="flex items-center gap-2">
@@ -465,7 +475,7 @@ function InCallView({
             value={callNotes}
             onChange={(e) => setCallNotes(e.target.value)}
             placeholder="Type notes for this call (auto-saves to summary)..."
-            rows={3}
+            rows={isExpanded ? 5 : 3}
             className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
           />
           <div className="flex items-center justify-between gap-1 flex-wrap">
@@ -544,7 +554,7 @@ function InCallView({
 
       {/* Drawer: In-Call Scripts */}
       {activeDrawer === "scripts" && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2 max-h-52 overflow-y-auto">
+        <div className={cn("px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2 overflow-y-auto", isExpanded ? "max-h-72" : "max-h-52")}>
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-blue-600" /> Call Scripts & Prompts
@@ -576,35 +586,171 @@ function InCallView({
         </div>
       )}
 
-      {/* Drawer: Transfer */}
-      {activeDrawer === "transfer" && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2">
+      {/* Drawer: Blind Transfer */}
+      {activeDrawer === "blind_transfer" && (
+        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600" /> Transfer Call
-            </span>
-            <button type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-slate-200 rounded-md cursor-pointer">
+            <div>
+              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600" /> Blind Transfer
+              </span>
+              <p className="text-[10px] text-muted-foreground">
+                Redirects caller directly to the target destination and hangs up your line.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveDrawer(null)}
+              className="p-1 hover:bg-slate-200 rounded-md cursor-pointer"
+            >
               <X className="w-3 h-3 text-slate-500" />
             </button>
           </div>
-          <input
-            value={transferNum}
-            onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
-            placeholder="Enter destination number"
-            className="w-full px-3 py-2 text-xs border border-border rounded-lg outline-none font-mono bg-white"
-          />
-          <div className="flex gap-2">
-            <button type="button" onClick={() => setActiveDrawer(null)} className="flex-1 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer">
+
+          <div className="space-y-1">
+            <input
+              value={transferNum}
+              onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
+              placeholder="Destination phone number"
+              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-white focus:border-blue-500"
+            />
+            {quickContacts.length > 0 && !transferNum && (
+              <div className="flex items-center gap-1 overflow-x-auto py-1">
+                <span className="text-[9px] text-muted-foreground whitespace-nowrap">Quick:</span>
+                {quickContacts.slice(0, 3).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setTransferNum(c.phone)}
+                    className="text-[10px] px-2 py-0.5 bg-white border border-slate-200 hover:border-blue-400 rounded-md text-slate-700 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
+                  >
+                    {c.first_name || c.phone}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setActiveDrawer(null)}
+              className="flex-1 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer"
+            >
               Cancel
             </button>
             <button
               type="button"
-              onClick={handleTransfer}
+              onClick={() => handleExecuteTransfer("blind")}
               disabled={!transferNum || transferring}
-              className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+              className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-xs"
             >
-              {transferring ? "Transferring..." : "Transfer"}
+              <ArrowRightLeft className="w-3 h-3" />
+              {transferring ? "Transferring..." : "Transfer Now"}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Drawer: Warm Transfer */}
+      {activeDrawer === "warm_transfer" && (
+        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <PhoneCall className="w-3.5 h-3.5 text-indigo-600" /> Warm Transfer (Attended)
+              </span>
+              <p className="text-[10px] text-muted-foreground">
+                Hold caller, consult with recipient, then bridge caller or resume.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveDrawer(null)}
+              className="p-1 hover:bg-slate-200 rounded-md cursor-pointer"
+            >
+              <X className="w-3 h-3 text-slate-500" />
+            </button>
+          </div>
+
+          {/* Hold Status Badge */}
+          <div
+            className={cn(
+              "p-2 rounded-lg text-xs flex items-center justify-between",
+              held ? "bg-amber-100/70 text-amber-900 border border-amber-200" : "bg-slate-100 text-slate-700"
+            )}
+          >
+            <div className="flex items-center gap-1.5">
+              <Pause className={cn("w-3.5 h-3.5", held ? "text-amber-700 animate-pulse" : "text-slate-500")} />
+              <span className="text-[11px] font-semibold">
+                {held ? "Caller is on hold with announcement" : "Caller is active on line"}
+              </span>
+            </div>
+            {!held && (
+              <button
+                type="button"
+                onClick={() => onHold(true)}
+                className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold rounded cursor-pointer"
+              >
+                Put on Hold
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+              Transfer Destination:
+            </label>
+            <input
+              value={transferNum}
+              onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
+              placeholder="Enter destination phone number"
+              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-white focus:border-indigo-500"
+            />
+            {quickContacts.length > 0 && !transferNum && (
+              <div className="flex items-center gap-1 overflow-x-auto py-1">
+                <span className="text-[9px] text-muted-foreground whitespace-nowrap">Quick:</span>
+                {quickContacts.slice(0, 3).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setTransferNum(c.phone)}
+                    className="text-[10px] px-2 py-0.5 bg-white border border-slate-200 hover:border-indigo-400 rounded-md text-slate-700 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
+                  >
+                    {c.first_name || c.phone}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5 pt-1">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (held) onHold(false);
+                  setActiveDrawer(null);
+                }}
+                className="flex-1 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer text-slate-700"
+              >
+                {held ? "Resume Caller" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExecuteTransfer("warm")}
+                disabled={!transferNum || transferring}
+                className="flex-1 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+              >
+                <PhoneCall className="w-3 h-3" />
+                {transferring ? "Completing..." : "Complete Transfer"}
+              </button>
+            </div>
+            {held && (
+              <p className="text-[10px] text-center text-slate-500">
+                Clicking Complete Transfer will redirect the held caller to the recipient.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -649,12 +795,12 @@ const DISPOSITIONS = [
   ["Not Interested", "Wrong / Invalid Number"],
 ];
 
-function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, hadRecording, onViewRecordings }) {
+function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, hadRecording, onViewRecordings, isExpanded = false }) {
   const [selected, setSelected] = useState(null);
   const [notes, setNotes] = useState(initialNotes || "");
 
   return (
-    <div className="flex flex-col bg-white">
+    <div className={cn("flex flex-col bg-white", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
       {/* Header */}
       <div className="px-4 py-2.5 border-b border-border/50">
         <div className="flex items-center gap-2">
@@ -716,7 +862,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Add notes for this call summary..."
-          rows={2}
+          rows={isExpanded ? 4 : 2}
           className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
         />
       </div>
@@ -808,7 +954,21 @@ export default function Dialer({ accountId: propAccountId }) {
     return () => { isMounted = false; };
   }, [user, activeAgencyId, urlAccountId]);
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem("nirantar_dialer_pinned") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [isPinned, setIsPinned] = useState(() => {
+    try {
+      return localStorage.getItem("nirantar_dialer_pinned") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [isExpanded, setIsExpanded] = useState(false);
   const [selectedNumber, setSelectedNumber] = useState(defaultNumber || phoneNumbers[0] || "");
   const [showNumberPicker, setShowNumberPicker] = useState(false);
   const [input, setInput] = useState("");
@@ -821,6 +981,7 @@ export default function Dialer({ accountId: propAccountId }) {
   const [dragging, setDragging] = useState(false);
   const [position, setPosition] = useState({ x: null, y: null });
   const dialerRef = useRef(null);
+  const triggerBtnRef = useRef(null);
   const pickerRef = useRef(null);
   const dragOffset = useRef({});
   const audioCtxRef = useRef(null);
@@ -1121,22 +1282,121 @@ export default function Dialer({ accountId: propAccountId }) {
     return () => document.removeEventListener("mousedown", handler);
   }, [showNumberPicker]);
 
+  const togglePin = (e) => {
+    e?.stopPropagation();
+    setIsPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("nirantar_dialer_pinned", String(next));
+      } catch (err) {}
+      if (next) {
+        toast.success("Dialer pinned — stays open while navigating");
+      } else {
+        toast.info("Dialer unpinned (closes on outside click)");
+      }
+      return next;
+    });
+  };
+
+  const toggleExpand = (e) => {
+    e?.stopPropagation();
+    setIsExpanded((prev) => {
+      const next = !prev;
+      const targetWidth = next ? 440 : 340;
+      setPosition((pos) => {
+        if (pos.x === null || pos.y === null) return pos;
+        const clampedX = Math.max(12, Math.min(window.innerWidth - targetWidth - 12, pos.x));
+        const clampedY = Math.max(12, Math.min(window.innerHeight - 350, pos.y));
+        return { x: clampedX, y: clampedY };
+      });
+      return next;
+    });
+  };
+
   const onMouseDown = (e) => {
+    // If clicking a button, select, or input, don't initiate drag
+    if (e.target.closest("button") || e.target.closest("input") || e.target.closest("select") || e.target.closest("textarea")) {
+      return;
+    }
     if (!dialerRef.current) return;
     const rect = dialerRef.current.getBoundingClientRect();
-    dragOffset.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    dragOffset.current = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
     setDragging(true);
     e.preventDefault();
   };
 
   useEffect(() => {
     if (!dragging) return;
-    const onMove = (e) => setPosition({ x: e.clientX - dragOffset.current.x, y: e.clientY - dragOffset.current.y });
+    const onMove = (e) => {
+      if (!dialerRef.current) return;
+      const width = dialerRef.current.offsetWidth || (isExpanded ? 440 : 340);
+      const height = dialerRef.current.offsetHeight || 480;
+      const maxX = Math.max(12, window.innerWidth - width - 12);
+      const maxY = Math.max(12, window.innerHeight - height - 12);
+      const newX = Math.max(12, Math.min(maxX, e.clientX - dragOffset.current.x));
+      const newY = Math.max(12, Math.min(maxY, e.clientY - dragOffset.current.y));
+      setPosition({ x: newX, y: newY });
+    };
     const onUp = () => setDragging(false);
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
-    return () => { document.removeEventListener("mousemove", onMove); document.removeEventListener("mouseup", onUp); };
-  }, [dragging]);
+    return () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    };
+  }, [dragging, isExpanded]);
+
+  // Window resize bounds check
+  useEffect(() => {
+    const handleResize = () => {
+      if (!dialerRef.current || position.x === null || position.y === null) return;
+      const width = dialerRef.current.offsetWidth || (isExpanded ? 440 : 340);
+      const height = dialerRef.current.offsetHeight || 480;
+      const maxX = Math.max(12, window.innerWidth - width - 12);
+      const maxY = Math.max(12, window.innerHeight - height - 12);
+      setPosition((prev) => {
+        if (prev.x === null || prev.y === null) return prev;
+        return {
+          x: Math.max(12, Math.min(maxX, prev.x)),
+          y: Math.max(12, Math.min(maxY, prev.y)),
+        };
+      });
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [isExpanded, position.x, position.y]);
+
+  // Handle click outside to close (only when unpinned, not in a call, and not in after-call view)
+  useEffect(() => {
+    if (!open || isPinned || callState || afterCall) return;
+    const handleOutsideClick = (e) => {
+      if (dialerRef.current && dialerRef.current.contains(e.target)) return;
+      if (triggerBtnRef.current && triggerBtnRef.current.contains(e.target)) return;
+      if (e.target.closest("[data-radix-popper-content-wrapper]") || e.target.closest(".dialer-dropdown")) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [open, isPinned, callState, afterCall]);
+
+  // Keyboard shortcut: Escape to close if unpinned and not in call
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        if (showNumberPicker) {
+          setShowNumberPicker(false);
+        } else if (!callState && !afterCall) {
+          setOpen(false);
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open, showNumberPicker, callState, afterCall]);
 
   const pressKey = (key) => { setInput(prev => prev + key); playDTMF(key); };
   const backspace = () => setInput(prev => prev.slice(0, -1));
@@ -1197,11 +1457,32 @@ export default function Dialer({ accountId: propAccountId }) {
     }
   };
 
-  const handleTransferCall = async (target) => {
-    const callSid = twilioCallRef.current?.parameters?.CallSid;
-    if (!callSid) throw new Error("No active call to transfer");
-    const res = await httpsCallable(functions, "invoke")({ action: "blindTransfer", accountId, callSid, target }).then(r => r.data);
-    if (res?.data?.error) throw new Error(res.data.error);
+  const handleTransferCall = async (target, type = "blind") => {
+    const callSid = twilioCallRef.current?.parameters?.CallSid || currentCallSidRef.current || twilioCallRef.current?.sid;
+    if (!callSid) {
+      toast.error("No active call found to transfer");
+      throw new Error("No active call to transfer");
+    }
+    const cleanTarget = (target || "").replace(/[^0-9+*#]/g, "");
+    if (!cleanTarget) {
+      toast.error("Please provide a valid destination number");
+      throw new Error("No destination number provided");
+    }
+    const fromNum = selectedNumber || defaultNumber || phoneNumbers[0];
+    const action = type === "warm" ? "warmTransfer" : "blindTransfer";
+    const res = await httpsCallable(functions, "invoke")({
+      action,
+      accountId,
+      callSid,
+      target: cleanTarget,
+      callerId: fromNum,
+    }).then((r) => r.data);
+
+    if (res?.data?.error) {
+      toast.error(`Transfer failed: ${res.data.error}`);
+      throw new Error(res.data.error);
+    }
+    toast.success(`Call successfully transferred to ${cleanTarget}`);
     hangup();
   };
 
@@ -1328,21 +1609,44 @@ export default function Dialer({ accountId: propAccountId }) {
     }
   }, []);
 
-  const dialerStyle = position.x !== null
-    ? { position: "fixed", left: position.x, top: position.y, zIndex: 9999 }
-    : { position: "fixed", right: 80, top: 64, zIndex: 9999 };
+  const dialerWidth = isExpanded ? 440 : 340;
+  const dialerStyle = position.x !== null && position.y !== null
+    ? {
+        position: "fixed",
+        left: `${position.x}px`,
+        top: `${position.y}px`,
+        width: `${dialerWidth}px`,
+        zIndex: 9999,
+      }
+    : isPinned
+      ? {
+          position: "fixed",
+          right: "24px",
+          bottom: "24px",
+          width: `${dialerWidth}px`,
+          zIndex: 9999,
+        }
+      : {
+          position: "fixed",
+          right: "80px",
+          top: "72px",
+          width: `${dialerWidth}px`,
+          zIndex: 9999,
+        };
 
   return (
     <>
       <button
-        onClick={() => setOpen(o => !o)}
+        ref={triggerBtnRef}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
         className={cn(
           "w-9 h-9 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 flex items-center justify-center transition-all shadow-2xs cursor-pointer relative",
           open
             ? "border-emerald-500 bg-emerald-50/70 text-emerald-600 ring-2 ring-emerald-500/20"
             : "text-slate-500 hover:text-slate-800"
         )}
-        title="WebRTC Phone Dialer"
+        title={open ? "Close phone dialer" : "Open phone dialer"}
       >
         <Phone className={cn("w-4 h-4", open ? "text-emerald-600" : "text-slate-600")} />
         <span
@@ -1353,22 +1657,70 @@ export default function Dialer({ accountId: propAccountId }) {
         />
       </button>
 
-      {open && (
+      {open && typeof document !== "undefined" && createPortal(
         <div
           ref={dialerRef}
           style={dialerStyle}
-          className="w-72 bg-white border border-border rounded-2xl shadow-2xl overflow-visible select-none"
+          className={cn(
+            "bg-white border border-border rounded-2xl shadow-2xl overflow-visible select-none transition-[width] duration-200 ease-out",
+            isExpanded ? "w-[440px]" : "w-[340px]"
+          )}
         >
-          {/* Drag Handle */}
+          {/* Header / Drag Bar */}
           <div
-            className="flex items-center justify-between px-4 py-2.5 border-b border-border/50 cursor-grab active:cursor-grabbing rounded-t-2xl bg-white"
+            className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/50 cursor-grab active:cursor-grabbing rounded-t-2xl bg-white select-none"
             onMouseDown={onMouseDown}
+            onDoubleClick={() => setPosition({ x: null, y: null })}
+            title="Drag to reposition dialer • Double-click to reset position"
           >
-            <GripHorizontal className="w-4 h-4 text-muted-foreground/40" />
-            <div className="flex items-center gap-1">
-              <button className="p-1 hover:bg-muted rounded-md transition-colors"><Pin className="w-3.5 h-3.5 text-muted-foreground" /></button>
-              <button className="p-1 hover:bg-muted rounded-md transition-colors"><Maximize2 className="w-3.5 h-3.5 text-muted-foreground" /></button>
-              <button onClick={() => setOpen(false)} className="p-1 hover:bg-muted rounded-md transition-colors"><X className="w-3.5 h-3.5 text-muted-foreground" /></button>
+            <div className="flex items-center gap-2">
+              <GripHorizontal className="w-4 h-4 text-muted-foreground/50 hover:text-muted-foreground transition-colors" />
+              <span className="text-[11px] font-semibold text-slate-600 tracking-wide">Phone</span>
+              {isPinned && (
+                <span className="text-[9px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                  Pinned
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={togglePin}
+                className={cn(
+                  "p-1.5 rounded-lg transition-colors cursor-pointer",
+                  isPinned
+                    ? "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300"
+                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
+                )}
+                title={isPinned ? "Unpin dialer (closes on outside click)" : "Pin dialer to stay open on screen"}
+              >
+                <Pin className={cn("w-3.5 h-3.5 transition-transform", isPinned && "rotate-45 fill-current")} />
+              </button>
+              <button
+                type="button"
+                onClick={toggleExpand}
+                className={cn(
+                  "p-1.5 rounded-lg transition-colors cursor-pointer",
+                  isExpanded
+                    ? "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300"
+                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
+                )}
+                title={isExpanded ? "Collapse dialer (compact view)" : "Expand dialer (wide view)"}
+              >
+                {isExpanded ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
+                title="Close dialer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
 
@@ -1388,6 +1740,7 @@ export default function Dialer({ accountId: propAccountId }) {
               callNotes={callNotes}
               setCallNotes={setCallNotes}
               accountId={accountId}
+              isExpanded={isExpanded}
               onTickTimer={(sec) => {
                 callDurationRef.current = sec;
               }}
@@ -1403,6 +1756,7 @@ export default function Dialer({ accountId: propAccountId }) {
               initialNotes={callNotes}
               onDone={doneAfterCall}
               hadRecording={recordedThisCallRef.current}
+              isExpanded={isExpanded}
               onViewRecordings={() => {
                 setOpen(false);
                 navigate(`/account/${accountId}/recordings`);
@@ -1410,20 +1764,14 @@ export default function Dialer({ accountId: propAccountId }) {
             />
           ) : (
             <>
-              {/* Calling From with Dropdown & Change Option */}
+              {/* Calling From with Single Dropdown Selector */}
               <div className="px-4 py-2.5 border-b border-border/50 relative bg-slate-50/50" ref={pickerRef}>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center justify-between mb-1.5">
                   <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Calling From</span>
-                  {phoneNumbers.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowNumberPicker(p => !p)}
-                      className="text-[11px] font-semibold text-primary hover:text-primary/80 flex items-center gap-1 cursor-pointer transition-colors"
-                      title="Change calling number or manage numbers"
-                    >
-                      <span>Change</span>
-                      <ChevronDown className={cn("w-3 h-3 transition-transform", showNumberPicker && "rotate-180")} />
-                    </button>
+                  {phoneNumbers.length > 1 && (
+                    <span className="text-[10px] text-muted-foreground font-medium">
+                      {phoneNumbers.length} numbers
+                    </span>
                   )}
                 </div>
 
@@ -1440,7 +1788,8 @@ export default function Dialer({ accountId: propAccountId }) {
                   <button
                     type="button"
                     onClick={() => setShowNumberPicker(p => !p)}
-                    className="w-full flex items-center justify-between p-1.5 -ml-1.5 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer group text-left"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border/70 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all cursor-pointer group text-left shadow-2xs"
+                    title="Click to switch caller ID number"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
@@ -1448,7 +1797,7 @@ export default function Dialer({ accountId: propAccountId }) {
                         {selectedNumber || phoneNumbers[0]}
                       </span>
                       {defaultNumber === (selectedNumber || phoneNumbers[0]) && (
-                        <span className="text-[9px] px-1.5 py-0.2 bg-muted text-muted-foreground font-sans rounded">Default</span>
+                        <span className="text-[9px] px-1.5 py-0.2 bg-slate-100 text-muted-foreground font-sans rounded border border-slate-200/60 font-medium">Default</span>
                       )}
                     </div>
                     <ChevronDown className={cn("w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-transform flex-shrink-0", showNumberPicker && "rotate-180")} />
@@ -1599,11 +1948,11 @@ export default function Dialer({ accountId: propAccountId }) {
                 )}
               </div>
 
-              {/* Keypad Content */}
-              <div className="px-4 pt-3 pb-2 min-h-64 bg-white">
+              {/* Keypad & Tab Content */}
+              <div className={cn("px-4 pt-3 pb-2 bg-white flex flex-col", isExpanded ? "h-[450px]" : "h-[390px]")}>
                 {tab === "keypad" && (
-                  <>
-                    <div className="flex items-center justify-center min-h-10 mb-3">
+                  <div className="h-full flex flex-col justify-between">
+                    <div className="flex items-center justify-center min-h-10 mb-2">
                       <input
                         value={input}
                         onChange={(e) => setInput(e.target.value.replace(/[^0-9+*#]/g, ""))}
@@ -1614,53 +1963,78 @@ export default function Dialer({ accountId: propAccountId }) {
                           if (digits) setInput(digits);
                         }}
                         placeholder="Enter number"
-                        className="text-2xl font-medium text-foreground tracking-widest font-mono text-center bg-transparent outline-none w-full placeholder:text-muted-foreground/30 placeholder:text-base"
+                        className={cn(
+                          "font-medium text-foreground tracking-widest font-mono text-center bg-transparent outline-none w-full placeholder:text-muted-foreground/30 placeholder:text-base",
+                          isExpanded ? "text-3xl" : "text-2xl"
+                        )}
                       />
                     </div>
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-3 gap-2 flex-1 items-center max-w-[280px] mx-auto w-full">
                       {KEYS.map(([key, sub]) => (
                         <button
                           key={key + sub}
+                          type="button"
                           onClick={() => pressKey(key)}
-                          className="flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-slate-200 active:scale-95 rounded-full transition-all max-w-[56px] mx-auto"
+                          className={cn(
+                            "flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-slate-200 active:scale-95 rounded-full transition-all mx-auto cursor-pointer",
+                            isExpanded ? "max-w-[64px]" : "max-w-[54px]"
+                          )}
                         >
-                          <span className="text-base font-medium text-foreground leading-none">{key}</span>
-                          {sub && <span className="text-[8px] text-muted-foreground mt-0.5 leading-none">{sub}</span>}
+                          <span className={cn("font-medium text-foreground leading-none", isExpanded ? "text-lg" : "text-base")}>{key}</span>
+                          {sub && <span className={cn("text-muted-foreground mt-0.5 leading-none", isExpanded ? "text-[9px]" : "text-[8px]")}>{sub}</span>}
                         </button>
                       ))}
                     </div>
-                    <div className="flex items-center justify-center gap-8 mt-5 mb-1">
-                      <div className="w-10 h-10" />
+                    <div className="flex items-center justify-center gap-8 mt-2 mb-1">
+                      <div className={isExpanded ? "w-11 h-11" : "w-10 h-10"} />
                       <button
+                        type="button"
                         onClick={dial}
                         disabled={!input}
                         className={cn(
-                          "w-12 h-12 rounded-full flex items-center justify-center transition-all shadow-md active:scale-95",
-                          input ? "bg-green-500 hover:bg-green-600" : "bg-muted cursor-not-allowed"
+                          "rounded-full flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer",
+                          isExpanded ? "w-14 h-14" : "w-12 h-12",
+                          input ? "bg-green-500 hover:bg-green-600" : "bg-muted cursor-not-allowed opacity-60"
                         )}
                       >
-                        <Phone className={cn("w-5 h-5", input ? "text-white" : "text-muted-foreground")} />
+                        <Phone className={cn(isExpanded ? "w-6 h-6" : "w-5 h-5", input ? "text-white" : "text-muted-foreground")} />
                       </button>
                       <button
+                        type="button"
                         onClick={backspace}
                         disabled={!input}
-                        className={cn("w-10 h-10 flex items-center justify-center rounded-xl transition-colors", input ? "hover:bg-muted" : "opacity-30 cursor-not-allowed")}
+                        className={cn(
+                          "flex items-center justify-center rounded-xl transition-colors cursor-pointer",
+                          isExpanded ? "w-11 h-11" : "w-10 h-10",
+                          input ? "hover:bg-muted" : "opacity-30 cursor-not-allowed"
+                        )}
                       >
                         <Delete className="w-4 h-4 text-muted-foreground" />
                       </button>
                     </div>
-                  </>
+                  </div>
                 )}
-                {tab === "recents" && <RecentsTab accountId={accountId} onDial={(n) => { setInput(n); setTab("keypad"); }} />}
-                {tab === "contacts" && <ContactsTab accountId={accountId} onDial={(n) => { setInput(n); setTab("keypad"); }} />}
+                {tab === "recents" && <RecentsTab accountId={accountId} onDial={(n) => { setInput(n); setTab("keypad"); }} isExpanded={isExpanded} />}
+                {tab === "contacts" && <ContactsTab accountId={accountId} onDial={(n) => { setInput(n); setTab("keypad"); }} isExpanded={isExpanded} />}
                 {tab === "voicemail" && (
                   <VoicemailTab
                     accountId={accountId}
                     onDial={(n) => { setInput(n); setTab("keypad"); }}
                     onViewAll={() => { setOpen(false); navigate(`/account/${accountId}/recordings`); }}
+                    isExpanded={isExpanded}
                   />
                 )}
-                {tab === "queue" && <QueueTab />}
+                {tab === "queue" && (
+                  <QueueTab
+                    accountId={accountId}
+                    onDial={(n) => {
+                      setInput(n);
+                      setTab("keypad");
+                      dialNumber(n);
+                    }}
+                    isExpanded={isExpanded}
+                  />
+                )}
               </div>
 
               {/* Bottom Tabs */}
@@ -1668,9 +2042,10 @@ export default function Dialer({ accountId: propAccountId }) {
                 {TABS.map(({ id, label, icon: Icon }) => (
                   <button
                     key={id}
+                    type="button"
                     onClick={() => setTab(id)}
                     className={cn(
-                      "flex-1 flex flex-col items-center gap-1 py-2.5 text-[10px] transition-colors",
+                      "flex-1 flex flex-col items-center gap-1 py-2.5 text-[10px] transition-colors cursor-pointer",
                       tab === id ? "text-primary" : "text-muted-foreground hover:text-foreground"
                     )}
                   >
@@ -1681,7 +2056,8 @@ export default function Dialer({ accountId: propAccountId }) {
               </div>
             </>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

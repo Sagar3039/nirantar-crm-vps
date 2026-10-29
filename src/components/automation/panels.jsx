@@ -1,0 +1,564 @@
+import { useMemo, useState } from "react";
+import { Copy, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import {
+  ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS, WAIT_UNITS,
+  buildWebhookUrl, newWebhookSecret, newId, CONTACT_STATUSES, STANDARD_CONTACT_FIELDS, DND_CHANNELS, APPOINTMENT_STATUSES,
+} from "./workflowModel";
+import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
+import ConditionsEditor from "./ConditionsEditor";
+
+export function PanelShell({ title, subtitle, onClose, children, footer }) {
+  return (
+    <aside className="flex h-full w-[420px] max-w-full shrink-0 flex-col border-l border-slate-200 bg-white shadow-[-8px_0_24px_-12px_rgba(15,23,42,0.15)]">
+      <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="truncate text-base font-semibold text-slate-900">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close panel" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100">
+          <X className="h-5 w-5" />
+        </button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+      {footer && <footer className="border-t border-slate-200 px-5 py-3">{footer}</footer>}
+    </aside>
+  );
+}
+
+function CatalogList({ catalog, onPick, placeholder, dragApi }) {
+  const [q, setQ] = useState("");
+  const groups = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return catalog
+      .map((g) => ({ ...g, items: g.items.filter((i) => !needle || i.label.toLowerCase().includes(needle) || i.desc.toLowerCase().includes(needle)) }))
+      .filter((g) => g.items.length);
+  }, [catalog, q]);
+
+  return (
+    <div>
+      <div className="relative mb-4">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <TextInput className="pl-9" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+      </div>
+      {groups.length === 0 && <p className="py-8 text-center text-sm text-slate-500">Nothing matches “{q}”.</p>}
+      {groups.map((g) => (
+        <section key={g.group} className="mb-5">
+          <h3 className="mb-2 text-sm font-semibold text-slate-800">{g.group}</h3>
+          <ul className="overflow-hidden rounded-lg border border-slate-200">
+            {g.items.map((item) => (
+              <li key={item.type} className="border-b border-slate-100 last:border-b-0">
+                <button type="button" onClick={() => { if (!dragApi?.wasDragged()) onPick(item.type); }} onPointerDown={dragApi ? (e) => dragApi.start(e, item.type, item.label, item.icon) : undefined} title={dragApi ? "Click to add here, or drag onto the canvas" : undefined} className={`flex w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-blue-50/60 focus:bg-blue-50/60 focus:outline-none ${dragApi ? "cursor-grab active:cursor-grabbing" : ""}`}>
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">
+                    <StepIcon name={item.icon} className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-slate-900">{item.label}</span>
+                    <span className="block text-xs leading-snug text-slate-500">{item.desc}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function TriggerPicker({ onPick, onClose }) {
+  return (
+    <PanelShell title="Add trigger" subtitle="Choose the event that enrolls contacts in this workflow." onClose={onClose}>
+      <CatalogList catalog={TRIGGER_CATALOG} onPick={onPick} placeholder="Search triggers" />
+    </PanelShell>
+  );
+}
+
+export function StepPicker({ onPick, onClose, dragApi }) {
+  return (
+    <PanelShell title="Add action" subtitle="Click an action to add it, or drag it onto a + on the canvas." onClose={onClose}>
+      <CatalogList catalog={ACTION_CATALOG} onPick={onPick} placeholder="Search actions" dragApi={dragApi} />
+    </PanelShell>
+  );
+}
+
+// ---- Trigger config --------------------------------------------------------
+
+function TriggerField({ def, value, onChange, lookups, config }) {
+  switch (def.kind) {
+    case "select":
+      return (
+        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+          {def.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </NativeSelect>
+      );
+    case "contact_field":
+      return (
+        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Select a field…</option>
+          {STANDARD_CONTACT_FIELDS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+          {lookups.customFields.map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>Custom: {f.name}</option>)}
+        </NativeSelect>
+      );
+    case "tag":
+      return (
+        <>
+          <TextInput list="wf-trigger-tags" placeholder="Any tag" value={value || ""} onChange={(e) => onChange(e.target.value)} />
+          <datalist id="wf-trigger-tags">{lookups.tags.map((t) => <option key={t} value={t} />)}</datalist>
+        </>
+      );
+    case "trigger_link":
+      return (
+        <>
+          <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+            <option value="">Select a trigger link…</option>
+            {lookups.triggerLinks.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </NativeSelect>
+          {lookups.triggerLinks.length === 0 && <p className="mt-1 text-xs text-amber-700">No trigger links yet - create one under Marketing → Trigger Links.</p>}
+        </>
+      );
+    case "pipeline":
+      return (
+        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Any pipeline</option>
+          {lookups.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </NativeSelect>
+      );
+    case "stage": {
+      const pipelines = config.pipeline_id ? lookups.pipelines.filter((p) => p.id === config.pipeline_id) : lookups.pipelines;
+      const stages = Array.from(new Set(pipelines.flatMap((p) => p.stages.map((s) => s.name))));
+      return (
+        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Any stage</option>
+          {stages.map((s) => <option key={s} value={s}>{s}</option>)}
+        </NativeSelect>
+      );
+    }
+    default:
+      return <TextInput value={value || ""} onChange={(e) => onChange(e.target.value)} />;
+  }
+}
+
+export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, onChange, onDelete, onClose }) {
+  const def = TRIGGER_BY_TYPE[trigger.type];
+  const config = trigger.config || {};
+  const setConfig = (patch) => onChange({ ...trigger, config: { ...config, ...patch } });
+
+  return (
+    <PanelShell
+      title={def.label}
+      subtitle={def.desc}
+      onClose={onClose}
+      footer={
+        <button type="button" onClick={onDelete} className="inline-flex items-center gap-1.5 text-sm font-medium text-rose-600 hover:text-rose-700">
+          <Trash2 className="h-4 w-4" /> Delete trigger
+        </button>
+      }
+    >
+      <div className="space-y-5">
+        {def.fields.map((f) => (
+          <Field key={f.key} label={f.label}>
+            <TriggerField def={f} value={config[f.key]} config={config} lookups={lookups} onChange={(v) => setConfig({ [f.key]: v, ...(f.kind === "pipeline" ? { stage: "" } : {}) })} />
+          </Field>
+        ))}
+
+        {def.special === "webhook" && <WebhookInfo workflowId={workflowId} secret={config.webhook_secret} baseUrl={functionsBaseUrl} onRotate={() => setConfig({ webhook_secret: newWebhookSecret() })} />}
+
+        <div className="border-t border-slate-200 pt-4">
+          <h3 className="text-sm font-semibold text-slate-800">Workflow trigger filters</h3>
+          <p className="mb-3 mt-0.5 text-xs text-slate-500">Only contacts that pass these filters are enrolled. Leave empty to enroll everyone this trigger fires for.</p>
+          <ConditionsEditor
+            conditions={trigger.conditions || []}
+            match={trigger.condition_match}
+            tags={lookups.tags}
+            customFields={lookups.customFields}
+            addLabel="Add filter"
+            onChange={(conditions) => onChange({ ...trigger, conditions })}
+            onMatchChange={(m) => onChange({ ...trigger, condition_match: m })}
+          />
+        </div>
+      </div>
+    </PanelShell>
+  );
+}
+
+function WebhookInfo({ workflowId, secret, baseUrl, onRotate }) {
+  const url = buildWebhookUrl(baseUrl, workflowId, secret || "");
+  const sample = `curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"first_name":"Asha","last_name":"Roy","email":"asha@example.com","phone":"+919800000000","tags":["web-lead"]}'`;
+  const copy = async (text, label) => {
+    try { await navigator.clipboard.writeText(text); toast.success(`${label} copied`); } catch { toast.error("Could not copy - select and copy manually."); }
+  };
+  return (
+    <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+      <Field label="Webhook URL" hint="POST JSON or form fields here. Needs an email or phone; the contact is created, or matched by email/phone, then enrolled.">
+        <div className="flex gap-2">
+          <TextInput readOnly value={url} onFocus={(e) => e.target.select()} className="font-mono text-xs" />
+          <button type="button" aria-label="Copy URL" onClick={() => copy(url, "URL")} className="shrink-0 rounded-md border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"><Copy className="h-4 w-4" /></button>
+        </div>
+      </Field>
+      <p className="text-xs text-amber-700">The workflow must be Published for the URL to accept requests. Anyone with this URL can enroll contacts - treat it like a password.</p>
+      <div className="flex flex-wrap gap-3 text-sm font-medium">
+        <button type="button" onClick={() => copy(sample, "Example")} className="text-blue-600 hover:text-blue-700">Copy cURL example</button>
+        <button type="button" onClick={() => { if (window.confirm("Generate a new URL? The old one stops working immediately.")) onRotate(); }} className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-800"><RefreshCw className="h-3.5 w-3.5" /> Rotate secret</button>
+      </div>
+    </div>
+  );
+}
+
+// ---- Step config -----------------------------------------------------------
+
+export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange, onDelete, onClose }) {
+  const def = STEP_BY_TYPE[step.type || step.kind];
+  const config = step.config || {};
+  const setConfig = (patch) => onChange({ ...step, config: { ...config, ...patch } });
+
+  let body = null;
+  if (step.kind === "wait") {
+    const mode = config.mode || "duration";
+    body = (
+      <div className="space-y-4">
+        <Field label="Wait type">
+          <NativeSelect value={mode} onChange={(e) => setConfig({ mode: e.target.value })}>
+            <option value="duration">Wait for a time span</option>
+            <option value="until">Wait until a date and time</option>
+            <option value="reply">Wait for the contact to reply</option>
+            <option value="click">Wait for a trigger link click</option>
+          </NativeSelect>
+        </Field>
+        {mode === "click" && (
+          <Field label="Trigger link">
+            <NativeSelect value={config.link_id || ""} onChange={(e) => setConfig({ link_id: e.target.value })}>
+              <option value="">Select a trigger link…</option>
+              {lookups.triggerLinks.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </NativeSelect>
+          </Field>
+        )}
+        {mode === "until" ? (
+          <Field label="Continue at" hint="Your browser's time zone. A date in the past continues immediately.">
+            <TextInput type="datetime-local" value={toLocalInput(config.until)} onChange={(e) => setConfig({ until: e.target.value ? new Date(e.target.value).toISOString() : "" })} />
+          </Field>
+        ) : (
+          <Field label={mode === "reply" || mode === "click" ? "Give up waiting after" : "Wait for"}>
+            <div className="flex gap-2">
+              <TextInput type="number" min="1" step="1" className="w-28" value={config.amount ?? ""} onChange={(e) => setConfig({ amount: e.target.value === "" ? "" : Number(e.target.value) })} />
+              <NativeSelect value={config.unit || "days"} onChange={(e) => setConfig({ unit: e.target.value })}>
+                {WAIT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+              </NativeSelect>
+            </div>
+          </Field>
+        )}
+        <p className="text-xs text-slate-500">
+          {mode === "reply"
+            ? "The contact continues as soon as they reply by SMS or WhatsApp, or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)” to treat the two cases differently."
+            : mode === "click"
+            ? "The contact continues as soon as they click the trigger link (sent to them personally), or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)”."
+            : "The contact stays in the workflow and continues automatically (checked every minute). Up to 365 days."}
+        </p>
+      </div>
+    );
+  } else if (step.kind === "go_to") {
+    const options = allSteps.filter((x) => x.id !== step.id);
+    body = (
+      <div className="space-y-3">
+        <Field label="Jump to step">
+          <NativeSelect value={config.target_step_id || ""} onChange={(e) => setConfig({ target_step_id: e.target.value })}>
+            <option value="">Select a step…</option>
+            {options.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </NativeSelect>
+        </Field>
+        <p className="text-xs text-slate-500">The contact continues from the chosen step. To prevent endless loops a contact can jump at most 10 times; after that the run stops with an error.</p>
+      </div>
+    );
+  } else if (step.kind === "if_else") {
+    body = <IfElseConfig step={step} lookups={lookups} onChange={onChange} />;
+  } else {
+    body = <ActionFields step={step} config={config} setConfig={setConfig} lookups={lookups} workflowId={workflowId} />;
+  }
+
+  return (
+    <PanelShell
+      title={def?.label || "Step"}
+      subtitle={def?.desc}
+      onClose={onClose}
+      footer={
+        <button type="button" onClick={onDelete} className="inline-flex items-center gap-1.5 text-sm font-medium text-rose-600 hover:text-rose-700">
+          <Trash2 className="h-4 w-4" /> Delete step
+        </button>
+      }
+    >
+      <div className="space-y-5">
+        <Field label="Step name" hint="Shown on the canvas and in execution logs. Optional.">
+          <TextInput value={step.name || ""} placeholder={def?.label} onChange={(e) => onChange({ ...step, name: e.target.value })} />
+        </Field>
+        {body}
+      </div>
+    </PanelShell>
+  );
+}
+
+function toLocalInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function ActionFields({ step, config, setConfig, lookups, workflowId }) {
+  switch (step.type) {
+    case "send_sms": {
+      const picked = lookups.smsTemplates.find((t) => t.id === config.template_id);
+      return (
+        <div className="space-y-3">
+          <Field label="Message" hint={lookups.smsTemplates.length ? "Merge tags like {{first_name}} are filled in per contact." : "No SMS snippets yet. Create one under Conversations → Snippets or Marketing → Templates."}>
+            <NativeSelect value={config.template_id || ""} onChange={(e) => setConfig({ template_id: e.target.value })}>
+              <option value="">Select a message…</option>
+              {lookups.smsTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </NativeSelect>
+          </Field>
+          {picked && <p className="whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-xs text-slate-600">{picked.body || "(empty message)"}</p>}
+          <p className="text-xs text-slate-500">Skipped for contacts with SMS Do Not Disturb turned on.</p>
+        </div>
+      );
+    }
+    case "send_email": {
+      const picked = lookups.emailTemplates.find((t) => t.id === config.template_id);
+      return (
+        <div className="space-y-3">
+          <Field label="Email template" hint={lookups.emailTemplates.length ? "Sent from the workflow owner's connected Gmail / Outlook mailbox (Settings → Email Synchronization)." : "No email templates yet. Create one under Marketing → Templates."}>
+            <NativeSelect value={config.template_id || ""} onChange={(e) => setConfig({ template_id: e.target.value })}>
+              <option value="">Select a template…</option>
+              {lookups.emailTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </NativeSelect>
+          </Field>
+          {picked?.subject && <p className="rounded-md bg-slate-50 p-3 text-xs text-slate-600">Subject: {picked.subject}</p>}
+          <p className="text-xs text-slate-500">Skipped for contacts with email Do Not Disturb turned on.</p>
+        </div>
+      );
+    }
+    case "add_tag":
+    case "remove_tag":
+      return (
+        <Field label="Tag">
+          <TextInput list="wf-step-tags" placeholder="Tag name" value={config.tag || ""} onChange={(e) => setConfig({ tag: e.target.value })} />
+          <datalist id="wf-step-tags">{lookups.tags.map((t) => <option key={t} value={t} />)}</datalist>
+        </Field>
+      );
+    case "update_contact_field": {
+      const isCustom = String(config.field || "").startsWith("custom_fields.");
+      return (
+        <div className="space-y-4">
+          <Field label="Field">
+            <NativeSelect value={config.field || ""} onChange={(e) => setConfig({ field: e.target.value, value: "" })}>
+              <option value="">Select a field…</option>
+              {UPDATABLE_FIELDS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+              {lookups.customFields.map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>Custom: {f.name}</option>)}
+            </NativeSelect>
+          </Field>
+          <Field label="New value">
+            {config.field === "status" ? (
+              <NativeSelect value={config.value || ""} onChange={(e) => setConfig({ value: e.target.value })}>
+                <option value="">Select…</option>
+                {CONTACT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </NativeSelect>
+            ) : (
+              <TextInput value={config.value || ""} placeholder={isCustom ? "Value" : "New value"} onChange={(e) => setConfig({ value: e.target.value })} />
+            )}
+          </Field>
+        </div>
+      );
+    }
+    case "create_task":
+      return (
+        <div className="space-y-4">
+          <Field label="Title" hint="Merge tags such as {{first_name}} work here."><TextInput value={config.title || ""} placeholder="Call {{first_name}}" onChange={(e) => setConfig({ title: e.target.value })} /></Field>
+          <Field label="Description"><TextArea value={config.description || ""} onChange={(e) => setConfig({ description: e.target.value })} /></Field>
+          <Field label="Due in (days)" hint="Leave 0 for no due date.">
+            <TextInput type="number" min="0" className="w-28" value={config.due_in_days ?? 0} onChange={(e) => setConfig({ due_in_days: Number(e.target.value) })} />
+          </Field>
+        </div>
+      );
+    case "add_note":
+      return (
+        <Field label="Note" hint="Appears on the contact's timeline as an internal note. Merge tags like {{first_name}} work.">
+          <TextArea value={config.body || ""} onChange={(e) => setConfig({ body: e.target.value })} />
+        </Field>
+      );
+    case "assign_user":
+      return (
+        <Field label="Team member" hint={lookups.staff.length ? undefined : "No team members found for this sub-account."}>
+          <NativeSelect value={config.user || ""} onChange={(e) => setConfig({ user: e.target.value })}>
+            <option value="">Select a team member…</option>
+            {config.user && !lookups.staff.some((m) => m.name === config.user) && <option value={config.user}>{config.user} (no longer on the team)</option>}
+            {lookups.staff.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+          </NativeSelect>
+        </Field>
+      );
+    case "remove_assigned_user":
+      return <p className="text-sm text-slate-600">Clears the “Assigned to” field on the contact. Nothing to configure.</p>;
+    case "set_dnd":
+      return (
+        <div className="space-y-4">
+          <Field label="Channel">
+            <NativeSelect value={config.channel || ""} onChange={(e) => setConfig({ channel: e.target.value })}>
+              {DND_CHANNELS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+            </NativeSelect>
+          </Field>
+          <Field label="Set to">
+            <NativeSelect value={config.enabled === false ? "off" : "on"} onChange={(e) => setConfig({ enabled: e.target.value === "on" })}>
+              <option value="on">Do Not Disturb ON (stop messages)</option>
+              <option value="off">Do Not Disturb OFF (allow messages)</option>
+            </NativeSelect>
+          </Field>
+        </div>
+      );
+    case "internal_notification": {
+      const recipients = config.recipients || [];
+      const toggle = (email) => setConfig({ recipients: recipients.includes(email) ? recipients.filter((e) => e !== email) : [...recipients, email] });
+      return (
+        <div className="space-y-4">
+          <Field label="Send to" hint="Only members of this sub-account can be notified. Sent from the workflow owner's connected mailbox.">
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
+              {lookups.staff.length === 0 && <p className="px-1 py-2 text-sm text-slate-500">No team members found.</p>}
+              {lookups.staff.map((m) => (
+                <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-slate-50">
+                  <input type="checkbox" checked={recipients.includes(m.email)} onChange={() => toggle(m.email)} /> {m.name} <span className="text-xs text-slate-400">{m.email}</span>
+                </label>
+              ))}
+              {recipients.filter((e) => !lookups.staff.some((m) => m.email === e)).map((e) => (
+                <label key={e} className="flex items-center gap-2 px-1 py-1 text-sm text-amber-700"><input type="checkbox" checked onChange={() => toggle(e)} /> {e} (not on this team)</label>
+              ))}
+            </div>
+          </Field>
+          <Field label="Subject"><TextInput value={config.subject || ""} placeholder="New lead: {{first_name}} {{last_name}}" onChange={(e) => setConfig({ subject: e.target.value })} /></Field>
+          <Field label="Message" hint="Merge tags: {{first_name}}, {{last_name}}, {{email}}, {{phone}}, {{company}}"><TextArea value={config.body || ""} onChange={(e) => setConfig({ body: e.target.value })} /></Field>
+        </div>
+      );
+    }
+    case "create_update_opportunity": {
+      const pipeline = lookups.pipelines.find((p) => p.id === config.pipeline_id);
+      return (
+        <div className="space-y-4">
+          <Field label="Pipeline">
+            <NativeSelect value={config.pipeline_id || ""} onChange={(e) => setConfig({ pipeline_id: e.target.value, stage: "" })}>
+              <option value="">Select a pipeline…</option>
+              {lookups.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </NativeSelect>
+          </Field>
+          <Field label="Stage" hint="Defaults to the first stage.">
+            <NativeSelect value={config.stage || ""} disabled={!pipeline} onChange={(e) => setConfig({ stage: e.target.value })}>
+              <option value="">First stage</option>
+              {(pipeline?.stages || []).map((s) => <option key={s.id || s.name} value={s.name}>{s.name}</option>)}
+            </NativeSelect>
+          </Field>
+          <Field label="Opportunity name" hint="Used when a new opportunity is created."><TextInput value={config.title ?? ""} onChange={(e) => setConfig({ title: e.target.value })} /></Field>
+          <div className="flex gap-3">
+            <Field label="Value" className="w-1/2"><TextInput type="number" min="0" value={config.value ?? ""} onChange={(e) => setConfig({ value: e.target.value })} /></Field>
+            <Field label="Status" className="w-1/2">
+              <NativeSelect value={config.status || "open"} onChange={(e) => setConfig({ status: e.target.value })}>
+                {["open", "won", "lost", "abandoned"].map((s) => <option key={s} value={s}>{s}</option>)}
+              </NativeSelect>
+            </Field>
+          </div>
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" className="mt-1" checked={Boolean(config.allow_duplicate)} onChange={(e) => setConfig({ allow_duplicate: e.target.checked })} />
+            <span>Always create a new opportunity<span className="block text-xs text-slate-500">Off: if the contact already has an open opportunity in this pipeline, it is moved to the stage instead.</span></span>
+          </label>
+        </div>
+      );
+    }
+    case "update_appointment_status":
+      return (
+        <div className="space-y-3">
+          <Field label="Set status to">
+            <NativeSelect value={config.status || ""} onChange={(e) => setConfig({ status: e.target.value })}>
+              {APPOINTMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+            </NativeSelect>
+          </Field>
+          <p className="text-xs text-slate-500">Updates the appointment that triggered the workflow; otherwise the contact's most recent appointment.</p>
+        </div>
+      );
+    case "add_to_workflow":
+    case "remove_from_workflow": {
+      const remove = step.type === "remove_from_workflow";
+      return (
+        <div className="space-y-3">
+          <Field label="Workflow">
+            <NativeSelect value={config.workflow_id || ""} onChange={(e) => setConfig({ workflow_id: e.target.value })}>
+              <option value="">Select a workflow…</option>
+              {remove && <option value="all">All other workflows</option>}
+              {lookups.workflows.filter((w) => w.id !== workflowId && (remove || w.published)).map((w) => <option key={w.id} value={w.id}>{w.name}{w.published ? "" : " (draft)"}</option>)}
+            </NativeSelect>
+          </Field>
+          <p className="text-xs text-slate-500">{remove ? "Only contacts currently waiting in a Wait step can be removed. This workflow's own run is never removed." : "Only published workflows are listed. Contacts already inside, or blocked by re-entry, are skipped."}</p>
+        </div>
+      );
+    }
+    case "custom_webhook":
+      return <WebhookFields config={config} setConfig={setConfig} />;
+    default:
+      return <p className="text-sm text-rose-600">Unknown step type “{step.type}”.</p>;
+  }
+}
+
+function WebhookFields({ config, setConfig }) {
+  const headers = config.headers || [];
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        <Field label="Method" className="w-28">
+          <NativeSelect value={config.method || "POST"} onChange={(e) => setConfig({ method: e.target.value })}>
+            {["POST", "PUT", "PATCH", "GET"].map((m) => <option key={m}>{m}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label="URL" className="flex-1">
+          <TextInput placeholder="https://example.com/hook" value={config.url || ""} onChange={(e) => setConfig({ url: e.target.value })} />
+        </Field>
+      </div>
+      <div>
+        <span className="mb-1.5 block text-[13px] font-medium text-slate-700">Headers</span>
+        {headers.map((h, i) => (
+          <div key={i} className="mb-2 flex gap-2">
+            <TextInput placeholder="Name" value={h.key || ""} onChange={(e) => setConfig({ headers: headers.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)) })} />
+            <TextInput placeholder="Value" value={h.value || ""} onChange={(e) => setConfig({ headers: headers.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
+            <button type="button" aria-label="Remove header" onClick={() => setConfig({ headers: headers.filter((_, j) => j !== i) })} className="shrink-0 rounded-md p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+          </div>
+        ))}
+        <button type="button" onClick={() => setConfig({ headers: [...headers, { key: "", value: "" }] })} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700"><Plus className="h-4 w-4" /> Add header</button>
+      </div>
+      <p className="text-xs text-slate-500">The request body is JSON with the workflow, the contact (name, email, phone, company, status, tags) and the trigger. Public http(s) addresses only; the call times out after 10 seconds.</p>
+    </div>
+  );
+}
+
+function IfElseConfig({ step, lookups, onChange }) {
+  const setBranch = (id, patch) => onChange({ ...step, branches: step.branches.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+  return (
+    <div className="space-y-5">
+      <p className="text-xs text-slate-500">Branches are checked top to bottom. The contact follows the first branch they match; if none match they follow <strong>Else</strong>. All paths then continue below the If / Else.</p>
+      {step.branches.map((b, i) => (
+        <section key={b.id} className="rounded-lg border border-slate-200 p-3">
+          <div className="mb-3 flex items-center gap-2">
+            <TextInput aria-label="Branch name" value={b.name} onChange={(e) => setBranch(b.id, { name: e.target.value })} />
+            <button type="button" disabled={step.branches.length <= 1} aria-label="Delete branch" title={step.branches.length <= 1 ? "An If / Else needs at least one branch" : "Delete branch"} onClick={() => onChange({ ...step, branches: step.branches.filter((x) => x.id !== b.id) })} className="shrink-0 rounded-md p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400">
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+          <ConditionsEditor
+            scope="ifelse"
+            conditions={b.conditions}
+            match={b.match}
+            tags={lookups.tags}
+            customFields={lookups.customFields}
+            onChange={(conditions) => setBranch(b.id, { conditions })}
+            onMatchChange={(match) => setBranch(b.id, { match })}
+          />
+          {i === 0 && step.branches.length === 1 && <p className="mt-2 text-xs text-slate-400">Add more branches to split contacts further.</p>}
+        </section>
+      ))}
+      <button type="button" onClick={() => onChange({ ...step, branches: [...step.branches, { id: newId("brn"), name: `Branch ${step.branches.length + 1}`, match: "all", conditions: [{ field: "contact.tags", operator: "has_tag", value: "" }], steps: [] }] })} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700">
+        <Plus className="h-4 w-4" /> Add branch
+      </button>
+    </div>
+  );
+}

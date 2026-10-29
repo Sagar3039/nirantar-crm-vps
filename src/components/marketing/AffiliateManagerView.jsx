@@ -26,6 +26,37 @@ import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
+const rateOf = (aff) => (Number(String(aff.commissionRate ?? "20").replace(/[^0-9.]/g, "")) || 0) / 100;
+
+/**
+ * Referrals, sales and earnings are derived from real data, never from typed-in numbers:
+ *  - referrals  = contacts credited to the affiliate's code (Contact.referred_by, set by the inbound webhook
+ *                 / forms when the post carries ref=CODE)
+ *  - sales      = value of WON opportunities belonging to those contacts
+ *  - earnings   = sales x commission rate
+ */
+async function withLiveStats(list, accountId) {
+  try {
+    const codes = Array.from(new Set(list.map((a) => a.code).filter(Boolean)));
+    const contactsByCode = {};
+    for (let i = 0; i < codes.length; i += 30) {
+      const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("referred_by", "in", codes.slice(i, i + 30))));
+      snap.docs.forEach((d) => { (contactsByCode[d.data().referred_by] ||= []).push(d.id); });
+    }
+    const won = await getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId), where("status", "==", "won")));
+    const wonByContact = {};
+    won.docs.forEach((d) => { const v = d.data(); wonByContact[v.contact_id] = (wonByContact[v.contact_id] || 0) + (Number(v.value) || 0); });
+    return list.map((a) => {
+      const ids = contactsByCode[a.code] || [];
+      const sales = ids.reduce((n, id) => n + (wonByContact[id] || 0), 0);
+      return { ...a, referrals: ids.length, salesGenerated: sales, earnings: Math.round(sales * rateOf(a) * 100) / 100 };
+    });
+  } catch (err) {
+    console.error("Could not compute affiliate statistics:", err);
+    return list.map((a) => ({ ...a, referrals: 0, salesGenerated: 0, earnings: 0, statsError: true }));
+  }
+}
+
 export default function AffiliateManagerView({ accountId }) {
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -53,7 +84,8 @@ export default function AffiliateManagerView({ accountId }) {
         where("sub_account_id", "==", accountId)
       );
       const snap = await getDocs(q);
-      setAffiliates(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setAffiliates(await withLiveStats(list, accountId));
     } catch (err) {
       console.error("Error loading affiliates:", err);
     } finally {
@@ -129,11 +161,7 @@ export default function AffiliateManagerView({ accountId }) {
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const handleCopyPortalLink = () => {
-    const link = `https://crm.nirantar.io/affiliate-portal/${accountId}`;
-    navigator.clipboard.writeText(link);
-    toast.success("Affiliate registration portal link copied");
-  };
+  const [showHow, setShowHow] = useState(false);
 
   // Real KPI Aggregates
   const totalAffiliates = affiliates.length;
@@ -160,17 +188,17 @@ export default function AffiliateManagerView({ accountId }) {
             <Handshake className="w-4 h-4 text-primary" /> Affiliate Manager
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Recruit affiliates, generate referral promo codes, and automate commission tracking
+            Give partners a referral code. Leads that arrive with that code are credited to them; sales and commission come from won opportunities
           </p>
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
           <Button
             variant="outline"
             size="sm"
-            onClick={handleCopyPortalLink}
+            onClick={() => setShowHow(true)}
             className="rounded-xl text-xs gap-1.5"
           >
-            <ArrowUpRight className="w-3.5 h-3.5" /> Copy Portal Link
+            <ArrowUpRight className="w-3.5 h-3.5" /> How referrals are tracked
           </Button>
           <Button
             onClick={() => setShowAddModal(true)}
@@ -235,7 +263,7 @@ export default function AffiliateManagerView({ accountId }) {
               <Handshake className="w-8 h-8 mx-auto opacity-30" />
               <p className="text-sm font-medium">No affiliates registered yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Invite partners or share your affiliate portal link to track customer referrals and sales commissions.
+                Add a partner and give them their code. Referrals are counted when a lead is sent with ref=CODE (see “How referrals are tracked”).
               </p>
               <Button
                 size="sm"
@@ -413,6 +441,21 @@ export default function AffiliateManagerView({ accountId }) {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {showHow && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-card w-full max-w-lg rounded-2xl p-5 shadow-xl border border-border space-y-3 text-sm">
+            <h3 className="text-base font-semibold text-foreground">How referrals are tracked</h3>
+            <p className="text-muted-foreground">A lead is credited to an affiliate when it is created through an <strong>Inbound webhook</strong> (Automation → trigger “Inbound webhook”) and the posted data includes the affiliate's code as <code>ref</code>, <code>affiliate_code</code> or <code>referral_code</code>:</p>
+            <pre className="bg-muted rounded-lg p-3 text-xs overflow-x-auto">{`{"first_name":"Asha","email":"asha@example.com","ref":"PRIYA10"}`}</pre>
+            <ul className="list-disc pl-5 text-muted-foreground space-y-1">
+              <li>Only codes of <em>active</em> affiliates in this sub-account count; the first referrer keeps the credit.</li>
+              <li><strong>Sales</strong> = value of Won opportunities of the referred contacts. <strong>Earnings</strong> = sales × the commission rate.</li>
+              <li>Paying commissions out is done outside the CRM.</li>
+            </ul>
+            <div className="text-right"><Button size="sm" variant="outline" className="rounded-xl" onClick={() => setShowHow(false)}>Close</Button></div>
           </div>
         </div>
       )}

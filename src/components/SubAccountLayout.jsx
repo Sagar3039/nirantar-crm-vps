@@ -95,6 +95,7 @@ const settingsNavSections = [
     label: "MY BUSINESS",
     items: [
       { id: "business-profile", label: "Business Profile", icon: GitBranch },
+      { id: "my-profile", label: "Profile & Password", icon: Lock },
       { id: "billing", label: "Billing", icon: CreditCard },
       { id: "my-staff", label: "My Staff", icon: Users },
       { id: "opportunities-pipelines", label: "Opportunities & Pipelines", icon: GitBranch },
@@ -216,7 +217,7 @@ export default function SubAccountLayout() {
 
   const isPlatformAdmin = user?.isPlatformAdmin === true;
   const isAgencyOwner = user?.isAgencyOwner === true || user?.role === "agency_owner";
-  const isSubAccountAdmin = user?.isSubAccountAdmin === true || user?.role === "sub_account_admin";
+  const isSubAccountAdmin = user?.isSubAccountAdmin === true || user?.role === "sub_account_admin" || user?.role === "sub_account_owner" || user?.isSubAccountOwner === true;
   const isStaff = user?.isStaff === true || user?.role === "staff";
   const isViewer = user?.isViewer === true || user?.role === "viewer";
 
@@ -805,6 +806,13 @@ export default function SubAccountLayout() {
                       <span>Switch to Agency View</span>
                     </DropdownMenuItem>
                   )}
+                  <DropdownMenuItem
+                    onClick={() => navigate(`/account/${accountId}/settings-account?tab=my-profile`)}
+                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl hover:bg-slate-50 font-medium"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Change Password</span>
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => navigate(hasAgencyAccess ? "/settings" : `/account/${accountId}/settings-account?tab=email-sync`)}
                     className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl hover:bg-slate-50 font-medium"

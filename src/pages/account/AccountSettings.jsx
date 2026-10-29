@@ -17,11 +17,15 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
+import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
+import { toast } from "sonner";
+import { useAuth } from "@/lib/AuthContext";
 import {
   CreditCard, GitBranch, Calendar,
   MessageCircle, Lock, Activity, Palette, Trash2,
-  Boxes, Target, Globe, Headphones
+  Boxes, Target, Globe, Headphones,
+  KeyRound, Eye, EyeOff, ShieldCheck, AlertCircle, CheckCircle2, Shield
 } from "lucide-react";
 
 
@@ -172,9 +176,6 @@ function LabsSection({ accountId }) {
   );
 }
 
-import { useAuth } from "@/lib/AuthContext";
-import { Shield } from "lucide-react";
-
 function AccessDeniedSection({ message }) {
   return (
     <Card className="max-w-md mx-auto my-12 text-center p-8 border-destructive/30 bg-destructive/5">
@@ -182,6 +183,229 @@ function AccessDeniedSection({ message }) {
       <h2 className="text-base font-semibold text-foreground">Access Restricted</h2>
       <p className="text-xs text-muted-foreground mt-1.5">{message}</p>
     </Card>
+  );
+}
+
+function ProfilePasswordSection({ user }) {
+  const { clearMustChangePassword, refreshUserProfile } = useAuth();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e?.preventDefault();
+    if (!currentPassword) {
+      toast.error("Please enter your current password");
+      return;
+    }
+    if (!newPassword) {
+      toast.error("Please enter your new password");
+      return;
+    }
+    if (newPassword.length < 6) {
+      toast.error("New password must be at least 6 characters");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("Passwords do not match");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (auth.currentUser && auth.currentUser.email) {
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
+        await reauthenticateWithCredential(auth.currentUser, credential);
+        await updatePassword(auth.currentUser, newPassword);
+        if (typeof clearMustChangePassword === "function") {
+          await clearMustChangePassword();
+        }
+        if (typeof refreshUserProfile === "function") {
+          await refreshUserProfile();
+        }
+        setCurrentPassword("");
+        setNewPassword("");
+        setConfirmPassword("");
+        toast.success("Password updated successfully!");
+      } else {
+        throw new Error("No active user session found");
+      }
+    } catch (err) {
+      console.error("Password update error:", err);
+      if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
+        toast.error("Current password is incorrect");
+      } else {
+        toast.error(err.message || "Failed to update password");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const roleLabel =
+    user?.role === "sub_account_owner" ? "Sub-Account Owner" :
+    user?.role === "sub_account_admin" ? "Sub-Account Admin" :
+    user?.role === "agency_owner" ? "Agency Owner" :
+    user?.role === "platform_admin" ? "Platform Admin" :
+    user?.role === "staff" ? "Staff Member" :
+    user?.role === "viewer" ? "Viewer" : (user?.role || "User");
+
+  return (
+    <div className="max-w-4xl space-y-6">
+      <SectionHeader
+        title="Profile & Password"
+        desc="Manage your personal profile details and secure password credentials"
+      />
+
+      {user?.must_change_password && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-amber-900">
+          <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
+          <div className="text-xs">
+            <p className="font-semibold text-amber-900">Password Change Recommended</p>
+            <p className="text-amber-700 mt-0.5">
+              Your account was created with a temporary password. Please set your personal password below.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Personal Details */}
+        <Card className="p-6">
+          <div className="flex items-center gap-3 mb-5 pb-3 border-b border-border">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+              {user?.name?.[0] || user?.email?.[0]?.toUpperCase() || "U"}
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-foreground">{user?.name || "User Profile"}</h2>
+              <p className="text-xs text-muted-foreground">{user?.email}</p>
+            </div>
+          </div>
+
+          <div className="space-y-3.5 text-xs">
+            <div>
+              <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Account Role</span>
+              <span className="inline-flex items-center gap-1.5 mt-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {roleLabel}
+              </span>
+            </div>
+            <div>
+              <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Email</span>
+              <span className="font-mono text-foreground mt-0.5 block">{user?.email || "—"}</span>
+            </div>
+            {user?.phone_number && (
+              <div>
+                <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Phone</span>
+                <span className="font-mono text-foreground mt-0.5 block">{user?.phone_number}</span>
+              </div>
+            )}
+            <div>
+              <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Status</span>
+              <span className="inline-flex items-center gap-1 text-emerald-600 font-medium mt-0.5">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Active
+              </span>
+            </div>
+          </div>
+        </Card>
+
+        {/* Change Password Card */}
+        <Card className="p-6">
+          <div className="flex items-center gap-2 mb-4 pb-3 border-b border-border">
+            <KeyRound className="w-4 h-4 text-primary" />
+            <h2 className="text-sm font-bold text-foreground">Change Password</h2>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-foreground mb-1 block">
+                Current Password <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Input
+                  type={showCurrent ? "text" : "password"}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Enter current password"
+                  className="pr-9 text-xs"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrent(!showCurrent)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-foreground mb-1 block">
+                New Password <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Input
+                  type={showNew ? "text" : "password"}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="pr-9 text-xs"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNew(!showNew)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-foreground mb-1 block">
+                Confirm New Password <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Input
+                  type={showConfirm ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="pr-9 text-xs"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm(!showConfirm)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              disabled={loading}
+              className="w-full text-xs font-semibold"
+            >
+              {loading ? "Updating Password..." : "Update Password"}
+            </Button>
+          </form>
+        </Card>
+      </div>
+
+      {/* Email Sync Section */}
+      <div className="mt-6">
+        <EmailSynchronizationSection currentUserEmail={user?.email} />
+      </div>
+    </div>
   );
 }
 
@@ -193,7 +417,7 @@ export default function AccountSettings() {
 
   const isPlatformAdmin = user?.isPlatformAdmin === true;
   const isAgencyOwner = user?.isAgencyOwner === true || user?.role === "agency_owner";
-  const isSubAccountAdmin = user?.isSubAccountAdmin === true || user?.role === "sub_account_admin";
+  const isSubAccountAdmin = user?.isSubAccountAdmin === true || user?.role === "sub_account_admin" || user?.role === "sub_account_owner" || user?.isSubAccountOwner === true;
   const isViewer = user?.isViewer === true || user?.role === "viewer";
 
   const canManageStaff = isPlatformAdmin || isAgencyOwner || isSubAccountAdmin;
@@ -203,6 +427,7 @@ export default function AccountSettings() {
   return (
     <div className="p-8">
       {tab === "business-profile" && <BusinessProfile accountId={accountId} />}
+      {tab === "my-profile" && <ProfilePasswordSection user={user} />}
       {tab === "billing" && (
         canManageBilling ? (
           <Placeholder title="Billing" desc="Manage billing for this sub-account" icon={CreditCard} />
@@ -224,7 +449,7 @@ export default function AccountSettings() {
           <EmailServicesSettings subAccountId={accountId} />
         </div>
       )}
-      {(tab === "email-sync" || tab === "my-profile") && (
+      {tab === "email-sync" && (
         <div className="max-w-4xl space-y-6">
           <EmailSynchronizationSection currentUserEmail={user?.email} />
         </div>

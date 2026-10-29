@@ -1,0 +1,56 @@
+import { useEffect, useState } from "react";
+import { collection, getDocs, query, where, limit } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import { db, functions } from "@/lib/firebase";
+
+/**
+ * Everything the builder needs to offer real choices: saved email templates,
+ * SMS snippets, pipelines (+ their stages), tags, custom fields and a sample
+ * of contacts for test runs. Every query is scoped to one sub-account.
+ */
+export function useWorkflowLookups(accountId) {
+  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], contacts: [], staff: [], workflows: [], triggerLinks: [] });
+
+  useEffect(() => {
+    if (!accountId) return undefined;
+    let cancelled = false;
+    const scoped = (coll, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((err) => { console.warn(`[workflow] could not load ${coll}:`, err?.message); return []; });
+
+    (async () => {
+      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, contacts, workflows, staffRes, triggerLinks] = await Promise.all([
+        scoped("EmailTemplate"),
+        scoped("SmsTemplate"),
+        scoped("Snippet"),
+        scoped("Pipeline"),
+        scoped("Tag"),
+        scoped("CustomField"),
+        scoped("Contact", limit(200)),
+        scoped("Automation"),
+        httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => []),
+        scoped("TriggerLink"),
+      ]);
+      // The Send SMS step accepts SMS templates and text snippets (same rule as the backend).
+      const sms = new Map();
+      smsRaw.forEach((t) => sms.set(t.id, { id: t.id, name: t.name || t.title || "SMS template", body: t.body || "" }));
+      snippets.filter((s) => s.type !== "email").forEach((t) => sms.set(t.id, { id: t.id, name: t.name || t.title || "Snippet", body: t.body || "" }));
+      if (cancelled) return;
+      setState({
+        loading: false,
+        emailTemplates: emailTemplates.map((t) => ({ id: t.id, name: t.name || t.subject || "Email template", subject: t.subject || "" })),
+        smsTemplates: Array.from(sms.values()),
+        pipelines: pipelines.map((p) => ({ id: p.id, name: p.name || "Pipeline", stages: (p.stages || []).map((s) => ({ id: s.id, name: s.name })) })),
+        tags: tags.map((t) => t.name).filter(Boolean),
+        customFields: customFields.filter((f) => (f.object_type || "Contact") === "Contact").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
+        contacts,
+        staff: staffRes
+          .filter((m) => m.email && (m.status || "active") === "active")
+          .map((m) => ({ id: m.id || m.uid || m.email, email: String(m.email).toLowerCase(), name: m.full_name || m.name || m.email })),
+        triggerLinks: triggerLinks.map((l) => ({ id: l.id, name: l.name || l.key, key: l.key })),
+        workflows: workflows.filter((w) => !w.deleted_at).map((w) => ({ id: w.id, name: w.name || "Untitled workflow", published: w.status === "active" })),
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [accountId]);
+
+  return state;
+}

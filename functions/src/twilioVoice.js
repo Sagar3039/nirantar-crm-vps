@@ -140,15 +140,48 @@ const invoke = onCall(async (request) => {
         return { data: { success: true, hold } };
       }
 
-      case "blindTransfer": {
+      case "blindTransfer":
+      case "warmTransfer": {
         const target = request.data?.target;
-        if (!target) throw new HttpsError("invalid-argument", "target is required for blindTransfer.");
+        if (!target) throw new HttpsError("invalid-argument", "target is required for transfer.");
         if (!/^[+0-9()\-.\s]{7,20}$/.test(target)) {
           throw new HttpsError("invalid-argument", `"${target}" doesn't look like a valid transfer destination.`);
         }
-        const dialTwiml = `<Response><Dial>${target}</Dial></Response>`;
-        await client.calls(callSid).update({ twiml: dialTwiml });
-        return { data: { success: true, target } };
+        let cleanTarget = target.replace(/[^0-9+*#]/g, "");
+        if (!cleanTarget.startsWith("+")) {
+          cleanTarget = cleanTarget.length === 10 ? `+1${cleanTarget}` : `+${cleanTarget}`;
+        }
+        const currentCall = await client.calls(callSid).fetch().catch(() => null);
+        let targetCallSid = callSid;
+
+        // If this call has a parent or child, find the customer leg to redirect
+        if (currentCall?.parentCallSid) {
+          // If browser leg is child (inbound call), customer is the parent
+          targetCallSid = currentCall.parentCallSid;
+        } else {
+          // Outbound call from browser: customer is child call
+          const childCalls = await client.calls.list({ parentCallSid: callSid, status: "in-progress", limit: 5 }).catch(() => []);
+          if (childCalls && childCalls.length > 0) {
+            targetCallSid = childCalls[0].sid;
+          }
+        }
+
+        let callerId = request.data?.callerId;
+        if (!callerId || callerId.startsWith("client:")) {
+          if (currentCall?.from && !currentCall.from.startsWith("client:")) {
+            callerId = currentCall.from;
+          } else if (currentCall?.to && !currentCall.to.startsWith("client:")) {
+            callerId = currentCall.to;
+          } else {
+            callerId = undefined;
+          }
+        }
+        const dialTwiml = callerId
+          ? `<Response><Dial callerId="${callerId}">${cleanTarget}</Dial></Response>`
+          : `<Response><Dial>${cleanTarget}</Dial></Response>`;
+
+        await client.calls(targetCallSid).update({ twiml: dialTwiml });
+        return { data: { success: true, target: cleanTarget } };
       }
 
       case "getCallStatus": {

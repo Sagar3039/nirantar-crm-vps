@@ -13,15 +13,18 @@ import {
   Linkedin,
   Twitter,
 } from "lucide-react";
-import { collection, query, where, getDocs, addDoc, deleteDoc, doc } from "firebase/firestore";
+import { collection, query, where, getDocs, addDoc,
+  updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
+// Posting to a network needs an approved developer app and an OAuth login per network, which this CRM does not have yet.
+// So nothing here is "connected": the planner is a content calendar. The team posts by hand and marks the post as posted.
 const CONNECTED_CHANNELS = [
-  { id: "facebook", name: "Facebook Page", icon: Facebook, color: "text-blue-600", connected: true },
-  { id: "instagram", name: "Instagram Business", icon: Instagram, color: "text-pink-600", connected: true },
-  { id: "linkedin", name: "LinkedIn Company", icon: Linkedin, color: "text-sky-700", connected: true },
+  { id: "facebook", name: "Facebook Page", icon: Facebook, color: "text-blue-600", connected: false },
+  { id: "instagram", name: "Instagram Business", icon: Instagram, color: "text-pink-600", connected: false },
+  { id: "linkedin", name: "LinkedIn Company", icon: Linkedin, color: "text-sky-700", connected: false },
   { id: "twitter", name: "X (Twitter)", icon: Twitter, color: "text-foreground", connected: false },
 ];
 
@@ -76,13 +79,13 @@ export default function SocialPlannerView({ accountId }) {
         caption: postCaption.trim(),
         type: "social",
         channels: selectedChannels,
-        scheduled_at: scheduledDate || new Date().toISOString(),
-        status: scheduledDate ? "scheduled" : "draft",
+        scheduled_at: scheduledDate ? new Date(scheduledDate).toISOString() : new Date().toISOString(),
+        status: scheduledDate ? "planned" : "draft", // never "scheduled": that status is what the email scheduler sends
         sent_count: 0,
         click_count: 0,
         created_at: new Date().toISOString(),
       });
-      toast.success("Social post created successfully");
+      toast.success("Post added to the calendar");
       setPostName("");
       setPostCaption("");
       setScheduledDate("");
@@ -93,6 +96,17 @@ export default function SocialPlannerView({ accountId }) {
       toast.error("Could not create post");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleMarkPosted = async (post) => {
+    try {
+      await updateDoc(doc(db, "Campaign", post.id), { status: "posted", posted_at: new Date().toISOString() });
+      setPosts((prev) => prev.map((p) => (p.id === post.id ? { ...p, status: "posted" } : p)));
+      toast.success("Marked as posted");
+    } catch (err) {
+      console.error(err);
+      toast.error("Could not update the post");
     }
   };
 
@@ -121,10 +135,10 @@ export default function SocialPlannerView({ accountId }) {
       <div className="bg-card border border-border rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <Share2 className="w-4 h-4 text-primary" /> Connected Channels
+            <Share2 className="w-4 h-4 text-primary" /> Content calendar
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Publish directly or schedule across your social profiles
+            Plan posts per channel and keep your caption and date in one place. Automatic publishing is not connected - post manually, then tap “Mark as posted”.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -144,7 +158,7 @@ export default function SocialPlannerView({ accountId }) {
                 {ch.connected ? (
                   <CheckCircle2 className="w-3 h-3 text-emerald-500 ml-1" />
                 ) : (
-                  <span className="text-[10px] text-muted-foreground ml-1">(Connect)</span>
+                  <span className="text-[10px] text-muted-foreground ml-1">(plan only)</span>
                 )}
               </div>
             );
@@ -208,7 +222,7 @@ export default function SocialPlannerView({ accountId }) {
             variant="outline"
             className="mt-4 rounded-xl text-xs gap-1.5"
           >
-            <Plus className="w-3.5 h-3.5" /> Schedule Your First Post
+            <Plus className="w-3.5 h-3.5" /> Plan Your First Post
           </Button>
         </div>
       ) : viewMode === "list" ? (
@@ -223,8 +237,10 @@ export default function SocialPlannerView({ accountId }) {
                   <h4 className="font-semibold text-sm text-foreground line-clamp-1">{post.name}</h4>
                   <span
                     className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                      post.status === "scheduled"
+                      (post.status === "scheduled" || post.status === "planned")
                         ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                        : post.status === "posted"
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
                         : "bg-muted text-muted-foreground"
                     }`}
                   >
@@ -255,6 +271,13 @@ export default function SocialPlannerView({ accountId }) {
                     </span>
                   ))}
                 </div>
+                <div className="flex items-center gap-1">
+                  {post.caption && (
+                    <button type="button" onClick={() => { navigator.clipboard.writeText(post.caption).then(() => toast.success("Caption copied"), () => toast.error("Could not copy")); }} className="text-[11px] text-muted-foreground hover:text-primary px-1.5 py-0.5 rounded-lg">Copy caption</button>
+                  )}
+                  {post.status !== "posted" && (
+                    <button type="button" onClick={() => handleMarkPosted(post)} className="text-[11px] text-emerald-700 hover:underline px-1.5 py-0.5 rounded-lg">Mark as posted</button>
+                  )}
                 <button
                   type="button"
                   onClick={() => handleDeletePost(post.id)}
@@ -263,6 +286,7 @@ export default function SocialPlannerView({ accountId }) {
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+                </div>
               </div>
             </div>
           ))}
@@ -331,7 +355,7 @@ export default function SocialPlannerView({ accountId }) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-foreground mb-1">Publish Channels</label>
+                <label className="block text-xs font-medium text-foreground mb-1">Channels to post on</label>
                 <div className="flex items-center gap-2 flex-wrap">
                   {CONNECTED_CHANNELS.map((ch) => {
                     const isSelected = selectedChannels.includes(ch.id);

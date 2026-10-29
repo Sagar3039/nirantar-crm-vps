@@ -12,12 +12,16 @@ const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
  * `compact` is the small variant used inside the dialer popup.
  */
 export default function RecordingPlayer({ recording, compact = false, autoLoad = false, className }) {
+  const recordingSid = recording?.recording_sid || recording?.last_recording_sid || recording?.id;
+  const directAudioUrl = recording?.recording_url || recording?.media_url || recording?.audio_url || null;
   const [wanted, setWanted] = useState(autoLoad);
-  const { url, blob, loading, error } = useRecordingAudio(wanted ? recording.id : null);
+  const { url: proxyUrl, blob, loading, error: proxyError } = useRecordingAudio(wanted && !directAudioUrl ? recordingSid : null);
+  const url = directAudioUrl || proxyUrl;
+  const error = directAudioUrl ? null : proxyError;
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
-  const [duration, setDuration] = useState(Number(recording.duration_seconds) || 0);
+  const [duration, setDuration] = useState(Number(recording?.duration_seconds) || 0);
   const [speed, setSpeed] = useState(1);
   const [pendingPlay, setPendingPlay] = useState(false);
 
@@ -28,8 +32,8 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
     setCurrent(0);
     setSpeed(1);
     setPendingPlay(autoLoad);
-    setDuration(Number(recording.duration_seconds) || 0);
-  }, [recording.id]);
+    setDuration(Number(recording?.duration_seconds) || 0);
+  }, [recording?.id, recording?.recording_sid]);
 
   // start playing as soon as the audio has loaded after the first press of Play
   useEffect(() => {

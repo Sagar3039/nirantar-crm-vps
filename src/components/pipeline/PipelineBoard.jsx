@@ -5,24 +5,20 @@ import { toast } from "sonner";
 import {
   Plus,
   Search,
-  SlidersHorizontal,
   ChevronDown,
-  Layers,
-  DollarSign,
-  Trophy,
-  TrendingUp,
-  Hash,
-  X,
-  ArrowUpDown,
+  Download,
+  Upload,
+  LayoutGrid,
+  List as ListIcon,
+  MoreVertical,
+  Settings as SettingsIcon,
   Check,
   RefreshCw,
-  Sparkles,
-  LayoutGrid,
-  ListFilter,
-  BarChart3,
-  Phone,
+  X,
+  FileSpreadsheet,
+  Trash2,
   Edit2,
-  Trash2
+  Phone
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,21 +26,42 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
+
 import OpportunityCard from "./OpportunityCard";
 import BottomStatusDropDock from "./BottomStatusDropDock";
 import OpportunityModal from "./OpportunityModal";
 import PipelineManagerModal from "./PipelineManagerModal";
+import EmptyOpportunitiesState from "./EmptyOpportunitiesState";
+import CustomizeCardDrawer from "./CustomizeCardDrawer";
+import ManageFieldsModal from "./ManageFieldsModal";
+import ImportOpportunitiesModal from "./ImportOpportunitiesModal";
+import ForecastTab from "./ForecastTab";
+import PipelinesTab from "./PipelinesTab";
+import BulkActionsTab from "./BulkActionsTab";
+
 import {
-  DEFAULT_PIPELINE_STAGES,
-  DEFAULT_ONBOARDING_STAGES,
-  STAGE_COLOR_PALETTE,
+  COLD_OPPORTUNITIES_STAGES,
+  HOT_OPPORTUNITIES_STAGES,
+  WARM_OPPORTUNITIES_STAGES,
+  DEFAULT_CARD_FIELDS,
+  DEFAULT_CUSTOMIZE_CARD_CONFIG,
+  migrateOldCardFields,
   formatCurrency,
   STATUS_CONFIG
 } from "./pipelineConstants";
 import { cn } from "@/lib/utils";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  deleteDoc,
+  updateDoc,
+  addDoc
+} from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { requestDialer } from "@/lib/dialerStore";
 
@@ -85,10 +102,12 @@ const _deleteDoc = async (coll, id) => {
 
 export default function PipelineBoard({
   accountId = null,
-  title = "Opportunities",
-  subtitle = "Manage your sales pipeline, deals, and stages"
+  title = "Opportunities"
 }) {
   const navigate = useNavigate();
+
+  // Primary Navigation Tab: 'opportunities' | 'forecast' | 'pipelines' | 'bulk_actions'
+  const [activeTab, setActiveTab] = useState("opportunities");
 
   // Primary Entity State
   const [pipelines, setPipelines] = useState([]);
@@ -98,33 +117,48 @@ export default function PipelineBoard({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // View state: 'kanban' | 'list' | 'analytics'
+  // View state: 'kanban' | 'list'
   const [boardView, setBoardView] = useState("kanban");
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all"); // "all" | "open" | "won" | "lost" | "abandoned"
-  const [sortBy, setSortBy] = useState("created_desc");
-  const [hideClosed, setHideClosed] = useState(false);
+
+  // Card configuration & fields visibility (persisted in localStorage)
+  const [cardConfig, setCardConfig] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`ghl_card_config_${accountId || "global"}`);
+      if (saved) return JSON.parse(saved);
+      const oldSaved = localStorage.getItem(`ghl_card_fields_${accountId || "global"}`);
+      if (oldSaved) {
+        return migrateOldCardFields(JSON.parse(oldSaved));
+      }
+      return DEFAULT_CUSTOMIZE_CARD_CONFIG;
+    } catch {
+      return DEFAULT_CUSTOMIZE_CARD_CONFIG;
+    }
+  });
 
   // Modal State
   const [showOpportunityModal, setShowOpportunityModal] = useState(false);
   const [editingDeal, setEditingDeal] = useState(null);
   const [prefilledStage, setPrefilledStage] = useState(null);
   const [showPipelineManager, setShowPipelineManager] = useState(false);
+  const [editingPipelineForModal, setEditingPipelineForModal] = useState(null);
+  const [showManageFields, setShowManageFields] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [pipelineDropdownOpen, setPipelineDropdownOpen] = useState(false);
 
   // Drag & Drop State
   const [draggingDeal, setDraggingDeal] = useState(null);
   const [dragOverStageName, setDragOverStageName] = useState(null);
   const [dragOverStatusTarget, setDragOverStatusTarget] = useState(null);
 
-  // Initial Data Load
+  // Initial Data Load & Seeding
   const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
 
     try {
-      // Query Pipeline, Opportunity, Deal, Contact
       const pipelineQuery = accountId
         ? _getDocs("Pipeline", { sub_account_id: accountId })
         : _getDocs("Pipeline");
@@ -150,35 +184,45 @@ export default function PipelineBoard({
 
       let finalPipelines = loadedPipelines || [];
 
-      // Auto-seed default pipeline if none exist
+      // Auto-seed default GHL pipelines if none exist to exactly match the screenshot
       if (finalPipelines.length === 0) {
-        const defaultPipeline = await _addDoc("Pipeline", {
-          name: "Sales Pipeline",
-          stages: DEFAULT_PIPELINE_STAGES,
+        const coldPipeline = await _addDoc("Pipeline", {
+          name: "Cold Opportunities",
+          stages: COLD_OPPORTUNITIES_STAGES,
           is_default: true,
           sub_account_id: accountId || undefined
         });
 
-        const onboardingPipeline = await _addDoc("Pipeline", {
-          name: "Client Onboarding",
-          stages: DEFAULT_ONBOARDING_STAGES,
+        const hotPipeline = await _addDoc("Pipeline", {
+          name: "Hot Opportunites",
+          stages: HOT_OPPORTUNITIES_STAGES,
           is_default: false,
           sub_account_id: accountId || undefined
         });
 
-        finalPipelines = [defaultPipeline, onboardingPipeline];
+        const warmPipeline = await _addDoc("Pipeline", {
+          name: "Warm Opportunities",
+          stages: WARM_OPPORTUNITIES_STAGES,
+          is_default: false,
+          sub_account_id: accountId || undefined
+        });
+
+        finalPipelines = [coldPipeline, hotPipeline, warmPipeline];
       }
 
       setPipelines(finalPipelines);
 
-      // Set active pipeline if not set
+      // Select Cold Opportunities or default
       setActivePipelineId((prevId) => {
         if (prevId && finalPipelines.some((p) => p.id === prevId)) return prevId;
-        const defaultP = finalPipelines.find((p) => p.is_default) || finalPipelines[0];
+        const defaultP =
+          finalPipelines.find((p) => p.name === "Cold Opportunities") ||
+          finalPipelines.find((p) => p.is_default) ||
+          finalPipelines[0];
         return defaultP ? defaultP.id : null;
       });
 
-      // Merge and deduplicate deals from Opportunity and Deal collections
+      // Deduplicate deals from Deal and Opportunity collections
       const rawMerged = [...(loadedDeals || []), ...(loadedOpps || [])];
       const seen = new Set();
       const dedupedDeals = [];
@@ -212,7 +256,7 @@ export default function PipelineBoard({
 
   const stages = useMemo(() => {
     if (!activePipeline?.stages || activePipeline.stages.length === 0) {
-      return DEFAULT_PIPELINE_STAGES;
+      return COLD_OPPORTUNITIES_STAGES;
     }
     return [...activePipeline.stages].sort((a, b) => (a.order || 0) - (b.order || 0));
   }, [activePipeline]);
@@ -226,125 +270,46 @@ export default function PipelineBoard({
     });
   }, [deals, activePipeline]);
 
-  // KPI Calculations for Active Pipeline
-  const kpis = useMemo(() => {
-    const openDeals = pipelineDeals.filter((d) => d.status === "open" || !d.status);
-    const wonDeals = pipelineDeals.filter((d) => d.status === "won");
-    const lostDeals = pipelineDeals.filter((d) => d.status === "lost");
-
-    const totalPipelineValue = openDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-    const wonRevenue = wonDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-
-    const closedCount = wonDeals.length + lostDeals.length;
-    const winRate = closedCount > 0
-      ? Math.round((wonDeals.length / closedCount) * 100)
-      : pipelineDeals.length > 0
-        ? Math.round((wonDeals.length / pipelineDeals.length) * 100)
-        : 0;
-
-    const avgDealSize = openDeals.length > 0 ? Math.round(totalPipelineValue / openDeals.length) : 0;
-
-    const weightedForecast = openDeals.reduce((sum, d) => {
-      const prob = typeof d.probability === "number" ? d.probability : 50;
-      return sum + (Number(d.value) || 0) * (prob / 100);
-    }, 0);
-
-    return {
-      totalPipelineValue,
-      wonRevenue,
-      winRate,
-      openCount: openDeals.length,
-      wonCount: wonDeals.length,
-      avgDealSize,
-      weightedForecast: Math.round(weightedForecast),
-      totalCount: pipelineDeals.length
-    };
-  }, [pipelineDeals]);
-
-  // Search & Filtered Deals Map
-  const filteredAndSortedDeals = useMemo(() => {
-    let result = [...pipelineDeals];
-
-    // Status filter
-    if (statusFilter !== "all") {
-      result = result.filter((d) => (d.status || "open") === statusFilter);
-    }
-
-    if (hideClosed) {
-      result = result.filter((d) => d.status === "open" || !d.status);
-    }
-
-    // Search query filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter((d) => {
-        const titleMatch = d.title?.toLowerCase().includes(q);
-        const contactMatch = d.contact_name?.toLowerCase().includes(q);
-        const companyMatch = d.contact_company?.toLowerCase().includes(q);
-        const tagsMatch = Array.isArray(d.tags) && d.tags.some((t) => t.toLowerCase().includes(q));
-        const stageMatch = d.stage?.toLowerCase().includes(q);
-        return titleMatch || contactMatch || companyMatch || tagsMatch || stageMatch;
-      });
-    }
-
-    // Sorting
-    result.sort((a, b) => {
-      const valA = Number(a.value) || 0;
-      const valB = Number(b.value) || 0;
-      const probA = Number(a.probability) || 50;
-      const probB = Number(b.probability) || 50;
-      const dateA = a.close_date ? new Date(a.close_date).getTime() : 0;
-      const dateB = b.close_date ? new Date(b.close_date).getTime() : 0;
-      const createdA = a.created_date || a.created_at ? new Date(a.created_date || a.created_at).getTime() : 0;
-      const createdB = b.created_date || b.created_at ? new Date(b.created_date || b.created_at).getTime() : 0;
-
-      switch (sortBy) {
-        case "value_desc":
-          return valB - valA;
-        case "value_asc":
-          return valA - valB;
-        case "date_asc":
-          return dateA - dateB;
-        case "title_asc":
-          return (a.title || "").localeCompare(b.title || "");
-        case "prob_desc":
-          return probB - probA;
-        case "created_desc":
-        default:
-          return createdB - createdA;
-      }
+  // Search Filtered Deals
+  const searchFilteredDeals = useMemo(() => {
+    if (!searchQuery.trim()) return pipelineDeals;
+    const q = searchQuery.toLowerCase().trim();
+    return pipelineDeals.filter((d) => {
+      const titleMatch = d.title?.toLowerCase().includes(q);
+      const contactMatch = d.contact_name?.toLowerCase().includes(q);
+      const companyMatch = d.contact_company?.toLowerCase().includes(q);
+      const emailMatch = d.contact_email?.toLowerCase().includes(q);
+      const phoneMatch = d.contact_phone?.includes(q);
+      const tagsMatch = Array.isArray(d.tags) && d.tags.some((t) => t.toLowerCase().includes(q));
+      const valueMatch = String(d.value).includes(q);
+      return titleMatch || contactMatch || companyMatch || emailMatch || phoneMatch || tagsMatch || valueMatch;
     });
+  }, [pipelineDeals, searchQuery]);
 
-    return result;
-  }, [pipelineDeals, statusFilter, hideClosed, searchQuery, sortBy]);
-
-  // Stage Aggregations
+  // Per-Stage Stats & Bucketing
   const stageStats = useMemo(() => {
-    const stats = {};
-    stages.forEach((st) => {
+    const map = {};
+    for (const st of stages) {
       const stName = typeof st === "string" ? st : st.name;
-      const stageDeals = filteredAndSortedDeals.filter((d) => d.stage === stName);
-      const totalSum = stageDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-      stats[stName] = {
-        deals: stageDeals,
-        count: stageDeals.length,
-        totalSum
-      };
-    });
-    return stats;
-  }, [stages, filteredAndSortedDeals]);
+      map[stName] = { deals: [], count: 0, totalSum: 0 };
+    }
 
-  // Confetti trigger
-  const fireConfetti = useCallback(() => {
-    confetti({
-      particleCount: 120,
-      spread: 70,
-      origin: { y: 0.8 },
-      colors: ["#10b981", "#34d399", "#6ee7b7", "#f59e0b", "#3b82f6", "#8b5cf6"]
-    });
-  }, []);
+    const defaultStageName = stages[0]?.name || "Lead In";
 
-  // Drag Handlers
+    for (const deal of searchFilteredDeals) {
+      const targetStage = deal.stage && map[deal.stage] ? deal.stage : defaultStageName;
+      if (!map[targetStage]) {
+        map[targetStage] = { deals: [], count: 0, totalSum: 0 };
+      }
+      map[targetStage].deals.push(deal);
+      map[targetStage].count += 1;
+      map[targetStage].totalSum += Number(deal.value) || 0;
+    }
+
+    return map;
+  }, [stages, searchFilteredDeals]);
+
+  // Drag & Drop Handlers
   const handleDragStart = useCallback((e, deal) => {
     setDraggingDeal(deal);
     e.dataTransfer.effectAllowed = "move";
@@ -390,7 +355,7 @@ export default function PipelineBoard({
       setDeals((prev) =>
         prev.map((d) =>
           d.id === targetDeal.id
-            ? { ...d, stage: destinationStageName, updated_date: new Date().toISOString() }
+            ? { ...d, stage: destinationStageName, updated_at: new Date().toISOString() }
             : d
         )
       );
@@ -465,22 +430,28 @@ export default function PipelineBoard({
 
       setDeals((prev) =>
         prev.map((d) =>
-          d.id === targetDeal.id ? { ...d, status: targetStatus, updated_date: new Date().toISOString() } : d
+          d.id === targetDeal.id
+            ? { ...d, status: targetStatus, updated_at: new Date().toISOString() }
+            : d
         )
       );
 
       if (targetStatus === "won") {
-        fireConfetti();
-        toast.success("🏆 Opportunity Won!", {
-          description: `${targetDeal.title} • ${formatCurrency(targetDeal.value)} revenue booked.`
+        confetti({
+          particleCount: 100,
+          spread: 70,
+          origin: { y: 0.6 }
+        });
+        toast.success(`🎉 Won Opportunity!`, {
+          description: `${targetDeal.title} • ${formatCurrency(targetDeal.value)} marked Won`
         });
       } else if (targetStatus === "lost") {
-        toast.error("Opportunity Marked as Lost", {
-          description: `${targetDeal.title}`
+        toast.error(`Marked as Lost`, {
+          description: `${targetDeal.title} marked Lost`
         });
       } else {
-        toast.info("Opportunity Marked as Abandoned", {
-          description: `${targetDeal.title}`
+        toast.info(`Marked as Abandoned`, {
+          description: `${targetDeal.title} moved to Abandoned`
         });
       }
 
@@ -496,31 +467,30 @@ export default function PipelineBoard({
           }).catch(() => null)
         ]);
       } catch (err) {
-        console.error("Failed to update status:", err);
+        console.error("Failed to update status dock:", err);
         setDeals(previousDeals);
         toast.error("Failed to update status");
       }
     },
-    [draggingDeal, deals, fireConfetti]
+    [draggingDeal, deals]
   );
 
-  // Status Change via Card Action
   const handleCardStatusChange = useCallback(
     async (deal, newStatus) => {
       const previousDeals = [...deals];
-
       setDeals((prev) =>
         prev.map((d) => (d.id === deal.id ? { ...d, status: newStatus } : d))
       );
 
       if (newStatus === "won") {
-        fireConfetti();
-        toast.success("🏆 Opportunity Won!", {
-          description: `${deal.title} • ${formatCurrency(deal.value)} booked!`
+        confetti({
+          particleCount: 90,
+          spread: 60,
+          origin: { y: 0.7 }
         });
-      } else {
-        toast.info(`Opportunity marked as ${newStatus}`);
       }
+
+      toast.success(`Opportunity marked as ${newStatus}`);
 
       try {
         await Promise.all([
@@ -533,18 +503,15 @@ export default function PipelineBoard({
         toast.error("Failed to update status");
       }
     },
-    [deals, fireConfetti]
+    [deals]
   );
 
   const handleCardMoveToStage = useCallback(
     async (deal, newStageName) => {
-      if (deal.stage === newStageName) return;
       const previousDeals = [...deals];
-
       setDeals((prev) =>
         prev.map((d) => (d.id === deal.id ? { ...d, stage: newStageName } : d))
       );
-
       toast.success(`Moved to "${newStageName}"`);
 
       try {
@@ -574,7 +541,9 @@ export default function PipelineBoard({
       if (payload.id) {
         await _updateDoc("Deal", payload.id, normalizedPayload);
         await _updateDoc("Opportunity", payload.id, normalizedPayload).catch(() => null);
-        setDeals((prev) => prev.map((d) => (d.id === payload.id ? { ...d, ...normalizedPayload } : d)));
+        setDeals((prev) =>
+          prev.map((d) => (d.id === payload.id ? { ...d, ...normalizedPayload } : d))
+        );
         toast.success("Opportunity updated successfully");
       } else {
         const created = await _addDoc("Deal", {
@@ -582,7 +551,6 @@ export default function PipelineBoard({
           created_at: new Date().toISOString()
         });
 
-        // Mirror to Opportunity collection if available
         await _addDoc("Opportunity", {
           ...normalizedPayload,
           created_at: new Date().toISOString()
@@ -631,7 +599,9 @@ export default function PipelineBoard({
       name: pipelineData.name,
       stages: pipelineData.stages
     });
-    setPipelines((prev) => prev.map((p) => (p.id === pipelineData.id ? { ...p, ...pipelineData } : p)));
+    setPipelines((prev) =>
+      prev.map((p) => (p.id === pipelineData.id ? { ...p, ...pipelineData } : p))
+    );
     toast.success("Pipeline updated successfully");
   };
 
@@ -646,6 +616,19 @@ export default function PipelineBoard({
     toast.success(`Created pipeline "${created.name}"`);
   };
 
+  // Duplicate Pipeline
+  const handleDuplicatePipeline = async (sourcePipeline) => {
+    const duplicatedData = {
+      name: `${sourcePipeline.name} (Copy)`,
+      stages: sourcePipeline.stages || COLD_OPPORTUNITIES_STAGES,
+      is_default: false,
+      sub_account_id: accountId || undefined
+    };
+    const created = await _addDoc("Pipeline", duplicatedData);
+    setPipelines((prev) => [...prev, created]);
+    toast.success(`Duplicated pipeline: "${created.name}"`);
+  };
+
   // Delete Pipeline
   const handleDeletePipeline = async (pipelineId) => {
     await _deleteDoc("Pipeline", pipelineId);
@@ -655,6 +638,80 @@ export default function PipelineBoard({
       setActivePipelineId(remaining[0].id);
     }
     toast.success("Pipeline deleted");
+  };
+
+  // Set Default Pipeline
+  const handleSetDefaultPipeline = async (pipelineId) => {
+    for (const p of pipelines) {
+      await _updateDoc("Pipeline", p.id, { is_default: p.id === pipelineId }).catch(() => null);
+    }
+    setPipelines((prev) =>
+      prev.map((p) => ({ ...p, is_default: p.id === pipelineId }))
+    );
+    toast.success("Default pipeline set");
+  };
+
+  // Save Card Preferences (Matches GoHighLevel Customize Card)
+  const handleSaveCardConfig = (newConfig) => {
+    setCardConfig(newConfig);
+    try {
+      localStorage.setItem(
+        `ghl_card_config_${accountId || "global"}`,
+        JSON.stringify(newConfig)
+      );
+    } catch (e) {
+      console.warn("Could not save card config to localStorage:", e);
+    }
+  };
+
+  // Export to CSV
+  const handleExportCSV = () => {
+    if (pipelineDeals.length === 0) {
+      toast.info("No opportunities in this pipeline to export");
+      return;
+    }
+
+    const headers = [
+      "Opportunity Name",
+      "Contact Name",
+      "Contact Email",
+      "Contact Phone",
+      "Company",
+      "Value",
+      "Stage",
+      "Status",
+      "Probability",
+      "Close Date",
+      "Tags"
+    ];
+
+    const rows = pipelineDeals.map((d) => [
+      `"${(d.title || "").replace(/"/g, '""')}"`,
+      `"${(d.contact_name || "").replace(/"/g, '""')}"`,
+      `"${(d.contact_email || "").replace(/"/g, '""')}"`,
+      `"${(d.contact_phone || "").replace(/"/g, '""')}"`,
+      `"${(d.contact_company || "").replace(/"/g, '""')}"`,
+      d.value || 0,
+      `"${(d.stage || "").replace(/"/g, '""')}"`,
+      d.status || "open",
+      d.probability || 50,
+      d.close_date || "",
+      `"${(Array.isArray(d.tags) ? d.tags.join("; ") : "").replace(/"/g, '""')}"`
+    ]);
+
+    const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute(
+      "download",
+      `${(activePipeline?.name || "opportunities").toLowerCase().replace(/\s+/g, "_")}_export.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success("Opportunities exported to CSV");
   };
 
   const openAddDealModal = (stageName = null) => {
@@ -669,524 +726,507 @@ export default function PipelineBoard({
     setShowOpportunityModal(true);
   };
 
+  const openCreatePipelineModal = () => {
+    setEditingPipelineForModal(null);
+    setShowPipelineManager(true);
+  };
+
+  const openEditPipelineModal = (pipe) => {
+    setEditingPipelineForModal(pipe);
+    setShowPipelineManager(true);
+  };
+
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-[calc(100vh-120px)] space-y-4">
-        <div className="w-10 h-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-        <p className="text-sm font-medium text-muted-foreground animate-pulse">
-          Loading Opportunities & Pipeline...
+      <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-4">
+        <div className="w-9 h-9 border-3 border-blue-200 border-t-[#155eef] rounded-full animate-spin" />
+        <p className="text-xs font-medium text-slate-500 animate-pulse">
+          Loading Opportunities & Pipelines...
         </p>
       </div>
     );
   }
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 max-w-full min-h-[calc(100vh-80px)] flex flex-col select-none">
-      {/* 1. Header & Multi-Pipeline Switcher Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-shrink-0">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold tracking-tight text-foreground">{title}</h1>
+    <div className="flex flex-col min-h-full bg-white select-none">
+      {/* =========================================================================
+          1. TOP HEADER & TABS BAR (Matches GoHighLevel Screenshot)
+         ========================================================================= */}
+      <div className="px-6 pt-5 bg-white border-b border-slate-200">
+        <div className="flex items-center gap-8">
+          {/* Main Title */}
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            {title}
+          </h1>
 
-            {/* Multi-Pipeline Switcher Dropdown */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition-all shadow-2xs cursor-pointer"
-                >
-                  <Layers className="w-3.5 h-3.5 text-primary" />
-                  <span>{activePipeline?.name || "Select Pipeline"}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-64 z-50 rounded-xl">
-                <div className="p-2 text-[10px] font-extrabold text-muted-foreground uppercase tracking-wider">
-                  Select Sales Pipeline
-                </div>
-                {pipelines.map((p) => {
-                  const pipeDeals = deals.filter((d) => (d.pipeline_id ? d.pipeline_id === p.id : true));
-                  const isSelected = p.id === activePipelineId;
-                  return (
-                    <DropdownMenuItem
-                      key={p.id}
-                      onClick={() => setActivePipelineId(p.id)}
-                      className={cn(
-                        "flex items-center justify-between py-2 px-2.5 rounded-lg cursor-pointer text-xs",
-                        isSelected && "bg-primary/10 text-primary font-bold"
-                      )}
-                    >
-                      <div className="flex items-center gap-2 truncate">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: p.stages?.[0]?.color || "#3b82f6" }}
-                        />
-                        <span className="truncate">{p.name}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono text-muted-foreground">
-                          {pipeDeals.length} deals
-                        </span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-primary" />}
-                      </div>
-                    </DropdownMenuItem>
-                  );
-                })}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => setShowPipelineManager(true)}
-                  className="text-xs text-primary font-bold gap-2 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>+ Create New Pipeline</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {/* Refresh Button */}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => loadData(true)}
-              disabled={refreshing}
-              className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer"
-              title="Refresh pipeline data"
-            >
-              <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-primary")} />
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>
-        </div>
-
-        {/* Top Actions & View Switcher */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {/* View Switcher Pills */}
-          <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
+          {/* GoHighLevel Sub-Tabs */}
+          <div className="flex items-center gap-6">
             {[
-              { id: "kanban", label: "Kanban", icon: LayoutGrid },
-              { id: "list", label: "List Table", icon: ListFilter },
-              { id: "analytics", label: "Funnel Forecast", icon: BarChart3 }
-            ].map((v) => {
-              const isActive = boardView === v.id;
-              const Icon = v.icon;
+              { id: "opportunities", label: "Opportunities" },
+              { id: "forecast", label: "Forecast" },
+              { id: "pipelines", label: "Pipelines" },
+              { id: "bulk_actions", label: "Bulk Actions" }
+            ].map((tab) => {
+              const isActive = activeTab === tab.id;
               return (
                 <button
-                  key={v.id}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setBoardView(v.id)}
+                  onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer",
+                    "relative pb-3 text-sm font-medium transition-colors cursor-pointer",
                     isActive
-                      ? "bg-card text-foreground shadow-xs font-bold"
-                      : "text-muted-foreground hover:text-foreground"
+                      ? "text-[#155eef] font-semibold"
+                      : "text-slate-500 hover:text-slate-900"
                   )}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{v.label}</span>
+                  {tab.label}
+                  {isActive && (
+                    <span className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#155eef] rounded-t-full" />
+                  )}
                 </button>
               );
             })}
           </div>
-
-          <Button
-            variant="outline"
-            onClick={() => setShowPipelineManager(true)}
-            className="rounded-xl text-xs gap-1.5 shadow-2xs hover:bg-muted cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Manage Stages</span>
-          </Button>
-
-          <Button
-            onClick={() => openAddDealModal()}
-            className="rounded-xl text-xs font-bold gap-1.5 shadow-sm bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Opportunity</span>
-          </Button>
         </div>
       </div>
 
-      {/* 2. Pipeline Summary KPI Metric Banner */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0">
-        <div className="bg-card border border-border rounded-2xl p-3.5 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Pipeline Value</span>
-            <DollarSign className="w-4 h-4 text-primary" />
-          </div>
-          <p className="text-lg font-extrabold text-foreground tracking-tight">
-            {formatCurrency(kpis.totalPipelineValue)}
-          </p>
-          <p className="text-[11px] text-muted-foreground">{kpis.openCount} open deals</p>
-        </div>
-
-        <div className="bg-card border border-border rounded-2xl p-3.5 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Won Revenue</span>
-            <Trophy className="w-4 h-4 text-emerald-500" />
-          </div>
-          <p className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight">
-            {formatCurrency(kpis.wonRevenue)}
-          </p>
-          <p className="text-[11px] text-muted-foreground">{kpis.wonCount} won deals</p>
-        </div>
-
-        <div className="bg-card border border-border rounded-2xl p-3.5 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Win Rate</span>
-            <TrendingUp className="w-4 h-4 text-blue-500" />
-          </div>
-          <p className="text-lg font-extrabold text-foreground tracking-tight">{kpis.winRate}%</p>
-          <p className="text-[11px] text-muted-foreground">Won vs closed ratio</p>
-        </div>
-
-        <div className="bg-card border border-border rounded-2xl p-3.5 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Weighted Forecast</span>
-            <Sparkles className="w-4 h-4 text-amber-500" />
-          </div>
-          <p className="text-lg font-extrabold text-foreground tracking-tight">
-            {formatCurrency(kpis.weightedForecast)}
-          </p>
-          <p className="text-[11px] text-muted-foreground">Probability weighted</p>
-        </div>
-
-        <div className="bg-card border border-border rounded-2xl p-3.5 shadow-2xs space-y-1 col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Avg Deal Size</span>
-            <Hash className="w-4 h-4 text-indigo-500" />
-          </div>
-          <p className="text-lg font-extrabold text-foreground tracking-tight">
-            {formatCurrency(kpis.avgDealSize)}
-          </p>
-          <p className="text-[11px] text-muted-foreground">Per opportunity</p>
-        </div>
-      </div>
-
-      {/* 3. Search & Filter Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-card border border-border rounded-2xl p-3 shadow-2xs flex-shrink-0">
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search deals, contacts, tags, values..."
-              className="w-full bg-muted/60 border border-input rounded-xl pl-9 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary focus:bg-background transition-all"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+      {/* =========================================================================
+          TAB 1: OPPORTUNITIES (Active Board & List View)
+         ========================================================================= */}
+      {activeTab === "opportunities" && (
+        <div className="flex-1 flex flex-col p-6 space-y-4">
+          {/* Primary Action / Pipeline Selector Bar (Matches Screenshot) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {/* Left: Pipeline Selector Dropdown & Opportunity Count Pill */}
+            <div className="flex items-center gap-3">
+              <DropdownMenu
+                open={pipelineDropdownOpen}
+                onOpenChange={setPipelineDropdownOpen}
               >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Status Filter Tabs */}
-          <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
-            {[
-              { id: "all", label: "All" },
-              { id: "open", label: "Open" },
-              { id: "won", label: "Won" },
-              { id: "lost", label: "Lost" }
-            ].map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setStatusFilter(st.id)}
-                className={cn(
-                  "px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer",
-                  statusFilter === st.id
-                    ? "bg-card text-foreground shadow-xs font-bold"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Sort Selector */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="rounded-xl text-xs gap-1.5 h-8">
-                <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
-                <span className="hidden sm:inline">Sort: </span>
-                <span className="font-semibold">
-                  {sortBy === "value_desc" ? "Value: High to Low" :
-                   sortBy === "value_asc" ? "Value: Low to High" :
-                   sortBy === "date_asc" ? "Close Date" :
-                   sortBy === "title_asc" ? "Title" :
-                   sortBy === "prob_desc" ? "Probability" : "Newest"}
-                </span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44 rounded-xl">
-              <DropdownMenuItem onClick={() => setSortBy("created_desc")} className="text-xs">Newest Created</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortBy("value_desc")} className="text-xs">Value: High to Low</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortBy("value_asc")} className="text-xs">Value: Low to High</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortBy("prob_desc")} className="text-xs">Probability: High to Low</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortBy("date_asc")} className="text-xs">Close Date</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortBy("title_asc")} className="text-xs">Alphabetical Title</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-
-      {/* 4. VIEW 1: KANBAN BOARD VIEW */}
-      {boardView === "kanban" && (
-        <div className="flex-1 flex gap-4 overflow-x-auto pb-4 items-start min-h-[500px]">
-          {stages.map((st) => {
-            const stName = typeof st === "string" ? st : st.name;
-            const stColor = st.color || STAGE_COLOR_PALETTE[0];
-            const stats = stageStats[stName] || { deals: [], count: 0, totalSum: 0 };
-            const isDragOver = dragOverStageName === stName;
-
-            return (
-              <div
-                key={stName}
-                onDragOver={(e) => handleStageDragOver(e, stName)}
-                onDragLeave={(e) => handleStageDragLeave(e, stName)}
-                onDrop={(e) => handleDropOnStage(e, stName)}
-                className={cn(
-                  "w-80 flex-shrink-0 flex flex-col rounded-2xl border transition-all duration-150 bg-muted/20",
-                  isDragOver ? "border-primary ring-2 ring-primary/20 bg-primary/5 shadow-md" : "border-border/80"
-                )}
-              >
-                {/* Column Header */}
-                <div className="p-3.5 border-b border-border/80 bg-card rounded-t-2xl flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs" style={{ backgroundColor: stColor }} />
-                    <h3 className="text-xs font-bold text-foreground truncate">{stName}</h3>
-                    <span className="text-[10px] font-bold font-mono bg-muted text-muted-foreground px-1.5 py-0.2 rounded-full">
-                      {stats.count}
-                    </span>
-                  </div>
-
-                  <span className="text-xs font-extrabold text-foreground font-mono">
-                    {formatCurrency(stats.totalSum)}
-                  </span>
-                </div>
-
-                {/* Cards Container */}
-                <div className="p-3 space-y-3 flex-1 overflow-y-auto max-h-[calc(100vh-320px)] min-h-[140px]">
-                  {stats.deals.map((deal) => (
-                    <OpportunityCard
-                      key={deal.id}
-                      deal={deal}
-                      stages={stages}
-                      isBeingDragged={draggingDeal?.id === deal.id}
-                      onDragStart={handleDragStart}
-                      onDragEnd={handleDragEnd}
-                      onEdit={openEditDealModal}
-                      onStatusChange={handleCardStatusChange}
-                      onMoveToStage={handleCardMoveToStage}
-                      onDelete={() => handleDeleteDeal(deal.id)}
-                    />
-                  ))}
-
-                  {/* Add Deal Button in Column */}
+                <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    onClick={() => openAddDealModal(stName)}
-                    className="w-full py-2.5 rounded-xl border border-dashed border-border/70 hover:border-primary/50 text-xs font-semibold text-muted-foreground hover:text-primary hover:bg-muted/40 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    className={cn(
+                      "flex items-center justify-between gap-3 w-56 px-3.5 py-2 rounded-lg bg-white text-sm font-medium text-slate-900 transition-all shadow-2xs cursor-pointer border",
+                      pipelineDropdownOpen
+                        ? "border-[#155eef] ring-2 ring-blue-100"
+                        : "border-slate-200 hover:border-slate-300"
+                    )}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Opportunity</span>
+                    <span className="truncate">{activePipeline?.name || "Cold Opportunities"}</span>
+                    <ChevronDown className="w-4 h-4 text-slate-500 flex-shrink-0" />
                   </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                </DropdownMenuTrigger>
 
-      {/* 5. VIEW 2: LIST / TABLE VIEW */}
-      {boardView === "list" && (
-        <div className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden flex-1">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/40 border-b border-border text-muted-foreground font-bold uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="px-5 py-3.5">Opportunity Title</th>
-                  <th className="px-4 py-3.5">Contact & Company</th>
-                  <th className="px-4 py-3.5">Stage</th>
-                  <th className="px-4 py-3.5">Deal Value</th>
-                  <th className="px-4 py-3.5">Win Probability</th>
-                  <th className="px-4 py-3.5">Expected Close</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {filteredAndSortedDeals.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="text-center py-16 text-muted-foreground">
-                      No opportunities match your filter
-                    </td>
-                  </tr>
-                ) : (
-                  filteredAndSortedDeals.map((deal) => {
-                    const statusInfo = STATUS_CONFIG[deal.status || "open"] || STATUS_CONFIG.open;
-                    const prob = typeof deal.probability === "number" ? deal.probability : 50;
+                <DropdownMenuContent
+                  align="start"
+                  className="w-56 p-1.5 rounded-lg border border-slate-200 shadow-xl bg-white z-50 text-slate-800"
+                >
+                  <div className="px-2.5 py-1.5 text-xs text-slate-400 font-normal select-none">
+                    All pipelines
+                  </div>
 
+                  {pipelines.map((p) => {
+                    const isSelected = p.id === activePipelineId;
                     return (
-                      <tr
-                        key={deal.id}
-                        onClick={() => openEditDealModal(deal)}
-                        className="hover:bg-muted/40 transition-colors cursor-pointer"
+                      <DropdownMenuItem
+                        key={p.id}
+                        onClick={() => {
+                          setActivePipelineId(p.id);
+                          setPipelineDropdownOpen(false);
+                        }}
+                        className={cn(
+                          "flex items-center justify-between py-2 px-2.5 rounded-md text-xs cursor-pointer",
+                          isSelected
+                            ? "bg-blue-50/80 text-[#155eef] font-semibold"
+                            : "text-slate-700 hover:bg-slate-50"
+                        )}
                       >
-                        <td className="px-5 py-3.5 font-bold text-foreground">
-                          {deal.title}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="space-y-0.5">
-                            <p className="font-semibold text-foreground">{deal.contact_name || "Unassigned"}</p>
-                            {deal.contact_company && (
-                              <p className="text-[10px] text-muted-foreground">{deal.contact_company}</p>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-muted border border-border">
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                            <span>{deal.stage || "Lead In"}</span>
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 font-extrabold font-mono text-foreground">
-                          {formatCurrency(deal.value)}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-primary rounded-full"
-                                style={{ width: `${prob}%` }}
-                              />
+                        <span className="truncate">{p.name}</span>
+                        {isSelected && <Check className="w-4 h-4 text-[#155eef] flex-shrink-0" />}
+                      </DropdownMenuItem>
+                    );
+                  })}
+
+                  <DropdownMenuSeparator className="my-1 border-slate-100" />
+
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setPipelineDropdownOpen(false);
+                      openCreatePipelineModal();
+                    }}
+                    className="flex items-center gap-2 py-2 px-2.5 text-xs font-semibold text-[#155eef] hover:bg-blue-50/80 rounded-md cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#155eef]" />
+                    <span>New pipeline</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Opportunities count pill */}
+              <div className="px-3 py-1 rounded-full bg-blue-50/70 border border-blue-150 text-xs font-medium text-[#155eef]">
+                {pipelineDeals.length} opportunities
+              </div>
+            </div>
+
+            {/* Right: View Toggle, Import, + Add Opportunity, 3-dots */}
+            <div className="flex items-center gap-2">
+              {/* View Switcher: Kanban vs List */}
+              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-white">
+                <button
+                  type="button"
+                  onClick={() => setBoardView("kanban")}
+                  title="Kanban view"
+                  className={cn(
+                    "p-1.5 rounded-md transition-colors cursor-pointer",
+                    boardView === "kanban"
+                      ? "bg-slate-100 text-[#155eef]"
+                      : "text-slate-400 hover:text-slate-700"
+                  )}
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBoardView("list")}
+                  title="List table view"
+                  className={cn(
+                    "p-1.5 rounded-md transition-colors cursor-pointer",
+                    boardView === "list"
+                      ? "bg-slate-100 text-[#155eef]"
+                      : "text-slate-400 hover:text-slate-700"
+                  )}
+                >
+                  <ListIcon className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Import Button */}
+              <Button
+                variant="outline"
+                onClick={() => setShowImportModal(true)}
+                className="bg-white hover:bg-slate-50 border-slate-200 text-slate-700 text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg gap-2 shadow-2xs cursor-pointer h-9"
+              >
+                <Download className="w-4 h-4 text-slate-600" />
+                <span>Import</span>
+              </Button>
+
+              {/* + Add Opportunity Button */}
+              <Button
+                onClick={() => openAddDealModal()}
+                className="bg-[#155eef] hover:bg-[#124bba] text-white text-xs sm:text-sm font-medium px-4 py-2 rounded-lg gap-1.5 shadow-xs cursor-pointer h-9"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add opportunity</span>
+              </Button>
+
+              {/* Three dots menu */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="p-2 rounded-lg border border-transparent hover:border-slate-200 hover:bg-slate-50 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                  >
+                    <MoreVertical className="w-4 h-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52 rounded-lg shadow-lg border-slate-200 bg-white">
+                  <DropdownMenuItem onClick={handleExportCSV} className="text-xs cursor-pointer gap-2">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#155eef]" />
+                    <span>Export to CSV</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setShowImportModal(true)} className="text-xs cursor-pointer gap-2">
+                    <Upload className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Import opportunities</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setShowManageFields(true)} className="text-xs cursor-pointer gap-2">
+                    <SettingsIcon className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Manage card fields</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => loadData(true)} className="text-xs cursor-pointer gap-2">
+                    <RefreshCw className={cn("w-3.5 h-3.5 text-slate-600", refreshing && "animate-spin")} />
+                    <span>Refresh data</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+
+          {/* Sub-bar: Search Input & Manage Fields (Aligned to Right) */}
+          <div className="flex items-center justify-end gap-3 pt-1">
+            <div className="relative w-64 sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search opportunities"
+                className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-8 py-1.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#155eef] focus:ring-1 focus:ring-blue-100 transition-all shadow-2xs"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowManageFields(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-transparent hover:border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 transition-colors cursor-pointer"
+            >
+              <SettingsIcon className="w-4 h-4 text-slate-500" />
+              <span>Manage fields</span>
+            </button>
+          </div>
+
+          {/* Main Board Area (Kanban or List) */}
+          {boardView === "kanban" ? (
+            <div className="flex-1 flex flex-col">
+              {/* Column Headers Row */}
+              <div className="flex gap-4 overflow-x-auto pb-2 items-start">
+                {stages.map((st) => {
+                  const stName = typeof st === "string" ? st : st.name;
+                  const stats = stageStats[stName] || { deals: [], count: 0, totalSum: 0 };
+                  const isDragOver = dragOverStageName === stName;
+
+                  return (
+                    <div
+                      key={stName}
+                      onDragOver={(e) => handleStageDragOver(e, stName)}
+                      onDragLeave={(e) => handleStageDragLeave(e, stName)}
+                      onDrop={(e) => handleDropOnStage(e, stName)}
+                      className={cn(
+                        "w-72 sm:w-80 flex-shrink-0 flex flex-col transition-all duration-150",
+                        isDragOver ? "ring-2 ring-[#155eef]/40 rounded-xl" : ""
+                      )}
+                    >
+                      {/* Column Header Card (Matches Screenshot) */}
+                      <div className="p-3.5 border border-slate-200 bg-white rounded-lg shadow-2xs mb-3 space-y-1">
+                        <h3 className="text-sm font-bold text-slate-900 truncate">
+                          {stName}
+                        </h3>
+                        <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+                          <span>{stats.count} opportunities</span>
+                          <span>{formatCurrency(stats.totalSum)}</span>
+                        </div>
+                      </div>
+
+                      {/* Opportunity Cards Inside Column */}
+                      {stats.deals.length > 0 && (
+                        <div className="space-y-3 pb-3">
+                          {stats.deals.map((deal) => (
+                            <OpportunityCard
+                              key={deal.id}
+                              deal={deal}
+                              stages={stages}
+                              cardConfig={cardConfig}
+                              isBeingDragged={draggingDeal?.id === deal.id}
+                              onDragStart={handleDragStart}
+                              onDragEnd={handleDragEnd}
+                              onEdit={openEditDealModal}
+                              onStatusChange={handleCardStatusChange}
+                              onMoveToStage={handleCardMoveToStage}
+                              onDelete={() => handleDeleteDeal(deal.id)}
+                            />
+                          ))}
+
+                          <button
+                            type="button"
+                            onClick={() => openAddDealModal(stName)}
+                            className="w-full py-2 rounded-lg border border-dashed border-slate-200 hover:border-[#155eef] text-xs font-medium text-slate-500 hover:text-[#155eef] hover:bg-blue-50/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add opportunity</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Empty State when active pipeline has 0 deals (Matches Screenshot) */}
+              {pipelineDeals.length === 0 && (
+                <EmptyOpportunitiesState
+                  onAddOpportunity={() => openAddDealModal()}
+                  onImport={() => setShowImportModal(true)}
+                />
+              )}
+            </div>
+          ) : (
+            /* List Table View */
+            <div className="bg-white border border-slate-200 rounded-lg shadow-2xs overflow-hidden flex-1">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th className="px-5 py-3">Opportunity Name</th>
+                    <th className="px-4 py-3">Contact</th>
+                    <th className="px-4 py-3">Stage</th>
+                    <th className="px-4 py-3">Deal Value</th>
+                    <th className="px-4 py-3">Probability</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Close Date</th>
+                    <th className="px-5 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {searchFilteredDeals.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-16 text-center text-slate-400">
+                        {pipelineDeals.length === 0 ? (
+                          <EmptyOpportunitiesState
+                            onAddOpportunity={() => openAddDealModal()}
+                            onImport={() => setShowImportModal(true)}
+                          />
+                        ) : (
+                          "No opportunities match your search query."
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    searchFilteredDeals.map((deal) => {
+                      const statusInfo = STATUS_CONFIG[deal.status || "open"] || STATUS_CONFIG.open;
+                      return (
+                        <tr
+                          key={deal.id}
+                          onClick={() => openEditDealModal(deal)}
+                          className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
+                        >
+                          <td className="px-5 py-3 font-bold text-slate-900 group-hover:text-[#155eef]">
+                            {deal.title}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">
+                            <div>
+                              <p className="font-medium text-slate-900">{deal.contact_name || "—"}</p>
+                              {deal.contact_company && (
+                                <p className="text-[10px] text-slate-400">{deal.contact_company}</p>
+                              )}
                             </div>
-                            <span className="text-[10px] font-bold font-mono">{prob}%</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 font-mono text-muted-foreground">
-                          {deal.close_date ? new Date(deal.close_date).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "—"}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold border capitalize", statusInfo.badgeClass)}>
-                            {statusInfo.label}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            {deal.contact_phone && (
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                              <span>{deal.stage || "Lead In"}</span>
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-bold font-mono text-slate-900">
+                            {formatCurrency(deal.value)}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-slate-600">
+                            {deal.probability || 50}%
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={cn("px-2 py-0.5 rounded-md text-[10px] font-bold border capitalize", statusInfo.badgeClass)}>
+                              {statusInfo.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-slate-500">
+                            {deal.close_date
+                              ? new Date(deal.close_date).toLocaleDateString([], {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric"
+                                })
+                              : "—"}
+                          </td>
+                          <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-1">
+                              {deal.contact_phone && (
+                                <button
+                                  type="button"
+                                  onClick={() => requestDialer(deal.contact_phone, true)}
+                                  className="p-1 rounded text-emerald-600 hover:bg-emerald-50"
+                                  title="Call"
+                                >
+                                  <Phone className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => requestDialer(deal.contact_phone, true)}
-                                className="p-1.5 rounded-lg hover:bg-muted text-emerald-600 transition-colors"
-                                title="Call Contact"
+                                onClick={() => openEditDealModal(deal)}
+                                className="p-1 rounded text-slate-400 hover:text-slate-800 hover:bg-slate-100"
+                                title="Edit"
                               >
-                                <Phone className="w-3.5 h-3.5" />
+                                <Edit2 className="w-3.5 h-3.5" />
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => openEditDealModal(deal)}
-                              className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                              title="Edit"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDeal(deal.id)}
-                              className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-                              title="Delete"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteDeal(deal.id)}
+                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
-      {/* 6. VIEW 3: FORECAST & FUNNEL ANALYTICS VIEW */}
-      {boardView === "analytics" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1">
-          <div className="lg:col-span-2 bg-card border border-border rounded-2xl p-6 shadow-xs space-y-6">
-            <div>
-              <h3 className="text-base font-bold text-foreground">Pipeline Stage Conversion Funnel</h3>
-              <p className="text-xs text-muted-foreground">Deal distribution and revenue velocity across stages</p>
-            </div>
-
-            <div className="space-y-4">
-              {stages.map((st, idx) => {
-                const stName = typeof st === "string" ? st : st.name;
-                const stats = stageStats[stName] || { deals: [], count: 0, totalSum: 0 };
-                const pct = kpis.totalPipelineValue > 0 ? Math.round((stats.totalSum / kpis.totalPipelineValue) * 100) : 0;
-
-                return (
-                  <div key={stName} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center font-bold text-[10px]">
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold text-foreground">{stName}</span>
-                        <span className="text-muted-foreground font-mono">({stats.count} deals)</span>
-                      </div>
-                      <span className="font-extrabold text-foreground">{formatCurrency(stats.totalSum)}</span>
-                    </div>
-
-                    <div className="w-full h-3 bg-muted rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-primary rounded-full transition-all duration-300"
-                        style={{ width: `${Math.max(pct, stats.count > 0 ? 5 : 0)}%`, backgroundColor: st.color || "#3b82f6" }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            <div className="bg-card border border-border rounded-2xl p-5 shadow-xs space-y-4">
-              <h4 className="text-sm font-bold text-foreground">Pipeline Health & Velocity</h4>
-              <div className="space-y-3 divide-y divide-border/60 text-xs">
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-muted-foreground">Active Opportunities</span>
-                  <span className="font-extrabold">{kpis.openCount}</span>
-                </div>
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-muted-foreground">Total Pipeline Volume</span>
-                  <span className="font-extrabold">{formatCurrency(kpis.totalPipelineValue)}</span>
-                </div>
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-muted-foreground">Probability Weighted Forecast</span>
-                  <span className="font-extrabold text-primary">{formatCurrency(kpis.weightedForecast)}</span>
-                </div>
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-muted-foreground">Historical Win Rate</span>
-                  <span className="font-extrabold text-emerald-600 dark:text-emerald-400">{kpis.winRate}%</span>
-                </div>
-              </div>
-            </div>
-          </div>
+      {/* =========================================================================
+          TAB 2: FORECAST
+         ========================================================================= */}
+      {activeTab === "forecast" && (
+        <div className="p-6 flex-1">
+          <ForecastTab
+            pipeline={activePipeline}
+            stages={stages}
+            deals={pipelineDeals}
+            onOpenOpportunity={openEditDealModal}
+          />
         </div>
       )}
 
-      {/* 7. Bottom Status Drop Dock (Won / Lost / Abandoned) */}
+      {/* =========================================================================
+          TAB 3: PIPELINES MANAGEMENT
+         ========================================================================= */}
+      {activeTab === "pipelines" && (
+        <div className="p-6 flex-1">
+          <PipelinesTab
+            pipelines={pipelines}
+            deals={deals}
+            activePipelineId={activePipelineId}
+            onSelectPipeline={(id) => {
+              setActivePipelineId(id);
+              setActiveTab("opportunities");
+            }}
+            onEditPipeline={openEditPipelineModal}
+            onCreatePipeline={openCreatePipelineModal}
+            onDuplicatePipeline={handleDuplicatePipeline}
+            onDeletePipeline={handleDeletePipeline}
+            onSetDefaultPipeline={handleSetDefaultPipeline}
+          />
+        </div>
+      )}
+
+      {/* =========================================================================
+          TAB 4: BULK ACTIONS AUDIT LOG
+         ========================================================================= */}
+      {activeTab === "bulk_actions" && (
+        <div className="p-6 flex-1">
+          <BulkActionsTab
+            accountId={accountId}
+            activePipeline={activePipeline}
+            deals={pipelineDeals}
+            onRefreshData={() => loadData(true)}
+          />
+        </div>
+      )}
+
+      {/* Floating Bottom Status Drop Dock (Won / Lost / Abandoned) */}
       <BottomStatusDropDock
         isVisible={Boolean(draggingDeal)}
         dragOverStatusTarget={dragOverStatusTarget}
@@ -1195,7 +1235,7 @@ export default function PipelineBoard({
         onDrop={handleDropOnStatusDock}
       />
 
-      {/* 8. Opportunity Modal (Create / Edit) */}
+      {/* Opportunity Modal (Create / Edit) */}
       <OpportunityModal
         open={showOpportunityModal}
         onOpenChange={setShowOpportunityModal}
@@ -1204,20 +1244,38 @@ export default function PipelineBoard({
         activePipelineId={activePipelineId}
         contacts={contacts}
         accountId={accountId}
+        prefilledStage={prefilledStage}
         onSave={handleSaveDeal}
         onDelete={handleDeleteDeal}
         onRefreshContacts={() => loadData(true)}
       />
 
-      {/* 9. Pipeline & Stages Manager Modal */}
+      {/* Pipeline & Stages Manager Modal */}
       <PipelineManagerModal
         open={showPipelineManager}
         onOpenChange={setShowPipelineManager}
+        pipeline={editingPipelineForModal || activePipeline}
         pipelines={pipelines}
-        activePipelineId={activePipelineId}
         onSavePipeline={handleSavePipeline}
         onCreatePipeline={handleCreatePipeline}
         onDeletePipeline={handleDeletePipeline}
+      />
+
+      {/* GoHighLevel Customize Card Drawer (Manage Fields) */}
+      <CustomizeCardDrawer
+        open={showManageFields}
+        onClose={() => setShowManageFields(false)}
+        cardConfig={cardConfig}
+        onApply={handleSaveCardConfig}
+      />
+
+      {/* Import Opportunities Modal */}
+      <ImportOpportunitiesModal
+        open={showImportModal}
+        onOpenChange={setShowImportModal}
+        activePipeline={activePipeline}
+        accountId={accountId}
+        onImportComplete={() => loadData(true)}
       />
     </div>
   );

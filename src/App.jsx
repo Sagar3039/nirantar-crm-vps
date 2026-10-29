@@ -28,6 +28,7 @@ import AccountPayments from './pages/account/AccountPayments';
 import AccountAIAgents from './pages/account/AccountAIAgents';
 import AccountMarketing from './pages/account/AccountMarketing';
 import AccountAutomation from './pages/account/AccountAutomation';
+import AccountWorkflowBuilder from './pages/account/AccountWorkflowBuilder';
 import AccountSites from './pages/account/AccountSites';
 import AccountReputation from './pages/account/AccountReputation';
 import AccountReporting from './pages/account/AccountReporting';
@@ -65,6 +66,7 @@ import PlatformSubAccounts from './pages/platform/PlatformSubAccounts';
 import PlatformUsers from './pages/platform/PlatformUsers';
 import PlatformSettings from './pages/platform/PlatformSettings';
 import NoSubAccountAssigned from './components/NoSubAccountAssigned';
+import FirstLoginPasswordModal from './components/auth/FirstLoginPasswordModal';
 import { Navigate, useLocation } from 'react-router-dom';
 
 const AuthenticatedApp = () => {
@@ -125,6 +127,7 @@ const AuthenticatedApp = () => {
   // Render the main app
   return (
     <>
+    <FirstLoginPasswordModal />
     {showOnboarding && (
       <OnboardingWizard
         onComplete={() => setDismissedOnboarding(true)}
@@ -197,6 +200,7 @@ const AuthenticatedApp = () => {
         <Route path="ai-agents" element={<AccountAIAgents />} />
         <Route path="marketing" element={<AccountMarketing />} />
         <Route path="automation" element={<AccountAutomation />} />
+        <Route path="automation/:workflowId" element={<AccountWorkflowBuilder />} />
         <Route path="sites" element={<AccountSites />} />
         <Route path="reputation" element={<AccountReputation />} />
         <Route path="reporting" element={<AccountReporting />} />

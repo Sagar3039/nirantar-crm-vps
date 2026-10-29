@@ -1,5 +1,26 @@
-import { useState, useEffect } from "react";
-import { Phone, Search, Loader2, Clock, Voicemail, List, Users, Mic } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import {
+  Phone,
+  Search,
+  Loader2,
+  Clock,
+  Voicemail,
+  List,
+  Users,
+  Mic,
+  Play,
+  Plus,
+  Trash2,
+  ArrowRight,
+  UserPlus,
+  PhoneCall,
+  RefreshCw,
+  X,
+  ChevronRight,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react";
+import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -38,14 +59,14 @@ const _getDoc = async (coll, id) => {
 
 function EmptyTab({ icon: Icon, label }) {
   return (
-    <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
+    <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-10">
       <Icon className="w-8 h-8 mb-2 opacity-20" />
       <p className="text-xs">{label}</p>
     </div>
   );
 }
 
-export function RecentsTab({ accountId, onDial }) {
+export function RecentsTab({ accountId, onDial, isExpanded }) {
   const [calls, setCalls] = useState(null);
   useEffect(() => {
     if (!accountId) return;
@@ -58,33 +79,33 @@ export function RecentsTab({ accountId, onDial }) {
 
   if (calls === null)
     return (
-      <div className="flex justify-center p-4">
+      <div className="flex items-center justify-center h-full p-4">
         <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
       </div>
     );
   if (calls.length === 0) return <EmptyTab icon={Clock} label="No recent calls" />;
 
   return (
-    <div className="h-[260px] overflow-y-auto -mx-2 px-2">
+    <div className="h-full overflow-y-auto -mx-2 px-2 divide-y divide-border/30">
       {calls.map((call) => {
         const number = (call.title || "").replace(/.*to /i, "").replace(/\D/g, "") || "";
         return (
           <button
             key={call.id}
             onClick={() => number && onDial(number)}
-            className="w-full flex items-center justify-between py-2.5 px-2 border-b border-border/40 last:border-0 hover:bg-muted/30 rounded-lg transition-colors text-left"
+            className="w-full flex items-center justify-between py-2 px-2 hover:bg-muted/40 rounded-lg transition-colors text-left group cursor-pointer"
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
               <div
                 className={cn(
-                  "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0",
-                  call.status === "missed" ? "bg-red-100 text-red-600" : "bg-green-100 text-green-600"
+                  "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors",
+                  call.status === "missed" ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-600"
                 )}
               >
                 <Phone className="w-3.5 h-3.5" />
               </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs font-semibold text-foreground truncate max-w-[130px] flex items-center gap-1">
+              <div className="flex flex-col min-w-0 flex-1">
+                <span className={cn("text-xs font-semibold text-foreground truncate flex items-center gap-1 group-hover:text-primary transition-colors", isExpanded ? "max-w-[220px]" : "max-w-[150px]")}>
                   {call.contact_name || call.title?.replace("Outbound Call to ", "") || "Unknown"}
                   {call.has_recording && <Mic className="w-3 h-3 text-red-500 flex-shrink-0" title="Recorded" />}
                 </span>
@@ -97,8 +118,8 @@ export function RecentsTab({ accountId, onDial }) {
             <div className="flex flex-col items-end gap-0.5 flex-shrink-0">
               <span
                 className={cn(
-                  "text-[9px] font-semibold uppercase tracking-wide",
-                  call.status === "missed" ? "text-red-500" : "text-green-600"
+                  "text-[9px] font-bold uppercase tracking-wider",
+                  call.status === "missed" ? "text-red-500" : "text-emerald-600"
                 )}
               >
                 {call.status || "completed"}
@@ -116,7 +137,7 @@ export function RecentsTab({ accountId, onDial }) {
   );
 }
 
-export function ContactsTab({ accountId, onDial }) {
+export function ContactsTab({ accountId, onDial, isExpanded }) {
   const [contacts, setContacts] = useState(null);
   const [q, setQ] = useState("");
 
@@ -129,7 +150,7 @@ export function ContactsTab({ accountId, onDial }) {
 
   if (contacts === null)
     return (
-      <div className="flex justify-center p-4">
+      <div className="flex items-center justify-center h-full p-4">
         <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
       </div>
     );
@@ -143,19 +164,19 @@ export function ContactsTab({ accountId, onDial }) {
     });
 
   return (
-    <div className="flex flex-col h-[260px]">
-      <div className="px-2 pb-2">
+    <div className="flex flex-col h-full">
+      <div className="px-1 pb-2">
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search contacts"
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted rounded-lg outline-none"
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted/60 focus:bg-white border border-transparent focus:border-border rounded-lg outline-none transition-all"
           />
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto -mx-2 px-2">
+      <div className="flex-1 overflow-y-auto -mx-2 px-2 divide-y divide-border/30">
         {filtered.length === 0 ? (
           <EmptyTab icon={Users} label="No contacts with phone numbers" />
         ) : (
@@ -163,9 +184,9 @@ export function ContactsTab({ accountId, onDial }) {
             <button
               key={c.id}
               onClick={() => onDial(c.phone)}
-              className="w-full flex items-center gap-3 py-2 px-2 border-b border-border/40 last:border-0 hover:bg-muted/30 rounded-lg text-left"
+              className="w-full flex items-center gap-3 py-2 px-2 hover:bg-muted/40 rounded-lg text-left cursor-pointer transition-colors"
             >
-              <div className="w-8 h-8 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+              <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
                 {((c.first_name || "")[0] || "") + ((c.last_name || "")[0] || "")}
               </div>
               <div className="flex flex-col min-w-0">
@@ -182,67 +203,575 @@ export function ContactsTab({ accountId, onDial }) {
   );
 }
 
-export function VoicemailTab({ accountId, onDial, onViewAll }) {
-  const { user } = useAuth();
-  const allowed = canAccessRecordings(user);
+export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
   const [voicemails, setVoicemails] = useState(null); // null = loading
   const [openId, setOpenId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadVoicemails = async () => {
+    if (!accountId) return;
+    setRefreshing(true);
+    try {
+      // 1. Fetch from CallRecording
+      const recSnap = await getDocs(
+        query(collection(db, "CallRecording"), where("sub_account_id", "==", accountId))
+      ).catch(() => ({ docs: [] }));
+
+      const recItems = recSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((r) => r.kind === "voicemail" || r.recording_type === "voicemail" || r.trigger === "voicemail");
+
+      // 2. Fetch from Activity (where status == "voicemail" or has_voicemail == true or type == "voicemail")
+      const actSnap = await getDocs(
+        query(collection(db, "Activity"), where("sub_account_id", "==", accountId))
+      ).catch(() => ({ docs: [] }));
+
+      const actItems = actSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((a) => a.status === "voicemail" || a.type === "voicemail" || a.has_voicemail === true)
+        .map((a) => {
+          const directMatch = (a.description || "").match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i);
+          return {
+            id: a.id,
+            recording_sid: a.recording_sid || a.provider_sid || a.id,
+            recording_url: a.recording_url || a.audio_url || (directMatch ? directMatch[0] : null),
+            contact_name: a.contact_name || a.title?.replace(/.*from\s+/i, "") || "Unknown caller",
+            from_number: a.from_number,
+            to_number: a.to_number,
+            duration_seconds: a.voicemail_duration_seconds || a.duration_seconds || 0,
+            created_date: a.created_date || a.timestamp,
+            status: "completed",
+            kind: "voicemail",
+          };
+        });
+
+      // Merge and deduplicate by recording_sid or id
+      const seen = new Set();
+      const combined = [];
+      [...recItems, ...actItems].forEach((item) => {
+        const key = item.recording_sid || item.id;
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          combined.push(item);
+        }
+      });
+
+      combined.sort((a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0));
+      setVoicemails(combined);
+    } catch (err) {
+      console.error("Error loading voicemails:", err);
+      setVoicemails([]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
-    if (!allowed || !accountId) return undefined;
-    setVoicemails(null);
-    return subscribeToRecordings(
+    loadVoicemails();
+    // Real-time listener for CallRecording
+    const unsub = subscribeToRecordings(
       accountId,
-      (list) => setVoicemails(list.filter((r) => r.kind === "voicemail").slice(0, 30)),
-      () => setVoicemails([]),
-      200
+      () => {
+        loadVoicemails();
+      },
+      () => {},
+      100
     );
-  }, [accountId, allowed]);
+    return () => unsub?.();
+  }, [accountId]);
 
-  if (!allowed) return <EmptyTab icon={Voicemail} label="Voicemails are visible to users with recording access" />;
   if (voicemails === null) {
     return (
-      <div className="flex items-center justify-center h-40">
+      <div className="flex items-center justify-center h-full">
         <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
-  if (voicemails.length === 0) return <EmptyTab icon={Voicemail} label="No voicemails" />;
 
   return (
-    <div className="max-h-72 overflow-y-auto">
-      {voicemails.map((vm) => {
-        const open = openId === vm.id;
-        const number = vm.from_number || vm.to_number;
-        return (
-          <div key={vm.id} className="border-b border-border/40 px-3 py-2">
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setOpenId(open ? null : vm.id)} className="flex-1 min-w-0 text-left cursor-pointer">
-                <p className="text-xs font-semibold text-foreground truncate">{vm.contact_name || number || "Unknown caller"}</p>
-                <p className="text-[10px] text-muted-foreground">
-                  {vm.created_date ? new Date(vm.created_date).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}
-                  {vm.status === "completed" ? ` · ${formatCallDuration(vm.duration_seconds || 0)}` : ""}
-                </p>
-              </button>
-              {number && onDial && (
-                <button type="button" onClick={() => onDial(number)} title="Call back" className="p-1.5 rounded-full hover:bg-green-50 text-green-600 cursor-pointer">
-                  <Phone className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            {open && <RecordingPlayer recording={vm} compact autoLoad className="mt-2" />}
-          </div>
-        );
-      })}
-      {onViewAll && (
-        <button type="button" onClick={onViewAll} className="w-full py-2 text-[11px] font-bold text-blue-600 hover:bg-muted/50 cursor-pointer">
-          View all recordings
+    <div className="flex flex-col h-full">
+      {/* Voicemails Header */}
+      <div className="flex items-center justify-between pb-2 mb-1 border-b border-border/40 px-1">
+        <div className="flex items-center gap-1.5">
+          <Voicemail className="w-3.5 h-3.5 text-primary" />
+          <span className="text-xs font-bold text-foreground">Voicemails</span>
+          <span className="text-[10px] px-1.5 py-0.2 bg-muted text-muted-foreground rounded-full font-mono">
+            {voicemails.length}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={loadVoicemails}
+          disabled={refreshing}
+          title="Refresh voicemails"
+          className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+        >
+          <RefreshCw className={cn("w-3 h-3", refreshing && "animate-spin")} />
         </button>
+      </div>
+
+      {voicemails.length === 0 ? (
+        <EmptyTab icon={Voicemail} label="No voicemails received yet" />
+      ) : (
+        <div className="flex-1 overflow-y-auto divide-y divide-border/30 -mx-2 px-2">
+          {voicemails.map((vm) => {
+            const open = openId === vm.id;
+            const number = vm.from_number || vm.to_number;
+            return (
+              <div key={vm.id} className="py-2 px-2 hover:bg-muted/30 rounded-lg transition-colors">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(open ? null : vm.id)}
+                    className="flex-1 min-w-0 text-left cursor-pointer group"
+                  >
+                    <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                      {vm.contact_name || number || "Unknown caller"}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {vm.created_date
+                        ? new Date(vm.created_date).toLocaleString([], {
+                            month: "short",
+                            day: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })
+                        : ""}
+                      {vm.duration_seconds
+                        ? ` · ${formatCallDuration(vm.duration_seconds)}`
+                        : vm.status === "completed"
+                        ? " · Completed"
+                        : ""}
+                    </p>
+                  </button>
+                  {number && onDial && (
+                    <button
+                      type="button"
+                      onClick={() => onDial(number)}
+                      title={`Call back ${number}`}
+                      className="p-1.5 rounded-full hover:bg-emerald-50 text-emerald-600 transition-colors cursor-pointer"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                {open && <RecordingPlayer recording={vm} compact autoLoad className="mt-2" />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {onViewAll && (
+        <div className="pt-2 border-t border-border/40 mt-auto">
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="w-full py-1.5 text-[11px] font-semibold text-blue-600 hover:bg-blue-50/60 rounded-lg transition-colors cursor-pointer text-center"
+          >
+            View all recordings
+          </button>
+        </div>
       )}
     </div>
   );
 }
 
-export function QueueTab() {
-  return <EmptyTab icon={List} label="Queue is empty" />;
+export function QueueTab({ accountId, onDial, isExpanded }) {
+  const [queue, setQueue] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showAddDrawer, setShowAddDrawer] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [contacts, setContacts] = useState([]);
+  const [manualName, setManualName] = useState("");
+  const [manualPhone, setManualPhone] = useState("");
+  const [importing, setImporting] = useState(false);
+
+  const storageKey = `nirantar_dialer_queue_${accountId || "default"}`;
+
+  // Load saved queue
+  useEffect(() => {
+    if (!accountId) return;
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        setQueue(JSON.parse(saved));
+      } else {
+        setQueue([]);
+      }
+    } catch (e) {
+      setQueue([]);
+    }
+    setLoading(false);
+  }, [accountId, storageKey]);
+
+  // Persist queue
+  const saveQueue = (newQueue) => {
+    setQueue(newQueue);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(newQueue));
+    } catch (e) {}
+  };
+
+  // Pre-load contacts for quick search
+  useEffect(() => {
+    if (!accountId) return;
+    _getDocs("Contact", { sub_account_id: accountId })
+      .then(setContacts)
+      .catch(() => setContacts([]));
+  }, [accountId]);
+
+  const addToQueue = (item) => {
+    const cleanNum = (item.phone || "").replace(/\D/g, "");
+    if (!cleanNum) {
+      toast.error("Please provide a valid phone number");
+      return;
+    }
+    const exists = queue.some((q) => (q.phone || "").replace(/\D/g, "") === cleanNum);
+    if (exists) {
+      toast("Contact is already in the queue");
+      return;
+    }
+    const updated = [
+      ...queue,
+      {
+        id: `q_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        name: item.name || item.phone,
+        phone: item.phone,
+        reason: item.reason || "Manual addition",
+        created_at: new Date().toISOString(),
+      },
+    ];
+    saveQueue(updated);
+    toast.success(`Added ${item.name || item.phone} to queue`);
+  };
+
+  const removeFromQueue = (id) => {
+    saveQueue(queue.filter((item) => item.id !== id));
+  };
+
+  const clearQueue = () => {
+    saveQueue([]);
+    toast.success("Queue cleared");
+  };
+
+  const handleDialQueueItem = (item) => {
+    // Remove the item being dialed from the queue
+    saveQueue(queue.filter((q) => q.id !== item.id));
+    if (onDial && item.phone) {
+      onDial(item.phone);
+    }
+  };
+
+  const handleDialNext = () => {
+    if (queue.length === 0) return;
+    const nextItem = queue[0];
+    handleDialQueueItem(nextItem);
+  };
+
+  const importMissedCalls = async () => {
+    if (!accountId || importing) return;
+    setImporting(true);
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, "Activity"),
+          where("sub_account_id", "==", accountId),
+          where("status", "==", "missed")
+        )
+      ).catch(() => ({ docs: [] }));
+
+      const existingPhones = new Set(queue.map((q) => (q.phone || "").replace(/\D/g, "")));
+      const newItems = [];
+
+      snap.docs.forEach((d) => {
+        const data = d.data();
+        const number = (data.from_number || data.title?.replace(/.*from\s+/i, "") || "").trim();
+        const digits = number.replace(/\D/g, "");
+        if (digits && digits.length >= 7 && !existingPhones.has(digits)) {
+          existingPhones.add(digits);
+          newItems.push({
+            id: `q_missed_${d.id}`,
+            name: data.contact_name || number || "Missed Caller",
+            phone: number,
+            reason: "Missed Call Callback",
+            created_at: data.created_date || new Date().toISOString(),
+          });
+        }
+      });
+
+      if (newItems.length === 0) {
+        toast("No new missed calls found to import");
+      } else {
+        const merged = [...queue, ...newItems];
+        saveQueue(merged);
+        toast.success(`Imported ${newItems.length} missed call callback${newItems.length > 1 ? "s" : ""}`);
+      }
+    } catch (err) {
+      console.error("Error importing missed calls:", err);
+      toast.error("Failed to import missed calls");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const filteredContacts = useMemo(() => {
+    if (!searchQuery.trim()) return [];
+    const q = searchQuery.toLowerCase();
+    return contacts
+      .filter((c) => c.phone)
+      .filter((c) => {
+        const full = `${c.first_name || ""} ${c.last_name || ""} ${c.phone || ""}`.toLowerCase();
+        return full.includes(q);
+      })
+      .slice(0, 5);
+  }, [contacts, searchQuery]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Top action toolbar */}
+      <div className="flex items-center justify-between pb-2 mb-1 border-b border-border/40 px-1">
+        <div className="flex items-center gap-1.5">
+          <List className="w-3.5 h-3.5 text-primary" />
+          <span className="text-xs font-bold text-foreground">Call Queue</span>
+          <span className="text-[10px] px-1.5 py-0.2 bg-primary/10 text-primary font-bold rounded-full font-mono">
+            {queue.length}
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={importMissedCalls}
+            disabled={importing}
+            title="Import missed calls as callbacks"
+            className="p-1 hover:bg-muted text-slate-600 hover:text-foreground rounded flex items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer"
+          >
+            <RefreshCw className={cn("w-3 h-3 text-blue-600", importing && "animate-spin")} />
+            <span className="hidden sm:inline">Import Missed</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddDrawer((s) => !s)}
+            title="Add contact to queue"
+            className="p-1 hover:bg-muted text-slate-600 hover:text-foreground rounded flex items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer"
+          >
+            <Plus className="w-3 h-3 text-emerald-600" />
+            <span>Add</span>
+          </button>
+          {queue.length > 0 && (
+            <button
+              type="button"
+              onClick={clearQueue}
+              title="Clear entire queue"
+              className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Add to Queue Drawer / Inline Panel */}
+      {showAddDrawer && (
+        <div className="p-2 mb-2 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+              <UserPlus className="w-3 h-3 text-primary" /> Add to Queue
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddDrawer(false);
+                setSearchQuery("");
+                setManualName("");
+                setManualPhone("");
+              }}
+              className="p-0.5 text-slate-400 hover:text-slate-600 rounded"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+
+          {/* Quick Contact Search */}
+          <div className="relative">
+            <Search className="w-3 h-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search contacts by name or phone..."
+              className="w-full pl-7 pr-2 py-1 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-primary font-sans"
+            />
+          </div>
+
+          {/* Contact Matches */}
+          {filteredContacts.length > 0 && (
+            <div className="divide-y divide-slate-100 bg-white rounded-md border border-slate-200 max-h-28 overflow-y-auto">
+              {filteredContacts.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between px-2 py-1 hover:bg-slate-50 text-left text-xs"
+                >
+                  <div className="min-w-0 flex-1 mr-2">
+                    <p className="font-semibold text-slate-800 truncate">
+                      {c.first_name} {c.last_name}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground font-mono">{c.phone}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addToQueue({
+                        name: `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone,
+                        phone: c.phone,
+                        reason: "Contact List",
+                      });
+                      setSearchQuery("");
+                    }}
+                    className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Manual Input Fallback */}
+          <div className="flex gap-1 pt-1 border-t border-slate-200/60">
+            <input
+              value={manualName}
+              onChange={(e) => setManualName(e.target.value)}
+              placeholder="Name (optional)"
+              className="w-1/2 px-2 py-1 text-xs bg-white border border-slate-200 rounded-md outline-none font-sans"
+            />
+            <input
+              value={manualPhone}
+              onChange={(e) => setManualPhone(e.target.value.replace(/[^0-9+*#]/g, ""))}
+              placeholder="Phone number"
+              className="w-1/2 px-2 py-1 text-xs bg-white border border-slate-200 rounded-md outline-none font-mono"
+            />
+            <button
+              type="button"
+              disabled={!manualPhone}
+              onClick={() => {
+                addToQueue({ name: manualName.trim() || manualPhone, phone: manualPhone, reason: "Manual Entry" });
+                setManualName("");
+                setManualPhone("");
+              }}
+              className="px-2 py-1 bg-primary text-white text-xs font-bold rounded-md disabled:opacity-40 cursor-pointer flex-shrink-0"
+            >
+              Add
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Primary "Dial Next" action button if items exist */}
+      {queue.length > 0 && (
+        <div className="mb-2">
+          <button
+            type="button"
+            onClick={handleDialNext}
+            className="w-full flex items-center justify-center gap-2 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-98"
+          >
+            <PhoneCall className="w-3.5 h-3.5" />
+            <span>Dial Next ({queue[0].name || queue[0].phone})</span>
+          </button>
+        </div>
+      )}
+
+      {/* Queue items list */}
+      {queue.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-4">
+          <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-3">
+            <List className="w-6 h-6 text-slate-400" />
+          </div>
+          <p className="text-xs font-bold text-slate-700 mb-1">Queue is empty</p>
+          <p className="text-[11px] text-muted-foreground mb-4 max-w-[220px]">
+            Import missed calls or add contacts to queue for quick sequential dialing.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={importMissedCalls}
+              disabled={importing}
+              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={cn("w-3 h-3", importing && "animate-spin")} />
+              <span>Import Missed</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddDrawer(true)}
+              className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Add Contact</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto divide-y divide-border/30 -mx-2 px-2">
+          {queue.map((item, idx) => (
+            <div
+              key={item.id}
+              className={cn(
+                "py-2 px-2 rounded-lg transition-colors flex items-center justify-between gap-2 group",
+                idx === 0 ? "bg-emerald-50/40 hover:bg-emerald-50/70" : "hover:bg-muted/30"
+              )}
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span
+                  className={cn(
+                    "w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center flex-shrink-0 font-mono",
+                    idx === 0 ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"
+                  )}
+                >
+                  {idx + 1}
+                </span>
+                <div className="flex flex-col min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-foreground truncate">{item.name}</span>
+                    {item.reason && (
+                      <span className="text-[9px] px-1 py-0.2 bg-slate-100 text-slate-600 rounded font-normal truncate">
+                        {item.reason}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-muted-foreground font-mono">{item.phone}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleDialQueueItem(item)}
+                  title={`Dial ${item.name || item.phone}`}
+                  className="p-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-600 transition-colors cursor-pointer"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeFromQueue(item.id)}
+                  title="Remove from queue"
+                  className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

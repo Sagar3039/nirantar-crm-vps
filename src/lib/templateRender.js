@@ -84,6 +84,9 @@ export function mergeValue(context, tag) {
     (contact.name ? contact.name.trim().split(/\s+/).slice(1).join(" ") : "") ||
     "";
 
+  // {{trigger_link.<key>}}: the real tracked URL is built by the server when the message is sent.
+  if (key.startsWith("trigger_link.")) return `https://<tracked link: ${key.slice("trigger_link.".length)}>`;
+
   switch (key) {
     case "contact.name":
     case "contact.full_name":

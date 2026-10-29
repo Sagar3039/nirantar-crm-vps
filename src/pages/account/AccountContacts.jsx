@@ -1,6 +1,4 @@
 import { db, functions, auth } from "@/lib/firebase";
-import { sendEmail } from "@/lib/emailService";
-import { sendSmsMessage } from "@/lib/smsService";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { requestDialer } from "@/lib/dialerStore";
@@ -14,7 +12,6 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import ContactDetailDrawer from "@/components/ContactDetailDrawer";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
-import ImportDataModal from "@/components/contacts/ImportDataModal";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import BulkSmsModal from "@/components/contacts/BulkSmsModal";
@@ -1847,8 +1844,10 @@ export default function AccountContacts() {
         onClose={() => setShowBulkSmsModal(false)}
         selectedContacts={contacts.filter(c => selected.includes(c.id))}
         accountId={accountId}
+        onViewActions={() => setActiveTab("Bulk Actions")}
         onComplete={() => {
           setSelected([]);
+          setSelectAllAcrossPages(false);
           loadData();
         }}
       />
@@ -1859,8 +1858,10 @@ export default function AccountContacts() {
         onClose={() => setShowBulkEmailModal(false)}
         selectedContacts={contacts.filter(c => selected.includes(c.id))}
         accountId={accountId}
+        onViewActions={() => setActiveTab("Bulk Actions")}
         onComplete={() => {
           setSelected([]);
+          setSelectAllAcrossPages(false);
           loadData();
         }}
       />

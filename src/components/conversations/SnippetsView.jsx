@@ -2,13 +2,13 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Plus, FolderPlus, Search, Trash2, Copy, Edit, Folder as FolderIcon,
   X, ChevronDown, MessageSquare, Mail, MoreVertical, Filter, FolderInput,
-  FolderOpen, ArrowLeft, CheckSquare, Square
+  FolderOpen
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
   collection, query, where, getDocs, doc, deleteDoc, updateDoc,
-  addDoc, getDoc, onSnapshot
+  addDoc, getDoc, onSnapshot, setDoc
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
@@ -53,6 +53,7 @@ export default function SnippetsView({ accountId }) {
   const [activeMenuId, setActiveMenuId] = useState(null);
 
   const dropdownRef = useRef(null);
+  const migrationStarted = useRef(false);
   const typeFilterRef = useRef(null);
 
   // Close dropdowns on outside click
@@ -104,37 +105,39 @@ export default function SnippetsView({ accountId }) {
         setFolders(derivedFolders);
         setLoading(false);
 
-        // Seamless migration: check if any legacy SmsTemplate entries exist that aren't yet in Snippet
-        getDocs(query(collection(db, "SmsTemplate"), where("sub_account_id", "==", accountId)))
-          .then((smsSnap) => {
-            if (smsSnap.empty) return;
-            smsSnap.docs.forEach(async (docSnap) => {
-              const legacy = docSnap.data();
-              if (!legacy.name && !legacy.body) return;
-              const alreadyExists = list.some(
-                (existing) =>
-                  existing.id === docSnap.id ||
-                  (existing.name?.trim().toLowerCase() === (legacy.name || "").trim().toLowerCase())
-              );
-              if (!alreadyExists) {
+        // One-time import of legacy SMS templates. Runs once per page visit (not on every snapshot), uses the
+        // template's own id for the snippet (so a race can never create two copies) and flags the legacy doc so a
+        // snippet you delete later does not come back.
+        if (!migrationStarted.current) {
+          migrationStarted.current = true;
+          getDocs(query(collection(db, "SmsTemplate"), where("sub_account_id", "==", accountId)))
+            .then((smsSnap) => {
+              smsSnap.docs.forEach(async (docSnap) => {
+                const legacy = docSnap.data();
+                if (legacy.migrated_to_snippet || (!legacy.name && !legacy.body)) return;
                 try {
-                  await addDoc(collection(db, "Snippet"), {
-                    sub_account_id: accountId,
-                    name: legacy.name || "SMS Snippet",
-                    body: legacy.body || "",
-                    type: "text",
-                    folder: "",
-                    attachments: [],
-                    created_date: legacy.created_at || new Date().toISOString(),
-                    updated_date: legacy.updated_at || new Date().toISOString(),
-                  });
+                  const duplicate = list.some((existing) => existing.id === docSnap.id || (existing.name?.trim().toLowerCase() === (legacy.name || "").trim().toLowerCase() && (existing.body || "") === (legacy.body || "")));
+                  if (!duplicate) {
+                    await setDoc(doc(db, "Snippet", docSnap.id), {
+                      sub_account_id: accountId,
+                      name: legacy.name || "SMS Snippet",
+                      body: legacy.body || "",
+                      type: "text",
+                      folder: "",
+                      attachments: [],
+                      migrated_from_sms_template: true,
+                      created_date: legacy.created_at || new Date().toISOString(),
+                      updated_date: legacy.updated_at || new Date().toISOString(),
+                    });
+                  }
+                  await updateDoc(doc(db, "SmsTemplate", docSnap.id), { migrated_to_snippet: true });
                 } catch (e) {
                   console.warn("Failed to migrate legacy SmsTemplate:", e);
                 }
-              }
-            });
-          })
-          .catch(() => {});
+              });
+            })
+            .catch(() => {});
+        }
       },
       (err) => {
         console.warn("Snippet sync warning:", err);
@@ -350,7 +353,7 @@ export default function SnippetsView({ accountId }) {
           <div>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">Snippets</h1>
             <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-normal">
-              Create snippets to quickly insert predefined content into messages for faster, consistent communication.
+              Reusable replies for conversations. A Text Snippet is also what the workflow “Send SMS” step sends; an Email Snippet is a short block for the email composer. Full emails for campaigns and workflows are Email Templates (Marketing → Emails → Templates).
             </p>
           </div>
 

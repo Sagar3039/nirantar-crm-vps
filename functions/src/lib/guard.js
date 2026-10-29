@@ -20,6 +20,7 @@ const ROLES = Object.freeze({
   PLATFORM_ADMIN: "platform_admin",
   AGENCY_OWNER: "agency_owner",
   SUB_ACCOUNT_ADMIN: "sub_account_admin",
+  SUB_ACCOUNT_OWNER: "sub_account_owner",
   STAFF: "staff",
   VIEWER: "viewer",
 });
@@ -69,6 +70,15 @@ function isAgencyOwner(profile) {
     profile?.role === "agency_admin" ||
     profile?.role === "admin" ||
     profile?.role === "owner"
+  );
+}
+
+function isSubAccountAdmin(profile) {
+  return (
+    profile?.role === ROLES.SUB_ACCOUNT_ADMIN ||
+    profile?.role === ROLES.SUB_ACCOUNT_OWNER ||
+    profile?.role === "subaccount_admin" ||
+    profile?.role === "sub_account_owner"
   );
 }
 
@@ -215,8 +225,13 @@ async function requireAccountAccess(request, accountId) {
     throw new HttpsError("permission-denied", "You do not have access to this sub-account.");
   }
 
-  // Sub-Account Admin / Staff / Viewer: explicit assignment only.
-  if (assignedSubaccountsOf(caller.profile).includes(accId)) {
+  // Sub-Account Owner or explicit assignment.
+  const isSubAccountOwner =
+    subAccount.owner_uid === caller.uid ||
+    (subAccount.owner_email && caller.profile?.email && subAccount.owner_email.toLowerCase() === caller.profile.email.toLowerCase()) ||
+    (subAccount.email && caller.profile?.email && subAccount.email.toLowerCase() === caller.profile.email.toLowerCase());
+
+  if (isSubAccountOwner || assignedSubaccountsOf(caller.profile).includes(accId)) {
     return accId;
   }
 
@@ -234,7 +249,7 @@ async function requireSubAccountAdmin(request, accountId) {
   if (isPlatformAdmin(caller.profile) || isAgencyOwner(caller.profile)) {
     return { ...caller, accountId: accId };
   }
-  if (caller.profile.role === ROLES.SUB_ACCOUNT_ADMIN) {
+  if (isSubAccountAdmin(caller.profile)) {
     return { ...caller, accountId: accId };
   }
   throw new HttpsError("permission-denied", "This action requires a sub-account admin.");
@@ -256,7 +271,7 @@ async function requirePermission(request, accountId, moduleName, action) {
   caller.accountId = accId;
 
   if (isPlatformAdmin(caller.profile) || isAgencyOwner(caller.profile)) return caller;
-  if (caller.profile.role === ROLES.SUB_ACCOUNT_ADMIN) return caller;
+  if (isSubAccountAdmin(caller.profile)) return caller;
 
   if (caller.profile.role === ROLES.VIEWER) {
     throw new HttpsError("permission-denied", "Viewers have read-only access.");
@@ -404,6 +419,7 @@ module.exports = {
   requirePermission,
   isPlatformAdmin,
   isAgencyOwner,
+  isSubAccountAdmin,
   loadSubAccount,
   loadCallerProfile,
   agencyDefaultKey,

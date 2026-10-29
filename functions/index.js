@@ -28,11 +28,14 @@ const twilioMessaging = require("./src/twilioMessaging");
 const twilioVoice = require("./src/twilioVoice");
 const voiceWebhooks = require("./src/voiceWebhooks");
 const marketing = require("./src/marketing");
+const tracking = require("./src/tracking");
+const bulk = require("./src/bulkMessaging");
 const recordings = require("./src/recordings");
 const smsWebhooks = require("./src/smsWebhooks");
 const otp = require("./src/otp");
 const automation = require("./src/automation/triggers");
 const bulkActions = require("./src/bulkActions");
+const subAccountTriggers = require("./src/subAccountTriggers");
 
 module.exports = {
   // OTP Authentication (Twilio Verify)
@@ -55,6 +58,7 @@ module.exports = {
   removeSubAccountStaff: authUsers.removeSubAccountStaff,
   repairTenantData: authUsers.repairTenantData,
   addTeamMember: authUsers.addTeamMember,
+  subAccountOnWrite: subAccountTriggers.subAccountOnWrite,
 
   // Agencies (Platform Admin manages agencies; Agency Owner manages their own)
   listAgencies: agencies.listAgencies,
@@ -118,12 +122,30 @@ module.exports = {
   automationOnContactWrite: automation.automationOnContactWrite,
   automationOnDealWrite: automation.automationOnDealWrite,
   automationOnAppointmentWrite: automation.automationOnAppointmentWrite,
-  automationOnActivityCreated: automation.automationOnActivityCreated,
+  automationOnActivityWrite: automation.automationOnActivityWrite,
+  automationOnLinkClick: automation.automationOnLinkClick,
   testWorkflow: automation.testWorkflow,
+  automationResumeWaiting: automation.automationResumeWaiting, // wakes contacts after Wait steps
+  automationBirthdays: automation.automationBirthdays,
+  stopWorkflowEnrollment: automation.stopWorkflowEnrollment,
+  automationWebhook: automation.automationWebhook, // Inbound webhook trigger
 
   // Marketing
   dispatchCampaign: marketing.dispatchCampaign,
   getCampaignStats: marketing.getCampaignStats,
+  sendCampaignTest: marketing.sendCampaignTest,
+  startBulkMessage: bulk.startBulkMessage, // Contacts → Bulk SMS / Bulk Email
+  sendBulkTestEmail: bulk.sendBulkTestEmail,
+  controlBulkAction: bulk.controlBulkAction, // pause / resume / cancel
+  bulkActionScheduler: bulk.bulkActionScheduler, // scheduled + drip sends
+  bulkActionOnReady: bulk.bulkActionOnReady, // "send now" starts immediately
+  sendTemplateTest: marketing.sendTemplateTest, // "Send test email" on Email Templates
+  campaignScheduler: marketing.campaignScheduler, // sends scheduled campaigns
+  trackLink: tracking.trackLink, // Trigger Link redirect + click tracking
+  trackOpen: tracking.trackOpen, // email open pixel
+  trackClick: tracking.trackClick, // campaign email link clicks
+  unsubscribe: tracking.unsubscribe, // unsubscribe page
+  countdownTimer: tracking.countdownTimer, // embeddable countdown timer page
 
   // Bulk Actions (Scheduled & Drip Delivery)
   executeBulkAction: bulkActions.executeBulkAction,

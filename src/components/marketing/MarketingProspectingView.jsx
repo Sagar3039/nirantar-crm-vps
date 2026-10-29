@@ -9,7 +9,6 @@ import {
   Plus,
   Trash2,
   X,
-  ExternalLink,
 } from "lucide-react";
 import {
   collection,
@@ -139,7 +138,7 @@ export default function MarketingProspectingView({ accountId }) {
             <UserSearch className="w-4 h-4 text-primary" /> B2B Prospecting & Lead Discovery
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Identify prospective business leads and import verified contact details directly into your CRM database
+            Add prospective business leads by hand; each one is saved straight into Contacts so you can follow up. There is no lead database or email verification behind this screen
           </p>
         </div>
         <Button
@@ -178,7 +177,7 @@ export default function MarketingProspectingView({ accountId }) {
               <UserSearch className="w-8 h-8 mx-auto opacity-30" />
               <p className="text-sm font-medium">No prospecting leads saved yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Add prospective business leads to qualify them, enrich their contact information, and initiate outreach workflows.
+                Add prospective leads to qualify them and start outreach. Contact details are what you type in - nothing is looked up or verified automatically.
               </p>
               <Button
                 size="sm"

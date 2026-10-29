@@ -105,6 +105,7 @@ function activityToMessage(a) {
 
   return {
     id: a.id,
+    contact_id: a.contact_id || null,
     text,
     content: text,
     title: a.title,
@@ -114,6 +115,7 @@ function activityToMessage(a) {
     from: a.type === "note" ? "team" : isIncoming ? "contact" : "me",
     read: Boolean(a.read === true || a.status === "read"),
     contact_name: a.contact_name || "",
+    contact_email: a.contact_email || a.to_email || a.email || "",
     owner_email: a.owner_email || "",
     owner_name: a.owner_name || "",
     sender_id: a.sender_id || a.user_id || a.created_by || "",
@@ -178,6 +180,18 @@ function sanitizeContact(c) {
     if (isPhoneNumber(firstName)) phone = firstName.trim();
     else if (isPhoneNumber(lastName)) phone = lastName.trim();
     else if (isPhoneNumber(name)) phone = name.trim();
+  }
+
+  // If firstName contains both phone number / words and lastName is empty
+  if (!lastName && firstName && firstName.includes(" ")) {
+    const parts = firstName.trim().split(/\s+/);
+    if (parts.length > 1) {
+      firstName = parts[0];
+      lastName = parts.slice(1).join(" ");
+      if (!phone && isPhoneNumber(firstName)) {
+        phone = firstName;
+      }
+    }
   }
 
   // If firstName was set to the phone number and we have a human name in c.name
@@ -351,15 +365,29 @@ export default function Conversations() {
           canonical.email = c.email;
           if (eKey) emailMap.set(eKey, canonical);
         }
+        if (!canonical.source && (c.source || c.contact_source)) {
+          canonical.source = c.source || c.contact_source;
+        }
+        if (!canonical.status && (c.status || c.contact_type)) {
+          canonical.status = c.status || c.contact_type;
+        }
         if (!canonical.assigned_to && c.assigned_to) {
           canonical.assigned_to = c.assigned_to;
         }
-        if (!canonical.company && c.company) {
-          canonical.company = c.company;
+        if (!canonical.company && (c.company || c.business_name)) {
+          canonical.company = c.company || c.business_name;
         }
         if (Array.isArray(c.tags) && c.tags.length > 0) {
           const merged = new Set([...(canonical.tags || []), ...c.tags]);
           canonical.tags = Array.from(merged);
+        }
+        if (pKey) {
+          aliasMap.set(`phone_${pKey}`, canonical.id);
+          aliasMap.set(pKey, canonical.id);
+          if (c.phone) aliasMap.set(c.phone, canonical.id);
+        }
+        if (eKey) {
+          aliasMap.set(eKey, canonical.id);
         }
       } else {
         const canonObj = {
@@ -368,8 +396,16 @@ export default function Conversations() {
         };
         canonicalList.push(canonObj);
         aliasMap.set(c.id, c.id);
-        if (pKey) phoneMap.set(pKey, canonObj);
-        if (eKey) emailMap.set(eKey, canonObj);
+        if (pKey) {
+          phoneMap.set(pKey, canonObj);
+          aliasMap.set(`phone_${pKey}`, c.id);
+          aliasMap.set(pKey, c.id);
+          if (c.phone) aliasMap.set(c.phone, c.id);
+        }
+        if (eKey) {
+          emailMap.set(eKey, canonObj);
+          aliasMap.set(eKey, c.id);
+        }
       }
     });
 
@@ -385,21 +421,39 @@ export default function Conversations() {
     const result = {};
 
     const resolveCanonicalId = (rawId, msg) => {
+      // 1. Direct contact_id check from activity record
+      if (msg?.contact_id) {
+        if (aliasToCanonicalMap.has(msg.contact_id)) {
+          return aliasToCanonicalMap.get(msg.contact_id);
+        }
+        if (canonicalContacts.some(c => c.id === msg.contact_id)) {
+          return msg.contact_id;
+        }
+      }
+
+      // 2. Direct rawId check in alias map
       if (aliasToCanonicalMap.has(rawId)) {
         return aliasToCanonicalMap.get(rawId);
       }
-      const pKey = normalizePhoneKey(
-        msg?.from_number || msg?.to_number || (isPhoneNumber(rawId) ? rawId : null)
-      );
+
+      // 3. Resolve phone number for contact (handling inbound vs outbound correctly)
+      const isIncoming = msg?.isIncoming || msg?.direction === "inbound";
+      const contactPhone = isIncoming
+        ? (msg?.from_number || msg?.to_number || (isPhoneNumber(rawId) ? rawId : null))
+        : (msg?.to_number || msg?.from_number || (isPhoneNumber(rawId) ? rawId : null));
+      const pKey = normalizePhoneKey(contactPhone);
       if (pKey && phoneToCanonicalMap.has(pKey)) {
         return phoneToCanonicalMap.get(pKey).id;
       }
+
+      // 4. Resolve email
       const eKey = normalizeEmailKey(
-        msg?.sender_email || msg?.owner_email || (!isPhoneNumber(rawId) && rawId?.includes("@") ? rawId : null)
+        msg?.contact_email || msg?.sender_email || msg?.owner_email || (!isPhoneNumber(rawId) && rawId?.includes("@") ? rawId : null)
       );
       if (eKey && emailToCanonicalMap.has(eKey)) {
         return emailToCanonicalMap.get(eKey).id;
       }
+
       if (pKey) return `phone_${pKey}`;
       return rawId;
     };
@@ -427,12 +481,21 @@ export default function Conversations() {
     });
 
     return result;
-  }, [messages, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap]);
+  }, [messages, aliasToCanonicalMap, phoneToCanonicalMap, emailToCanonicalMap, canonicalContacts]);
 
   const activeSelected = useMemo(() => {
     if (!selected) return null;
     const canonId = aliasToCanonicalMap.get(selected.id) || selected.id;
-    const found = canonicalContacts.find((c) => c.id === canonId || (Array.isArray(c._allIds) && c._allIds.includes(selected.id))) || selected;
+    const pKey = normalizePhoneKey(selected.phone || selected.id);
+    const eKey = normalizeEmailKey(selected.email || selected.id);
+
+    const found = canonicalContacts.find((c) =>
+      c.id === canonId ||
+      (Array.isArray(c._allIds) && (c._allIds.includes(selected.id) || c._allIds.includes(canonId))) ||
+      (pKey && normalizePhoneKey(c.phone) === pKey) ||
+      (eKey && normalizeEmailKey(c.email) === eKey)
+    ) || selected;
+
     return sanitizeContact(found);
   }, [selected, aliasToCanonicalMap, canonicalContacts]);
 
@@ -476,14 +539,47 @@ export default function Conversations() {
 
   const loadContactsAndStaff = useCallback(async () => {
     try {
-      const [cList, uSnap, snipList] = await Promise.all([
+      const [cList, uSnap1, uSnap2, snipList] = await Promise.all([
         _getDocs("Contact", { sub_account_id: accountId }),
-        getDocs(collection(db, "Users")).catch(() => getDocs(collection(db, "User"))).catch(() => ({ docs: [] })),
+        getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
+        getDocs(collection(db, "User")).catch(() => ({ docs: [] })),
         _getDocs("Snippet", { sub_account_id: accountId }).catch(() => [])
       ]);
       setContacts(cList || []);
-      const uList = (uSnap.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() }));
-      setStaffList(uList || []);
+
+      const rawUsers = [
+        ...(uSnap1.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
+        ...(uSnap2.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
+      ];
+
+      const u = auth.currentUser;
+      if (u && !rawUsers.some(x => x.id === u.uid || x.email === u.email)) {
+        rawUsers.push({
+          id: u.uid,
+          uid: u.uid,
+          email: u.email,
+          name: u.displayName || u.email?.split("@")[0] || "Myself",
+          full_name: u.displayName || u.email?.split("@")[0] || "Myself",
+          display_name: u.displayName || u.email?.split("@")[0] || "Myself",
+          role: "Admin"
+        });
+      }
+
+      const seen = new Set();
+      const dedupedUsers = [];
+      rawUsers.forEach(userItem => {
+        const key = userItem.email || userItem.id;
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        const computedName = userItem.full_name || userItem.display_name || userItem.name || (userItem.first_name ? `${userItem.first_name} ${userItem.last_name || ""}`.trim() : userItem.email);
+        dedupedUsers.push({
+          ...userItem,
+          name: computedName,
+          full_name: computedName,
+        });
+      });
+
+      setStaffList(dedupedUsers);
       setSnippetsList(snipList || []);
     } catch (err) {
       console.warn("Failed to load contacts or staff:", err);
@@ -510,7 +606,9 @@ export default function Conversations() {
 
       const msgsByContact = {};
       allDocs.forEach((a) => {
-        const rawCid = a.contact_id || a.from_number || a.to_number;
+        const isIncoming = a.direction === "inbound" || a.title?.includes("Received") || a.title?.includes("Inbound");
+        const partyNumber = isIncoming ? (a.from_number || a.to_number) : (a.to_number || a.from_number);
+        const rawCid = a.contact_id || partyNumber;
         if (!rawCid) return;
         if (!msgsByContact[rawCid]) msgsByContact[rawCid] = [];
         msgsByContact[rawCid].push(activityToMessage(a));
@@ -1037,20 +1135,34 @@ export default function Conversations() {
       const lastMsg = thread[thread.length - 1];
       if (!lastMsg) return;
 
-      const phone = lastMsg.from_number || lastMsg.to_number || (isPhoneNumber(cid) ? cid : "");
-      const pKey = normalizePhoneKey(phone);
-      const eKey = normalizeEmailKey(lastMsg.contact_email || lastMsg.owner_email || (!isPhoneNumber(cid) && cid.includes("@") ? cid : ""));
+      const isIncoming = lastMsg.isIncoming || lastMsg.direction === "inbound";
+      const phone = isIncoming ? (lastMsg.from_number || lastMsg.to_number) : (lastMsg.to_number || lastMsg.from_number);
+      const cleanPhone = phone || (isPhoneNumber(cid) ? cid : "");
+      const pKey = normalizePhoneKey(cleanPhone);
+      const eKey = normalizeEmailKey(lastMsg.contact_email || (!isPhoneNumber(cid) && cid.includes("@") ? cid : ""));
       const dedupKey = pKey ? `p_${pKey}` : eKey ? `e_${eKey}` : `id_${cid}`;
 
       if (seenKeys.has(dedupKey)) return;
       seenKeys.add(dedupKey);
 
+      // If phone or email already matches an existing canonical contact, skip creating synthetic duplicate
+      if (pKey && phoneToCanonicalMap.has(pKey)) return;
+      if (eKey && emailToCanonicalMap.has(eKey)) return;
+
+      let fName = lastMsg.contact_name || cleanPhone || "Contact";
+      let lName = "";
+      if (lastMsg.contact_name && lastMsg.contact_name.includes(" ")) {
+        const parts = lastMsg.contact_name.trim().split(/\s+/);
+        fName = parts[0] || fName;
+        lName = parts.slice(1).join(" ");
+      }
+
       const syntheticContact = sanitizeContact({
         id: cid,
-        first_name: lastMsg.contact_name || phone || "Contact",
-        last_name: "",
-        phone: phone,
-        email: eKey ? (lastMsg.contact_email || lastMsg.owner_email || cid) : "",
+        first_name: fName,
+        last_name: lName,
+        phone: cleanPhone,
+        email: eKey ? (lastMsg.contact_email || cid) : "",
         sub_account_id: accountId,
         _allIds: [cid],
       });
@@ -1124,6 +1236,23 @@ export default function Conversations() {
       setSelected(items[0].contact);
     }
   }, [items, selected]);
+
+  // If selected is a synthetic contact or phone alias, upgrade to real canonical contact once contacts load
+  useEffect(() => {
+    if (selected && canonicalContacts.length > 0) {
+      const pKey = normalizePhoneKey(selected.phone || selected.id);
+      const eKey = normalizeEmailKey(selected.email || selected.id);
+      const match = canonicalContacts.find(c =>
+        c.id === selected.id ||
+        (Array.isArray(c._allIds) && c._allIds.includes(selected.id)) ||
+        (pKey && normalizePhoneKey(c.phone) === pKey) ||
+        (eKey && normalizeEmailKey(c.email) === eKey)
+      );
+      if (match && (match.id !== selected.id || (!selected.email && match.email) || (!selected.phone && match.phone))) {
+        setSelected(match);
+      }
+    }
+  }, [canonicalContacts, selected]);
 
   /* ═══ RENDER ═══════════════════════════════════ */
 
@@ -1276,6 +1405,10 @@ export default function Conversations() {
                         onClose={toggleContextPanel}
                         visible={showContextPanel}
                         allContacts={canonicalContacts}
+                        teamMembers={staffList}
+                        currentUser={user || auth.currentUser}
+                        onDelete={deleteConversation}
+                        onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
                         onSelectContact={(c) => setSelected(c)}
                         activeTab={contextPanelTab}
                         onTabChange={setContextPanelTab}

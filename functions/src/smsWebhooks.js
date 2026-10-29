@@ -1,5 +1,6 @@
 const { onRequest } = require("firebase-functions/v2/https");
 const { db } = require("./lib/admin");
+const { FieldValue } = require("firebase-admin/firestore");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDocForInbound } = require("./lib/credentialsStore");
 
@@ -141,6 +142,28 @@ const smsInbound = onRequest(async (req, res) => {
  * delivered/failed state instead of assuming success the moment the send
  * API call returns.
  */
+/**
+ * Bulk SMS: copy the final delivery result onto the job's recipient row and count it once in the job's stats
+ * (delivered / undelivered), so Bulk Actions shows real delivery, not just "handed to Twilio".
+ */
+async function recordBulkDelivery(activity, messageStatus, errorCode) {
+  if (!activity.bulk_recipient_id || !activity.bulk_action_id) return;
+  const terminal = messageStatus === "delivered" ? "delivered" : messageStatus === "undelivered" || messageStatus === "failed" ? "undelivered" : null;
+  if (!terminal) return;
+  try {
+    const ref = db.collection("CampaignRecipient").doc(activity.bulk_recipient_id);
+    const first = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.data().delivery_status) return false; // already counted
+      tx.update(ref, { delivery_status: terminal, delivered: terminal === "delivered", ...(errorCode ? { delivery_error_code: String(errorCode) } : {}) });
+      return true;
+    });
+    if (first) await db.collection("BulkAction").doc(activity.bulk_action_id).update({ [`stats.${terminal}`]: FieldValue.increment(1) });
+  } catch (err) {
+    console.warn("Failed to record bulk delivery status:", err?.message);
+  }
+}
+
 const smsStatusCallback = onRequest(async (req, res) => {
   const messageSid = req.body.MessageSid;
   const messageStatus = req.body.MessageStatus;
@@ -170,6 +193,7 @@ const smsStatusCallback = onRequest(async (req, res) => {
           },
           { merge: true }
         );
+        await recordBulkDelivery(activity.data(), messageStatus, errorCode);
       }
     } catch (err) {
       console.error("Failed to update message status:", err);
@@ -179,4 +203,4 @@ const smsStatusCallback = onRequest(async (req, res) => {
   res.status(200).send("OK");
 });
 
-module.exports = { smsInbound, smsStatusCallback };
+module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery };

@@ -3,33 +3,23 @@ import {
   X,
   Search,
   User,
-  Building2,
-  Mail,
   Calendar,
-  DollarSign,
-  Percent,
-  Tag as TagIcon,
-  FileText,
-  Trash2,
+  Settings as SettingsIcon,
   Plus,
-  UserPlus,
   Loader2,
-  Layers,
-  Sparkles
+  Trash2,
+  ChevronDown
 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
-  DialogDescription
+  DialogFooter
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Slider } from "@/components/ui/slider";
 import {
   Select,
   SelectContent,
@@ -37,8 +27,8 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
-import { getInitials, getAvatarBgColor } from "./pipelineConstants";
 import QuickContactModal from "./QuickContactModal";
+import CustomizeCardDrawer from "./CustomizeCardDrawer";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -50,31 +40,39 @@ export default function OpportunityModal({
   activePipelineId = null,
   contacts = [],
   accountId = null,
+  prefilledStage = null,
   onSave,
   onDelete,
   onRefreshContacts
 }) {
   const isEditing = Boolean(deal?.id);
 
-  // Form State
-  const [title, setTitle] = useState("");
-  const [value, setValue] = useState("");
+  // Form Fields matching GoHighLevel Screenshot 3
+  const [primaryContactName, setPrimaryContactName] = useState("");
+  const [primaryEmail, setPrimaryEmail] = useState("");
+  const [primaryPhone, setPrimaryPhone] = useState("");
+  const [selectedContact, setSelectedContact] = useState(null);
+
+  const [opportunityName, setOpportunityName] = useState("");
   const [selectedPipelineId, setSelectedPipelineId] = useState("");
   const [stage, setStage] = useState("");
   const [status, setStatus] = useState("open");
-  const [probability, setProbability] = useState(50);
-  const [closeDate, setCloseDate] = useState("");
-  const [notes, setNotes] = useState("");
+  const [value, setValue] = useState("");
+  const [owner, setOwner] = useState("unassigned");
+  const [followers, setFollowers] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [source, setSource] = useState("");
+  const [expectedCloseDate, setExpectedCloseDate] = useState("");
   const [tags, setTags] = useState([]);
   const [tagInput, setTagInput] = useState("");
 
-  // Contact Selection State
-  const [selectedContact, setSelectedContact] = useState(null);
+  // Contact dropdown search
   const [contactSearch, setContactSearch] = useState("");
   const [isContactDropdownOpen, setIsContactDropdownOpen] = useState(false);
   const [showQuickContact, setShowQuickContact] = useState(false);
 
-  // UI state
+  // Sub-modals
+  const [showManageFieldsDrawer, setShowManageFieldsDrawer] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -90,96 +88,92 @@ export default function OpportunityModal({
 
   const currentStages = useMemo(() => {
     if (!currentPipeline?.stages || currentPipeline.stages.length === 0) {
-      return [{ name: "Lead In", color: "#3b82f6" }];
+      return [{ name: "New Lead", color: "#3b82f6" }];
     }
     return currentPipeline.stages;
   }, [currentPipeline]);
 
-  // Sync state when deal or modal open changes
+  // Sync state on open / deal change
   useEffect(() => {
     if (open) {
       if (deal) {
-        setTitle(deal.title || "");
+        setOpportunityName(deal.title || "");
         setValue(deal.value !== undefined && deal.value !== null ? String(deal.value) : "");
         const targetPipeId = deal.pipeline_id || activePipelineId || pipelines[0]?.id || "";
         setSelectedPipelineId(targetPipeId);
         setStage(deal.stage || "");
         setStatus(deal.status || "open");
-        setProbability(typeof deal.probability === "number" ? deal.probability : deal.status === "won" ? 100 : 50);
-        setCloseDate(deal.close_date ? deal.close_date.split("T")[0] : "");
-        setNotes(deal.notes || "");
+        setExpectedCloseDate(deal.close_date ? deal.close_date.split("T")[0] : "");
+        setBusinessName(deal.contact_company || "");
+        setSource(deal.source || "");
+        setOwner(deal.owner || "unassigned");
+        setFollowers(deal.followers || "");
         setTags(Array.isArray(deal.tags) ? [...deal.tags] : []);
 
-        // Find associated contact if available
+        setPrimaryContactName(deal.contact_name || "");
+        setPrimaryEmail(deal.contact_email || "");
+        setPrimaryPhone(deal.contact_phone || "");
+
         if (deal.contact_id) {
           const match = contacts.find((c) => c.id === deal.contact_id);
-          if (match) {
-            setSelectedContact(match);
-          } else {
-            setSelectedContact({
-              id: deal.contact_id,
-              first_name: deal.contact_name?.split(" ")[0] || "Contact",
-              last_name: deal.contact_name?.split(" ").slice(1).join(" ") || "",
-              email: deal.contact_email,
-              company: deal.contact_company
-            });
-          }
-        } else if (deal.contact_name) {
-          setSelectedContact({
-            id: null,
-            first_name: deal.contact_name,
-            last_name: "",
-            email: deal.contact_email,
-            company: deal.contact_company
-          });
+          if (match) setSelectedContact(match);
         } else {
           setSelectedContact(null);
         }
       } else {
-        // New deal defaults
-        setTitle("");
+        // Defaults for New Opportunity
+        setOpportunityName("");
         setValue("");
         const defaultPipeId = activePipelineId || pipelines[0]?.id || "";
         setSelectedPipelineId(defaultPipeId);
         const pObj = pipelines.find((p) => p.id === defaultPipeId) || pipelines[0];
-        const firstStageName = pObj?.stages?.[0]?.name || "Lead In";
-        setStage(deal?.stage || firstStageName);
+        const firstStageName = prefilledStage || pObj?.stages?.[0]?.name || "New Lead";
+        setStage(firstStageName);
         setStatus("open");
-        setProbability(50);
-        setCloseDate("");
-        setNotes("");
+        setExpectedCloseDate("");
+        setBusinessName("");
+        setSource("");
+        setOwner("unassigned");
+        setFollowers("");
         setTags([]);
+        setPrimaryContactName("");
+        setPrimaryEmail("");
+        setPrimaryPhone("");
         setSelectedContact(null);
       }
+
       setTagInput("");
       setContactSearch("");
       setIsContactDropdownOpen(false);
       setShowDeleteConfirm(false);
     }
-  }, [open, deal, activePipelineId, pipelines, contacts]);
+  }, [open, deal, activePipelineId, pipelines, contacts, prefilledStage]);
 
-  // Handle pipeline change -> cascade first stage if current stage not in pipeline
+  // When pipeline selection changes, ensure stage belongs to it
   const handlePipelineChange = (newPipelineId) => {
     setSelectedPipelineId(newPipelineId);
-    const targetPipeline = pipelines.find((p) => p.id === newPipelineId);
-    if (targetPipeline?.stages?.length > 0) {
-      const stageExists = targetPipeline.stages.some((s) => s.name === stage);
-      if (!stageExists) {
-        setStage(targetPipeline.stages[0].name);
-      }
+    const pipe = pipelines.find((p) => p.id === newPipelineId);
+    if (pipe?.stages && pipe.stages.length > 0) {
+      setStage(pipe.stages[0].name);
     }
   };
 
-  // Handle status change -> sync probability
-  const handleStatusChange = (newStatus) => {
-    setStatus(newStatus);
-    if (newStatus === "won") {
-      setProbability(100);
-    } else if (newStatus === "lost" || newStatus === "abandoned") {
-      setProbability(0);
-    } else if (status === "won" || status === "lost" || status === "abandoned") {
-      setProbability(50);
+  // When a contact is chosen
+  const handleSelectContact = (contact) => {
+    setSelectedContact(contact);
+    const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim();
+    setPrimaryContactName(fullName || contact.company || "Contact");
+    setPrimaryEmail(contact.email || "");
+    setPrimaryPhone(contact.phone || "");
+    if (contact.company && !businessName) {
+      setBusinessName(contact.company);
     }
+    // Auto-fill opportunity name if empty
+    if (!opportunityName) {
+      setOpportunityName(`${fullName || contact.company} Opportunity`);
+    }
+    setIsContactDropdownOpen(false);
+    setContactSearch("");
   };
 
   // Filter contacts by search
@@ -196,84 +190,64 @@ export default function OpportunityModal({
       .slice(0, 15);
   }, [contacts, contactSearch]);
 
-  // Tag management
+  // Tag addition
   const handleAddTag = (e) => {
-    e?.preventDefault();
-    const clean = tagInput.trim();
-    if (!clean) return;
-    if (!tags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
-      setTags((prev) => [...prev, clean]);
+    if (e.key === "Enter" || e.key === ",") {
+      e.preventDefault();
+      const clean = tagInput.trim().replace(/^,+|,+$/g, "");
+      if (clean && !tags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+        setTags((prev) => [...prev, clean]);
+      }
+      setTagInput("");
     }
-    setTagInput("");
   };
 
   const handleRemoveTag = (tagToRemove) => {
     setTags((prev) => prev.filter((t) => t !== tagToRemove));
   };
 
-  // Save handler
-  const handleSave = async (e) => {
+  // Submit handler
+  const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (!title.trim()) {
-      toast.error("Opportunity title is required");
+    if (!opportunityName.trim()) {
+      toast.error("Opportunity name is required");
       return;
     }
 
     setSaving(true);
     try {
       const numericValue = Number(value.toString().replace(/[^0-9.-]+/g, "")) || 0;
-      const contactFullName = selectedContact
-        ? `${selectedContact.first_name || ""} ${selectedContact.last_name || ""}`.trim() || selectedContact.name || selectedContact.email || ""
-        : "";
 
-      const rawPayload = {
-        title: title.trim(),
+      const payload = {
+        title: opportunityName.trim(),
         value: numericValue,
         currency: "USD",
         pipeline_id: selectedPipelineId || activePipelineId || pipelines[0]?.id || "",
-        stage: stage || currentStages[0]?.name || "Lead In",
+        stage: stage || currentStages[0]?.name || "New Lead",
         status: status || "open",
-        probability: Number(probability) || 0,
-        close_date: closeDate || null,
-        notes: notes.trim() || "",
+        probability: status === "won" ? 100 : status === "lost" || status === "abandoned" ? 0 : 50,
+        close_date: expectedCloseDate || null,
+        owner: owner || "unassigned",
+        followers: followers || null,
+        source: source.trim() || null,
         tags: tags.length > 0 ? tags : [],
         contact_id: selectedContact?.id || null,
-        contact_name: contactFullName || null,
-        contact_email: selectedContact?.email || null,
-        contact_phone: selectedContact?.phone || null,
-        contact_company: selectedContact?.company || null,
+        contact_name: primaryContactName.trim() || null,
+        contact_email: primaryEmail.trim() || null,
+        contact_phone: primaryPhone.trim() || null,
+        contact_company: businessName.trim() || null,
         sub_account_id: accountId || null
       };
-
-      // Filter out any undefined fields
-      const payload = Object.fromEntries(
-        Object.entries(rawPayload).filter(([_, v]) => v !== undefined)
-      );
 
       if (isEditing) {
         payload.id = deal.id;
       }
 
       await onSave?.(payload);
-      onOpenChange?.(false);
+      onOpenChange(false);
     } catch (err) {
-      console.error("Error saving opportunity:", err);
+      console.error("Save error:", err);
       toast.error("Failed to save opportunity");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Delete handler
-  const handleDelete = async () => {
-    if (!deal?.id) return;
-    setSaving(true);
-    try {
-      await onDelete?.(deal.id);
-      onOpenChange?.(false);
-    } catch (err) {
-      console.error("Error deleting opportunity:", err);
-      toast.error("Failed to delete opportunity");
     } finally {
       setSaving(false);
     }
@@ -282,493 +256,404 @@ export default function OpportunityModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl z-50 p-6">
-          <DialogHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-primary/10 text-primary">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <DialogTitle className="text-lg font-bold text-foreground">
-                    {isEditing ? "Edit Opportunity" : "New Opportunity"}
-                  </DialogTitle>
-                  <DialogDescription className="text-xs text-muted-foreground">
-                    {isEditing ? "Update deal parameters, contact, and stage" : "Create a new deal in your pipeline"}
-                  </DialogDescription>
-                </div>
-              </div>
+        <DialogContent className="max-w-4xl p-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl z-50">
+          {/* Header (Matches Screenshot 3) */}
+          <div className="flex items-start justify-between px-6 pt-5 pb-3 border-b border-slate-150">
+            <div>
+              <DialogTitle className="text-lg font-bold text-slate-900 tracking-tight">
+                {isEditing ? "Edit opportunity" : "Add new opportunity"}
+              </DialogTitle>
+              <p className="text-xs text-slate-500 mt-1">
+                Create new opportunity by filling in details and selecting a contact
+              </p>
             </div>
-          </DialogHeader>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-          <form onSubmit={handleSave} className="space-y-4 pt-2">
-            {/* Title */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                <span>Opportunity Title *</span>
-                <span className="text-[11px] text-muted-foreground font-normal">e.g. Enterprise CRM License</span>
-              </Label>
-              <Input
-                required
-                placeholder="Deal / Opportunity Name"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="rounded-xl text-sm font-medium"
-              />
-            </div>
-
-            {/* Contact Selector */}
-            <div className="space-y-1.5 relative">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span>Associated Contact</span>
-                </Label>
+          {/* Body: Two Column Layout */}
+          <div className="flex min-h-[460px] max-h-[75vh]">
+            {/* Left Sidebar (Matches Screenshot 3) */}
+            <div className="w-52 border-r border-slate-200 p-4 flex flex-col justify-between bg-white flex-shrink-0">
+              <div className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => setShowQuickContact(true)}
-                  className="text-xs text-primary hover:underline flex items-center gap-1 font-semibold"
+                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold bg-blue-50/80 text-[#155eef] transition-colors"
                 >
-                  <Plus className="w-3 h-3" />
-                  <span>Quick Create</span>
+                  Opportunity details
                 </button>
               </div>
 
-              {selectedContact ? (
-                <div className="flex items-center justify-between p-2.5 rounded-xl border border-border bg-muted/30">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={cn(
-                        "w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold shrink-0",
-                        getAvatarBgColor(selectedContact.first_name || selectedContact.company || "C")
-                      )}
-                    >
-                      {getInitials(`${selectedContact.first_name || ""} ${selectedContact.last_name || ""}`)}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">
-                        {selectedContact.first_name} {selectedContact.last_name}
-                      </p>
-                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
-                        {selectedContact.email && (
-                          <span className="flex items-center gap-1 truncate">
-                            <Mail className="w-3 h-3 shrink-0" />
-                            <span className="truncate">{selectedContact.email}</span>
-                          </span>
-                        )}
-                        {selectedContact.company && (
-                          <span className="flex items-center gap-1 truncate">
-                            <Building2 className="w-3 h-3 shrink-0" />
-                            <span className="truncate">{selectedContact.company}</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setSelectedContact(null);
-                      setContactSearch("");
-                    }}
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground rounded-lg"
-                  >
-                    <X className="w-3.5 h-3.5 mr-1" />
-                    <span>Unlink</span>
-                  </Button>
-                </div>
-              ) : (
-                <div className="relative">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                    <Input
-                      placeholder="Search contacts by name, email, or company..."
-                      value={contactSearch}
-                      onChange={(e) => {
-                        setContactSearch(e.target.value);
-                        setIsContactDropdownOpen(true);
-                      }}
-                      onFocus={() => setIsContactDropdownOpen(true)}
-                      className="pl-9 pr-8 rounded-xl text-sm"
-                    />
-                    {contactSearch && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setContactSearch("");
-                          setIsContactDropdownOpen(false);
-                        }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+              {/* Bottom: Manage fields button */}
+              <button
+                type="button"
+                onClick={() => setShowManageFieldsDrawer(true)}
+                className="flex items-center gap-2 text-xs font-semibold text-[#155eef] hover:underline pt-3 border-t border-slate-100 cursor-pointer"
+              >
+                <SettingsIcon className="w-4 h-4 text-[#155eef]" />
+                <span>Manage fields</span>
+              </button>
+            </div>
 
-                  {/* Dropdown list */}
-                  {isContactDropdownOpen && (
-                    <div className="absolute top-full left-0 right-0 mt-1.5 bg-popover border border-border rounded-xl shadow-xl z-50 max-h-56 overflow-y-auto p-1 divide-y divide-border/40">
-                      {filteredContacts.length > 0 ? (
-                        filteredContacts.map((contact) => (
-                          <button
-                            key={contact.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedContact(contact);
-                              setIsContactDropdownOpen(false);
-                              setContactSearch("");
-                            }}
-                            className="w-full text-left p-2 hover:bg-accent rounded-lg flex items-center gap-2.5 transition-colors"
-                          >
-                            <div
-                              className={cn(
-                                "w-7 h-7 rounded-full text-white flex items-center justify-center text-[10px] font-bold shrink-0",
-                                getAvatarBgColor(contact.first_name || contact.company || "C")
-                              )}
+            {/* Right Main Form Content (Matches Screenshot 3) */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {/* SECTION 1: Contact details */}
+              <div className="space-y-4">
+                <h3 className="text-sm font-bold text-slate-900">Contact details</h3>
+
+                {/* Row 1: Primary contact name * & Primary email */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Primary contact name */}
+                  <div className="space-y-1.5 relative">
+                    <Label className="text-xs font-medium text-slate-700">
+                      Primary contact name <span className="text-rose-500">*</span>
+                    </Label>
+
+                    <div className="relative">
+                      <div
+                        onClick={() => setIsContactDropdownOpen(!isContactDropdownOpen)}
+                        className="flex items-center justify-between w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white text-slate-800 cursor-pointer shadow-2xs hover:border-slate-300"
+                      >
+                        <span className={primaryContactName ? "font-medium" : "text-slate-400"}>
+                          {primaryContactName || "Select contact"}
+                        </span>
+                        <ChevronDown className="w-4 h-4 text-slate-400" />
+                      </div>
+
+                      {/* Dropdown popup */}
+                      {isContactDropdownOpen && (
+                        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-xl z-50 p-2 space-y-2 max-h-56 overflow-y-auto">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              value={contactSearch}
+                              onChange={(e) => setContactSearch(e.target.value)}
+                              placeholder="Search contacts..."
+                              className="w-full pl-8 pr-2 py-1 text-xs border border-slate-200 rounded-md outline-none focus:border-[#155eef]"
+                              autoFocus
+                            />
+                          </div>
+
+                          <div className="divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                            {filteredContacts.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => handleSelectContact(c)}
+                                className="w-full text-left py-1.5 px-2 text-xs hover:bg-slate-50 rounded flex items-center justify-between"
+                              >
+                                <div>
+                                  <p className="font-semibold text-slate-800">
+                                    {c.first_name} {c.last_name}
+                                  </p>
+                                  {c.email && <p className="text-[10px] text-slate-400">{c.email}</p>}
+                                </div>
+                                {c.company && (
+                                  <span className="text-[10px] text-slate-400">{c.company}</span>
+                                )}
+                              </button>
+                            ))}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsContactDropdownOpen(false);
+                                setShowQuickContact(true);
+                              }}
+                              className="w-full text-left py-2 px-2 text-xs text-[#155eef] font-semibold hover:bg-blue-50 flex items-center gap-1.5"
                             >
-                              {getInitials(`${contact.first_name || ""} ${contact.last_name || ""}`)}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-semibold text-foreground truncate">
-                                {contact.first_name} {contact.last_name}
-                              </p>
-                              <div className="flex items-center gap-2 text-[10px] text-muted-foreground truncate">
-                                {contact.email && <span className="truncate">{contact.email}</span>}
-                                {contact.company && <span className="truncate">• {contact.company}</span>}
-                              </div>
-                            </div>
-                          </button>
-                        ))
-                      ) : (
-                        <div className="p-3 text-center text-xs text-muted-foreground space-y-1">
-                          <p>No contacts found matching &ldquo;{contactSearch}&rdquo;</p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsContactDropdownOpen(false);
-                              setShowQuickContact(true);
-                            }}
-                            className="text-primary hover:underline font-semibold text-xs inline-flex items-center gap-1"
-                          >
-                            <UserPlus className="w-3.5 h-3.5" />
-                            <span>Create &ldquo;{contactSearch}&rdquo; as new contact</span>
-                          </button>
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>+ Add new contact</span>
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
-                  )}
+                  </div>
+
+                  {/* Primary email */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Primary email</Label>
+                    <Input
+                      type="email"
+                      placeholder="Enter email"
+                      value={primaryEmail}
+                      onChange={(e) => setPrimaryEmail(e.target.value)}
+                      className="rounded-lg text-xs h-9 border-slate-200"
+                    />
+                  </div>
                 </div>
+
+                {/* Row 2: Primary phone */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Primary phone</Label>
+                    <Input
+                      type="tel"
+                      placeholder="Enter phone"
+                      value={primaryPhone}
+                      onChange={(e) => setPrimaryPhone(e.target.value)}
+                      className="rounded-lg text-xs h-9 border-slate-200"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: Opportunity details */}
+              <div className="space-y-4 pt-3 border-t border-slate-100">
+                <h3 className="text-sm font-bold text-slate-900">Opportunity details</h3>
+
+                {/* Row 3: Opportunity name * */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-slate-700">
+                    Opportunity name <span className="text-rose-500">*</span>
+                  </Label>
+                  <Input
+                    required
+                    placeholder="Enter opportunity name"
+                    value={opportunityName}
+                    onChange={(e) => setOpportunityName(e.target.value)}
+                    className="rounded-lg text-xs h-9 border-slate-200"
+                  />
+                </div>
+
+                {/* Row 4: Pipeline & Stage */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Pipeline</Label>
+                    <Select value={selectedPipelineId} onValueChange={handlePipelineChange}>
+                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
+                        <SelectValue placeholder="Select pipeline" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-lg border-slate-200">
+                        {pipelines.map((p) => (
+                          <SelectItem key={p.id} value={p.id} className="text-xs">
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Stage</Label>
+                    <Select value={stage} onValueChange={setStage}>
+                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
+                        <SelectValue placeholder="Select stage" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-lg border-slate-200">
+                        {currentStages.map((st) => (
+                          <SelectItem key={st.name} value={st.name} className="text-xs">
+                            {st.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Row 5: Status & Value */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Status</Label>
+                    <Select value={status} onValueChange={setStatus}>
+                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200 capitalize">
+                        <SelectValue placeholder="Select status" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-lg border-slate-200">
+                        <SelectItem value="open" className="text-xs">Open</SelectItem>
+                        <SelectItem value="won" className="text-xs">Won</SelectItem>
+                        <SelectItem value="lost" className="text-xs">Lost</SelectItem>
+                        <SelectItem value="abandoned" className="text-xs">Abandoned</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Value</Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-medium">
+                        $
+                      </span>
+                      <Input
+                        type="text"
+                        placeholder="Please Input"
+                        value={value}
+                        onChange={(e) => setValue(e.target.value)}
+                        className="rounded-lg text-xs h-9 border-slate-200 pl-7"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 6: Owner & Followers */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Owner</Label>
+                    <Select value={owner} onValueChange={setOwner}>
+                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
+                        <SelectValue placeholder="Unassigned" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-lg border-slate-200">
+                        <SelectItem value="unassigned" className="text-xs">Unassigned</SelectItem>
+                        <SelectItem value="admin" className="text-xs">Account Owner</SelectItem>
+                        <SelectItem value="sales" className="text-xs">Sales Rep</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Followers</Label>
+                    <Select value={followers} onValueChange={setFollowers}>
+                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
+                        <SelectValue placeholder="Add followers" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-lg border-slate-200">
+                        <SelectItem value="team" className="text-xs">All Team Members</SelectItem>
+                        <SelectItem value="manager" className="text-xs">Sales Manager</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Row 7: Business name & Source */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Business name</Label>
+                    <Input
+                      placeholder="Enter business name"
+                      value={businessName}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      className="rounded-lg text-xs h-9 border-slate-200"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Source</Label>
+                    <Input
+                      placeholder="Enter source"
+                      value={source}
+                      onChange={(e) => setSource(e.target.value)}
+                      className="rounded-lg text-xs h-9 border-slate-200"
+                    />
+                  </div>
+                </div>
+
+                {/* Row 8: Expected Close Date & Tags */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Expected Close Date</Label>
+                    <div className="relative">
+                      <Input
+                        type="date"
+                        value={expectedCloseDate}
+                        onChange={(e) => setExpectedCloseDate(e.target.value)}
+                        className="rounded-lg text-xs h-9 border-slate-200 pr-8"
+                      />
+                      <Calendar className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Tags</Label>
+                    <div className="flex flex-wrap items-center gap-1.5 p-1.5 border border-slate-200 rounded-lg min-h-[36px] bg-white">
+                      {tags.map((t) => (
+                        <span
+                          key={t}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[11px] font-medium text-slate-700"
+                        >
+                          <span>{t}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveTag(t)}
+                            className="text-slate-400 hover:text-slate-700"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                      <input
+                        value={tagInput}
+                        onChange={(e) => setTagInput(e.target.value)}
+                        onKeyDown={handleAddTag}
+                        placeholder={tags.length === 0 ? "Add tags (press Enter)" : ""}
+                        className="text-xs outline-none flex-1 min-w-[100px] px-1"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer (Matches Screenshot 3) */}
+          <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 bg-white">
+            <div>
+              {isEditing && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    if (confirm("Are you sure you want to delete this opportunity?")) {
+                      onDelete?.(deal.id);
+                      onOpenChange(false);
+                    }
+                  }}
+                  className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </Button>
               )}
             </div>
 
-            {/* Pipeline & Stage Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span>Pipeline</span>
-                </Label>
-                <Select value={selectedPipelineId} onValueChange={handlePipelineChange}>
-                  <SelectTrigger className="rounded-xl text-sm">
-                    <SelectValue placeholder="Select Pipeline" />
-                  </SelectTrigger>
-                  <SelectContent className="z-50">
-                    {pipelines.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-foreground">Stage</Label>
-                <Select value={stage} onValueChange={setStage}>
-                  <SelectTrigger className="rounded-xl text-sm">
-                    <SelectValue placeholder="Select Stage" />
-                  </SelectTrigger>
-                  <SelectContent className="z-50">
-                    {currentStages.map((s) => (
-                      <SelectItem key={s.name} value={s.name}>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: s.color || "#3b82f6" }}
-                          />
-                          <span>{s.name}</span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenChange(false)}
+                className="text-xs font-medium px-4 py-2 border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={saving}
+                onClick={handleSubmit}
+                className="bg-[#155eef] hover:bg-[#124bba] text-white text-xs font-semibold px-5 py-2 rounded-md shadow-xs cursor-pointer gap-1.5"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isEditing ? "Save changes" : "Create"}</span>
+              </Button>
             </div>
-
-            {/* Monetary Value & Win Probability Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-foreground flex items-center gap-1">
-                  <DollarSign className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span>Deal Value ($ USD)</span>
-                </Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground font-semibold">
-                    $
-                  </span>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="25,000"
-                    value={value}
-                    onChange={(e) => setValue(e.target.value)}
-                    className="pl-7 rounded-xl text-sm font-semibold"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-foreground flex items-center gap-1">
-                    <Percent className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>Win Probability</span>
-                  </Label>
-                  <span className="text-xs font-bold text-primary">{probability}%</span>
-                </div>
-                <div className="pt-2">
-                  <Slider
-                    value={[probability]}
-                    min={0}
-                    max={100}
-                    step={5}
-                    onValueChange={(vals) => setProbability(vals[0])}
-                    className="py-1"
-                  />
-                  {/* Preset pills */}
-                  <div className="flex items-center justify-between gap-1 mt-2">
-                    {[10, 25, 50, 75, 100].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setProbability(preset)}
-                        className={cn(
-                          "text-[10px] font-semibold px-2 py-0.5 rounded-md border transition-colors",
-                          probability === preset
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-muted text-muted-foreground hover:text-foreground border-border"
-                        )}
-                      >
-                        {preset}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Status & Expected Close Date Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-foreground">Status</Label>
-                <Select value={status} onValueChange={handleStatusChange}>
-                  <SelectTrigger className="rounded-xl text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="z-50">
-                    <SelectItem value="open">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-blue-500" />
-                        <span>Open</span>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="won">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>Won (100% Probability)</span>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="lost">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-rose-500" />
-                        <span>Lost (0% Probability)</span>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="abandoned">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-slate-400" />
-                        <span>Abandoned</span>
-                      </div>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-foreground flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span>Expected Close Date</span>
-                </Label>
-                <Input
-                  type="date"
-                  value={closeDate}
-                  onChange={(e) => setCloseDate(e.target.value)}
-                  className="rounded-xl text-sm"
-                />
-              </div>
-            </div>
-
-            {/* Tags Manager */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <TagIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                <span>Tags</span>
-              </Label>
-              <div className="flex flex-wrap gap-1.5 p-2 rounded-xl border border-border bg-muted/20 min-h-[42px] items-center">
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1 text-xs bg-primary/10 text-primary border border-primary/20 px-2.5 py-0.5 rounded-full font-medium"
-                  >
-                    <span>{tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveTag(tag)}
-                      className="hover:text-destructive text-primary/70"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-                <div className="flex-1 min-w-[120px] flex items-center gap-1">
-                  <input
-                    placeholder="Add tag (Press Enter)..."
-                    value={tagInput}
-                    onChange={(e) => setTagInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddTag();
-                      }
-                    }}
-                    className="bg-transparent border-none text-xs outline-none w-full placeholder:text-muted-foreground"
-                  />
-                  {tagInput && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleAddTag}
-                      className="h-6 px-1.5 text-xs text-primary"
-                    >
-                      Add
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Notes / Details */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-muted-foreground" />
-                <span>Opportunity Notes & Details</span>
-              </Label>
-              <Textarea
-                rows={3}
-                placeholder="Key requirements, decision timeline, stakeholder notes..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="rounded-xl text-xs resize-none"
-              />
-            </div>
-
-            {/* Delete Confirmation Box */}
-            {showDeleteConfirm && (
-              <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 space-y-2">
-                <p className="text-xs font-semibold text-destructive">
-                  Are you sure you want to permanently delete this opportunity?
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    onClick={handleDelete}
-                    disabled={saving}
-                    className="rounded-lg h-7 text-xs"
-                  >
-                    Confirm Delete
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="rounded-lg h-7 text-xs"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* Dialog Footer */}
-            <DialogFooter className="pt-3 gap-2 sm:gap-0 flex-row justify-between items-center">
-              <div>
-                {isEditing && !showDeleteConfirm && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setShowDeleteConfirm(true)}
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive rounded-xl text-xs gap-1.5"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span className="hidden sm:inline">Delete Deal</span>
-                  </Button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => onOpenChange?.(false)}
-                  className="rounded-xl text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={saving || !title.trim()}
-                  className="rounded-xl text-xs font-semibold gap-1.5"
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <span>{isEditing ? "Save Changes" : "Create Opportunity"}</span>
-                  )}
-                </Button>
-              </div>
-            </DialogFooter>
-          </form>
+          </div>
         </DialogContent>
       </Dialog>
 
-      {/* Quick Contact Creation Sub-Modal */}
+      {/* Quick Contact Modal */}
       <QuickContactModal
         open={showQuickContact}
         onOpenChange={setShowQuickContact}
         accountId={accountId}
         onContactCreated={(newContact) => {
-          setSelectedContact(newContact);
+          handleSelectContact(newContact);
           onRefreshContacts?.();
         }}
+      />
+
+      {/* Customize Card Drawer triggered from Opportunity Modal */}
+      <CustomizeCardDrawer
+        open={showManageFieldsDrawer}
+        onClose={() => setShowManageFieldsDrawer(false)}
+        onApply={() => setShowManageFieldsDrawer(false)}
       />
     </>
   );

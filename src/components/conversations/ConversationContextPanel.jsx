@@ -3,7 +3,7 @@ import {
   X, ChevronDown, Plus, Tag, Phone, Mail, MessageSquare,
   StickyNote, Trash2, Search, BellOff,
   ExternalLink, Check, Building2, Globe,
-  Unlink, CheckCircle2
+  Unlink, CheckCircle2, User, SlidersHorizontal, Calendar
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -13,6 +13,24 @@ import {
 import { db, auth } from "@/lib/firebase";
 import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
+
+const SOURCE_OPTIONS = [
+  { value: "website", label: "Website" },
+  { value: "referral", label: "Referral" },
+  { value: "social_media", label: "Social Media" },
+  { value: "cold_outreach", label: "Cold Outreach" },
+  { value: "paid_ads", label: "Paid Ads" },
+  { value: "event", label: "Event" },
+  { value: "other", label: "Other" },
+];
+
+const TYPE_OPTIONS = [
+  { value: "lead", label: "Lead" },
+  { value: "prospect", label: "Prospect" },
+  { value: "customer", label: "Customer" },
+  { value: "churned", label: "Churned" },
+  { value: "unqualified", label: "Unqualified" },
+];
 
 /* ── helpers ─────────────────────────────────────── */
 
@@ -41,11 +59,13 @@ function CardSection({ title, children, defaultOpen = true, count, extra }) {
   );
 }
 
-function InlineField({ label, value, onChange, onBlur, type = "text", placeholder, disabled = false, rightElement }) {
+function InlineField({ label, value, onChange, onBlur, type = "text", placeholder, disabled = false, rightElement, required = false }) {
   return (
     <div>
       <div className="flex items-center justify-between">
-        <label className="block text-[10px] text-muted-foreground mb-0.5 font-medium">{label}</label>
+        <label className="block text-[10px] text-muted-foreground mb-0.5 font-medium">
+          {label} {required && <span className="text-red-500">*</span>}
+        </label>
         {rightElement}
       </div>
       {type === "tel" ? (
@@ -76,6 +96,38 @@ function InlineField({ label, value, onChange, onBlur, type = "text", placeholde
   );
 }
 
+function InlineSelectField({ label, value, onChange, onBlur, options = [], placeholder, rightElement, required = false }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <label className="block text-[10px] text-muted-foreground mb-0.5 font-medium">
+          {label} {required && <span className="text-red-500">*</span>}
+        </label>
+        {rightElement}
+      </div>
+      <select
+        value={value || ""}
+        onChange={e => {
+          onChange(e.target.value);
+          onBlur?.(e.target.value);
+        }}
+        className="w-full border-0 border-b border-border/60 bg-transparent px-0 py-1 text-xs font-medium text-foreground outline-none focus:border-primary transition-colors cursor-pointer"
+      >
+        <option value="" className="bg-card text-foreground">{placeholder || "-- Select option --"}</option>
+        {options.map(o => {
+          const val = typeof o === "object" ? o.value : o;
+          const lbl = typeof o === "object" ? o.label : o;
+          return (
+            <option key={val} value={val} className="bg-card text-foreground">
+              {lbl}
+            </option>
+          );
+        })}
+      </select>
+    </div>
+  );
+}
+
 /* ── main component ──────────────────────────────── */
 
 export default function ConversationContextPanel({
@@ -85,6 +137,10 @@ export default function ConversationContextPanel({
   onClose,
   visible = true,
   allContacts = [],
+  teamMembers = [],
+  currentUser = null,
+  onDelete,
+  onOpenContact,
   onSelectContact,
   activeTab: controlledTab,
   onTabChange,
@@ -103,11 +159,57 @@ export default function ConversationContextPanel({
   const [tags, setTags] = useState([]);
   const [tagInput, setTagInput] = useState("");
   const [showTagInput, setShowTagInput] = useState(false);
+  const [showFollowersMenu, setShowFollowersMenu] = useState(false);
+  const [fieldSearch, setFieldSearch] = useState("");
   const [notes, setNotes] = useState([]);
   const [newNote, setNewNote] = useState("");
   const [noteSaving, setNoteSaving] = useState(false);
   const [opportunities, setOpportunities] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [internalTeamMembers, setInternalTeamMembers] = useState([]);
+
+  // Self-heal team members if empty
+  useEffect(() => {
+    if (teamMembers && teamMembers.length > 0) return;
+    Promise.all([
+      getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
+      getDocs(collection(db, "User")).catch(() => ({ docs: [] })),
+    ]).then(([s1, s2]) => {
+      const list = [
+        ...(s1.docs || []).map(d => ({ id: d.id, ...d.data() })),
+        ...(s2.docs || []).map(d => ({ id: d.id, ...d.data() })),
+      ];
+      if (list.length > 0) setInternalTeamMembers(list);
+    }).catch(() => {});
+  }, [teamMembers?.length]);
+
+  const allTeamMembers = useMemo(() => {
+    const list = [...(teamMembers || []), ...(internalTeamMembers || [])];
+    const u = currentUser || auth.currentUser;
+    if (u && !list.some(x => x.id === u.uid || x.email === u.email)) {
+      list.push({
+        id: u.uid || "me",
+        email: u.email || "",
+        name: u.displayName || u.email?.split("@")[0] || "Myself",
+        full_name: u.displayName || u.email?.split("@")[0] || "Myself",
+        role: "Admin"
+      });
+    }
+    const seen = new Set();
+    const result = [];
+    list.forEach(m => {
+      const key = m.email || m.id;
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      const computedName = m.full_name || m.name || m.display_name || (m.first_name ? `${m.first_name} ${m.last_name || ""}`.trim() : m.email);
+      result.push({
+        ...m,
+        name: computedName,
+        full_name: computedName,
+      });
+    });
+    return result;
+  }, [teamMembers, internalTeamMembers, currentUser]);
 
   // Business state
   const [showBusinessDialog, setShowBusinessDialog] = useState(false);
@@ -142,6 +244,8 @@ export default function ConversationContextPanel({
       business_name: contact.business_name || contact.company || "",
       job_title: contact.job_title || contact.designation || "",
       assigned_to: contact.assigned_to || "",
+      followers: Array.isArray(contact.followers) ? contact.followers : [],
+      date_of_birth: contact.date_of_birth || "",
       address: contact.address || contact.street_address || "",
       city: contact.city || "",
       state: contact.state || "",
@@ -153,12 +257,38 @@ export default function ConversationContextPanel({
       industry: contact.industry || "",
       business_description: contact.business_description || contact.description || "",
       source: contact.source || contact.contact_source || "",
-      contact_type: contact.contact_type || contact.type || "",
+      contact_type: contact.contact_type || contact.type || contact.status || "",
     });
     setTags(Array.isArray(contact.tags) ? [...contact.tags] : []);
-    setDnd(contact.dnd || { all: false, email: false, sms: false, calls: false, whatsapp: false });
+    setDnd(contact.dnd || contact.dnd_settings || { all: false, email: false, sms: false, calls: false, whatsapp: false });
     setShowBusinessDialog(false);
-  }, [contact?.id]);
+  }, [
+    contact?.id,
+    contact?.first_name,
+    contact?.last_name,
+    contact?.email,
+    contact?.phone,
+    contact?.company,
+    contact?.business_name,
+    contact?.job_title,
+    contact?.assigned_to,
+    contact?.followers,
+    contact?.date_of_birth,
+    contact?.source,
+    contact?.contact_source,
+    contact?.status,
+    contact?.contact_type,
+    contact?.address,
+    contact?.city,
+    contact?.state,
+    contact?.postal_code,
+    contact?.country,
+    contact?.website,
+    contact?.business_phone,
+    contact?.business_email,
+    contact?.industry,
+    contact?.updated_at
+  ]);
 
   // Load notes and opportunities when contact changes
   useEffect(() => {
@@ -259,6 +389,12 @@ export default function ConversationContextPanel({
       // Keep company & business_name aligned
       if (key === "company") updates.business_name = value;
       if (key === "business_name") updates.company = value;
+      // Keep source & contact_source aligned
+      if (key === "source") updates.contact_source = value;
+      if (key === "contact_source") updates.source = value;
+      // Keep contact_type & status aligned
+      if (key === "contact_type") updates.status = value;
+      if (key === "status") updates.contact_type = value;
 
       await updateDoc(doc(db, "Contact", contact.id), updates);
       onContactUpdated?.({ ...contact, ...updates });
@@ -272,6 +408,10 @@ export default function ConversationContextPanel({
       const next = { ...prev, [key]: value };
       if (key === "company") next.business_name = value;
       if (key === "business_name") next.company = value;
+      if (key === "source") next.contact_source = value;
+      if (key === "contact_source") next.source = value;
+      if (key === "contact_type") next.status = value;
+      if (key === "status") next.contact_type = value;
       return next;
     });
   };
@@ -504,18 +644,41 @@ export default function ConversationContextPanel({
     <div className="h-full w-full border-l border-border bg-slate-50 dark:bg-slate-950/30 flex flex-col overflow-hidden select-none">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-card border-b border-border flex-shrink-0">
-        <span className="text-xs font-bold text-foreground">Contact & Business Details</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <span className="text-xs font-bold text-foreground">Contact Details</span>
+        <div className="flex items-center gap-1">
+          {onOpenContact && (
+            <button
+              type="button"
+              onClick={onOpenContact}
+              className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              title="Open Full Contact Page"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="p-1 hover:bg-destructive/15 rounded-lg text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+              title="Delete Contact"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            title="Close Panel"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Identity Card */}
-      <div className="px-4 pt-3 pb-2 bg-card border-b border-border flex-shrink-0 space-y-2.5">
+      <div className="px-4 pt-3 pb-3 bg-card border-b border-border flex-shrink-0 space-y-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0 shadow-xs">
             {initials}
@@ -529,6 +692,85 @@ export default function ConversationContextPanel({
               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary mt-0.5">
                 <Building2 className="w-2.5 h-2.5" /> {currentCompanyName}
               </span>
+            )}
+          </div>
+        </div>
+
+        {/* Owner & Followers Grid - Matching Contacts Page */}
+        <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+          <div>
+            <p className="text-[10px] text-muted-foreground mb-1 font-medium">Owner</p>
+            <div className="flex items-center gap-1.5 border border-border rounded-lg px-2 py-1.5 bg-background">
+              <User className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+              <select
+                value={form.assigned_to || ""}
+                onChange={e => {
+                  handleFieldChange("assigned_to", e.target.value);
+                  persistField("assigned_to", e.target.value);
+                }}
+                className="w-full text-xs outline-none bg-transparent border-0 cursor-pointer text-foreground font-medium truncate"
+              >
+                <option value="">Unassigned</option>
+                {allTeamMembers.map(u => {
+                  const val = u.full_name || u.name || u.email;
+                  return (
+                    <option key={u.id || u.email} value={val}>
+                      {val}
+                    </option>
+                  );
+                })}
+                {form.assigned_to && !allTeamMembers.some(u => (u.full_name === form.assigned_to || u.name === form.assigned_to || u.email === form.assigned_to)) && (
+                  <option value={form.assigned_to}>{form.assigned_to}</option>
+                )}
+              </select>
+            </div>
+          </div>
+
+          <div className="relative">
+            <p className="text-[10px] text-muted-foreground mb-1 font-medium">Followers ({form.followers?.length || 0})</p>
+            <button
+              type="button"
+              onClick={() => setShowFollowersMenu(o => !o)}
+              className="w-full flex items-center justify-between border border-border rounded-lg px-2 py-1.5 text-xs text-foreground bg-background hover:bg-muted/40 cursor-pointer"
+            >
+              <span className="flex items-center gap-1 truncate">
+                <User className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+                <span className="truncate">{form.followers?.length ? `${form.followers.length} assigned` : "None"}</span>
+              </span>
+              <ChevronDown className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+            </button>
+            {showFollowersMenu && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setShowFollowersMenu(false)} />
+                <div className="absolute top-full right-0 mt-1 z-50 w-48 bg-card border border-border rounded-xl shadow-xl p-2 max-h-48 overflow-y-auto">
+                  <p className="text-[10px] font-bold text-muted-foreground px-1 pb-1 uppercase tracking-wider">Select Followers</p>
+                  {allTeamMembers.length === 0 ? (
+                    <p className="text-[11px] text-muted-foreground p-1">No team members</p>
+                  ) : (
+                    allTeamMembers.map(u => {
+                      const uName = u.full_name || u.name || u.email;
+                      const isChecked = (form.followers || []).includes(uName);
+                      return (
+                        <label key={u.id || u.email} className="flex items-center gap-2 px-1.5 py-1 text-xs hover:bg-muted/60 rounded cursor-pointer text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={e => {
+                              const next = e.target.checked
+                                ? [...(form.followers || []), uName]
+                                : (form.followers || []).filter(x => x !== uName);
+                              handleFieldChange("followers", next);
+                              persistField("followers", next);
+                            }}
+                            className="rounded text-primary h-3.5 w-3.5 border-input cursor-pointer"
+                          />
+                          <span className="truncate">{uName}</span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -612,13 +854,64 @@ export default function ConversationContextPanel({
         {/* ── Contact Tab ── */}
         {tab === "Contact" && (
           <>
-            <CardSection title="Contact Information">
-              <InlineField label="First name" value={form.first_name} onChange={v => handleFieldChange("first_name", v)} onBlur={v => persistField("first_name", v)} />
-              <InlineField label="Last name" value={form.last_name} onChange={v => handleFieldChange("last_name", v)} onBlur={v => persistField("last_name", v)} />
-              <InlineField label="Email" value={form.email} onChange={v => handleFieldChange("email", v)} onBlur={v => persistField("email", v)} type="email" />
-              <InlineField label="Phone" value={form.phone} onChange={v => handleFieldChange("phone", v)} onBlur={v => persistField("phone", v)} type="tel" />
-              <InlineField label="Contact Owner" value={form.assigned_to} onChange={v => handleFieldChange("assigned_to", v)} onBlur={v => persistField("assigned_to", v)} placeholder="Unassigned" />
-              <InlineField label="Contact Source" value={form.source} onChange={v => handleFieldChange("source", v)} onBlur={v => persistField("source", v)} placeholder="Website, referral..." />
+            {/* Search fields and folders */}
+            <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-2.5 py-1.5">
+              <Search className="w-3.5 h-3.5 text-muted-foreground" />
+              <input
+                value={fieldSearch}
+                onChange={e => setFieldSearch(e.target.value)}
+                placeholder="Search fields and folders"
+                className="flex-1 text-xs outline-none bg-transparent text-foreground placeholder:text-muted-foreground"
+              />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
+            </div>
+
+            <CardSection title="Contact">
+              {(!fieldSearch.trim() || "first name".includes(fieldSearch.toLowerCase())) && (
+                <InlineField label="First name" required value={form.first_name} onChange={v => handleFieldChange("first_name", v)} onBlur={v => persistField("first_name", v)} />
+              )}
+              {(!fieldSearch.trim() || "last name".includes(fieldSearch.toLowerCase())) && (
+                <InlineField label="Last name" value={form.last_name} onChange={v => handleFieldChange("last_name", v)} onBlur={v => persistField("last_name", v)} />
+              )}
+              {(!fieldSearch.trim() || "email".includes(fieldSearch.toLowerCase())) && (
+                <InlineField label="Email (Primary)" value={form.email} onChange={v => handleFieldChange("email", v)} onBlur={v => persistField("email", v)} type="email" />
+              )}
+              {(!fieldSearch.trim() || "phone".includes(fieldSearch.toLowerCase())) && (
+                <InlineField label="Phone" value={form.phone} onChange={v => handleFieldChange("phone", v)} onBlur={v => persistField("phone", v)} type="tel" />
+              )}
+              {(!fieldSearch.trim() || "date of birth".includes(fieldSearch.toLowerCase())) && (
+                <InlineField label="Date of birth" value={form.date_of_birth} onChange={v => handleFieldChange("date_of_birth", v)} onBlur={v => persistField("date_of_birth", v)} type="date" />
+              )}
+              {(!fieldSearch.trim() || "contact source".includes(fieldSearch.toLowerCase()) || "source".includes(fieldSearch.toLowerCase())) && (
+                <InlineSelectField
+                  label="Contact source"
+                  value={form.source?.toLowerCase()}
+                  onChange={v => handleFieldChange("source", v)}
+                  onBlur={v => persistField("source", v)}
+                  options={SOURCE_OPTIONS}
+                  placeholder="-- Select Source --"
+                />
+              )}
+              {(!fieldSearch.trim() || "contact type".includes(fieldSearch.toLowerCase()) || "type".includes(fieldSearch.toLowerCase()) || "status".includes(fieldSearch.toLowerCase())) && (
+                <InlineSelectField
+                  label="Contact type"
+                  value={(form.contact_type || form.status)?.toLowerCase()}
+                  onChange={v => { handleFieldChange("contact_type", v); handleFieldChange("status", v); }}
+                  onBlur={v => { persistField("contact_type", v); persistField("status", v); }}
+                  options={TYPE_OPTIONS}
+                  placeholder="-- Select Type --"
+                />
+              )}
+              {(!fieldSearch.trim() || "contact owner".includes(fieldSearch.toLowerCase()) || "owner".includes(fieldSearch.toLowerCase())) && (
+                <InlineSelectField
+                  label="Contact Owner"
+                  value={form.assigned_to || ""}
+                  onChange={v => handleFieldChange("assigned_to", v)}
+                  onBlur={v => persistField("assigned_to", v)}
+                  options={allTeamMembers.map(u => ({ value: u.full_name || u.name || u.email, label: u.full_name || u.name || u.email }))}
+                  placeholder="Unassigned"
+                />
+              )}
             </CardSection>
 
             {opportunities.length > 0 && (
@@ -1103,7 +1396,7 @@ export default function ConversationContextPanel({
       </div>
 
       {/* Footer Actions */}
-      <div className="px-3 py-2.5 border-t border-border bg-card flex-shrink-0 space-y-2">
+      <div className="px-3 py-2.5 border-t border-border bg-card flex-shrink-0 space-y-2 relative z-20">
         <div className="grid grid-cols-3 gap-1.5">
           {[
             { label: "Call", icon: Phone, onClick: onCall, color: "text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950" },
@@ -1116,7 +1409,7 @@ export default function ConversationContextPanel({
               onClick={onClick}
               className={cn("flex items-center justify-center gap-1 py-1.5 rounded-lg border border-border text-[11px] font-bold transition-colors cursor-pointer", color)}
             >
-              <Icon className="w-3 h-3" /> {label}
+              <Icon className="w-3 h-3 pointer-events-none" /> {label}
             </button>
           ))}
         </div>
@@ -1124,9 +1417,15 @@ export default function ConversationContextPanel({
           type="button"
           onClick={saveAll}
           disabled={saving}
-          className="w-full py-2 bg-primary text-primary-foreground rounded-lg text-xs font-bold hover:bg-primary/90 disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+          className="w-full py-2.5 bg-primary text-primary-foreground rounded-lg text-xs font-bold hover:bg-primary/90 disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs select-none relative z-10"
         >
-          {saving ? "Saving..." : <><Check className="w-3.5 h-3.5" /> Save All Details</>}
+          {saving ? (
+            "Saving..."
+          ) : (
+            <span className="inline-flex items-center gap-1.5 pointer-events-none">
+              <Check className="w-3.5 h-3.5 pointer-events-none" /> Save All Details
+            </span>
+          )}
         </button>
       </div>
     </div>

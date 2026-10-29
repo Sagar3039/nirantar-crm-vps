@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, ChevronDown, Trash2, Plus, X, Search, SlidersHorizontal, User, Check, ExternalLink, Phone, Mail, MessageSquare, Tag, Building2 } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ChevronDown, Trash2, Plus, Search, SlidersHorizontal, User, Check, ExternalLink, Phone, Mail, MessageSquare, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import PhoneInput from "@/components/ui/phone-input";
 
@@ -120,26 +120,25 @@ export default function ContactDetailsPanel({
             <p className="text-xs text-muted-foreground mb-1">Owner</p>
             <div className="flex items-center gap-1.5 border border-border rounded-md px-2 py-1 bg-white">
               <User className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-              {teamMembers.length > 0 ? (
-                <select
-                  value={form.assigned_to || ""}
-                  onChange={e => { onFieldChange("assigned_to", e.target.value); onFieldCommit("assigned_to", e.target.value); }}
-                  className="w-full text-xs outline-none bg-transparent border-0 cursor-pointer text-foreground"
-                >
-                  <option value="">Unassigned</option>
-                  {teamMembers.map(u => (
-                    <option key={u.id || u.email} value={u.full_name || u.email}>
-                      {u.full_name || u.email}
+              <select
+                value={form.assigned_to || ""}
+                onChange={e => { onFieldChange("assigned_to", e.target.value); onFieldCommit("assigned_to", e.target.value); }}
+                className="w-full text-xs outline-none bg-transparent border-0 cursor-pointer text-foreground"
+              >
+                <option value="">Unassigned</option>
+                {teamMembers.map(u => {
+                  const label = u.full_name || u.name || u.email;
+                  const val = u.full_name || u.name || u.email;
+                  return (
+                    <option key={u.id || u.email} value={val}>
+                      {label}
                     </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  {...text("assigned_to")}
-                  placeholder="Unassigned"
-                  className="w-full text-xs outline-none bg-transparent border-0"
-                />
-              )}
+                  );
+                })}
+                {form.assigned_to && !teamMembers.some(u => (u.full_name === form.assigned_to || u.name === form.assigned_to || u.email === form.assigned_to)) && (
+                  <option value={form.assigned_to}>{form.assigned_to}</option>
+                )}
+              </select>
             </div>
           </div>
           <div className="relative">

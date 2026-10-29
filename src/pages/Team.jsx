@@ -229,6 +229,7 @@ export default function Team({ inSettings = false }) {
     platform_admin: { label: "Platform Admin", style: "text-purple-700 bg-purple-50 border-purple-200" },
     agency_owner: { label: "Agency Owner", style: "text-indigo-700 bg-indigo-50 border-indigo-200" },
     sub_account_admin: { label: "Sub-Account Admin", style: "text-blue-700 bg-blue-50 border-blue-200" },
+    sub_account_owner: { label: "Sub-Account Owner", style: "text-blue-700 bg-blue-50 border-blue-200" },
     staff: { label: "Staff", style: "text-slate-700 bg-slate-100 border-slate-200" },
     viewer: { label: "Viewer", style: "text-amber-700 bg-amber-50 border-amber-200" },
   };

@@ -1,1430 +1,523 @@
-import { useParams } from "react-router-dom";
-import { useEffect, useState, useMemo } from "react";
-import {
-  Zap, Play, Pause, Edit2, X, Plus, Trash2, Copy, Search,
-  ArrowRight, CheckCircle2, AlertCircle, Clock, Filter,
-  Mail, MessageSquare, Tag, UserCheck, Layers, ChevronRight,
-  Loader2, Sparkles, RefreshCw, Send, History, Check, Info
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, updateDoc, where } from "firebase/firestore";
+import { ChevronDown, ChevronRight, ChevronUp, Clock, Copy, Filter, Folder, FolderInput, FolderPlus, List, Loader2, MoreVertical, Plus, RotateCcw, Search, Trash2, X, Zap } from "lucide-react";
 import { toast } from "sonner";
+import { auth, db } from "@/lib/firebase";
+import { useAuth } from "@/lib/AuthContext";
+import { canPerform } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
+import { NativeSelect, StatusPill, TextInput, formatDateTime } from "@/components/automation/ui";
+import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
+import { WORKFLOW_TEMPLATES } from "@/components/automation/workflowTemplates";
 import {
-  collection, query, where, getDocs, doc, deleteDoc,
-  updateDoc, addDoc, orderBy, limit
-} from "firebase/firestore";
-import { db, functions, auth } from "@/lib/firebase";
-import { httpsCallable } from "firebase/functions";
-import { renderTemplate } from "@/lib/templateRender";
+  TRIGGER_BY_TYPE, TRIGGER_CATALOG, defaultSettings, activeEnrolled, cloneStep, emptyWorkflow, isPublished, statusLabel, totalEnrolled, triggerTypesOf,
+  upgradeLegacyWorkflow, validateWorkflow, newId, newWebhookSecret,
+} from "@/components/automation/workflowModel";
 
-const TRIGGER_OPTIONS = [
-  { value: "contact_created", label: "Contact Created", category: "Contacts", desc: "Fires when a new contact is created in this sub-account" },
-  { value: "contact_updated", label: "Contact Updated", category: "Contacts", desc: "Fires when any field of an existing contact is updated" },
-  { value: "contact_status_changed", label: "Contact Status Changed", category: "Contacts", desc: "Fires when contact lifecycle status changes (e.g. Lead -> Customer)" },
-  { value: "tag_added", label: "Tag Added", category: "Contacts", desc: "Fires when a tag is applied to a contact" },
-  { value: "tag_removed", label: "Tag Removed", category: "Contacts", desc: "Fires when a tag is removed from a contact" },
-  { value: "opportunity_created", label: "Opportunity Created", category: "Pipeline", desc: "Fires when a deal or opportunity is added to a pipeline" },
-  { value: "opportunity_stage_changed", label: "Opportunity Stage Changed", category: "Pipeline", desc: "Fires when an opportunity moves to a different pipeline stage" },
-  { value: "opportunity_status_changed", label: "Opportunity Status Changed", category: "Pipeline", desc: "Fires when an opportunity is marked Won, Lost, or Abandoned" },
-  { value: "appointment_created", label: "Appointment Scheduled", category: "Calendar", desc: "Fires when an appointment or meeting is scheduled" },
-  { value: "appointment_status_changed", label: "Appointment Status Changed", category: "Calendar", desc: "Fires when an appointment is completed, cancelled, or rescheduled" },
-  { value: "inbound_message_received", label: "Inbound Message Received", category: "Conversations", desc: "Fires when an inbound SMS or WhatsApp is received from a contact" },
-];
-
-const CONDITION_FIELDS = [
-  { value: "contact.status", label: "Contact Status" },
-  { value: "contact.tags", label: "Contact Tags" },
-  { value: "contact.first_name", label: "First Name" },
-  { value: "contact.last_name", label: "Last Name" },
-  { value: "contact.email", label: "Email" },
-  { value: "contact.phone", label: "Phone" },
-  { value: "contact.company", label: "Company" },
-  { value: "contact.job_title", label: "Job Title" },
-  { value: "contact.source", label: "Lead Source" },
-];
-
-const CONDITION_OPERATORS = [
-  { value: "equals", label: "Equals" },
-  { value: "not_equals", label: "Does Not Equal" },
-  { value: "contains", label: "Contains" },
-  { value: "not_contains", label: "Does Not Contain" },
-  { value: "starts_with", label: "Starts With" },
-  { value: "has_tag", label: "Has Tag" },
-  { value: "not_has_tag", label: "Does Not Have Tag" },
-  { value: "is_not_empty", label: "Is Set (Not Empty)" },
-  { value: "is_empty", label: "Is Empty" },
-];
-
-const ACTION_OPTIONS = [
-  { value: "send_email", label: "Send Email Template", icon: Mail, desc: "Broadcast an email from the owner's mailbox using a saved Email Template" },
-  { value: "send_sms", label: "Send SMS Template", icon: MessageSquare, desc: "Send an SMS message using a saved SMS Template" },
-  { value: "add_tag", label: "Add Tag", icon: Tag, desc: "Apply a tag to the triggering contact" },
-  { value: "remove_tag", label: "Remove Tag", icon: Tag, desc: "Remove a tag from the triggering contact" },
-  { value: "update_contact_field", label: "Update Contact Field", icon: UserCheck, desc: "Change a field on the contact (status, company, etc.)" },
-];
-
-const STATUS_VALUES = ["lead", "prospect", "customer", "churned", "unqualified"];
+const PAGE_SIZES = [10, 20, 50];
+const th = "px-4 py-3 text-left text-xs font-semibold text-slate-500";
 
 export default function AccountAutomation() {
   const { accountId } = useParams();
-  const [activeTab, setActiveTab] = useState("workflows"); // 'workflows' | 'history'
-  const [automations, setAutomations] = useState([]);
-  const [runs, setRuns] = useState([]);
-  const [emailTemplates, setEmailTemplates] = useState([]);
-  const [smsTemplates, setSmsTemplates] = useState([]);
-  const [contacts, setContacts] = useState([]);
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const { user } = useAuth();
+  const lookups = useWorkflowLookups(accountId);
+  const canCreate = canPerform(user, "automation", "create");
+  const canEdit = canPerform(user, "automation", "edit");
+  const canDelete = canPerform(user, "automation", "delete");
+
+  const section = params.get("view") === "overview" ? "overview" : "workflows";
+  const [workflows, setWorkflows] = useState([]);
+  const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [loadingRuns, setLoadingRuns] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+
+  const [listTab, setListTab] = useState("all"); // all | review | deleted
+  const [folderId, setFolderId] = useState(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sort, setSort] = useState({ key: "updated_at", dir: "desc" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [adv, setAdv] = useState({ trigger: "", from: "", to: "" });
+  const [flat, setFlat] = useState(false); // list every workflow, ignoring folders
 
-  // Builder Modal State
-  const [isBuilderOpen, setIsBuilderOpen] = useState(false);
-  const [editingWorkflow, setEditingWorkflow] = useState(null);
-  const [workflowForm, setWorkflowForm] = useState({
-    name: "",
-    description: "",
-    status: "active",
-    trigger: { type: "contact_created", config: {} },
-    conditions: [],
-    condition_match: "all",
-    actions: [],
-  });
-  const [saving, setSaving] = useState(false);
+  const [createMenu, setCreateMenu] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [folderDialog, setFolderDialog] = useState(null); // { mode: "create" } | { mode: "rename", folder }
+  const [moveDialog, setMoveDialog] = useState(null); // array of workflow ids
+  const [busy, setBusy] = useState(false);
 
-  // Test Run Modal State
-  const [testingWorkflow, setTestingWorkflow] = useState(null);
-  const [testContactId, setTestContactId] = useState("");
-  const [runningTest, setRunningTest] = useState(false);
-  const [testResult, setTestResult] = useState(null);
-
-  // Delete Confirm Modal State
-  const [deletingWorkflow, setDeletingWorkflow] = useState(null);
-  const [deleting, setDeleting] = useState(false);
-
-  useEffect(() => {
-    fetchAutomations();
-    fetchTemplates();
-    fetchContacts();
-  }, [accountId]);
-
-  useEffect(() => {
-    if (activeTab === "history") {
-      fetchRuns();
-    }
-  }, [accountId, activeTab]);
-
-  const fetchAutomations = async () => {
+  const load = useCallback(async () => {
     if (!accountId) return;
-    setLoading(true);
     try {
-      const q = query(
-        collection(db, "Automation"),
-        where("sub_account_id", "==", accountId)
-      );
-      const snap = await getDocs(q);
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
-      setAutomations(list);
+      const [wSnap, fSnap] = await Promise.all([
+        getDocs(query(collection(db, "Automation"), where("sub_account_id", "==", accountId))),
+        getDocs(query(collection(db, "Folder"), where("sub_account_id", "==", accountId))),
+      ]);
+      setWorkflows(wSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setFolders(fSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => f.folder_type === "workflow"));
+      setLoadError(false);
     } catch (err) {
-      console.error("Failed to load automations:", err);
-      toast.error("Failed to load workflows.");
+      console.error("Failed to load workflows:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
+  }, [accountId]);
+
+  useEffect(() => { setLoading(true); load(); }, [load]);
+  // counts and statuses are updated by the backend as contacts move through
+  useEffect(() => { const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { setPage(1); setSelectedIds(new Set()); }, [listTab, folderId, search, statusFilter, pageSize, section, adv, flat]);
+
+  const checkCtx = useMemo(() => ({
+    emailTemplateIds: new Set(lookups.emailTemplates.map((t) => t.id)),
+    smsTemplateIds: new Set(lookups.smsTemplates.map((t) => t.id)),
+    pipelines: lookups.pipelines,
+    triggerLinkIds: new Set(lookups.triggerLinks.map((l) => l.id)),
+    workflowIds: new Set(lookups.workflows.map((w) => w.id)),
+    staffEmails: lookups.staff.length ? new Set(lookups.staff.map((m) => m.email)) : undefined,
+  }), [lookups]);
+
+  const withIssues = useMemo(() => {
+    if (lookups.loading) return new Set();
+    return new Set(workflows.filter((w) => !w.deleted_at && isPublished(w) && validateWorkflow(upgradeLegacyWorkflow(w), checkCtx).length).map((w) => w.id));
+  }, [workflows, lookups.loading, checkCtx]);
+
+  const live = useMemo(() => workflows.filter((w) => !w.deleted_at), [workflows]);
+  const advActive = Boolean(adv.trigger || adv.from || adv.to);
+  const rows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    let list = listTab === "deleted" ? workflows.filter((w) => w.deleted_at) : listTab === "review" ? live.filter((w) => withIssues.has(w.id)) : live;
+    if (listTab === "all" && !needle && !flat && !advActive) list = list.filter((w) => (w.folder_id || null) === folderId);
+    if (adv.trigger) list = list.filter((w) => (Array.isArray(w.triggers) && w.triggers.length ? w.triggers : w.trigger ? [w.trigger] : []).some((t) => t.type === adv.trigger));
+    if (adv.from) list = list.filter((w) => String(w.created_at || "").slice(0, 10) >= adv.from);
+    if (adv.to) list = list.filter((w) => String(w.created_at || "").slice(0, 10) <= adv.to);
+    if (needle) list = list.filter((w) => (w.name || "").toLowerCase().includes(needle));
+    if (statusFilter !== "all") list = list.filter((w) => (statusFilter === "published" ? isPublished(w) : !isPublished(w)));
+    const val = (w) => (sort.key === "name" ? String(w.name || "").toLowerCase() : sort.key === "enrolled_total" ? totalEnrolled(w) : sort.key === "enrolled_active" ? activeEnrolled(w) : sort.key === "status" ? (isPublished(w) ? 1 : 0) : String(w[sort.key] || ""));
+    return [...list].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * (sort.dir === "asc" ? 1 : -1));
+  }, [workflows, live, listTab, folderId, search, statusFilter, sort, withIssues, adv, advActive, flat]);
+
+  const subFolders = listTab === "all" && !search.trim() && !folderId && !flat && !advActive ? folders : [];
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
+  const currentFolder = folders.find((f) => f.id === folderId);
+
+  // ---- actions --------------------------------------------------------------
+  const guard = (fn) => async (...args) => {
+    setBusy(true);
+    try { await fn(...args); } catch (err) { console.error(err); toast.error(err?.code === "permission-denied" ? "You don't have permission to do that." : "Something went wrong. Please try again."); } finally { setBusy(false); }
   };
 
-  const fetchTemplates = async () => {
-    if (!accountId) return;
-    try {
-      const [emailSnap, smsSnap, snippetSnap] = await Promise.all([
-        getDocs(query(collection(db, "EmailTemplate"), where("sub_account_id", "==", accountId))),
-        getDocs(query(collection(db, "SmsTemplate"), where("sub_account_id", "==", accountId))),
-        getDocs(query(collection(db, "Snippet"), where("sub_account_id", "==", accountId))),
-      ]);
-      setEmailTemplates(emailSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      const rawSms = smsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      const rawSnippets = snippetSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((s) => s.type !== "email");
-      const map = new Map();
-      rawSms.forEach((t) => map.set(t.id, t));
-      rawSnippets.forEach((t) => map.set(t.id, t));
-      setSmsTemplates(Array.from(map.values()));
-    } catch (err) {
-      console.warn("Could not load templates/snippets for workflow builder:", err);
-    }
-  };
+  const createWorkflow = guard(async (template) => {
+    const base = emptyWorkflow({ name: template?.name || `New Workflow : ${Date.now()}`, subAccountId: accountId, ownerUid: auth.currentUser?.uid, folderId });
+    const body = template ? template.build() : {};
+    const full = { ...base, ...body, ...(template?.settings ? { settings: { ...defaultSettings(), ...template.settings } } : {}), description: template?.desc || "" };
+    full.trigger_types = triggerTypesOf(full);
+    const ref = await addDoc(collection(db, "Automation"), full);
+    navigate(`/account/${accountId}/automation/${ref.id}`);
+  });
 
-  const fetchContacts = async () => {
-    if (!accountId) return;
-    try {
-      const q = query(
-        collection(db, "Contact"),
-        where("sub_account_id", "==", accountId),
-        limit(50)
-      );
-      const snap = await getDocs(q);
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setContacts(list);
-      if (list.length > 0 && !testContactId) {
-        setTestContactId(list[0].id);
+  const setStatus = guard(async (w, status) => {
+    if (status === "active") {
+      const issues = validateWorkflow(upgradeLegacyWorkflow(w), checkCtx);
+      if (issues.length) { toast.error(`Can't publish "${w.name}"`, { description: issues[0].message }); return; }
+      if (!Array.isArray(w.steps)) {
+        // legacy workflow: publish in the new shape so the builder and engine agree
+        const up = upgradeLegacyWorkflow(w);
+        await updateDoc(doc(db, "Automation", w.id), { triggers: up.triggers, steps: up.steps, trigger_types: up.trigger_types, trigger: null, actions: [], conditions: [], condition_match: "all", settings: up.settings });
       }
-    } catch (err) {
-      console.warn("Could not load sample contacts:", err);
     }
-  };
+    await updateDoc(doc(db, "Automation", w.id), { status, updated_at: new Date().toISOString(), ...(status === "active" ? { published_at: new Date().toISOString() } : {}) });
+    toast.success(status === "active" ? `"${w.name}" published` : `"${w.name}" unpublished`);
+    await load();
+  });
 
-  const fetchRuns = async () => {
-    if (!accountId) return;
-    setLoadingRuns(true);
-    try {
-      const q = query(
-        collection(db, "AutomationRun"),
-        where("sub_account_id", "==", accountId),
-        orderBy("created_at", "desc"),
-        limit(50)
-      );
-      const snap = await getDocs(q);
-      setRuns(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    } catch (err) {
-      // Fallback without orderBy if index is still propagating
-      try {
-        const fallbackQ = query(
-          collection(db, "AutomationRun"),
-          where("sub_account_id", "==", accountId),
-          limit(50)
-        );
-        const snap = await getDocs(fallbackQ);
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
-        setRuns(list);
-      } catch (e) {
-        console.error("Failed to load run history:", e);
-      }
-    } finally {
-      setLoadingRuns(false);
-    }
-  };
+  const duplicate = guard(async (w) => {
+    const up = upgradeLegacyWorkflow(w);
+    const copy = {
+      ...emptyWorkflow({ name: `${w.name || "Workflow"} (Copy)`, subAccountId: accountId, ownerUid: auth.currentUser?.uid, folderId: w.folder_id || null }),
+      description: w.description || "", settings: up.settings,
+      // a copy gets its own webhook secret - two workflows must never share one URL secret
+      triggers: up.triggers.map((t) => ({ ...t, id: newId("trg"), config: { ...t.config, ...(t.config?.webhook_secret ? { webhook_secret: newWebhookSecret() } : {}) } })),
+      steps: up.steps.map(cloneStep),
+    };
+    copy.trigger_types = triggerTypesOf(copy);
+    await addDoc(collection(db, "Automation"), copy);
+    toast.success("Workflow duplicated (as a draft)");
+    await load();
+  });
 
-  const filteredAutomations = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return automations;
-    return automations.filter(
-      (a) =>
-        (a.name || "").toLowerCase().includes(q) ||
-        (a.trigger?.type || "").toLowerCase().includes(q)
-    );
-  }, [automations, search]);
+  const softDelete = guard(async (ids) => {
+    if (!window.confirm(ids.length === 1 ? "Move this workflow to Deleted? It stops running immediately; contacts waiting in it are removed." : `Move ${ids.length} workflows to Deleted? They stop running immediately.`)) return;
+    await Promise.all(ids.map((id) => updateDoc(doc(db, "Automation", id), { deleted_at: new Date().toISOString(), status: "draft", updated_at: new Date().toISOString() })));
+    setSelectedIds(new Set());
+    toast.success("Moved to Deleted");
+    await load();
+  });
 
-  const toggleStatus = async (workflow) => {
-    const newStatus = workflow.status === "active" ? "inactive" : "active";
-    try {
-      await updateDoc(doc(db, "Automation", workflow.id), {
-        status: newStatus,
-        updated_at: new Date().toISOString(),
-      });
-      setAutomations((prev) =>
-        prev.map((a) => (a.id === workflow.id ? { ...a, status: newStatus } : a))
-      );
-      toast.success(`Workflow "${workflow.name}" is now ${newStatus}`);
-    } catch (err) {
-      console.error("Failed to toggle status:", err);
-      toast.error("Failed to update status.");
-    }
-  };
+  const restore = guard(async (w) => {
+    await updateDoc(doc(db, "Automation", w.id), { deleted_at: null, status: "draft", updated_at: new Date().toISOString() });
+    toast.success("Restored as a draft");
+    await load();
+  });
 
-  const handleOpenCreate = () => {
-    setEditingWorkflow(null);
-    setWorkflowForm({
-      name: "",
-      description: "",
-      status: "active",
-      trigger: { type: "contact_created", config: {} },
-      conditions: [],
-      condition_match: "all",
-      actions: [],
-    });
-    setIsBuilderOpen(true);
-  };
+  const hardDelete = guard(async (w) => {
+    if (!window.confirm(`Permanently delete "${w.name}"? This can't be undone.`)) return;
+    await deleteDoc(doc(db, "Automation", w.id));
+    toast.success("Deleted permanently");
+    await load();
+  });
 
-  const handleOpenEdit = (workflow) => {
-    setEditingWorkflow(workflow);
-    setWorkflowForm({
-      name: workflow.name || "",
-      description: workflow.description || "",
-      status: workflow.status || "active",
-      trigger: workflow.trigger || { type: "contact_created", config: {} },
-      conditions: workflow.conditions || [],
-      condition_match: workflow.condition_match || "all",
-      actions: workflow.actions || [],
-    });
-    setIsBuilderOpen(true);
-  };
+  const moveTo = guard(async (ids, target) => {
+    await Promise.all(ids.map((id) => updateDoc(doc(db, "Automation", id), { folder_id: target, updated_at: new Date().toISOString() })));
+    setMoveDialog(null); setSelectedIds(new Set());
+    toast.success("Moved");
+    await load();
+  });
 
-  const handleDuplicate = async (workflow) => {
-    try {
-      const copyName = `${workflow.name || "Workflow"} (Copy)`;
-      await addDoc(collection(db, "Automation"), {
-        ...workflow,
-        id: undefined,
-        name: copyName,
-        status: "inactive",
-        run_count: 0,
-        last_run_at: null,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
-      toast.success(`Duplicated "${copyName}"`);
-      fetchAutomations();
-    } catch (err) {
-      console.error("Failed to duplicate workflow:", err);
-      toast.error("Failed to duplicate workflow.");
-    }
-  };
+  const saveFolder = guard(async (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    if (folderDialog.mode === "rename") await updateDoc(doc(db, "Folder", folderDialog.folder.id), { name: trimmed });
+    else await addDoc(collection(db, "Folder"), { name: trimmed, folder_type: "workflow", sub_account_id: accountId, created_at: new Date().toISOString() });
+    setFolderDialog(null);
+    await load();
+  });
 
-  const handleDelete = async () => {
-    if (!deletingWorkflow) return;
-    setDeleting(true);
-    try {
-      await deleteDoc(doc(db, "Automation", deletingWorkflow.id));
-      toast.success(`Deleted workflow "${deletingWorkflow.name}"`);
-      setDeletingWorkflow(null);
-      fetchAutomations();
-    } catch (err) {
-      console.error("Failed to delete workflow:", err);
-      toast.error("Failed to delete workflow.");
-    } finally {
-      setDeleting(false);
-    }
-  };
+  const deleteFolder = guard(async (f) => {
+    const inside = workflows.filter((w) => w.folder_id === f.id);
+    if (!window.confirm(inside.length ? `Delete folder "${f.name}"? Its ${inside.length} workflow(s) move back to Home.` : `Delete folder "${f.name}"?`)) return;
+    await Promise.all(inside.map((w) => updateDoc(doc(db, "Automation", w.id), { folder_id: null })));
+    await deleteDoc(doc(db, "Folder", f.id));
+    if (folderId === f.id) setFolderId(null);
+    await load();
+  });
 
-  const handleSaveWorkflow = async (e) => {
-    e.preventDefault();
-    if (!workflowForm.name.trim()) {
-      toast.error("Please provide a name for this workflow.");
-      return;
-    }
-    if (!workflowForm.actions || workflowForm.actions.length === 0) {
-      toast.error("Please add at least one action to execute.");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const payload = {
-        sub_account_id: accountId,
-        name: workflowForm.name.trim(),
-        description: workflowForm.description.trim(),
-        status: workflowForm.status,
-        trigger: workflowForm.trigger,
-        conditions: workflowForm.conditions,
-        condition_match: workflowForm.condition_match,
-        actions: workflowForm.actions,
-        owner_uid: auth.currentUser?.uid || null,
-        updated_at: new Date().toISOString(),
-      };
-
-      if (editingWorkflow) {
-        await updateDoc(doc(db, "Automation", editingWorkflow.id), payload);
-        toast.success("Workflow updated successfully!");
-      } else {
-        await addDoc(collection(db, "Automation"), {
-          ...payload,
-          run_count: 0,
-          created_at: new Date().toISOString(),
-        });
-        toast.success("Workflow created successfully!");
-      }
-      setIsBuilderOpen(false);
-      fetchAutomations();
-    } catch (err) {
-      console.error("Failed to save workflow:", err);
-      toast.error("Failed to save workflow.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Conditions helpers
-  const addCondition = () => {
-    setWorkflowForm((prev) => ({
-      ...prev,
-      conditions: [
-        ...prev.conditions,
-        { field: "contact.status", operator: "equals", value: "lead" },
-      ],
-    }));
-  };
-
-  const removeCondition = (index) => {
-    setWorkflowForm((prev) => ({
-      ...prev,
-      conditions: prev.conditions.filter((_, i) => i !== index),
-    }));
-  };
-
-  const updateCondition = (index, updates) => {
-    setWorkflowForm((prev) => ({
-      ...prev,
-      conditions: prev.conditions.map((c, i) => (i === index ? { ...c, ...updates } : c)),
-    }));
-  };
-
-  // Actions helpers
-  const addAction = (type = "send_email") => {
-    let initialConfig = {};
-    if (type === "send_email") {
-      initialConfig = { template_id: emailTemplates[0]?.id || "" };
-    } else if (type === "send_sms") {
-      initialConfig = { template_id: smsTemplates[0]?.id || "" };
-    } else if (type === "add_tag" || type === "remove_tag") {
-      initialConfig = { tag: "" };
-    } else if (type === "update_contact_field") {
-      initialConfig = { field: "status", value: "customer" };
-    }
-
-    setWorkflowForm((prev) => ({
-      ...prev,
-      actions: [...prev.actions, { type, config: initialConfig }],
-    }));
-  };
-
-  const removeAction = (index) => {
-    setWorkflowForm((prev) => ({
-      ...prev,
-      actions: prev.actions.filter((_, i) => i !== index),
-    }));
-  };
-
-  const updateActionConfig = (index, updates) => {
-    setWorkflowForm((prev) => ({
-      ...prev,
-      actions: prev.actions.map((a, i) =>
-        i === index ? { ...a, config: { ...(a.config || {}), ...updates } } : a
-      ),
-    }));
-  };
-
-  const changeActionType = (index, newType) => {
-    let initialConfig = {};
-    if (newType === "send_email") {
-      initialConfig = { template_id: emailTemplates[0]?.id || "" };
-    } else if (newType === "send_sms") {
-      initialConfig = { template_id: smsTemplates[0]?.id || "" };
-    } else if (newType === "add_tag" || newType === "remove_tag") {
-      initialConfig = { tag: "" };
-    } else if (newType === "update_contact_field") {
-      initialConfig = { field: "status", value: "customer" };
-    }
-
-    setWorkflowForm((prev) => ({
-      ...prev,
-      actions: prev.actions.map((a, i) =>
-        i === index ? { type: newType, config: initialConfig } : a
-      ),
-    }));
-  };
-
-  // Run Test Workflow Live
-  const handleOpenTest = (workflow) => {
-    setTestingWorkflow(workflow);
-    setTestResult(null);
-    if (contacts.length > 0 && !testContactId) {
-      setTestContactId(contacts[0].id);
-    }
-  };
-
-  const handleRunLiveTest = async () => {
-    if (!testingWorkflow || !testContactId) {
-      toast.error("Please select a sample contact.");
-      return;
-    }
-
-    setRunningTest(true);
-    setTestResult(null);
-    try {
-      const res = await httpsCallable(functions, "testWorkflow")({
-        accountId,
-        automationId: testingWorkflow.id,
-        contactId: testContactId,
-      });
-
-      setTestResult(res.data);
-      if (res.data?.status === "success") {
-        toast.success("Workflow executed successfully!");
-      } else {
-        toast.warning(`Workflow test completed with status: ${res.data?.status}`);
-      }
-      fetchAutomations();
-    } catch (err) {
-      console.error("Test workflow execution failed:", err);
-      toast.error(err.message || "Test execution failed.");
-      setTestResult({ status: "failed", error: err.message, steps: [] });
-    } finally {
-      setRunningTest(false);
-    }
-  };
+  const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "name" ? "asc" : "desc" }));
+  const allOnPage = pageRows.length > 0 && pageRows.every((w) => selectedIds.has(w.id));
 
   return (
-    <div className="p-6 space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold flex items-center gap-2">
-            <Zap className="w-5 h-5 text-amber-500" />
-            Workflows & Automations
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Event-driven triggers, conditional filtering, and automated email/SMS workflows
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={handleOpenCreate}
-            className="rounded-xl text-xs gap-1.5 bg-primary text-primary-foreground font-semibold px-4"
-          >
-            <Plus className="w-4 h-4" /> Create Workflow
-          </Button>
-        </div>
+    <div className="min-h-full bg-white">
+      <div className="flex items-center gap-6 border-b border-slate-200 px-8 pt-5">
+        <h1 className="pb-3 text-xl font-semibold text-slate-900">Automation</h1>
+        {[["workflows", "Workflows"], ["overview", "Overview"]].map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setParams(id === "workflows" ? {} : { view: id })} aria-current={section === id ? "page" : undefined} className={cn("border-b-2 px-1 pb-3 text-sm font-medium", section === id ? "border-blue-600 text-blue-600" : "border-transparent text-slate-600 hover:text-slate-900")}>{label}</button>
+        ))}
       </div>
 
-      {/* Main Tabs */}
-      <div className="flex border-b border-border">
-        <button
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === "workflows"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-          onClick={() => setActiveTab("workflows")}
-        >
-          <span className="flex items-center gap-2">
-            <Layers className="w-4 h-4" /> All Workflows ({automations.length})
-          </span>
-        </button>
-        <button
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === "history"
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-          onClick={() => setActiveTab("history")}
-        >
-          <span className="flex items-center gap-2">
-            <History className="w-4 h-4" /> Execution History
-          </span>
-        </button>
+      {section === "overview" ? <Overview accountId={accountId} workflows={live} /> : (
+        <div className="mx-auto max-w-[1400px] px-8 py-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-3xl font-semibold text-slate-900">Workflows list</h2>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={!canCreate} onClick={() => setFolderDialog({ mode: "create" })} className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"><FolderPlus className="h-4 w-4" /> Create folder</button>
+              <div className="relative">
+                <button type="button" disabled={!canCreate || busy} onClick={() => setCreateMenu((v) => !v)} aria-haspopup="menu" aria-expanded={createMenu} className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                  <Plus className="h-4 w-4" /> Create workflow
+                </button>
+                {createMenu && (
+                  <Menu onClose={() => setCreateMenu(false)} className="right-0 top-full mt-2 w-60">
+                    <MenuItem icon={<Plus className="h-4 w-4" />} onClick={() => { setCreateMenu(false); createWorkflow(null); }}>Start from scratch</MenuItem>
+                    <MenuItem icon={<Zap className="h-4 w-4" />} onClick={() => { setCreateMenu(false); setTemplatesOpen(true); }}>Select from template</MenuItem>
+                  </Menu>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="mb-4 flex flex-wrap items-center gap-x-6 border-b border-slate-200">
+            {[["all", "All workflows"], ["review", `Needs review (${withIssues.size})`], ["deleted", "Deleted"]].map(([id, label]) => (
+              <button key={id} type="button" onClick={() => { setListTab(id); setFolderId(null); }} aria-current={listTab === id ? "page" : undefined} className={cn("border-b-2 px-1 pb-3 text-sm font-medium", listTab === id ? "border-blue-600 text-blue-600" : "border-transparent text-slate-600 hover:text-slate-900")}>{label}</button>
+            ))}
+            <div className="ml-auto flex items-center gap-2 pb-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <TextInput className="!w-64 pl-9" placeholder="Search workflows" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search workflows" />
+              </div>
+              <NativeSelect className="!w-36" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Status filter">
+                <option value="all">All statuses</option><option value="published">Published</option><option value="draft">Draft</option>
+              </NativeSelect>
+              <button type="button" title="Sort by recently updated" aria-label="Sort by recently updated" onClick={() => setSort({ key: "updated_at", dir: "desc" })} className={cn("rounded-md border p-2", sort.key === "updated_at" && sort.dir === "desc" ? "border-blue-500 bg-blue-50 text-blue-600" : "border-slate-300 text-slate-600 hover:bg-slate-50")}><Clock className="h-4 w-4" /></button>
+              <button type="button" title={flat ? "Show folders" : "Show all workflows in one list"} aria-label="Toggle flat list" aria-pressed={flat} onClick={() => setFlat((v) => !v)} className={cn("rounded-md border p-2", flat ? "border-blue-500 bg-blue-50 text-blue-600" : "border-slate-300 text-slate-600 hover:bg-slate-50")}><List className="h-4 w-4" /></button>
+            </div>
+          </div>
+
+          <div className="relative mb-3">
+            <button type="button" onClick={() => setFiltersOpen((v) => !v)} aria-expanded={filtersOpen} className={cn("inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm", advActive ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-300 text-slate-700 hover:bg-slate-50")}>
+              <Filter className="h-4 w-4" /> Advanced filters{advActive ? " (on)" : ""}
+            </button>
+            {advActive && <button type="button" onClick={() => setAdv({ trigger: "", from: "", to: "" })} className="ml-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800"><X className="h-3.5 w-3.5" /> Clear</button>}
+            {filtersOpen && (
+              <Menu onClose={() => setFiltersOpen(false)} className="left-0 top-full mt-2 w-80 space-y-3 p-4">
+                <label className="block text-[13px] font-medium text-slate-700">Trigger
+                  <NativeSelect className="mt-1" value={adv.trigger} onChange={(e) => setAdv({ ...adv, trigger: e.target.value })}>
+                    <option value="">Any trigger</option>
+                    {TRIGGER_CATALOG.flatMap((g) => g.items).map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
+                  </NativeSelect>
+                </label>
+                <div className="flex gap-2">
+                  <label className="block flex-1 text-[13px] font-medium text-slate-700">Created from<TextInput type="date" className="mt-1" value={adv.from} onChange={(e) => setAdv({ ...adv, from: e.target.value })} /></label>
+                  <label className="block flex-1 text-[13px] font-medium text-slate-700">to<TextInput type="date" className="mt-1" value={adv.to} onChange={(e) => setAdv({ ...adv, to: e.target.value })} /></label>
+                </div>
+                <p className="text-xs text-slate-500">Filters search across all folders.</p>
+              </Menu>
+            )}
+          </div>
+
+          {selectedIds.size > 0 && (
+            <div className="mb-3 flex items-center gap-3 rounded-lg bg-blue-50 px-4 py-2 text-sm text-blue-900">
+              {selectedIds.size} selected
+              {listTab !== "deleted" && <>
+                <button type="button" disabled={!canEdit} onClick={() => setMoveDialog([...selectedIds])} className="font-medium hover:underline disabled:opacity-50">Move to folder</button>
+                <button type="button" disabled={!canDelete} onClick={() => softDelete([...selectedIds])} className="font-medium text-rose-700 hover:underline disabled:opacity-50">Delete</button>
+              </>}
+              <button type="button" onClick={() => setSelectedIds(new Set())} className="ml-auto hover:underline">Clear</button>
+            </div>
+          )}
+
+          {listTab === "all" && (
+            <nav className="mb-2 flex items-center gap-1 text-sm text-slate-600" aria-label="Folder path">
+              <button type="button" onClick={() => setFolderId(null)} className={cn("hover:text-blue-600", !folderId && "font-medium text-slate-900")}>Home</button>
+              {currentFolder && <><ChevronRight className="h-4 w-4 text-slate-400" /><span className="font-medium text-slate-900">{currentFolder.name}</span></>}
+            </nav>
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full min-w-[960px]">
+              <thead className="border-b border-slate-200 bg-slate-50/70">
+                <tr>
+                  <th className="w-12 px-4 py-3"><input type="checkbox" aria-label="Select all on page" checked={allOnPage} onChange={() => setSelectedIds(allOnPage ? new Set() : new Set(pageRows.map((w) => w.id)))} /></th>
+                  <SortTh label="Name" k="name" sort={sort} onSort={toggleSort} className="w-[30%]" />
+                  <SortTh label="Status" k="status" sort={sort} onSort={toggleSort} />
+                  <SortTh label="Total enrolled" k="enrolled_total" sort={sort} onSort={toggleSort} />
+                  <SortTh label="Active enrolled" k="enrolled_active" sort={sort} onSort={toggleSort} />
+                  <SortTh label="Last updated" k="updated_at" sort={sort} onSort={toggleSort} />
+                  <SortTh label="Created on" k="created_at" sort={sort} onSort={toggleSort} />
+                  <th className="w-12" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading && <tr><td colSpan={8} className="py-16 text-center text-sm text-slate-500"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>}
+                {!loading && loadError && <tr><td colSpan={8} className="py-16 text-center text-sm text-rose-600">Couldn't load workflows. <button type="button" className="font-medium underline" onClick={load}>Try again</button></td></tr>}
+                {!loading && !loadError && subFolders.map((f) => (
+                  <tr key={f.id} className="hover:bg-slate-50/60">
+                    <td className="px-4 py-3" />
+                    <td className="px-4 py-3" colSpan={6}>
+                      <button type="button" onClick={() => setFolderId(f.id)} className="inline-flex items-center gap-2 text-sm font-medium text-slate-900 hover:text-blue-600"><Folder className="h-4 w-4 text-amber-500" /> {f.name}<span className="font-normal text-slate-500">({live.filter((w) => w.folder_id === f.id).length})</span></button>
+                    </td>
+                    <td className="px-2 py-3 text-right">
+                      <RowMenu>
+                        <MenuItem onClick={() => setFolderDialog({ mode: "rename", folder: f })} disabled={!canEdit}>Rename</MenuItem>
+                        <MenuItem onClick={() => deleteFolder(f)} danger disabled={!canDelete}>Delete folder</MenuItem>
+                      </RowMenu>
+                    </td>
+                  </tr>
+                ))}
+                {!loading && !loadError && pageRows.map((w) => {
+                  const trig = (Array.isArray(w.triggers) && w.triggers.length ? w.triggers : w.trigger ? [w.trigger] : []);
+                  const issue = withIssues.has(w.id);
+                  return (
+                    <tr key={w.id} className="hover:bg-slate-50/60">
+                      <td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${w.name}`} checked={selectedIds.has(w.id)} onChange={() => setSelectedIds((s) => { const n = new Set(s); n.has(w.id) ? n.delete(w.id) : n.add(w.id); return n; })} /></td>
+                      <td className="px-4 py-3">
+                        {w.deleted_at ? <span className="text-sm font-medium text-slate-500">{w.name}</span> : (
+                          <button type="button" onClick={() => navigate(`/account/${accountId}/automation/${w.id}`)} className="text-left text-sm font-medium text-slate-900 hover:text-blue-600">{w.name || "Untitled workflow"}</button>
+                        )}
+                        <span className="block text-xs text-slate-500">{trig.length ? trig.map((t) => TRIGGER_BY_TYPE[t.type]?.label || t.type).join(", ") : "No trigger yet"}</span>
+                        {issue && <span className="mt-0.5 block text-xs font-medium text-amber-600">Needs review - a step is incomplete</span>}
+                      </td>
+                      <td className="px-4 py-3"><StatusPill status={isPublished(w) ? "published" : "draft"}>{statusLabel(w)}</StatusPill></td>
+                      <td className="px-4 py-3 text-sm text-slate-700">{totalEnrolled(w)}</td>
+                      <td className="px-4 py-3 text-sm text-slate-700">{activeEnrolled(w)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-sm text-slate-600">{formatDateTime(w.deleted_at || w.updated_at)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-sm text-slate-600">{formatDateTime(w.created_at)}</td>
+                      <td className="px-2 py-3 text-right">
+                        <RowMenu>
+                          {w.deleted_at ? (<>
+                            <MenuItem icon={<RotateCcw className="h-4 w-4" />} onClick={() => restore(w)} disabled={!canEdit}>Restore</MenuItem>
+                            <MenuItem icon={<Trash2 className="h-4 w-4" />} onClick={() => hardDelete(w)} danger disabled={!canDelete}>Delete permanently</MenuItem>
+                          </>) : (<>
+                            <MenuItem onClick={() => navigate(`/account/${accountId}/automation/${w.id}`)}>Edit</MenuItem>
+                            <MenuItem onClick={() => setStatus(w, isPublished(w) ? "draft" : "active")} disabled={!canEdit}>{isPublished(w) ? "Unpublish" : "Publish"}</MenuItem>
+                            <MenuItem icon={<Copy className="h-4 w-4" />} onClick={() => duplicate(w)} disabled={!canCreate}>Duplicate</MenuItem>
+                            <MenuItem icon={<FolderInput className="h-4 w-4" />} onClick={() => setMoveDialog([w.id])} disabled={!canEdit}>Move to folder</MenuItem>
+                            <MenuItem icon={<Trash2 className="h-4 w-4" />} onClick={() => softDelete([w.id])} danger disabled={!canDelete}>Delete</MenuItem>
+                          </>)}
+                        </RowMenu>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!loading && !loadError && !pageRows.length && !subFolders.length && (
+                  <tr><td colSpan={8} className="py-16 text-center text-sm text-slate-500">
+                    {search ? `No workflows match “${search}”.` : listTab === "deleted" ? "Nothing deleted." : listTab === "review" ? "All published workflows look healthy." : "No workflows yet. Create one to start automating."}
+                  </td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
+            <span>{rows.length} workflow{rows.length === 1 ? "" : "s"}</span>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-md border border-slate-300 px-3 py-1.5 disabled:opacity-40">Previous</button>
+              <span className="rounded-md border border-blue-500 px-3 py-1.5 text-blue-600">{page}</span>
+              <button type="button" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)} className="rounded-md border border-slate-300 px-3 py-1.5 disabled:opacity-40">Next</button>
+              <NativeSelect className="!w-28" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Rows per page">{PAGE_SIZES.map((n) => <option key={n} value={n}>{n} / page</option>)}</NativeSelect>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {templatesOpen && (
+        <Modal title="Select from template" onClose={() => setTemplatesOpen(false)}>
+          <ul className="space-y-2">
+            {WORKFLOW_TEMPLATES.map((t) => (
+              <li key={t.id}>
+                <button type="button" disabled={busy} onClick={() => { setTemplatesOpen(false); createWorkflow(t); }} className="w-full rounded-lg border border-slate-200 p-3 text-left hover:border-blue-400 hover:bg-blue-50/40">
+                  <span className="block text-sm font-semibold text-slate-900">{t.name}</span>
+                  <span className="block text-sm text-slate-600">{t.desc}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-slate-500">Templates start as drafts. Pick your own SMS / email content in the builder, then publish.</p>
+        </Modal>
+      )}
+      {folderDialog && <FolderDialog dialog={folderDialog} onClose={() => setFolderDialog(null)} onSave={saveFolder} />}
+      {moveDialog && (
+        <Modal title="Move to folder" onClose={() => setMoveDialog(null)}>
+          <ul className="space-y-1">
+            <li><button type="button" onClick={() => moveTo(moveDialog, null)} className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100">Home (no folder)</button></li>
+            {folders.map((f) => <li key={f.id}><button type="button" onClick={() => moveTo(moveDialog, f.id)} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100"><Folder className="h-4 w-4 text-amber-500" />{f.name}</button></li>)}
+          </ul>
+          {!folders.length && <p className="mt-2 text-sm text-slate-500">No folders yet - create one with “Create folder”.</p>}
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ---- small pieces ----------------------------------------------------------
+
+function SortTh({ label, k, sort, onSort, className }) {
+  const active = sort.key === k;
+  return (
+    <th className={cn(th, className)} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:text-slate-900">
+        {label}{active && (sort.dir === "asc" ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />)}
+      </button>
+    </th>
+  );
+}
+
+function Menu({ children, onClose, className }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const away = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
+    const esc = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [onClose]);
+  return <div ref={ref} role="menu" className={cn("absolute z-30 rounded-lg border border-slate-200 bg-white py-1 shadow-lg", className)}>{children}</div>;
+}
+
+function MenuItem({ children, icon, onClick, danger, disabled }) {
+  return (
+    <button type="button" role="menuitem" disabled={disabled} onClick={onClick} className={cn("flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40", danger ? "text-rose-600" : "text-slate-700")}>
+      {icon}{children}
+    </button>
+  );
+}
+
+function RowMenu({ children }) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <div className="relative inline-block text-left">
+      <button type="button" aria-label="Row actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"><MoreVertical className="h-4 w-4" /></button>
+      {open && <div onClick={close}><Menu onClose={close} className="right-0 top-full mt-1 w-52">{children}</Menu></div>}
+    </div>
+  );
+}
+
+function Modal({ title, children, onClose }) {
+  useEffect(() => { const esc = (e) => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+        <h2 className="mb-4 text-lg font-semibold text-slate-900">{title}</h2>
+        {children}
       </div>
+    </div>
+  );
+}
 
-      {/* TAB 1: WORKFLOWS LIST */}
-      {activeTab === "workflows" && (
-        <div className="space-y-4">
-          {/* Search bar */}
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search workflows by name or trigger..."
-              className="pl-9 rounded-xl text-xs"
-            />
-          </div>
-
-          {loading ? (
-            <div className="text-center py-16 text-muted-foreground text-sm flex items-center justify-center">
-              <Loader2 className="w-5 h-5 animate-spin mr-2 text-primary" /> Loading workflows...
-            </div>
-          ) : filteredAutomations.length === 0 ? (
-            <div className="text-center py-16 text-muted-foreground bg-card border border-border rounded-2xl p-8">
-              <Zap className="w-12 h-12 mx-auto opacity-20 mb-3" />
-              <p className="font-semibold text-foreground text-sm">
-                {search ? "No workflows match your search" : "No workflows configured yet"}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-                Set up automated responses when contacts are created, status changes, tags are added, or deals progress.
-              </p>
-              {!search && (
-                <Button
-                  onClick={handleOpenCreate}
-                  variant="outline"
-                  className="mt-4 rounded-xl text-xs gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Create First Workflow
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredAutomations.map((a) => {
-                const triggerMeta = TRIGGER_OPTIONS.find((t) => t.value === a.trigger?.type) || {
-                  label: a.trigger?.type || "Custom Event",
-                };
-                const actionCount = (a.actions || []).length;
-                const condCount = (a.conditions || []).length;
-
-                return (
-                  <div
-                    key={a.id}
-                    className="bg-card border border-border rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:shadow-sm transition-all"
-                  >
-                    <div className="flex items-start gap-3.5 flex-1">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                          a.status === "active"
-                            ? "bg-amber-100 text-amber-600 dark:bg-amber-950 dark:text-amber-400"
-                            : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        <Zap className="w-5 h-5" />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="font-bold text-sm text-foreground">{a.name}</h3>
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider ${
-                              a.status === "active"
-                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                : "bg-muted text-muted-foreground"
-                            }`}
-                          >
-                            {a.status}
-                          </span>
-                        </div>
-
-                        {a.description && (
-                          <p className="text-xs text-muted-foreground line-clamp-1">{a.description}</p>
-                        )}
-
-                        <div className="flex items-center gap-2 pt-1 flex-wrap text-[11px] text-muted-foreground">
-                          {/* Trigger pill */}
-                          <span className="bg-muted px-2 py-0.5 rounded-md font-medium text-foreground flex items-center gap-1">
-                            <Sparkles className="w-3 h-3 text-amber-500" />
-                            Trigger: {triggerMeta.label}
-                          </span>
-
-                          {/* Conditions count */}
-                          {condCount > 0 && (
-                            <span className="bg-muted/70 px-2 py-0.5 rounded-md font-medium">
-                              <Filter className="w-3 h-3 inline mr-1 text-blue-500" />
-                              {condCount} condition{condCount !== 1 ? "s" : ""}
-                            </span>
-                          )}
-
-                          {/* Actions count */}
-                          <span className="bg-muted/70 px-2 py-0.5 rounded-md font-medium">
-                            <ArrowRight className="w-3 h-3 inline mr-1 text-emerald-500" />
-                            {actionCount} action{actionCount !== 1 ? "s" : ""}
-                          </span>
-
-                          {/* Runs count */}
-                          <span className="text-[10px]">
-                            • {a.run_count || 0} run{a.run_count !== 1 ? "s" : ""}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Action buttons */}
-                    <div className="flex items-center gap-2 self-end md:self-center">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleOpenTest(a)}
-                        className="rounded-xl text-xs gap-1.5 hover:bg-muted"
-                        title="Test run against a contact"
-                      >
-                        <Play className="w-3.5 h-3.5 text-amber-600" /> Test Run
-                      </Button>
-
-                      <button
-                        onClick={() => toggleStatus(a)}
-                        className={`p-2 rounded-xl border border-border transition-colors ${
-                          a.status === "active"
-                            ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950"
-                            : "bg-muted text-muted-foreground hover:bg-muted/80"
-                        }`}
-                        title={a.status === "active" ? "Pause Workflow" : "Activate Workflow"}
-                      >
-                        {a.status === "active" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                      </button>
-
-                      <button
-                        onClick={() => handleDuplicate(a)}
-                        className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                        title="Duplicate Workflow"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        onClick={() => handleOpenEdit(a)}
-                        className="p-2 rounded-xl border border-border text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                        title="Edit Workflow"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        onClick={() => setDeletingWorkflow(a)}
-                        className="p-2 rounded-xl border border-border text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                        title="Delete Workflow"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+function FolderDialog({ dialog, onClose, onSave }) {
+  const [name, setName] = useState(dialog.folder?.name || "");
+  return (
+    <Modal title={dialog.mode === "rename" ? "Rename folder" : "Create folder"} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); onSave(name); }} className="space-y-4">
+        <TextInput autoFocus placeholder="Folder name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Cancel</button>
+          <button type="submit" disabled={!name.trim()} className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">Save</button>
         </div>
-      )}
+      </form>
+    </Modal>
+  );
+}
 
-      {/* TAB 2: EXECUTION HISTORY */}
-      {activeTab === "history" && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-muted-foreground">
-              Recent automation executions triggered by CRM document events or manual testing
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchRuns}
-              className="rounded-xl text-xs gap-1.5"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingRuns ? "animate-spin" : ""}`} /> Refresh
-            </Button>
-          </div>
+/** Real numbers from AutomationRun - last 500 runs in this sub-account. */
+function Overview({ accountId, workflows }) {
+  const [runs, setRuns] = useState(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    getDocs(query(collection(db, "AutomationRun"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), limit(500)))
+      .catch(() => getDocs(query(collection(db, "AutomationRun"), where("sub_account_id", "==", accountId), limit(500))))
+      .then((s) => setRuns(s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => !r.is_test)))
+      .catch(() => setError(true));
+  }, [accountId]);
 
-          {loadingRuns ? (
-            <div className="text-center py-16 text-muted-foreground text-sm flex items-center justify-center">
-              <Loader2 className="w-5 h-5 animate-spin mr-2 text-primary" /> Loading history...
-            </div>
-          ) : runs.length === 0 ? (
-            <div className="text-center py-16 text-muted-foreground bg-card border border-border rounded-2xl p-8">
-              <History className="w-12 h-12 mx-auto opacity-20 mb-3" />
-              <p className="font-semibold text-foreground text-sm">No execution history yet</p>
-              <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-                Trigger an event or run a live test from the Workflows tab to view step-by-step logs here.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {runs.map((r) => (
-                <div key={r.id} className="bg-card border border-border rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full ${
-                          r.status === "success"
-                            ? "bg-emerald-500"
-                            : r.status === "partial"
-                            ? "bg-amber-500"
-                            : "bg-rose-500"
-                        }`}
-                      />
-                      <span className="font-bold text-foreground">{r.automation_name || "Workflow"}</span>
-                      {r.is_test && (
-                        <span className="bg-blue-100 text-blue-800 text-[10px] font-semibold px-2 py-0.5 rounded-full">
-                          Manual Test
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 text-muted-foreground text-[11px]">
-                      <span>Contact: <strong>{r.contact_name || "Linked Record"}</strong></span>
-                      <span>Trigger: <code className="bg-muted px-1.5 py-0.5 rounded">{r.trigger_type}</code></span>
-                      <span>{new Date(r.created_at).toLocaleString()}</span>
-                    </div>
-                  </div>
+  if (error) return <p className="py-20 text-center text-sm text-rose-600">Couldn't load activity.</p>;
+  if (!runs) return <div className="py-20 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" /></div>;
 
-                  {/* Steps details */}
-                  {Array.isArray(r.steps) && r.steps.length > 0 && (
-                    <div className="bg-muted/40 rounded-xl p-3 space-y-2 border border-border/50 text-xs">
-                      {r.steps.map((st, i) => (
-                        <div key={i} className="flex items-start gap-2">
-                          {st.status === "success" ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                          ) : (
-                            <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
-                          )}
-                          <div className="flex-1">
-                            <span className="font-semibold uppercase tracking-wider text-[10px] text-muted-foreground mr-2">
-                              Step {i + 1} ({st.type}):
-                            </span>
-                            <span className="text-foreground">{st.message || "Executed"}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* WORKFLOW BUILDER MODAL */}
-      {isBuilderOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-card text-foreground rounded-2xl w-full max-w-3xl shadow-2xl border border-border flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/40">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center">
-                  <Zap className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold">
-                    {editingWorkflow ? "Edit Workflow" : "Create New Workflow"}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Define Trigger → Conditions → Actions
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsBuilderOpen(false)}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Modal Form Body */}
-            <form onSubmit={handleSaveWorkflow} className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* Section 1: Basic Info */}
-              <div className="space-y-3 bg-muted/20 p-4 rounded-xl border border-border/70">
-                <h3 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">
-                  1. Workflow Information
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <Label className="text-xs font-semibold block mb-1">Workflow Name *</Label>
-                    <Input
-                      value={workflowForm.name}
-                      onChange={(e) => setWorkflowForm({ ...workflowForm, name: e.target.value })}
-                      placeholder="e.g. New Lead Welcome & Tagging"
-                      className="rounded-xl text-xs"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs font-semibold block mb-1">Description (Optional)</Label>
-                    <Input
-                      value={workflowForm.description}
-                      onChange={(e) => setWorkflowForm({ ...workflowForm, description: e.target.value })}
-                      placeholder="e.g. Automatically sends welcome email and tags contact"
-                      className="rounded-xl text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 2: Trigger Selection */}
-              <div className="space-y-3 bg-muted/20 p-4 rounded-xl border border-border/70">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-500" /> 2. Trigger (When this happens)
-                  </h3>
-                </div>
-
-                <div className="space-y-2">
-                  <select
-                    value={workflowForm.trigger?.type}
-                    onChange={(e) =>
-                      setWorkflowForm({
-                        ...workflowForm,
-                        trigger: { type: e.target.value, config: {} },
-                      })
-                    }
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-background text-foreground outline-none focus:ring-1 focus:ring-primary font-medium"
-                  >
-                    {TRIGGER_OPTIONS.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        [{t.category}] {t.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <p className="text-[11px] text-muted-foreground">
-                    {TRIGGER_OPTIONS.find((t) => t.value === workflowForm.trigger?.type)?.desc}
-                  </p>
-
-                  {/* Trigger Specific Config */}
-                  {workflowForm.trigger?.type === "contact_status_changed" && (
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                      <div>
-                        <Label className="text-[11px] text-muted-foreground block mb-1">From Status (Optional)</Label>
-                        <select
-                          value={workflowForm.trigger?.config?.from || ""}
-                          onChange={(e) =>
-                            setWorkflowForm({
-                              ...workflowForm,
-                              trigger: {
-                                ...workflowForm.trigger,
-                                config: { ...workflowForm.trigger.config, from: e.target.value },
-                              },
-                            })
-                          }
-                          className="w-full border border-input rounded-xl px-3 py-1.5 text-xs bg-background outline-none"
-                        >
-                          <option value="">Any Status</option>
-                          {STATUS_VALUES.map((s) => (
-                            <option key={s} value={s}>{s}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <Label className="text-[11px] text-muted-foreground block mb-1">To Status (Optional)</Label>
-                        <select
-                          value={workflowForm.trigger?.config?.to || ""}
-                          onChange={(e) =>
-                            setWorkflowForm({
-                              ...workflowForm,
-                              trigger: {
-                                ...workflowForm.trigger,
-                                config: { ...workflowForm.trigger.config, to: e.target.value },
-                              },
-                            })
-                          }
-                          className="w-full border border-input rounded-xl px-3 py-1.5 text-xs bg-background outline-none"
-                        >
-                          <option value="">Any Status</option>
-                          {STATUS_VALUES.map((s) => (
-                            <option key={s} value={s}>{s}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  )}
-
-                  {(workflowForm.trigger?.type === "tag_added" || workflowForm.trigger?.type === "tag_removed") && (
-                    <div className="pt-2 border-t border-border/60">
-                      <Label className="text-[11px] text-muted-foreground block mb-1">Specific Tag (Optional - leave empty for any tag)</Label>
-                      <Input
-                        value={workflowForm.trigger?.config?.tag || ""}
-                        onChange={(e) =>
-                          setWorkflowForm({
-                            ...workflowForm,
-                            trigger: {
-                              ...workflowForm.trigger,
-                              config: { ...workflowForm.trigger.config, tag: e.target.value },
-                            },
-                          })
-                        }
-                        placeholder="e.g. VIP Member"
-                        className="rounded-xl text-xs"
-                      />
-                    </div>
-                  )}
-
-                  {workflowForm.trigger?.type === "opportunity_status_changed" && (
-                    <div className="pt-2 border-t border-border/60">
-                      <Label className="text-[11px] text-muted-foreground block mb-1">Target Status</Label>
-                      <select
-                        value={workflowForm.trigger?.config?.status || ""}
-                        onChange={(e) =>
-                          setWorkflowForm({
-                            ...workflowForm,
-                            trigger: {
-                              ...workflowForm.trigger,
-                              config: { ...workflowForm.trigger.config, status: e.target.value },
-                            },
-                          })
-                        }
-                        className="w-full border border-input rounded-xl px-3 py-1.5 text-xs bg-background outline-none"
-                      >
-                        <option value="">Any (Won, Lost, or Abandoned)</option>
-                        <option value="won">Won</option>
-                        <option value="lost">Lost</option>
-                        <option value="abandoned">Abandoned</option>
-                      </select>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Section 3: Conditions (Filters) */}
-              <div className="space-y-3 bg-muted/20 p-4 rounded-xl border border-border/70">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                      <Filter className="w-3.5 h-3.5 text-blue-500" /> 3. Conditions (Only continue if...)
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground">Optional filter criteria</p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {workflowForm.conditions.length > 1 && (
-                      <select
-                        value={workflowForm.condition_match}
-                        onChange={(e) =>
-                          setWorkflowForm({ ...workflowForm, condition_match: e.target.value })
-                        }
-                        className="border border-input rounded-lg px-2 py-1 text-[11px] bg-background outline-none font-semibold"
-                      >
-                        <option value="all">Match ALL (AND)</option>
-                        <option value="any">Match ANY (OR)</option>
-                      </select>
-                    )}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={addCondition}
-                      className="rounded-xl text-xs gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Condition
-                    </Button>
-                  </div>
-                </div>
-
-                {workflowForm.conditions.length === 0 ? (
-                  <div className="text-center py-4 text-xs text-muted-foreground bg-background/50 rounded-xl border border-dashed border-border">
-                    No conditions added. The workflow will always execute when the trigger fires.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {workflowForm.conditions.map((cond, i) => (
-                      <div key={i} className="flex items-center gap-2 bg-background p-2.5 rounded-xl border border-border">
-                        <select
-                          value={cond.field}
-                          onChange={(e) => updateCondition(i, { field: e.target.value })}
-                          className="flex-1 border border-input rounded-lg px-2 py-1 text-xs bg-background outline-none"
-                        >
-                          {CONDITION_FIELDS.map((cf) => (
-                            <option key={cf.value} value={cf.value}>{cf.label}</option>
-                          ))}
-                        </select>
-
-                        <select
-                          value={cond.operator}
-                          onChange={(e) => updateCondition(i, { operator: e.target.value })}
-                          className="w-36 border border-input rounded-lg px-2 py-1 text-xs bg-background outline-none"
-                        >
-                          {CONDITION_OPERATORS.map((op) => (
-                            <option key={op.value} value={op.value}>{op.label}</option>
-                          ))}
-                        </select>
-
-                        {cond.operator !== "is_empty" && cond.operator !== "is_not_empty" && (
-                          <Input
-                            value={cond.value || ""}
-                            onChange={(e) => updateCondition(i, { value: e.target.value })}
-                            placeholder="Value..."
-                            className="flex-1 rounded-lg text-xs h-8"
-                          />
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => removeCondition(i)}
-                          className="p-1 text-muted-foreground hover:text-destructive transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Section 4: Actions Builder */}
-              <div className="space-y-3 bg-muted/20 p-4 rounded-xl border border-border/70">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                      <ArrowRight className="w-3.5 h-3.5 text-emerald-500" /> 4. Actions (Do this next)
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground">
-                      Sequential actions executed when trigger and conditions match
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addAction("send_email")}
-                      className="rounded-xl text-xs gap-1"
-                    >
-                      <Mail className="w-3.5 h-3.5 text-blue-600" /> + Email
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addAction("send_sms")}
-                      className="rounded-xl text-xs gap-1"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5 text-emerald-600" /> + SMS
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addAction("add_tag")}
-                      className="rounded-xl text-xs gap-1"
-                    >
-                      <Tag className="w-3.5 h-3.5 text-amber-600" /> + Tag
-                    </Button>
-                  </div>
-                </div>
-
-                {workflowForm.actions.length === 0 ? (
-                  <div className="text-center py-6 text-xs text-muted-foreground bg-background/50 rounded-xl border border-dashed border-border">
-                    No actions added yet. Add an action above to complete your workflow.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {workflowForm.actions.map((act, i) => {
-                      const selectedEmailTemplate = emailTemplates.find(
-                        (t) => t.id === act.config?.template_id
-                      );
-                      const selectedSmsTemplate = smsTemplates.find(
-                        (t) => t.id === act.config?.template_id
-                      );
-
-                      return (
-                        <div key={i} className="bg-background rounded-xl p-3.5 border border-border space-y-3">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <span className="w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">
-                                {i + 1}
-                              </span>
-                              <select
-                                value={act.type}
-                                onChange={(e) => changeActionType(i, e.target.value)}
-                                className="border border-input rounded-lg px-2.5 py-1 text-xs bg-background font-semibold outline-none"
-                              >
-                                {ACTION_OPTIONS.map((ao) => (
-                                  <option key={ao.value} value={ao.value}>{ao.label}</option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => removeAction(i)}
-                              className="text-muted-foreground hover:text-destructive p-1 rounded-md transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-
-                          {/* ACTION 1: SEND EMAIL */}
-                          {act.type === "send_email" && (
-                            <div className="space-y-2 pt-1 border-t border-border/50">
-                              <Label className="text-[11px] font-semibold block">Select Email Template *</Label>
-                              {emailTemplates.length === 0 ? (
-                                <p className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-                                  No email templates found in this sub-account. Create one in Marketing → Email Templates first.
-                                </p>
-                              ) : (
-                                <>
-                                  <select
-                                    value={act.config?.template_id || ""}
-                                    onChange={(e) => updateActionConfig(i, { template_id: e.target.value })}
-                                    className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-background outline-none font-medium"
-                                    required
-                                  >
-                                    <option value="">-- Choose Email Template --</option>
-                                    {emailTemplates.map((t) => (
-                                      <option key={t.id} value={t.id}>
-                                        {t.name} (Sub: {t.subject})
-                                      </option>
-                                    ))}
-                                  </select>
-
-                                  {selectedEmailTemplate && (
-                                    <div className="p-3 bg-muted/40 rounded-xl border border-border/60 text-xs space-y-1">
-                                      <p className="font-semibold text-foreground">
-                                        Subject: {selectedEmailTemplate.subject}
-                                      </p>
-                                      <p className="text-muted-foreground line-clamp-2 font-mono text-[11px]">
-                                        {selectedEmailTemplate.body}
-                                      </p>
-                                    </div>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          )}
-
-                          {/* ACTION 2: SEND SMS */}
-                          {act.type === "send_sms" && (
-                            <div className="space-y-2 pt-1 border-t border-border/50">
-                              <Label className="text-[11px] font-semibold block">Select Snippet / SMS Template *</Label>
-                              {smsTemplates.length === 0 ? (
-                                <p className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-                                  No snippets found in this sub-account. Create one in Marketing → Snippets first.
-                                </p>
-                              ) : (
-                                <>
-                                  <select
-                                    value={act.config?.template_id || ""}
-                                    onChange={(e) => updateActionConfig(i, { template_id: e.target.value })}
-                                    className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-background outline-none font-medium"
-                                    required
-                                  >
-                                    <option value="">-- Choose Snippet / Template --</option>
-                                    {smsTemplates.map((t) => (
-                                      <option key={t.id} value={t.id}>
-                                        {t.name}
-                                      </option>
-                                    ))}
-                                  </select>
-
-                                  {selectedSmsTemplate && (
-                                    <div className="p-3 bg-muted/40 rounded-xl border border-border/60 text-xs">
-                                      <p className="text-foreground line-clamp-2">
-                                        {selectedSmsTemplate.body}
-                                      </p>
-                                    </div>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          )}
-
-                          {/* ACTION 3: ADD/REMOVE TAG */}
-                          {(act.type === "add_tag" || act.type === "remove_tag") && (
-                            <div className="pt-1 border-t border-border/50">
-                              <Label className="text-[11px] font-semibold block mb-1">
-                                {act.type === "add_tag" ? "Tag Name to Add *" : "Tag Name to Remove *"}
-                              </Label>
-                              <Input
-                                value={act.config?.tag || ""}
-                                onChange={(e) => updateActionConfig(i, { tag: e.target.value })}
-                                placeholder="e.g. VIP Member"
-                                className="rounded-xl text-xs"
-                                required
-                              />
-                            </div>
-                          )}
-
-                          {/* ACTION 4: UPDATE FIELD */}
-                          {act.type === "update_contact_field" && (
-                            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/50">
-                              <div>
-                                <Label className="text-[11px] font-semibold block mb-1">Contact Field</Label>
-                                <select
-                                  value={act.config?.field || "status"}
-                                  onChange={(e) => updateActionConfig(i, { field: e.target.value })}
-                                  className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-background outline-none font-medium"
-                                >
-                                  <option value="status">Lifecycle Status</option>
-                                  <option value="company">Company</option>
-                                  <option value="job_title">Job Title</option>
-                                  <option value="source">Lead Source</option>
-                                </select>
-                              </div>
-
-                              <div>
-                                <Label className="text-[11px] font-semibold block mb-1">New Value</Label>
-                                {act.config?.field === "status" ? (
-                                  <select
-                                    value={act.config?.value || "customer"}
-                                    onChange={(e) => updateActionConfig(i, { value: e.target.value })}
-                                    className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-background outline-none font-medium"
-                                  >
-                                    {STATUS_VALUES.map((s) => (
-                                      <option key={s} value={s}>{s}</option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  <Input
-                                    value={act.config?.value || ""}
-                                    onChange={(e) => updateActionConfig(i, { value: e.target.value })}
-                                    placeholder="Enter new value..."
-                                    className="rounded-xl text-xs"
-                                  />
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </form>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between px-6 py-3.5 border-t border-border bg-muted/30">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsBuilderOpen(false)}
-                className="rounded-xl text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSaveWorkflow}
-                disabled={saving}
-                className="rounded-xl text-xs gap-1.5 font-semibold px-5"
-              >
-                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {editingWorkflow ? "Save Changes" : "Create Workflow"}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* LIVE TEST WORKFLOW MODAL */}
-      {testingWorkflow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-card text-foreground rounded-2xl w-full max-w-lg shadow-2xl border border-border p-6 space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
-                  <Play className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm">Test Workflow Execution</h3>
-                  <p className="text-xs text-muted-foreground">{testingWorkflow.name}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setTestingWorkflow(null)}
-                className="p-1 rounded-md text-muted-foreground hover:text-foreground"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <p className="text-muted-foreground">
-                Run this workflow against a selected contact from your sub-account. Real actions (email sending, tag updates) will be performed and logged.
-              </p>
-
-              <div>
-                <Label className="text-xs font-semibold block mb-1">Select Contact to Test With *</Label>
-                {contacts.length === 0 ? (
-                  <p className="p-2.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-800">
-                    No contacts found in this sub-account. Add a contact in the Contacts tab first.
-                  </p>
-                ) : (
-                  <select
-                    value={testContactId}
-                    onChange={(e) => setTestContactId(e.target.value)}
-                    disabled={runningTest}
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs bg-background outline-none font-medium"
-                  >
-                    {contacts.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.first_name || ""} {c.last_name || ""} ({c.email || c.phone || "No direct email"})
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              {/* Execution Result Log */}
-              {testResult && (
-                <div className="p-3 bg-muted/40 border border-border rounded-xl space-y-2">
-                  <div className="flex items-center justify-between font-bold">
-                    <span>Execution Result:</span>
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full uppercase font-bold ${
-                        testResult.status === "success"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-destructive/10 text-destructive"
-                      }`}
-                    >
-                      {testResult.status}
-                    </span>
-                  </div>
-
-                  {Array.isArray(testResult.steps) && (
-                    <div className="space-y-1.5 pt-1">
-                      {testResult.steps.map((st, i) => (
-                        <div key={i} className="flex items-start gap-1.5 text-[11px]">
-                          {st.status === "success" ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
-                          ) : (
-                            <AlertCircle className="w-3.5 h-3.5 text-destructive flex-shrink-0 mt-0.5" />
-                          )}
-                          <div>
-                            <span className="font-semibold uppercase mr-1">Step {i + 1}:</span>
-                            <span>{st.message}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-border">
-              <Button
-                variant="outline"
-                onClick={() => setTestingWorkflow(null)}
-                className="rounded-xl text-xs"
-              >
-                Close
-              </Button>
-              <Button
-                onClick={handleRunLiveTest}
-                disabled={runningTest || contacts.length === 0}
-                className="rounded-xl text-xs gap-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold"
-              >
-                {runningTest ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                Run Test Now
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* DELETE CONFIRM MODAL */}
-      {deletingWorkflow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-card text-foreground rounded-2xl w-full max-w-sm shadow-2xl border border-border p-5 space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center flex-shrink-0">
-                <AlertCircle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-sm">Delete Workflow?</h3>
-                <p className="text-xs text-muted-foreground">
-                  Are you sure you want to delete &quot;{deletingWorkflow.name}&quot;? All automated actions for this workflow will stop.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                variant="outline"
-                onClick={() => setDeletingWorkflow(null)}
-                disabled={deleting}
-                className="rounded-xl text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={handleDelete}
-                disabled={deleting}
-                className="rounded-xl text-xs gap-1.5"
-              >
-                {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Delete
-              </Button>
-            </div>
-          </div>
-        </div>
+  const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+  const recent = runs.filter((r) => (r.created_at || "") >= weekAgo);
+  const failed = recent.filter((r) => r.status === "failed" || r.status === "partial");
+  const cards = [
+    ["Published workflows", workflows.filter(isPublished).length],
+    ["Contacts waiting now", workflows.reduce((n, w) => n + activeEnrolled(w), 0)],
+    ["Enrollments, last 7 days", recent.length],
+    ["With failed steps, last 7 days", failed.length],
+  ];
+  return (
+    <div className="mx-auto max-w-5xl px-8 py-8">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {cards.map(([label, value]) => (
+          <div key={label} className="rounded-xl border border-slate-200 p-4"><p className="text-3xl font-semibold text-slate-900">{value}</p><p className="mt-1 text-sm text-slate-500">{label}</p></div>
+        ))}
+      </div>
+      <h3 className="mb-3 mt-8 text-base font-semibold text-slate-900">Recent problems</h3>
+      {failed.length === 0 ? <p className="text-sm text-slate-500">No failed steps in the last 7 days.</p> : (
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {failed.slice(0, 15).map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
+              <span className="font-medium text-slate-900">{r.automation_name || "Workflow"}</span>
+              <span className="text-slate-600">{r.contact_name || "—"}</span>
+              <span className="min-w-0 flex-1 truncate text-slate-500">{(r.steps || []).filter((s) => s.status === "failed").map((s) => s.message).join(" · ")}</span>
+              <span className="text-xs text-slate-400">{formatDateTime(r.created_at)}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

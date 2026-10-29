@@ -37,7 +37,7 @@ service cloud.firestore {
     }
 
     function isSubAccountAdmin() {
-      return isActiveUser() && callerRole() == 'sub_account_admin';
+      return isActiveUser() && (callerRole() == 'sub_account_admin' || callerRole() == 'sub_account_owner');
     }
 
     function isStaff() {
@@ -249,6 +249,14 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'automation', 'delete');
     }
 
+    // Saved versions of a workflow (Version history panel in the builder).
+    match /AutomationVersion/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'automation', 'edit');
+      allow delete: if canWriteTenantDoc(resource.data, 'automation', 'delete');
+      allow update: if false;
+    }
+
     match /AutomationRun/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow write: if false;
@@ -268,11 +276,19 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
+    // Bulk SMS / email jobs are created and run by Cloud Functions (startBulkMessage, controlBulkAction); the
+    // browser only reads them. Only finished jobs can be removed from the log.
     match /BulkAction/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
-      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+      allow create, update: if false;
+      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete')
+        && resource.data.status in ['completed', 'failed', 'cancelled'];
+    }
+
+    // One row per contact of a campaign / bulk job (written by Cloud Functions).
+    match /CampaignRecipient/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
     }
 
     match /Campaign/{docId} {
@@ -445,6 +461,12 @@ service cloud.firestore {
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
       allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    // Clicks are written by the trackLink Cloud Function only.
+    match /TriggerLinkClick/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
     }
 
     match /TriggerLink/{docId} {

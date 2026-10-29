@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import {
-  X, FileText, Download, Building2, Eye,
+  X, FileText, Download, Building2,
   ChevronDown, CheckCircle2, AlertCircle, Clock, Upload, Info
 } from "lucide-react";
 import { cn } from "@/lib/utils";

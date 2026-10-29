@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Mail, Plus, Search, Edit2, Copy, Trash2, Eye, EyeOff,
-  Sparkles, Loader2, Calendar, CheckCircle2, AlertCircle, X
+  Mail, Plus, Search, Edit2, Copy, Trash2, Eye,
+  Sparkles, Loader2, Calendar, AlertCircle, X, Folder, Send, Link2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { httpsCallable } from "firebase/functions";
+import { db, functions } from "@/lib/firebase";
 import { MERGE_TAGS, renderTemplate } from "@/lib/templateRender";
 
 const SAMPLE_CONTACT = {
@@ -30,7 +31,11 @@ export default function EmailTemplatesView({ accountId }) {
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
-  const [formData, setFormData] = useState({ name: "", subject: "", body: "" });
+  const [formData, setFormData] = useState({ name: "", subject: "", body: "", folder: "" });
+  const [folderFilter, setFolderFilter] = useState("all"); // "all" | "" (no folder) | folder name
+  const [triggerLinks, setTriggerLinks] = useState([]);
+  const [usage, setUsage] = useState(null); // workflows using the template that is about to be deleted
+  const [testingId, setTestingId] = useState(null);
   const [formErrors, setFormErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [activeField, setActiveField] = useState("body"); // 'subject' | 'body'
@@ -58,6 +63,9 @@ export default function EmailTemplatesView({ accountId }) {
         where("sub_account_id", "==", accountId)
       );
       const snap = await getDocs(q);
+      getDocs(query(collection(db, "TriggerLink"), where("sub_account_id", "==", accountId)))
+        .then((s) => setTriggerLinks(s.docs.map((d) => ({ id: d.id, ...d.data() }))))
+        .catch(() => {});
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list.sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0));
       setTemplates(list);
@@ -69,20 +77,22 @@ export default function EmailTemplatesView({ accountId }) {
     }
   };
 
+  const folders = useMemo(() => Array.from(new Set(templates.map((t) => (t.folder || "").trim()).filter(Boolean))).sort(), [templates]);
+
   const filteredTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return templates;
-    return templates.filter(
-      (t) =>
+    return templates.filter((t) => {
+      if (!q && folderFilter !== "all" && (t.folder || "").trim() !== folderFilter) return false;
+      return !q ||
         (t.name || "").toLowerCase().includes(q) ||
         (t.subject || "").toLowerCase().includes(q) ||
-        (t.body || "").toLowerCase().includes(q)
-    );
-  }, [templates, search]);
+        (t.body || "").toLowerCase().includes(q);
+    });
+  }, [templates, search, folderFilter]);
 
   const handleOpenCreate = () => {
     setEditingTemplate(null);
-    setFormData({ name: "", subject: "", body: "" });
+    setFormData({ name: "", subject: "", body: "", folder: folderFilter !== "all" ? folderFilter : "" });
     setFormErrors({});
     setIsModalOpen(true);
   };
@@ -93,9 +103,42 @@ export default function EmailTemplatesView({ accountId }) {
       name: template.name || "",
       subject: template.subject || "",
       body: template.body || "",
+      folder: template.folder || "",
     });
     setFormErrors({});
     setIsModalOpen(true);
+  };
+
+  // Which workflows send this template? Deleting it would make their "Send email" step fail.
+  useEffect(() => {
+    if (!deletingTemplate) { setUsage(null); return undefined; }
+    let cancelled = false;
+    getDocs(query(collection(db, "Automation"), where("sub_account_id", "==", accountId)))
+      .then((snap) => {
+        const uses = [];
+        const walk = (steps) => (steps || []).some((st) => (st.type === "send_email" && st.config?.template_id === deletingTemplate.id) || (st.kind === "if_else" && ((st.branches || []).some((b) => walk(b.steps)) || walk(st.else_steps))));
+        snap.docs.forEach((d) => {
+          const w = d.data();
+          if (w.deleted_at) return;
+          const legacy = (w.actions || []).some((a) => a.type === "send_email" && a.config?.template_id === deletingTemplate.id);
+          if (legacy || walk(w.steps)) uses.push({ id: d.id, name: w.name || "Untitled workflow", published: w.status === "active" });
+        });
+        if (!cancelled) setUsage(uses);
+      })
+      .catch(() => { if (!cancelled) setUsage([]); });
+    return () => { cancelled = true; };
+  }, [deletingTemplate, accountId]);
+
+  const handleSendTest = async (template) => {
+    setTestingId(template.id);
+    try {
+      const res = await httpsCallable(functions, "sendTemplateTest")({ accountId, templateId: template.id });
+      toast.success(`Test email sent to ${res.data?.to}`);
+    } catch (err) {
+      toast.error(err?.message || "Could not send the test email.");
+    } finally {
+      setTestingId(null);
+    }
   };
 
   const handleDuplicate = async (template) => {
@@ -106,6 +149,7 @@ export default function EmailTemplatesView({ accountId }) {
         name: newName,
         subject: template.subject || "",
         body: template.body || "",
+        folder: template.folder || "",
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
@@ -177,6 +221,7 @@ export default function EmailTemplatesView({ accountId }) {
           name: formData.name.trim(),
           subject: formData.subject.trim(),
           body: formData.body,
+          folder: formData.folder.trim(),
           updated_at: new Date().toISOString(),
         });
         toast.success("Email template updated successfully");
@@ -186,6 +231,7 @@ export default function EmailTemplatesView({ accountId }) {
           name: formData.name.trim(),
           subject: formData.subject.trim(),
           body: formData.body,
+          folder: formData.folder.trim(),
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
@@ -221,6 +267,18 @@ export default function EmailTemplatesView({ accountId }) {
           <Plus className="w-4 h-4" /> Create Email Template
         </Button>
       </div>
+
+      {/* Folders */}
+      {(folders.length > 0 || folderFilter !== "all") && !search.trim() && (
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Template folders">
+          {[["all", "All templates"], ["", "No folder"], ...folders.map((f) => [f, f])].map(([value, label]) => (
+            <button key={`f-${value}`} type="button" onClick={() => setFolderFilter(value)} aria-pressed={folderFilter === value}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border transition-colors ${folderFilter === value ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:bg-muted"}`}>
+              {value !== "all" && <Folder className="w-3 h-3" />}{label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Templates List */}
       {loading ? (
@@ -262,6 +320,7 @@ export default function EmailTemplatesView({ accountId }) {
                     <div>
                       <h3 className="font-semibold text-sm text-foreground line-clamp-1">{template.name}</h3>
                       <p className="text-[11px] text-muted-foreground line-clamp-1">Sub: {template.subject}</p>
+                      {template.folder && <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5"><Folder className="w-3 h-3" />{template.folder}</p>}
                     </div>
                   </div>
                 </div>
@@ -286,6 +345,15 @@ export default function EmailTemplatesView({ accountId }) {
                     title="Live Preview"
                   >
                     <Eye className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleSendTest(template)}
+                    disabled={testingId === template.id}
+                    className="p-1.5 rounded-md text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 transition-colors disabled:opacity-50"
+                    title="Send a test email to yourself"
+                    aria-label="Send test email"
+                  >
+                    {testingId === template.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                   </button>
                   <button
                     onClick={() => handleDuplicate(template)}
@@ -330,7 +398,7 @@ export default function EmailTemplatesView({ accountId }) {
                     {editingTemplate ? "Edit Email Template" : "New Email Template"}
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Available across Marketing, Bulk Broadcasts, and Automation Workflows
+                    Plain-text email for campaigns, bulk email and workflow “Send email” steps. Reusable short replies live under Marketing → Snippets.
                   </p>
                 </div>
               </div>
@@ -354,6 +422,19 @@ export default function EmailTemplatesView({ accountId }) {
                   className="rounded-xl text-xs"
                 />
                 {formErrors.name && <p className="text-[11px] text-destructive mt-1">{formErrors.name}</p>}
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold block mb-1">Folder (optional)</Label>
+                <Input
+                  list="email-template-folders"
+                  value={formData.folder}
+                  onChange={(e) => setFormData({ ...formData, folder: e.target.value })}
+                  placeholder="e.g. Onboarding"
+                  className="rounded-xl text-xs"
+                  maxLength={60}
+                />
+                <datalist id="email-template-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
               </div>
 
               <div>
@@ -400,6 +481,11 @@ export default function EmailTemplatesView({ accountId }) {
                       className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-background border border-border hover:bg-muted hover:border-primary/40 text-foreground transition-all shadow-2xs"
                     >
                       +{t.label} <span className="text-[10px] text-muted-foreground">({`{{${t.tag}}}`})</span>
+                    </button>
+                  ))}
+                  {triggerLinks.map((l) => (
+                    <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-background border border-border hover:bg-muted hover:border-primary/40 text-foreground transition-all shadow-2xs flex items-center gap-1">
+                      <Link2 className="w-3 h-3" />{l.name} <span className="text-[10px] text-muted-foreground">(trigger link)</span>
                     </button>
                   ))}
                 </div>
@@ -497,6 +583,13 @@ export default function EmailTemplatesView({ accountId }) {
                 </p>
               </div>
             </div>
+            {usage && usage.length > 0 && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                <p className="font-semibold">Used by {usage.length} workflow{usage.length > 1 ? "s" : ""}:</p>
+                <ul className="mt-1 list-disc pl-4">{usage.slice(0, 6).map((u) => <li key={u.id}>{u.name}{u.published ? " (published)" : ""}</li>)}</ul>
+                <p className="mt-1">Their “Send email” step will fail until you pick another template.</p>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <Button

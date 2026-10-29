@@ -71,7 +71,8 @@ export default function EmailStatisticsView({
         );
         const snap = await getDocs(q);
         const docs = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }));
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((c) => c.type !== "social" && c.type !== "sms"); // email statistics only
         setRealCampaigns(docs);
       } catch (err) {
         console.error("Error loading email campaigns:", err);

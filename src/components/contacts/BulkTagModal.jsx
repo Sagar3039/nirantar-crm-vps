@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Tag, X, Plus, Loader2, Search, Check, GitFork } from "lucide-react";
+import { Tag, X, Plus, Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

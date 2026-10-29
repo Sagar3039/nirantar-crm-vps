@@ -47,7 +47,7 @@ const navItems = [
 ];
 
 export default function Settings() {
-  const { user, logout, refreshUserProfile, activeAgencyId } = useAuth();
+  const { user, logout, refreshUserProfile, activeAgencyId, clearMustChangePassword } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
@@ -386,6 +386,9 @@ function MyProfile({ user, refreshUserProfile, logout }) {
         const credential = EmailAuthProvider.credential(auth.currentUser.email, passwords.current);
         await reauthenticateWithCredential(auth.currentUser, credential);
         await updatePassword(auth.currentUser, passwords.password);
+        if (typeof clearMustChangePassword === "function") {
+          await clearMustChangePassword();
+        }
         setPasswords({ current: "", password: "", confirm: "" });
         toast.success("Password updated successfully");
       } else {

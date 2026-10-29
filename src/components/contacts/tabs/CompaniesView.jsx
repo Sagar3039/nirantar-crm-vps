@@ -20,7 +20,6 @@ import {
   Trash2,
   Eye,
   Download,
-  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, addDoc, updateDoc, doc, getDocs, query, where, deleteDoc } from "firebase/firestore";

@@ -199,7 +199,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
       const userRole = m.role || "staff";
       const matchesRole = roleFilter === "all" ||
-        (roleFilter === "ACCOUNT-ADMIN" && (userRole === "sub_account_admin" || userRole === "admin")) ||
+        (roleFilter === "ACCOUNT-ADMIN" && (userRole === "sub_account_admin" || userRole === "sub_account_owner" || userRole === "admin")) ||
         (roleFilter === "ACCOUNT-USER" && (userRole === "staff" || userRole === "user")) ||
         (roleFilter === "AGENCY-ADMIN" && (userRole === "agency_owner" || userRole === "platform_admin"));
 
@@ -256,7 +256,7 @@ export default function SubAccountStaffManager({ accountId }) {
       });
     });
 
-    const isAdm = member.role === "sub_account_admin" || member.role === "agency_owner" || member.role === "platform_admin";
+    const isAdm = member.role === "sub_account_admin" || member.role === "sub_account_owner" || member.role === "agency_owner" || member.role === "platform_admin";
 
     const existingRawPhone = (member.phone || member.phone_number || "").trim();
     const cleanExistingPhone = existingRawPhone

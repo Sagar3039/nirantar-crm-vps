@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, X, FileText, CheckCircle2, Building2, Globe, Phone, Mail, MapPin } from "lucide-react";
+import { X, FileText, CheckCircle2, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export default function ImportCompanyConfirmModal({

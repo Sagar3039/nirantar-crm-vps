@@ -31,6 +31,7 @@ const ROLE_LABELS = {
   [ROLES.PLATFORM_ADMIN]: 'Platform Admin',
   [ROLES.AGENCY_OWNER]: 'Agency Owner',
   [ROLES.SUB_ACCOUNT_ADMIN]: 'Sub-Account Admin',
+  sub_account_owner: 'Sub-Account Owner',
   [ROLES.STAFF]: 'Staff',
   [ROLES.VIEWER]: 'Viewer',
 };
@@ -78,8 +79,11 @@ function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = nul
     isPlatformAdmin,
     isAgencyOwner,
     isSubAccountAdmin,
+    isSubAccountOwner: isSubAccountAdmin,
     isStaff,
     isViewer,
+    must_change_password: Boolean(data.must_change_password),
+    mustChangePassword: Boolean(data.must_change_password),
     // Back-compat aliases used throughout the existing codebase.
     isAdmin: isPlatformAdmin,
     agency_access: hasAgencyAccess,
@@ -425,6 +429,19 @@ export const AuthProvider = ({ children }) => {
     return result;
   };
 
+  const clearMustChangePassword = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      await setDoc(doc(db, 'Users', auth.currentUser.uid), {
+        must_change_password: false,
+        updated_at: new Date().toISOString(),
+      }, { merge: true });
+      await refreshUserProfile();
+    } catch (err) {
+      console.warn('Could not clear must_change_password flag:', err);
+    }
+  }, [refreshUserProfile]);
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -447,6 +464,7 @@ export const AuthProvider = ({ children }) => {
       refreshUserProfile,
       activeAgencyId,
       setActiveAgencyId,
+      clearMustChangePassword,
     }}>
       {children}
     </AuthContext.Provider>

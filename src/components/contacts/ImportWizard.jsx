@@ -1,8 +1,7 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import {
   UploadCloud, Users, Sparkles, Building2, Check, ChevronRight,
-  ChevronDown, ChevronUp, FileText, Trash2, AlertTriangle,
-  Loader2, ArrowLeft, X, Info, ExternalLink, HelpCircle
+  ChevronDown, FileText, Trash2, X, Info
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";

@@ -117,7 +117,7 @@ test("detectAppointmentEvents detects appointment creation and status changes", 
 });
 
 test("detectActivityEvents detects inbound SMS and WhatsApp", () => {
-  const inboundSms = engine.detectActivityEvents("act1", {
+  const inboundSms = engine.detectActivityEvents("act1", null, {
     sub_account_id: "sub_1",
     contact_id: "c1",
     direction: "inbound",
@@ -127,7 +127,7 @@ test("detectActivityEvents detects inbound SMS and WhatsApp", () => {
   assert.strictEqual(inboundSms[0].type, engine.TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED);
 
   // Outbound must not trigger inbound event
-  const outbound = engine.detectActivityEvents("act2", {
+  const outbound = engine.detectActivityEvents("act2", null, {
     sub_account_id: "sub_1",
     contact_id: "c1",
     direction: "outbound",

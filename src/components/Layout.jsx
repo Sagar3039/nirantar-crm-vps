@@ -38,7 +38,6 @@ const menuNavItems = [
   { label: "Agency Dashboard", icon: LayoutDashboard, path: "/dashboard" },
   { label: "Sub-Accounts", icon: Building2, path: "/sub-accounts" },
   { label: "Prospecting", icon: UserSearch, path: "/prospecting" },
-  { label: "Pipelines", icon: GitBranch, path: "/pipelines" },
 ];
 
 const expansionNavItems = [

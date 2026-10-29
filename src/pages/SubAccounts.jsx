@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Plus, Building2, Phone, Mail, MoreHorizontal, Edit, Trash2,
   ExternalLink, Search, RefreshCw, LayoutGrid, List, Sparkles, MapPin,
-  CheckCircle2, Shield, ChevronRight
+  CheckCircle2, Shield, ChevronRight, Copy, Check, Key
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
@@ -96,6 +96,8 @@ export default function SubAccounts() {
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [createdCredentials, setCreatedCredentials] = useState(null);
+  const [copiedPassword, setCopiedPassword] = useState(false);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState("");
@@ -139,7 +141,16 @@ export default function SubAccounts() {
   const openEdit = (a) => { setForm({...a}); setEditing(a.id); setShowForm(true); };
 
   const handleSave = async () => {
-    if (!form.name) return;
+    if (!form.name?.trim()) {
+      toast.error("Please enter an Account Name.");
+      return;
+    }
+    const cleanEmail = (form.email || "").trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error("Please enter a valid Owner Email address for this sub-account.");
+      return;
+    }
+
     setSaving(true);
     try {
       // A sub-account always belongs to exactly one agency. Agency owners can
@@ -154,14 +165,22 @@ export default function SubAccounts() {
       }
 
       if (editing) {
-        const cleanForm = stripLegacyOwnerEmail(form);
+        const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
         await _updateDoc("SubAccount", editing, { ...cleanForm, agency_id: targetAgencyId });
         await assignSubAccountOwnerAfterSave(editing, cleanForm);
         toast.success("Sub-account updated successfully");
       } else {
-        const cleanForm = stripLegacyOwnerEmail(form);
+        const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
         const created = await _addDoc("SubAccount", { ...cleanForm, agency_id: targetAgencyId });
-        await assignSubAccountOwnerAfterSave(created.id, cleanForm);
+        const assignResult = await assignSubAccountOwnerAfterSave(created.id, cleanForm);
+        if (assignResult?.isNew && assignResult?.tempPassword) {
+          setCreatedCredentials({
+            accountName: form.name,
+            email: cleanEmail,
+            tempPassword: assignResult.tempPassword,
+            emailSent: assignResult.emailSent,
+          });
+        }
         toast.success("Sub-account created successfully");
       }
       setShowForm(false);
@@ -674,6 +693,73 @@ export default function SubAccounts() {
               className="rounded-xl text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
             >
               {saving ? "Saving..." : editing ? "Save Changes" : "Create Sub-Account"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Newly Created Owner Credentials Modal */}
+      <Dialog open={Boolean(createdCredentials)} onOpenChange={(open) => !open && setCreatedCredentials(null)}>
+        <DialogContent className="max-w-md rounded-3xl shadow-2xl p-6 bg-white border-slate-200">
+          <DialogHeader>
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <DialogTitle className="text-lg font-bold text-slate-900">
+              Sub-Account Owner Login Created
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              The owner account for <strong className="text-slate-800">{createdCredentials?.accountName}</strong> has been created in the database.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-3">
+            <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2.5">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Owner Email</span>
+                <p className="text-xs font-semibold text-slate-900 mt-0.5">{createdCredentials?.email}</p>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Temporary Password</span>
+                <div className="flex items-center justify-between mt-1 gap-2">
+                  <code className="text-xs font-mono font-bold bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-slate-800 flex-1 truncate">
+                    {createdCredentials?.tempPassword}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      navigator.clipboard.writeText(`Email: ${createdCredentials?.email}\nPassword: ${createdCredentials?.tempPassword}`);
+                      setCopiedPassword(true);
+                      setTimeout(() => setCopiedPassword(false), 2000);
+                      toast.success("Credentials copied to clipboard");
+                    }}
+                    className="h-9 text-xs rounded-xl gap-1.5 px-3 shrink-0"
+                  >
+                    {copiedPassword ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
+                    <span>{copiedPassword ? "Copied" : "Copy"}</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {createdCredentials?.emailSent ? (
+              <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5" /> Welcome & sign-in details have been emailed to {createdCredentials?.email}.
+              </p>
+            ) : (
+              <p className="text-[11px] text-amber-600 font-medium">
+                Note: Invite email couldn&apos;t be sent automatically. Please copy and share these credentials with the client.
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              onClick={() => setCreatedCredentials(null)}
+              className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-10"
+            >
+              Done
             </Button>
           </DialogFooter>
         </DialogContent>

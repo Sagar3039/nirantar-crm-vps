@@ -240,6 +240,43 @@ const ensureUserProfile = onCall(async (request) => {
       return _profileResponse(data);
     }
 
+    // Check if sub-account was created with this email as owner
+    if (!invitedDoc && !fallbackInviteDoc && userEmail) {
+      try {
+        let subDoc = null;
+        const subSnap = await db.collection("SubAccount").where("owner_email", "==", userEmail).limit(1).get();
+        if (!subSnap.empty) {
+          subDoc = subSnap.docs[0];
+        } else {
+          const subSnap2 = await db.collection("SubAccount").where("email", "==", userEmail).limit(1).get();
+          if (!subSnap2.empty) subDoc = subSnap2.docs[0];
+        }
+        if (subDoc) {
+          const subData = subDoc.data() || {};
+          const data = {
+            email: userEmail,
+            display_name: auth.token.name || userEmail.split("@")[0],
+            photo_url: auth.token.picture || null,
+            phone_number: userPhone || subData.phone || subData.phone_number || null,
+            phone: userPhone || subData.phone || subData.phone_number || null,
+            status: "active",
+            role: ROLES.SUB_ACCOUNT_ADMIN,
+            agency_id: subData.agency_id || null,
+            assigned_subaccounts: [subDoc.id],
+            permissions: {},
+            onboarding_completed: true,
+            created_at: now,
+            updated_at: now,
+          };
+          await db.collection("Users").doc(auth.uid).set(data);
+          await db.collection("SubAccount").doc(subDoc.id).set({ owner_uid: auth.uid, owner_email: userEmail }, { merge: true });
+          return _profileResponse(data);
+        }
+      } catch (subErr) {
+        console.warn("Could not link sub-account owner in ensureUserProfile:", subErr.message);
+      }
+    }
+
     // Brand-new user: create an isolated agency and assign ownership. The
     // transaction prevents two concurrent first sign-ins from sharing state.
     const displayName = auth.token.name || auth.token.email || "New Agency";
@@ -309,11 +346,32 @@ const ensureUserProfile = onCall(async (request) => {
   if (auth.token.name && !existing.display_name) updatePayload.display_name = auth.token.name;
   if (auth.token.picture && !existing.photo_url) updatePayload.photo_url = auth.token.picture;
 
-  // NOTE: sub_account_admin / staff / viewer are never auto-assigned to
-  // sub-accounts. (An earlier version filled an empty list with every
-  // sub-account of the agency - or, when the agency had none, the first 20
-  // sub-accounts of ANY agency - which leaked other tenants' workspaces.)
-  // Access comes only from an explicit assignment by an admin.
+  // Self-heal sub-account owner assignment: any sub-account where this user is
+  // stamped as owner_uid or owner_email must be present in assigned_subaccounts.
+  const syncEmail = (auth.token.email || existing.email || "").toLowerCase().trim();
+  const ownedSubAccountIds = new Set(Array.isArray(existing.assigned_subaccounts) ? existing.assigned_subaccounts : []);
+  try {
+    const ownerUidSnaps = await db.collection("SubAccount").where("owner_uid", "==", auth.uid).get();
+    for (const d of ownerUidSnaps.docs) ownedSubAccountIds.add(d.id);
+    if (syncEmail) {
+      const ownerEmailSnaps = await db.collection("SubAccount").where("owner_email", "==", syncEmail).get();
+      for (const d of ownerEmailSnaps.docs) ownedSubAccountIds.add(d.id);
+      const emailSnaps = await db.collection("SubAccount").where("email", "==", syncEmail).get();
+      for (const d of emailSnaps.docs) ownedSubAccountIds.add(d.id);
+    }
+  } catch (healErr) {
+    console.warn("Could not query owned sub-accounts in ensureUserProfile:", healErr.message);
+  }
+
+  const syncedAssigned = Array.from(ownedSubAccountIds);
+  const currentAssignedList = Array.isArray(existing.assigned_subaccounts) ? existing.assigned_subaccounts : [];
+  if (syncedAssigned.length > currentAssignedList.length || !syncedAssigned.every((id) => currentAssignedList.includes(id))) {
+    updatePayload.assigned_subaccounts = syncedAssigned;
+    existing.assigned_subaccounts = syncedAssigned;
+  }
+
+  // NOTE: staff / viewer are never auto-assigned to arbitrary sub-accounts.
+  // Access comes only from an explicit assignment by an admin, or being the owner.
 
   // Self-heal: an owner whose agency_id points at an Agency document that was
   // never actually created (older client-side provisioning swallowed the
@@ -355,6 +413,7 @@ function _profileResponse(data) {
     agency_id: data.agency_id || null,
     assigned_subaccounts: Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [],
     permissions: data.permissions || {},
+    must_change_password: Boolean(data.must_change_password),
   };
 }
 
@@ -853,23 +912,31 @@ const inviteSubAccountStaff = onCall(async (request) => {
  *   a sub_account_admin Users doc, and emails the credentials so the owner
  *   can actually sign in.
  */
-const assignSubAccountOwner = onCall(async (request) => {
-  const { accountId, email, firstName, lastName } = request.data || {};
+/**
+ * Internal logic for GoHighLevel-style owner auto-assign and account provisioning.
+ * Shared by the assignSubAccountOwner callable and the SubAccount Firestore trigger.
+ */
+async function provisionSubAccountOwnerInternal(accountId, email, details = {}) {
   const accId = requireString(accountId, "accountId");
   const rawEmail = requireString(email, "email").toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
     throw new HttpsError("invalid-argument", "That email address doesn't look valid.");
   }
 
-  const caller = await requireSubAccountAdmin(request, accId);
   const subAccount = await loadSubAccount(accId);
   if (!subAccount) throw new HttpsError("not-found", "Sub-account not found.");
-  const agencyId = subAccount.agency_id || caller.profile.agency_id || null;
-  if (!agencyId && !isPlatformAdmin(caller.profile)) {
+  const agencyId = subAccount.agency_id || details.agencyId || details.callerProfile?.agency_id || null;
+  if (!agencyId && !isPlatformAdmin(details.callerProfile)) {
     throw new HttpsError("failed-precondition", "This sub-account is not linked to an agency yet.");
   }
 
   const now = new Date().toISOString();
+  const firstName = details.firstName;
+  const lastName = details.lastName;
+  const rawPhone = details.phoneNumber || details.phone || subAccount.phone;
+  const cleanPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
+  const isValidE164 = Boolean(cleanPhone && /^\+[1-9]\d{7,14}$/.test(cleanPhone));
+
   const cleanFirst = typeof firstName === "string" && firstName.trim()
     ? firstName.trim()
     : (subAccount.first_name || "").trim() || null;
@@ -942,6 +1009,10 @@ const assignSubAccountOwner = onCall(async (request) => {
     if (cleanFirst && !targetDoc.first_name) patch.first_name = cleanFirst;
     if (cleanLast && !targetDoc.last_name) patch.last_name = cleanLast;
     if ((cleanFirst || cleanLast) && !targetDoc.display_name) patch.display_name = fullName;
+    if (cleanPhone && !targetDoc.phone_number) {
+      patch.phone_number = cleanPhone;
+      patch.phone = cleanPhone;
+    }
     await db.collection("Users").doc(targetUid).set(patch, { merge: true });
     await stampOwner(targetUid);
     return { success: true, isNew: false, uid: targetUid };
@@ -954,6 +1025,8 @@ const assignSubAccountOwner = onCall(async (request) => {
       first_name: cleanFirst,
       last_name: cleanLast,
       display_name: authUser?.displayName || fullName,
+      phone_number: cleanPhone || null,
+      phone: cleanPhone || null,
       photo_url: authUser?.photoURL || null,
       status: "active",
       role: ROLES.SUB_ACCOUNT_ADMIN,
@@ -972,7 +1045,17 @@ const assignSubAccountOwner = onCall(async (request) => {
   // 3c. Brand-new email: real Auth user WITH a password, so the owner can sign in.
   const tempPassword = generateTempPassword();
   try {
-    authUser = await admin.auth().createUser({ email: rawEmail, displayName: fullName, password: tempPassword });
+    const createParams = { email: rawEmail, displayName: fullName, password: tempPassword };
+    if (isValidE164) createParams.phoneNumber = cleanPhone;
+    try {
+      authUser = await admin.auth().createUser(createParams);
+    } catch (createWithPhoneErr) {
+      if (isValidE164) {
+        authUser = await admin.auth().createUser({ email: rawEmail, displayName: fullName, password: tempPassword });
+      } else {
+        throw createWithPhoneErr;
+      }
+    }
     targetUid = authUser.uid;
   } catch (err2) {
     throw new HttpsError("invalid-argument", `Could not create the owner login: ${err2.message}`);
@@ -983,12 +1066,15 @@ const assignSubAccountOwner = onCall(async (request) => {
     first_name: cleanFirst,
     last_name: cleanLast,
     display_name: fullName,
+    phone_number: cleanPhone || null,
+    phone: cleanPhone || null,
     status: "active",
     role: ROLES.SUB_ACCOUNT_ADMIN,
     agency_id: agencyId,
     assigned_subaccounts: [accId],
     permissions: {},
     onboarding_completed: true,
+    must_change_password: true,
     created_at: now,
     updated_at: now,
   };
@@ -1003,15 +1089,21 @@ const assignSubAccountOwner = onCall(async (request) => {
   try {
     await sendEmailInternal({
       to: rawEmail,
-      subject: `Your ${subAccountName} owner login`,
-      html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
+      subject: `Your ${subAccountName} owner login details`,
+      html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6; max-width:600px; margin:0 auto; padding:20px; border:1px solid #e2e8f0; border-radius:12px;">
+        <h2 style="color:#2563eb; margin-top:0;">Welcome to ${subAccountName}</h2>
         <p>Hello ${fullName},</p>
-        <p>Your <strong>${subAccountName}</strong> workspace is ready. Sign in as the sub-account owner:</p>
-        <p><strong>Email:</strong> ${rawEmail}<br/>
-        <strong>Temporary password:</strong> ${tempPassword}</p>
-        <p><a href="${loginUrl}">Log in to your account</a> and change your password from Settings once you're in.</p>
+        <p>Your workspace is ready. You have been assigned as the Sub-Account Owner. Here are your sign-in credentials:</p>
+        <div style="background:#f8fafc; padding:15px; border-radius:8px; border:1px solid #cbd5e1; margin:20px 0;">
+          <p style="margin:5px 0;"><strong>Workspace:</strong> ${subAccountName}</p>
+          <p style="margin:5px 0;"><strong>Login URL:</strong> <a href="${loginUrl}">${loginUrl}</a></p>
+          <p style="margin:5px 0;"><strong>Email:</strong> ${rawEmail}</p>
+          <p style="margin:5px 0;"><strong>Temporary Password:</strong> <code style="font-size:14px; color:#0f172a; font-weight:bold;">${tempPassword}</code></p>
+        </div>
+        <p>When you log in for the first time, you will have the option to set your own password, or you can update it at any time in Settings.</p>
+        <p style="margin-top:25px;"><a href="${loginUrl}" style="background:#2563eb; color:#ffffff; padding:10px 20px; text-decoration:none; border-radius:6px; font-weight:bold; display:inline-block;">Sign In Now</a></p>
       </div>`,
-      text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready. Sign in as the sub-account owner.\n\nEmail: ${rawEmail}\nTemporary password: ${tempPassword}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
+      text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready! Sign in as the sub-account owner:\n\nWorkspace: ${subAccountName}\nLogin: ${loginUrl}\nEmail: ${rawEmail}\nTemporary Password: ${tempPassword}\n\nYou can change your password upon first login or later from Settings.`,
       subAccountId: accId,
       senderName: subAccountName,
     });
@@ -1021,14 +1113,59 @@ const assignSubAccountOwner = onCall(async (request) => {
     emailError = err.message;
   }
 
+  let smsSent = false;
+  let smsError = null;
+  if (cleanPhone) {
+    try {
+      const { deliverSms } = require("./twilioMessaging");
+      const smsBody = `Hello ${fullName}! Your ${subAccountName} workspace is ready.\nLogin: ${loginUrl}\nEmail: ${rawEmail}\nTemporary Password: ${tempPassword}\nPlease change your password upon first login or in Settings.`;
+      await deliverSms(accId, {
+        to: cleanPhone,
+        message: smsBody,
+      });
+      smsSent = true;
+    } catch (err) {
+      console.warn("Could not dispatch owner invite SMS:", err.message);
+      smsError = err.message;
+    }
+  }
+
   return {
     success: true,
     isNew: true,
     emailSent,
     emailError,
-    tempPassword: !emailSent ? tempPassword : undefined,
+    smsSent,
+    smsError,
+    tempPassword,
     uid: targetUid,
   };
+}
+
+/**
+ * GoHighLevel-style owner auto-assign callable:
+ * - Agency owner creates/edits a sub-account and provides an owner email.
+ * - If that email is already a platform_admin or agency_owner of this agency,
+ *   only stamps owner_uid/owner_email on the SubAccount.
+ * - If already a user in this agency: promotes/ensures role is
+ *   sub_account_admin, assigns the sub-account, stamps owner_uid/owner_email.
+ * - Member of ANOTHER agency: refused (one person belongs to one agency -
+ *   use a different email).
+ * - Brand-new email: creates a real Firebase Auth user WITH a password plus
+ *   a sub_account_admin Users doc, and emails the credentials so the owner
+ *   can actually sign in.
+ */
+const assignSubAccountOwner = onCall(async (request) => {
+  const { accountId, email, firstName, lastName, phoneNumber, phone } = request.data || {};
+  const accId = requireString(accountId, "accountId");
+  const caller = await requireSubAccountAdmin(request, accId);
+
+  return provisionSubAccountOwnerInternal(accId, email, {
+    firstName,
+    lastName,
+    phoneNumber: phoneNumber || phone,
+    callerProfile: caller.profile,
+  });
 });
 
 /**
@@ -1522,6 +1659,7 @@ module.exports = {
   listSubAccountStaff,
   inviteSubAccountStaff,
   assignSubAccountOwner,
+  provisionSubAccountOwnerInternal,
   updateSubAccountStaff,
   assignSubAccountStaff,
   removeSubAccountStaff,

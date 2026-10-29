@@ -330,10 +330,50 @@ export default function ContactDetail() {
 
       // 4. Load team members safely
       try {
-        const activeUsers = await _getDocs("Users", { status: "active" });
-        setTeamMembers((activeUsers || []).filter(u => u.id !== currentUser?.uid));
+        const [uSnap1, uSnap2] = await Promise.all([
+          getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
+          getDocs(collection(db, "User")).catch(() => ({ docs: [] })),
+        ]);
+        const rawUsers = [
+          ...(uSnap1.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
+          ...(uSnap2.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
+        ];
+        if (currentUser && !rawUsers.some(x => x.id === currentUser.uid || x.email === currentUser.email)) {
+          rawUsers.push({
+            id: currentUser.uid,
+            uid: currentUser.uid,
+            email: currentUser.email,
+            name: currentUser.displayName || currentUser.email?.split("@")[0] || "Myself",
+            full_name: currentUser.displayName || currentUser.email?.split("@")[0] || "Myself",
+            display_name: currentUser.displayName || currentUser.email?.split("@")[0] || "Myself",
+            role: "Admin"
+          });
+        }
+        const seen = new Set();
+        const dedupedUsers = [];
+        rawUsers.forEach(userItem => {
+          const key = userItem.email || userItem.id;
+          if (!key || seen.has(key)) return;
+          seen.add(key);
+          const computedName = userItem.full_name || userItem.display_name || userItem.name || (userItem.first_name ? `${userItem.first_name} ${userItem.last_name || ""}`.trim() : userItem.email);
+          dedupedUsers.push({
+            ...userItem,
+            name: computedName,
+            full_name: computedName,
+          });
+        });
+        setTeamMembers(dedupedUsers);
       } catch (uErr) {
-        setTeamMembers([]);
+        console.warn("Failed to load team members:", uErr);
+        if (currentUser) {
+          const cName = currentUser.displayName || currentUser.email?.split("@")[0] || "Myself";
+          setTeamMembers([{
+            id: currentUser.uid,
+            email: currentUser.email,
+            name: cName,
+            full_name: cName,
+          }]);
+        }
       }
 
       // 5. Load activities

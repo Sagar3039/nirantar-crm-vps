@@ -7,6 +7,13 @@
  * as well as shorthand tags (first_name, name, email, etc.).
  */
 
+const { directFunctionUrl } = require("./functionUrl");
+
+/** Personalised, tracked URL of a Trigger Link for one contact (served by the trackLink function). */
+function triggerLinkUrl(linkKey, contactId) {
+  return `${directFunctionUrl("trackLink")}/${encodeURIComponent(linkKey)}${contactId ? `?c=${encodeURIComponent(contactId)}` : ""}`;
+}
+
 const MERGE_TAGS = Object.freeze([
   { tag: "contact.name", label: "Contact Full Name" },
   { tag: "contact.first_name", label: "Contact First Name" },
@@ -77,6 +84,9 @@ function mergeValue(context, rawTag) {
     contact.last_name ||
     (contact.name ? contact.name.trim().split(/\s+/).slice(1).join(" ") : "") ||
     "";
+
+  // {{trigger_link.<key>}} -> tracked URL for this contact
+  if (key.startsWith("trigger_link.")) return triggerLinkUrl(key.slice("trigger_link.".length), contact.id);
 
   switch (key) {
     case "contact.name":
@@ -180,4 +190,5 @@ function renderTemplate(text, context) {
   });
 }
 
-module.exports = { MERGE_TAGS, renderTemplate, mergeValue };
+module.exports = {
+  triggerLinkUrl, MERGE_TAGS, renderTemplate, mergeValue };
