@@ -71,11 +71,21 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
   };
 
   const download = async () => {
+    if (directAudioUrl) {
+      const a = document.createElement("a");
+      a.href = directAudioUrl;
+      a.download = recordingFileName(recording);
+      a.target = "_blank";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
     let data = blob;
     if (!data) {
       // make sure we have the bytes (also caches them for playback)
       try {
-        data = await fetchRecordingBlob(recording.id);
+        data = await fetchRecordingBlob(recordingSid || recording.id);
       } catch {
         setWanted(true); // surfaces the real error message through the hook
         return;
@@ -172,7 +182,7 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
         </div>
 
         {!compact && (
-          <div className="flex items-center gap-0.5 flex-shrink-0">
+          <div className="hidden sm:flex items-center gap-0.5 flex-shrink-0">
             <button type="button" onClick={() => seekBy(-10)} disabled={!url} title="Back 10s" className="p-1.5 rounded-md hover:bg-muted text-muted-foreground disabled:opacity-40 cursor-pointer">
               <RotateCcw className="w-4 h-4" />
             </button>

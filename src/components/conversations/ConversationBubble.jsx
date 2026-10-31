@@ -1,12 +1,17 @@
 import React from "react";
+import { useParams } from "react-router-dom";
 import {
   Check, CheckCheck, Clock, AlertCircle, RotateCw,
   Mail, Lock, StickyNote, FileText, Image as ImageIcon,
   MessageCircle, Phone, PhoneIncoming, PhoneOutgoing,
-  PhoneMissed, Timer, ArrowUpRight, ArrowDownLeft, Voicemail
+  PhoneMissed, Timer, ArrowUpRight, ArrowDownLeft, Voicemail,
+  Mic, Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { renderTemplate } from "@/lib/templateRender";
+import { db } from "@/lib/firebase";
+import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/firestore";
+import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 
 // Format time matching screenshot: "11:53 pm"
 export function formatBubbleTime(dateVal) {
@@ -233,7 +238,10 @@ function getCallStatusConfig(status, direction) {
   return { label: status || "Call", color: "bg-slate-100 text-slate-600 border-slate-200", accent: "border-l-slate-400", bg: "bg-slate-50/50" };
 }
 
-function CallBubble({ message, time }) {
+function CallBubble({ message, time, currentUser, accountId }) {
+  const params = useParams();
+  const effectiveAccountId = accountId || message.sub_account_id || params?.accountId || "";
+
   const isInbound = message.direction === "inbound" || message.isIncoming;
   const status = message.status || "completed";
   const config = getCallStatusConfig(status, message.direction);
@@ -248,6 +256,176 @@ function CallBubble({ message, time }) {
   const phoneNumber = isInbound
     ? (message.from_number || "")
     : (message.to_number || "");
+
+  // Recording extraction
+  const directSid =
+    message.recording_sid ||
+    message.last_recording_sid ||
+    (typeof message.description === "string" ? message.description.match(/\b(RE[0-9a-fA-F]{32})\b/)?.[1] : null);
+
+  const directUrl =
+    message.recording_url ||
+    message.audio_url ||
+    message.media_url ||
+    (typeof message.description === "string" ? message.description.match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i)?.[0] : null);
+
+  const callSid =
+    message.call_sid ||
+    message.provider_sid ||
+    (typeof message.id === "string" && message.id.startsWith("call_") ? message.id.replace("call_", "") : null) ||
+    (typeof message.description === "string" ? message.description.match(/\b(CA[0-9a-fA-F]{32})\b/)?.[1] : null);
+
+  const [recording, setRecording] = React.useState(() => {
+    if (directSid || directUrl) {
+      return {
+        id: directSid || message.id,
+        recording_sid: directSid,
+        recording_url: directUrl,
+        duration_seconds: message.duration_seconds || 0,
+        contact_name: message.contact_name,
+        from_number: message.from_number,
+        to_number: message.to_number,
+        status: "completed",
+      };
+    }
+    return null;
+  });
+
+  const [loadingRecording, setLoadingRecording] = React.useState(false);
+
+  React.useEffect(() => {
+    if (directSid || directUrl) {
+      setRecording({
+        id: directSid || message.id,
+        recording_sid: directSid,
+        recording_url: directUrl,
+        duration_seconds: message.duration_seconds || 0,
+        contact_name: message.contact_name,
+        from_number: message.from_number,
+        to_number: message.to_number,
+        status: "completed",
+      });
+      return;
+    }
+
+    let cancelled = false;
+
+    async function checkCallRecording() {
+      try {
+        // Query 1: by call_sid in CallRecording
+        if (callSid) {
+          const q = query(
+            collection(db, "CallRecording"),
+            where("call_sid", "==", callSid),
+            limit(1)
+          );
+          const snap = await getDocs(q);
+          if (!cancelled && !snap.empty) {
+            const d = snap.docs[0];
+            const data = d.data();
+            setRecording({
+              id: d.id,
+              recording_sid: data.recording_sid || d.id,
+              recording_url: data.recording_url,
+              duration_seconds: data.duration_seconds ?? message.duration_seconds ?? 0,
+              contact_name: data.contact_name || message.contact_name,
+              from_number: data.from_number || message.from_number,
+              to_number: data.to_number || message.to_number,
+              status: data.status || "completed",
+            });
+            return;
+          }
+        }
+
+        // Query 2: by Activity doc if message.id exists and might have has_recording or last_recording_sid
+        if (message.id && !message.has_recording) {
+          const actSnap = await getDoc(doc(db, "Activity", message.id));
+          if (!cancelled && actSnap.exists()) {
+            const actData = actSnap.data();
+            const actSid = actData.last_recording_sid || actData.recording_sid;
+            const actUrl = actData.recording_url || actData.audio_url;
+            if (actSid || actUrl) {
+              setRecording({
+                id: actSid || actSnap.id,
+                recording_sid: actSid,
+                recording_url: actUrl,
+                duration_seconds: actData.duration_seconds ?? message.duration_seconds ?? 0,
+                contact_name: actData.contact_name || message.contact_name,
+                from_number: actData.from_number || message.from_number,
+                to_number: actData.to_number || message.to_number,
+                status: "completed",
+              });
+              return;
+            }
+          }
+        }
+
+        // Query 3: if effectiveAccountId and phone number available, check recent recordings for this account
+        if (effectiveAccountId && (message.from_number || message.to_number)) {
+          const targetNum = (message.to_number || message.from_number || "").replace(/\D/g, "");
+          if (targetNum.length >= 7) {
+            const q = query(
+              collection(db, "CallRecording"),
+              where("sub_account_id", "==", effectiveAccountId),
+              limit(25)
+            );
+            const snap = await getDocs(q);
+            if (!cancelled && !snap.empty) {
+              const matched = snap.docs.find((d) => {
+                const r = d.data();
+                const rFrom = (r.from_number || "").replace(/\D/g, "");
+                const rTo = (r.to_number || "").replace(/\D/g, "");
+                const numMatch = (rFrom && targetNum.includes(rFrom)) || (rTo && targetNum.includes(rTo)) || (rFrom && rFrom.includes(targetNum)) || (rTo && rTo.includes(targetNum));
+                if (!numMatch) return false;
+                if (message.rawDate && r.created_date) {
+                  const diffMs = Math.abs(new Date(message.rawDate).getTime() - new Date(r.created_date).getTime());
+                  return diffMs < 2 * 60 * 60 * 1000;
+                }
+                return true;
+              });
+              if (matched) {
+                const data = matched.data();
+                setRecording({
+                  id: matched.id,
+                  recording_sid: data.recording_sid || matched.id,
+                  recording_url: data.recording_url,
+                  duration_seconds: data.duration_seconds ?? message.duration_seconds ?? 0,
+                  contact_name: data.contact_name || message.contact_name,
+                  from_number: data.from_number || message.from_number,
+                  to_number: data.to_number || message.to_number,
+                  status: data.status || "completed",
+                });
+                return;
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.debug("[CallBubble] Error checking recording:", err);
+      } finally {
+        if (!cancelled) setLoadingRecording(false);
+      }
+    }
+
+    if (!recording) {
+      setLoadingRecording(true);
+      checkCallRecording();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    directSid,
+    directUrl,
+    callSid,
+    message.id,
+    message.has_recording,
+    effectiveAccountId,
+    message.to_number,
+    message.from_number,
+    message.rawDate,
+  ]);
 
   return (
     <div className="flex justify-center w-full my-1">
@@ -309,6 +487,33 @@ function CallBubble({ message, time }) {
             </div>
           </div>
 
+          {/* Voice recording player */}
+          {recording && (
+            <div className="mt-3 pt-2.5 border-t border-slate-200/60">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <Mic className="w-3.5 h-3.5 text-rose-500" />
+                  Voice Recording
+                </span>
+                {recording.duration_seconds > 0 && (
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {formatCallDurationShort(recording.duration_seconds)}
+                  </span>
+                )}
+              </div>
+              <div className="bg-white/90 rounded-xl p-2.5 border border-slate-200/70 shadow-2xs">
+                <RecordingPlayer recording={recording} compact={false} />
+              </div>
+            </div>
+          )}
+
+          {!recording && loadingRecording && (message.has_recording || callSid) && (
+            <div className="mt-2.5 pt-2 border-t border-slate-200/50 flex items-center gap-1.5 text-[11px] text-slate-400">
+              <Loader2 className="w-3 h-3 animate-spin text-slate-400" />
+              <span>Checking voice recording...</span>
+            </div>
+          )}
+
           {/* Disposition & notes row */}
           {(message.disposition || message.call_notes) && (
             <div className="mt-2.5 pt-2 border-t border-slate-200/50 flex flex-wrap items-start gap-2">
@@ -341,6 +546,7 @@ export default function ConversationBubble({
   currentUser,
   staffList,
   onRetry,
+  accountId,
 }) {
   const isNote = message.type === "note" || message.type === "Internal Comment";
   const isEmail = message.type === "email" || message.type === "Email";
@@ -377,7 +583,7 @@ export default function ConversationBubble({
 
   // Render Call Card
   if (isCall) {
-    return <CallBubble message={message} time={time} />;
+    return <CallBubble message={message} time={time} currentUser={currentUser} accountId={accountId} />;
   }
 
   // Render Internal Note

@@ -6,8 +6,8 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { addTagsCaseInsensitive } from "@/utils/validation";
 import { captureContactsSnapshot } from "@/utils/versionHistory";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { doc, getDoc, addDoc, collection } from "firebase/firestore";
+import { db, auth } from "@/lib/firebase";
 import TagBadge from "@/components/common/TagBadge";
 
 export default function BulkTagModal({
@@ -136,6 +136,33 @@ export default function BulkTagModal({
           await updateContactDoc("Contact", c.id, { tags: updatedTags });
         })
       );
+
+      if (accountId) {
+        try {
+          const userName = auth.currentUser?.displayName || (auth.currentUser?.email ? auth.currentUser.email.split("@")[0] : "Tuhin Das");
+          await addDoc(collection(db, "BulkAction"), {
+            sub_account_id: accountId,
+            action_name: `Add tag: ${tagString}`,
+            operation: "Add tag",
+            type: "tag_add",
+            channel: "tag",
+            status: "completed",
+            created_by: userName,
+            created_at: new Date().toISOString(),
+            completed_at: new Date().toISOString(),
+            stats: {
+              total: selectedContacts.length,
+              eligible: selectedContacts.length,
+              sent: selectedContacts.length,
+              delivered: selectedContacts.length,
+              failed: 0,
+              skipped: 0
+            }
+          });
+        } catch (bErr) {
+          console.warn("Could not write BulkAction record for tag:", bErr);
+        }
+      }
 
       toast.success(
         `Added ${finalTags.length} tag(s) to ${selectedContacts.length} contact(s)`,

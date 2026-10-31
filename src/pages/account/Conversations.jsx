@@ -103,6 +103,13 @@ function activityToMessage(a) {
     if (notesMatch) callNotes = notesMatch[1].trim();
   }
 
+  // Extract direct recording URL and SIDs
+  const directMatch = (a.description || "").match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i);
+  const recMatch = (a.description || "").match(/\b(RE[0-9a-fA-F]{32})\b/);
+  const recordingSid = a.recording_sid || a.last_recording_sid || (recMatch ? recMatch[1] : null);
+  const recordingUrl = a.recording_url || a.audio_url || (directMatch ? directMatch[0] : null);
+  const callSid = a.call_sid || a.provider_sid || (typeof a.id === "string" && a.id.startsWith("call_") ? a.id.replace("call_", "") : null);
+
   return {
     id: a.id,
     contact_id: a.contact_id || null,
@@ -127,7 +134,14 @@ function activityToMessage(a) {
     duration_seconds: a.duration_seconds ?? a.duration ?? null,
     disposition: disposition,
     call_notes: callNotes,
-    provider_sid: a.provider_sid || "",
+    provider_sid: a.provider_sid || callSid || "",
+    call_sid: callSid,
+    has_recording: Boolean(a.has_recording || recordingSid || recordingUrl),
+    recording_sid: recordingSid,
+    last_recording_sid: recordingSid,
+    recording_url: recordingUrl,
+    audio_url: recordingUrl,
+    sub_account_id: a.sub_account_id || null,
     time: new Date(a.created_date || a.timestamp || Date.now()).toLocaleString(),
     rawDate: a.created_date || a.timestamp,
     status: a.status || "delivered",

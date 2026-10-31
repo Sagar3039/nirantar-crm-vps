@@ -25,7 +25,7 @@ import TagBadge from "@/components/common/TagBadge";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 
 
 const _getDocs = async (coll, filters) => {
@@ -258,12 +258,33 @@ export default function ContactsTab() {
   // Bulk Actions
   const handleBulkDelete = async () => {
     if (!selected.length) return;
-    if (confirm(`Are you sure you want to delete ${selected.length} contacts?`)) {
+    const count = selected.length;
+    if (confirm(`Are you sure you want to delete ${count} contacts?`)) {
       toast.loading("Deleting contacts...", { id: "bulk-del" });
       try {
         await Promise.all(selected.map(id => _deleteDoc("Contact", id)));
         setContacts(prev => prev.filter(c => !selected.includes(c.id)));
         setSelected([]);
+
+        try {
+          const userName = auth.currentUser?.displayName || "Tuhin Das";
+          const subId = contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
+          await addDoc(collection(db, "BulkAction"), {
+            sub_account_id: subId,
+            action_name: `Bulk delete (${count} contacts)`,
+            operation: "Delete",
+            type: "delete",
+            channel: "delete",
+            status: "completed",
+            created_by: userName,
+            created_at: new Date().toISOString(),
+            completed_at: new Date().toISOString(),
+            stats: { total: count, eligible: count, sent: count, delivered: count, failed: 0, skipped: 0 }
+          });
+        } catch (e) {
+          console.warn("Could not record bulk delete action:", e);
+        }
+
         toast.success("Contacts deleted successfully", { id: "bulk-del" });
       } catch (err) {
         toast.error("Failed to delete contacts", { id: "bulk-del" });
@@ -276,6 +297,7 @@ export default function ContactsTab() {
     const tag = prompt("Enter tag to add (comma-separated for multiples):");
     if (!tag || !tag.trim()) return;
 
+    const count = selected.length;
     toast.loading("Adding tags...", { id: "bulk-tag" });
     try {
       await Promise.all(selected.map(async id => {
@@ -287,6 +309,26 @@ export default function ContactsTab() {
       }));
       await load();
       setSelected([]);
+
+      try {
+        const userName = auth.currentUser?.displayName || "Tuhin Das";
+        const subId = contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
+        await addDoc(collection(db, "BulkAction"), {
+          sub_account_id: subId,
+          action_name: `Add tag: ${tag}`,
+          operation: "Add tag",
+          type: "tag_add",
+          channel: "tag",
+          status: "completed",
+          created_by: userName,
+          created_at: new Date().toISOString(),
+          completed_at: new Date().toISOString(),
+          stats: { total: count, eligible: count, sent: count, delivered: count, failed: 0, skipped: 0 }
+        });
+      } catch (e) {
+        console.warn("Could not record bulk tag action:", e);
+      }
+
       toast.success("Tags added to selected contacts", { id: "bulk-tag" });
     } catch (err) {
       toast.error("Failed to update tags", { id: "bulk-tag" });
@@ -676,6 +718,10 @@ export default function ContactsTab() {
       {showImportWizard && (
         <ImportWizard
           onClose={() => setShowImportWizard(false)}
+          onViewBulkActions={() => {
+            setShowImportWizard(false);
+            window.location.search = "?tab=bulk-actions";
+          }}
           onComplete={(result) => {
             setShowImportWizard(false);
             load();
@@ -692,6 +738,10 @@ export default function ContactsTab() {
         onClose={() => setShowBulkSmsModal(false)}
         selectedContacts={contacts.filter((c) => selected.includes(c.id))}
         accountId={accountId}
+        onViewActions={() => {
+          setShowBulkSmsModal(false);
+          window.location.search = "?tab=bulk-actions";
+        }}
         onComplete={() => {
           setSelected([]);
           load();

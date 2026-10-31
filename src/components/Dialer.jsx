@@ -1,5 +1,5 @@
 import { db, functions, auth } from "@/lib/firebase";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, setDoc } from "firebase/firestore";
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Device } from '@twilio/voice-sdk';
@@ -1566,18 +1566,21 @@ export default function Dialer({ accountId: propAccountId }) {
         duration_seconds: duration,
         notes: finalNotes || '',
         disposition: disposition || 'Completed',
+        from_number: selectedNumber || '',
+        to_number: dialed,
+        call_sid: callSid || '',
+        provider_sid: callSid || '',
+        has_recording: Boolean(recordedThisCallRef.current),
         created_date: new Date().toISOString()
       };
 
       if (callSid) {
         try {
-          const existing = await _getDoc("Activity", `call_${callSid}`);
-          if (existing) {
-            await _updateDoc("Activity", `call_${callSid}`, activityData);
-            return;
-          }
+          const docRef = doc(db, "Activity", `call_${callSid}`);
+          await setDoc(docRef, activityData, { merge: true });
+          return;
         } catch (e) {
-          console.warn("Could not merge with call_${callSid}:", e);
+          console.warn("Could not setDoc on call_${callSid}:", e);
         }
       }
 

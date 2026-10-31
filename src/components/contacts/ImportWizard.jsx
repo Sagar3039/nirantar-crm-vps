@@ -1294,6 +1294,28 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
             completedAt,
             created_date: completedAt
           });
+
+          // Also record in BulkAction collection so it shows in the GoHighLevel Bulk Actions log
+          await addDoc(collection(db, "BulkAction"), {
+            sub_account_id: accountId,
+            action_name: file?.name || "Import Contacts",
+            operation: "Import",
+            type: "import",
+            channel: "import",
+            status: isSuccess ? "completed" : "failed",
+            created_by: currentUserName || "User",
+            created_at: startedAt || completedAt,
+            completed_at: completedAt,
+            file_name: file?.name || "contacts-import.csv",
+            stats: {
+              total: contactsToImport.length,
+              eligible: contactsToImport.length,
+              sent: imported,
+              delivered: imported,
+              failed: errors || 0,
+              skipped: skippedDuplicates || 0
+            }
+          });
         } catch (e) {
           console.warn("Could not log import activity:", e);
         }

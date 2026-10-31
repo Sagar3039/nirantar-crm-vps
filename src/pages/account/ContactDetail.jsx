@@ -18,6 +18,7 @@ import { formatCallDuration } from "@/lib/callUtils";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } from "@/utils/validation";
 import ContactDetailsPanel from "@/components/contacts/ContactDetailsPanel";
 import ConversationPanel from "@/components/contacts/ConversationPanel";
+import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
@@ -475,6 +476,13 @@ export default function ContactDetail() {
             if (notesMatch) callNotes = notesMatch[1].trim();
           }
 
+          // Extract direct recording URL and SIDs
+          const directMatch = (a.description || "").match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i);
+          const recMatch = (a.description || "").match(/\b(RE[0-9a-fA-F]{32})\b/);
+          const recordingSid = a.recording_sid || a.last_recording_sid || (recMatch ? recMatch[1] : null);
+          const recordingUrl = a.recording_url || a.audio_url || (directMatch ? directMatch[0] : null);
+          const callSid = a.call_sid || a.provider_sid || (typeof a.id === "string" && a.id.startsWith("call_") ? a.id.replace("call_", "") : null);
+
           let channelType = "SMS";
           if (a.type === "note") channelType = "note";
           else if (a.type === "email") channelType = "email";
@@ -502,7 +510,14 @@ export default function ContactDetail() {
             duration_seconds: a.duration_seconds ?? a.duration ?? null,
             disposition: disposition,
             call_notes: callNotes,
-            provider_sid: a.provider_sid || "",
+            provider_sid: a.provider_sid || callSid || "",
+            call_sid: callSid,
+            has_recording: Boolean(a.has_recording || recordingSid || recordingUrl),
+            recording_sid: recordingSid,
+            last_recording_sid: recordingSid,
+            recording_url: recordingUrl,
+            audio_url: recordingUrl,
+            sub_account_id: a.sub_account_id || null,
             status: a.status || "delivered",
             from: a.type === "note" ? "team" : isIncoming ? (a.from_number || c?.phone) : (a.owner_email || num),
             to: isIncoming ? (a.to_number || num) : (c?.phone || c?.email),
@@ -1556,6 +1571,20 @@ export default function ContactDetail() {
                           ? `Duration: ${formatCallDuration(act.duration_seconds ?? act.duration)}`
                           : act.description}
                       </p>
+                      {act.type === "call" && (act.has_recording || act.recording_sid || act.last_recording_sid || act.recording_url || act.audio_url) && (
+                        <div className="mt-2 pt-1.5 border-t border-border/50">
+                          <RecordingPlayer
+                            recording={{
+                              id: act.recording_sid || act.last_recording_sid || act.id,
+                              recording_sid: act.recording_sid || act.last_recording_sid,
+                              recording_url: act.recording_url || act.audio_url,
+                              duration_seconds: act.duration_seconds ?? act.duration ?? 0,
+                            }}
+                            compact
+                            className="mt-1"
+                          />
+                        </div>
+                      )}
                       <p className="text-[10px] text-muted-foreground/80 mt-1.5">
                         {new Date(act.created_date).toLocaleString()}
                       </p>

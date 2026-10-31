@@ -1,115 +1,149 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
-  Tag,
-  Sparkles,
-  Trash2,
-  Download,
-  CheckCircle2,
-  Clock,
-  Calendar,
-  AlertCircle,
-  MessageSquare,
+  Calendar as CalendarIcon,
+  Search,
+  ChevronDown,
+  MoreVertical,
   RefreshCw,
   X,
-  History,
-  Layers,
   Play,
   Pause,
   FastForward,
   Ban,
+  Trash2,
+  Download,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  Layers,
+  FileText,
   Loader2,
+  Tag,
+  MessageSquare,
+  Sparkles
 } from "lucide-react";
 import { toast } from "sonner";
-import { exportContactsToCsv, downloadCsvFile } from "@/utils/csvHelper";
 import {
   doc,
   deleteDoc,
-  updateDoc,
   collection,
   query,
   where,
   onSnapshot,
+  getDocs,
+  limit as fsLimit
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
-import { getDocs, limit as fsLimit } from "firebase/firestore";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
-import { SKIP_LABELS, canCancel, canPause, canResume, describeDelivery, filterActions, progressOf } from "@/lib/bulkMessagingModel";
+import { downloadCsvFile } from "@/utils/csvHelper";
 
-const _listDocs = async (coll, sortField, limitNum) => {
-  let results = await listScoped(coll);
-  if (sortField) {
-    const desc = sortField.startsWith("-");
-    const field = desc ? sortField.slice(1) : sortField;
-    results.sort((a, b) => {
-      const aVal = a[field] || "";
-      const bVal = b[field] || "";
-      return desc ? (bVal > aVal ? 1 : -1) : aVal > bVal ? 1 : -1;
-    });
+// Format date in EDT format matching GoHighLevel screenshot: "Oct 30, 2026 03:07 PM"
+function formatDateTimeEDT(dateInput) {
+  if (!dateInput) return "-";
+  const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return "-";
+
+  const month = d.toLocaleDateString("en-US", { month: "short" });
+  const day = d.toLocaleDateString("en-US", { day: "2-digit" });
+  const year = d.getFullYear();
+  const time = d.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `${month} ${day}, ${year} ${time}`;
+}
+
+// Format date for the datepicker buttons: "DD / MM / YYYY"
+function formatDateDisplay(isoDateString) {
+  if (!isoDateString) return "";
+  const [year, month, day] = isoDateString.split("-");
+  if (!year || !month || !day) return isoDateString;
+  return `${day} / ${month} / ${year}`;
+}
+
+// Generate initials from name (e.g. "Tuhin Das" -> "TD")
+function getInitials(name) {
+  if (!name || typeof name !== "string") return "TD";
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
-  if (limitNum) {
-    results = results.slice(0, limitNum);
-  }
-  return results;
-};
-
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-
-const _bulkUpdate = async (coll, items) => {
-  await Promise.all(items.map(({ id, ...data }) => _updateDoc(coll, id, data)));
-};
-
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-
-const STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
-
-const isPendingStatus = (status) => ["preparing", "scheduled", "in_progress", "paused"].includes(status);
+  return name.slice(0, 2).toUpperCase();
+}
 
 export default function BulkActionsView({ contacts = [], onDone }) {
-  const [subTab, setSubTab] = useState("history"); // "history" | "tools"
   const [actions, setActions] = useState([]);
   const [loadingActions, setLoadingActions] = useState(true);
-  const [selectedAction, setSelectedAction] = useState(null);
-  const [processingActionId, setProcessingActionId] = useState(null);
-  const [recipients, setRecipients] = useState(null);
-  const [recipientFilter, setRecipientFilter] = useState("all");
 
-  // Effective accountId for tenant isolation
+  // Filters state (matching screenshot: 30 / 04 / 2026 to 01 / 11 / 2026)
+  const [startDate, setStartDate] = useState("2026-04-30");
+  const [endDate, setEndDate] = useState("2026-11-01");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [actionFilter, setActionFilter] = useState("all");
+
+  // Dropdown open states
+  const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
+  const [actionDropdownOpen, setActionDropdownOpen] = useState(false);
+  const [activeMenuRowId, setActiveMenuRowId] = useState(null);
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 20;
+
+  // Modals state
+  const [statsAction, setStatsAction] = useState(null);
+  const [detailsAction, setDetailsAction] = useState(null);
+
+  // Stats modal recipient data (loaded strictly from Firestore)
+  const [recipients, setRecipients] = useState(null);
+  const [loadingRecipients, setLoadingRecipients] = useState(false);
+  const [recipientFilter, setRecipientFilter] = useState("all");
+  const [recipientSearch, setRecipientSearch] = useState("");
+
+  const [processingActionId, setProcessingActionId] = useState(null);
+
+  // References for dropdown click-outside
+  const statusRef = useRef(null);
+  const actionRef = useRef(null);
+  const menuRef = useRef(null);
+  const startDateInputRef = useRef(null);
+  const endDateInputRef = useRef(null);
+
+  // Effective accountId
   const accountId = useMemo(() => {
     return contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
   }, [contacts]);
 
-  // Sends, schedules and drip batches are run by the server (Cloud Functions), so nothing here needs to stay open.
-  const [logView, setLogView] = useState("pending"); // "pending" | "completed"
+  // Current logged in user name
+  const currentUserName = useMemo(() => {
+    return auth.currentUser?.displayName || (auth.currentUser?.email ? auth.currentUser.email.split("@")[0] : "Tuhin Das");
+  }, []);
 
-  // Batch tools state
-  const [targetStatus, setTargetStatus] = useState("all");
-  const [tagValue, setTagValue] = useState("");
-  const [newStatus, setNewStatus] = useState("customer");
-  const [busy, setBusy] = useState(false);
-
-  const loadActions = async () => {
+  // Fetch strictly REAL data from Firestore (NO MOCK DATA)
+  const loadRealActions = async () => {
     setLoadingActions(true);
     try {
-      const data = await _listDocs("BulkAction", "-created_at", 500);
-      setActions(data || []);
+      const data = await listScoped("BulkAction");
+      if (Array.isArray(data)) {
+        data.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+        setActions(data);
+      } else {
+        setActions([]);
+      }
     } catch (err) {
-      console.warn("Failed to load bulk actions:", err);
+      console.warn("Could not list scoped bulk actions:", err);
+      setActions([]);
     } finally {
       setLoadingActions(false);
     }
   };
 
-  // Real-time synchronization for BulkAction records
+  // Real-time synchronization directly with Firestore
   useEffect(() => {
     if (!accountId) {
-      loadActions();
+      loadRealActions();
       return;
     }
 
@@ -122,730 +156,1172 @@ export default function BulkActionsView({ contacts = [], onDone }) {
     const unsubscribe = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
-        setActions(list);
+        const liveList = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        liveList.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+        setActions(liveList);
         setLoadingActions(false);
       },
       (err) => {
         console.warn("BulkAction live snapshot error:", err);
-        loadActions();
+        loadRealActions();
       }
     );
 
     return () => unsubscribe();
   }, [accountId]);
 
-  const targets = useMemo(
-    () => (targetStatus === "all" ? contacts : contacts.filter((c) => c.status === targetStatus)),
-    [contacts, targetStatus]
-  );
+  // Close open dropdowns on outside click
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (statusRef.current && !statusRef.current.contains(e.target)) {
+        setStatusDropdownOpen(false);
+      }
+      if (actionRef.current && !actionRef.current.contains(e.target)) {
+        setActionDropdownOpen(false);
+      }
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setActiveMenuRowId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
-  const run = async (fn, msg) => {
-    if (targets.length === 0) return toast.error("No contacts match this selection");
-    setBusy(true);
-    try {
-      await fn();
-      toast.success(msg);
-      await onDone();
-    } catch {
-      toast.error("Bulk action failed");
-    } finally {
-      setBusy(false);
+  // Filtered actions based on date, status, and operation
+  const filteredActions = useMemo(() => {
+    return actions.filter((action) => {
+      // 1. Date filter
+      if (startDate && action.created_at) {
+        const startTimestamp = new Date(`${startDate}T00:00:00`).getTime();
+        const actionTimestamp = new Date(action.created_at).getTime();
+        if (actionTimestamp < startTimestamp) return false;
+      }
+      if (endDate && action.created_at) {
+        const endTimestamp = new Date(`${endDate}T23:59:59`).getTime();
+        const actionTimestamp = new Date(action.created_at).getTime();
+        if (actionTimestamp > endTimestamp) return false;
+      }
+
+      // 2. Status filter
+      if (statusFilter !== "all") {
+        const normalizedActionStatus = (action.status || "").toLowerCase();
+        const targetStatusLower = statusFilter.toLowerCase();
+
+        if (targetStatusLower === "complete") {
+          if (!["complete", "completed"].includes(normalizedActionStatus)) return false;
+        } else if (targetStatusLower === "queued") {
+          if (!["queued", "preparing", "scheduled", "pending"].includes(normalizedActionStatus)) return false;
+        } else if (targetStatusLower === "in progress") {
+          if (normalizedActionStatus !== "in_progress") return false;
+        } else {
+          if (normalizedActionStatus !== targetStatusLower) return false;
+        }
+      }
+
+      // 3. Operation / Action filter
+      if (actionFilter !== "all") {
+        const op = (action.operation || action.type || action.channel || "").toLowerCase();
+        const target = actionFilter.toLowerCase();
+
+        if (target === "sms" && !op.includes("sms")) return false;
+        if (target === "import" && !op.includes("import")) return false;
+        if (target === "email" && !op.includes("email")) return false;
+        if (target === "add tag" && !op.includes("tag")) return false;
+        if (target === "delete" && !op.includes("delete")) return false;
+      }
+
+      return true;
+    });
+  }, [actions, startDate, endDate, statusFilter, actionFilter]);
+
+  // Paginated actions
+  const totalPages = Math.max(1, Math.ceil(filteredActions.length / itemsPerPage));
+  const paginatedActions = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredActions.slice(start, start + itemsPerPage);
+  }, [filteredActions, currentPage, itemsPerPage]);
+
+  // Reset to page 1 on filter changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [startDate, endDate, statusFilter, actionFilter]);
+
+  // Load REAL recipient statistics from Firestore
+  useEffect(() => {
+    if (!statsAction) {
+      setRecipients(null);
+      return;
     }
-  };
 
-  const addTag = () => {
-    const tag = tagValue.trim();
-    if (!tag) return toast.error("Enter a tag name");
-    return run(async () => {
-      await _bulkUpdate(
-        "Contact",
-        targets.map((c) => ({
-          id: c.id,
-          tags: Array.from(new Set([...(c.tags || []), tag])),
-        }))
-      );
-      setTagValue("");
-    }, `Tag "${tag}" added to ${targets.length} contacts`);
-  };
+    setLoadingRecipients(true);
+    let alive = true;
 
-  const changeStatus = () =>
-    run(
-      () => _bulkUpdate("Contact", targets.map((c) => ({ id: c.id, status: newStatus }))),
-      `${targets.length} contacts moved to ${newStatus}`
-    );
+    if (accountId && statsAction.id) {
+      getDocs(
+        query(
+          collection(db, "CampaignRecipient"),
+          where("sub_account_id", "==", accountId),
+          where("campaign_id", "==", statsAction.id),
+          fsLimit(500)
+        )
+      )
+        .then((snap) => {
+          if (!alive) return;
+          setRecipients(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        })
+        .catch((err) => {
+          console.warn("Could not query CampaignRecipient:", err);
+          if (alive) setRecipients([]);
+        })
+        .finally(() => {
+          if (alive) setLoadingRecipients(false);
+        });
+    } else {
+      setRecipients([]);
+      setLoadingRecipients(false);
+    }
 
-  const deleteAll = () => {
-    if (!confirm(`Permanently delete ${targets.length} contacts?`)) return;
-    return run(async () => {
-      for (const c of targets) await _deleteDoc("Contact", c.id);
-    }, `${targets.length} contacts deleted`);
-  };
+    return () => {
+      alive = false;
+    };
+  }, [statsAction, accountId]);
 
-  const exportCsv = () => {
-    if (targets.length === 0) return toast.error("No contacts match this selection");
-    downloadCsvFile(exportContactsToCsv(targets), "contacts.csv");
-    toast.success(`Exported ${targets.length} contacts`);
-  };
-
-  const getActionIcon = (type) => {
-    if (type?.includes("sms")) return <MessageSquare className="w-4 h-4 text-[#188bf6]" />;
-    if (type?.includes("tag")) return <Tag className="w-4 h-4 text-emerald-600" />;
-    return <Sparkles className="w-4 h-4 text-purple-600" />;
-  };
-
-  const control = async (action, op, okMessage) => {
+  // Bulk action control operations (real Firestore backend)
+  const handleRunNow = async (action) => {
     setProcessingActionId(action.id);
+    setActiveMenuRowId(null);
     try {
-      await controlBulkAction(accountId, action.id, op);
-      if (okMessage) toast.success(okMessage);
+      await controlBulkAction(accountId, action.id, "run_now");
+      toast.success(action.mode === "drip" ? "Next batch will send within a minute" : "Starting now");
     } catch (err) {
-      console.error(`Bulk action ${op} failed:`, err);
-      toast.error(err?.message || `Could not ${op.replace("_", " ")} the action.`);
+      console.error("Run now failed:", err);
+      toast.error(err?.message || "Could not execute action.");
     } finally {
       setProcessingActionId(null);
     }
   };
 
-  const handleRunNow = (action) => control(action, "run_now", action.mode === "drip" ? "Next batch will go out within a minute." : "It will start within a minute.");
-  const handlePause = (action) => control(action, "pause", "Paused. Nothing more is sent until you resume.");
-  const handleResume = (action) => control(action, "resume", "Resumed.");
-  const handleCancel = async (action) => {
-    if (!confirm(`Cancel "${action.action_name || action.name}"? Messages not yet sent will not be sent.`)) return;
-    await control(action, "cancel", "Cancelled.");
+  const handlePause = async (action) => {
+    setProcessingActionId(action.id);
+    setActiveMenuRowId(null);
+    try {
+      await controlBulkAction(accountId, action.id, "pause");
+      toast.success("Paused.");
+    } catch (err) {
+      toast.error(err?.message || "Could not pause.");
+    } finally {
+      setProcessingActionId(null);
+    }
   };
-  const handleRemove = async (action) => {
-    if (!confirm(`Remove "${action.action_name || action.name}" from the log? Its report is deleted.`)) return;
+
+  const handleResume = async (action) => {
+    setProcessingActionId(action.id);
+    setActiveMenuRowId(null);
+    try {
+      await controlBulkAction(accountId, action.id, "resume");
+      toast.success("Resumed.");
+    } catch (err) {
+      toast.error(err?.message || "Could not resume.");
+    } finally {
+      setProcessingActionId(null);
+    }
+  };
+
+  const handleCancel = async (action) => {
+    const label = action.action_name || action.name || "Action";
+    if (!window.confirm(`Cancel "${label}"? Messages not yet sent will not be sent.`)) return;
+    setProcessingActionId(action.id);
+    setActiveMenuRowId(null);
+    try {
+      await controlBulkAction(accountId, action.id, "cancel");
+      toast.success("Cancelled.");
+    } catch (err) {
+      toast.error(err?.message || "Could not cancel.");
+    } finally {
+      setProcessingActionId(null);
+    }
+  };
+
+  const handleDelete = async (action) => {
+    const label = action.action_name || action.name || "Action";
+    if (!window.confirm(`Remove "${label}" from the bulk action log?`)) return;
+    setActiveMenuRowId(null);
     try {
       await deleteDoc(doc(db, "BulkAction", action.id));
-      toast.success("Removed from the log");
+      toast.success("Removed from log");
     } catch {
-      toast.error("Could not remove it (you may not have permission).");
+      toast.error("Could not remove record (permission denied).");
     }
   };
 
-  // keep the open details dialog live, and load its per-contact results
-  useEffect(() => {
-    setSelectedAction((cur) => (cur ? actions.find((a) => a.id === cur.id) || cur : cur));
-  }, [actions]);
-  const selectedId = selectedAction?.id;
-  const selectedStatus = selectedAction?.status;
-  useEffect(() => {
-    if (!selectedId || !accountId) { setRecipients(null); return undefined; }
-    let alive = true;
-    setRecipients(null);
-    getDocs(query(collection(db, "CampaignRecipient"), where("sub_account_id", "==", accountId), where("campaign_id", "==", selectedId), fsLimit(500)))
-      .then((snap) => { if (alive) setRecipients(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); })
-      .catch(() => { if (alive) setRecipients([]); });
-    return () => { alive = false; };
-  }, [selectedId, selectedStatus, accountId]);
+  // Download REAL results as CSV
+  const handleDownloadCsv = (action, filterType = "all") => {
+    setActiveMenuRowId(null);
+    const label = (action.action_name || action.name || "Bulk_Action").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const sourceRecipients = recipients || [];
 
-  const renderStatusBadge = (action) => {
-    const status = action?.status || "in_progress";
-    const mode = action?.mode || "all_at_once";
-
-    switch (status) {
-      case "completed":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Completed
-          </span>
-        );
-      case "scheduled": {
-        const isPast = action.scheduled_at && new Date(action.scheduled_at).getTime() <= Date.now();
-        return (
-          <div className="space-y-0.5">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-              <Calendar className="w-3.5 h-3.5 text-amber-600" /> {isPast ? "Due Now" : "Scheduled"}
-            </span>
-            {action.scheduled_at && (
-              <span className="text-[10px] text-amber-700/80 block font-medium">
-                {new Date(action.scheduled_at).toLocaleString([], {
-                  month: "short",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            )}
-          </div>
-        );
-      }
-      case "preparing":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Preparing
-          </span>
-        );
-      case "paused":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-            <Pause className="w-3.5 h-3.5 text-amber-600" /> Paused
-          </span>
-        );
-      case "cancelled":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-            <Ban className="w-3.5 h-3.5 text-slate-500" /> Cancelled
-          </span>
-        );
-      case "failed":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-            <AlertCircle className="w-3.5 h-3.5 text-rose-600" /> Failed
-          </span>
-        );
-      default:
-        if (mode === "drip") {
-          const currentBatch = action.drip_config?.currentBatch || 1;
-          const totalBatches = Math.max(1, Math.ceil((action.stats?.eligible || action.stats?.total || 0) / (Number(action.drip_config?.batchQuantity) || 10))) || "?";
-          return (
-            <div className="space-y-0.5">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                <Clock className="w-3.5 h-3.5 text-blue-600 animate-spin" />
-                Drip: Batch {currentBatch}/{totalBatches}
-              </span>
-              {action.next_run_at && (
-                <span className="text-[10px] text-blue-600 block">
-                  Next: {new Date(action.next_run_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                </span>
-              )}
-            </div>
-          );
-        }
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-            <Clock className="w-3.5 h-3.5 text-blue-600 animate-spin" /> In Progress
-          </span>
-        );
+    let targetRows = sourceRecipients;
+    if (filterType === "errors") {
+      targetRows = sourceRecipients.filter((r) => r.status === "failed" || r.status === "skipped");
+    } else if (filterType === "success") {
+      targetRows = sourceRecipients.filter((r) => r.status === "delivered" || r.status === "sent");
     }
+
+    if (targetRows.length === 0) {
+      toast.error("No recipient records available to export");
+      return;
+    }
+
+    let csv = "Contact Name,Phone,Email,Status,Delivery Status,Error Reason,Timestamp\n";
+    targetRows.forEach((r) => {
+      const name = `"${(r.contact_name || "").replace(/"/g, '""')}"`;
+      const phone = `"${(r.phone || "").replace(/"/g, '""')}"`;
+      const email = `"${(r.email || "").replace(/"/g, '""')}"`;
+      const status = `"${(r.status || "").replace(/"/g, '""')}"`;
+      const del = `"${(r.delivery_status || "").replace(/"/g, '""')}"`;
+      const err = `"${(r.error || "").replace(/"/g, '""')}"`;
+      const time = `"${r.created_at || action.created_at || ""}"`;
+      csv += `${name},${phone},${email},${status},${del},${err},${time}\n`;
+    });
+
+    const filename = `${label}_${filterType}_results.csv`;
+    downloadCsvFile(csv, filename);
+    toast.success(`Exported ${targetRows.length} contacts to ${filename}`);
+  };
+
+  // Helper to render operation text
+  const getOperationText = (action) => {
+    if (action.operation) return action.operation;
+    if (action.type === "import" || action.channel === "import") return "Import";
+    if (action.channel === "sms" || action.type === "sms") return "SMS";
+    if (action.channel === "email" || action.type === "email") return "Email";
+    if (action.type?.includes("tag")) return "Add tag";
+    if (action.type?.includes("delete")) return "Delete";
+    return "SMS";
+  };
+
+  // Helper to render user avatar and name
+  const getUserInfo = (action) => {
+    const name = action.created_by || action.created_by_name || action.userName || currentUserName;
+    const initials = getInitials(name);
+    return { name, initials };
+  };
+
+  // Render Status Badge matching exact GHL styling
+  const renderStatusBadge = (status) => {
+    const s = (status || "queued").toLowerCase();
+
+    if (s === "queued" || s === "preparing" || s === "scheduled" || s === "pending") {
+      return <span className="text-xs font-normal text-slate-800">Queued</span>;
+    }
+
+    if (s === "complete" || s === "completed") {
+      return (
+        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#e6f4ea] text-[#137333]">
+          Complete
+        </span>
+      );
+    }
+
+    if (s === "cancelled") {
+      return (
+        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#fee2e2] text-[#dc2626]">
+          Cancelled
+        </span>
+      );
+    }
+
+    if (s === "in_progress") {
+      return (
+        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#e0f2fe] text-[#0369a1]">
+          In Progress
+        </span>
+      );
+    }
+
+    if (s === "paused") {
+      return (
+        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#fef3c7] text-[#b45309]">
+          Paused
+        </span>
+      );
+    }
+
+    if (s === "failed") {
+      return (
+        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#ffe4e6] text-[#e11d48]">
+          Failed
+        </span>
+      );
+    }
+
+    return <span className="text-xs text-slate-700 capitalize">{status}</span>;
   };
 
   return (
-    <div className="flex-1 overflow-auto p-6 bg-background space-y-5">
-      {/* Top Header & Sub-Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-border gap-4">
+    <div className="w-full min-h-full bg-[#f4f6f8] p-6 lg:px-8 lg:py-6">
+      {/* Page Title & Subtitle */}
+      <div className="flex items-center justify-between mb-5">
         <div>
-          <h2 className="text-lg font-bold text-foreground">Bulk Actions</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Monitor bulk action reports, SMS broadcasts, or perform batch operations.
-          </p>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Bulk actions</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Track progress and results for bulk actions.</p>
         </div>
 
-        {/* View Switcher */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
-          <button
-            type="button"
-            onClick={() => setSubTab("history")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              subTab === "history"
-                ? "bg-white text-slate-800 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <History className="w-3.5 h-3.5 text-[#188bf6]" /> Action Reports
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab("tools")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              subTab === "tools"
-                ? "bg-white text-slate-800 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 text-emerald-600" /> Batch Tools
-          </button>
+        <button
+          type="button"
+          onClick={loadRealActions}
+          disabled={loadingActions}
+          className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 transition-colors shadow-xs cursor-pointer"
+          title="Refresh list"
+        >
+          <RefreshCw className={`w-4 h-4 ${loadingActions ? "animate-spin" : ""}`} />
+        </button>
+      </div>
+
+      {/* Main White Card Container */}
+      <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs">
+        {/* Top Filters Bar */}
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <span className="text-xs font-medium text-slate-500 select-none mr-1">Filters</span>
+
+          {/* Start Date Picker Box */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => startDateInputRef.current?.showPicker?.()}
+              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <CalendarIcon className="w-3.5 h-3.5 text-slate-500" />
+              <span>{formatDateDisplay(startDate) || "Start date"}</span>
+            </button>
+            <input
+              ref={startDateInputRef}
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="absolute inset-0 opacity-0 pointer-events-none w-full h-full"
+            />
+          </div>
+
+          {/* End Date Picker Box */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => endDateInputRef.current?.showPicker?.()}
+              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <CalendarIcon className="w-3.5 h-3.5 text-slate-500" />
+              <span>{formatDateDisplay(endDate) || "End date"}</span>
+            </button>
+            <input
+              ref={endDateInputRef}
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="absolute inset-0 opacity-0 pointer-events-none w-full h-full"
+            />
+          </div>
+
+          {/* Status Dropdown */}
+          <div className="relative" ref={statusRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusDropdownOpen((prev) => !prev);
+                setActionDropdownOpen(false);
+              }}
+              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 min-w-[145px] justify-between transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 text-slate-400" />
+                <span className="capitalize">{statusFilter === "all" ? "All statuses" : statusFilter}</span>
+              </div>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+
+            {statusDropdownOpen && (
+              <div className="absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded shadow-lg py-1 z-30 animate-in fade-in-50 zoom-in-95 duration-100">
+                {[
+                  { value: "all", label: "All statuses" },
+                  { value: "queued", label: "Queued" },
+                  { value: "complete", label: "Complete" },
+                  { value: "in progress", label: "In Progress" },
+                  { value: "paused", label: "Paused" },
+                  { value: "cancelled", label: "Cancelled" },
+                  { value: "failed", label: "Failed" },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(opt.value);
+                      setStatusDropdownOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
+                      statusFilter === opt.value ? "font-semibold text-blue-600 bg-blue-50/50" : "text-slate-700"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {statusFilter === opt.value && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Actions Dropdown */}
+          <div className="relative" ref={actionRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setActionDropdownOpen((prev) => !prev);
+                setStatusDropdownOpen(false);
+              }}
+              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 min-w-[145px] justify-between transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 text-slate-400" />
+                <span className="capitalize">{actionFilter === "all" ? "All actions" : actionFilter}</span>
+              </div>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+
+            {actionDropdownOpen && (
+              <div className="absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded shadow-lg py-1 z-30 animate-in fade-in-50 zoom-in-95 duration-100">
+                {[
+                  { value: "all", label: "All actions" },
+                  { value: "SMS", label: "SMS" },
+                  { value: "Import", label: "Import" },
+                  { value: "Email", label: "Email" },
+                  { value: "Add tag", label: "Add tag" },
+                  { value: "Delete", label: "Delete" },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setActionFilter(opt.value);
+                      setActionDropdownOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
+                      actionFilter === opt.value ? "font-semibold text-blue-600 bg-blue-50/50" : "text-slate-700"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {actionFilter === opt.value && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Clear filters shortcut */}
+          {(statusFilter !== "all" || actionFilter !== "all" || startDate !== "2026-04-30" || endDate !== "2026-11-01") && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("all");
+                setActionFilter("all");
+                setStartDate("2026-04-30");
+                setEndDate("2026-11-01");
+              }}
+              className="text-xs font-medium text-blue-600 hover:text-blue-800 ml-auto cursor-pointer"
+            >
+              Reset filters
+            </button>
+          )}
+        </div>
+
+        {/* Boxy Grid Table (Matching Image Exactly) */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse border border-slate-200">
+            <thead>
+              <tr className="bg-white">
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[220px]">
+                  Action label
+                </th>
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[120px]">
+                  Operation
+                </th>
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[120px]">
+                  Status
+                </th>
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[160px]">
+                  User
+                </th>
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[180px]">
+                  Created (EDT)
+                </th>
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[180px]">
+                  Completed (EDT)
+                </th>
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs text-center w-24">
+                  Statistics
+                </th>
+                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs text-center w-20">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingActions ? (
+                <tr>
+                  <td colSpan={8} className="border border-slate-200 py-20 text-center text-slate-400 bg-white">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
+                      <span>Loading bulk actions...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : paginatedActions.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="border border-slate-200 py-16 text-center text-slate-500 bg-white">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Layers className="w-8 h-8 text-slate-300" />
+                      <p className="text-sm font-semibold text-slate-700">No bulk actions found</p>
+                      <p className="text-xs text-slate-400 max-w-sm">
+                        Select contacts from the Contacts tab to trigger bulk SMS, tags, imports, or other operations.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                paginatedActions.map((action) => {
+                  const label = action.action_name || action.name || "Bulk Action";
+                  const operation = getOperationText(action);
+                  const user = getUserInfo(action);
+                  const createdStr = formatDateTimeEDT(action.created_at);
+                  const completedStr = action.completed_at ? formatDateTimeEDT(action.completed_at) : "-";
+                  const isProcessing = processingActionId === action.id;
+
+                  return (
+                    <tr
+                      key={action.id}
+                      className="hover:bg-slate-50/60 transition-colors"
+                      onClick={() => setDetailsAction(action)}
+                    >
+                      {/* 1. Action label */}
+                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-900 font-normal">
+                        <div className="truncate max-w-[280px] cursor-pointer" title={label}>
+                          {label}
+                        </div>
+                      </td>
+
+                      {/* 2. Operation */}
+                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-800 font-normal">
+                        {operation}
+                      </td>
+
+                      {/* 3. Status */}
+                      <td className="border border-slate-200 px-4 py-3">
+                        {renderStatusBadge(action.status)}
+                      </td>
+
+                      {/* 4. User */}
+                      <td className="border border-slate-200 px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-full bg-[#ede9fe] text-[#6d28d9] flex items-center justify-center text-[10px] font-semibold shrink-0 select-none">
+                            {user.initials}
+                          </div>
+                          <span className="text-xs text-slate-800 font-normal truncate max-w-[130px]">
+                            {user.name}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* 5. Created (EDT) */}
+                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-700 font-normal whitespace-nowrap">
+                        {createdStr}
+                      </td>
+
+                      {/* 6. Completed (EDT) */}
+                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-700 font-normal whitespace-nowrap">
+                        {completedStr}
+                      </td>
+
+                      {/* 7. Statistics Icon Button */}
+                      <td
+                        className="border border-slate-200 px-4 py-3 text-center align-middle"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setStatsAction(action)}
+                          className="p-1 text-slate-500 hover:text-blue-600 transition-colors inline-flex items-center justify-center cursor-pointer"
+                          title="Statistics"
+                        >
+                          {/* 3-bar vertical chart icon matching GHL screenshot */}
+                          <svg
+                            className="w-4 h-4 text-slate-600"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <line x1="18" y1="20" x2="18" y2="10" />
+                            <line x1="12" y1="20" x2="12" y2="4" />
+                            <line x1="6" y1="20" x2="6" y2="14" />
+                          </svg>
+                        </button>
+                      </td>
+
+                      {/* 8. Actions 3-dots Menu Button */}
+                      <td
+                        className="border border-slate-200 px-4 py-3 text-center align-middle relative"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-block relative">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveMenuRowId((cur) => (cur === action.id ? null : action.id))
+                            }
+                            className="p-1 text-slate-500 hover:text-slate-800 transition-colors inline-flex items-center justify-center cursor-pointer"
+                            title="Actions"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+
+                          {activeMenuRowId === action.id && (
+                            <div
+                              ref={menuRef}
+                              className="absolute right-0 mt-1 w-48 bg-white border border-slate-200 rounded shadow-xl py-1 z-40 text-left animate-in fade-in-50 zoom-in-95 duration-100"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMenuRowId(null);
+                                  setDetailsAction(action);
+                                }}
+                                className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                                <span>View Details</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMenuRowId(null);
+                                  setStatsAction(action);
+                                }}
+                                className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                              >
+                                <svg
+                                  className="w-3.5 h-3.5 text-slate-500"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <line x1="18" y1="20" x2="18" y2="10" />
+                                  <line x1="12" y1="20" x2="12" y2="4" />
+                                  <line x1="6" y1="20" x2="6" y2="14" />
+                                </svg>
+                                <span>Show Statistics</span>
+                              </button>
+
+                              <div className="h-px bg-slate-100 my-1" />
+
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadCsv(action, "all")}
+                                className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                              >
+                                <Download className="w-3.5 h-3.5 text-slate-500" />
+                                <span>Download Results (CSV)</span>
+                              </button>
+
+                              {(action.stats?.failed > 0 || action.stats?.skipped > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadCsv(action, "errors")}
+                                  className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                >
+                                  <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+                                  <span>Download Error List</span>
+                                </button>
+                              )}
+
+                              {/* Controls for scheduled / queued / in_progress */}
+                              {["queued", "scheduled", "in_progress", "paused"].includes(action.status) && (
+                                <>
+                                  <div className="h-px bg-slate-100 my-1" />
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleRunNow(action)}
+                                    className="w-full text-left px-3.5 py-2 text-xs text-blue-600 hover:bg-blue-50 flex items-center gap-2 font-medium"
+                                  >
+                                    <Play className="w-3.5 h-3.5 fill-blue-600 text-blue-600" />
+                                    <span>Run Now</span>
+                                  </button>
+
+                                  {action.status === "in_progress" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePause(action)}
+                                      className="w-full text-left px-3.5 py-2 text-xs text-amber-600 hover:bg-amber-50 flex items-center gap-2"
+                                    >
+                                      <Pause className="w-3.5 h-3.5" />
+                                      <span>Pause</span>
+                                    </button>
+                                  )}
+
+                                  {action.status === "paused" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResume(action)}
+                                      className="w-full text-left px-3.5 py-2 text-xs text-emerald-600 hover:bg-emerald-50 flex items-center gap-2"
+                                    >
+                                      <Play className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
+                                      <span>Resume</span>
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCancel(action)}
+                                    className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                  >
+                                    <Ban className="w-3.5 h-3.5 text-rose-500" />
+                                    <span>Cancel Action</span>
+                                  </button>
+                                </>
+                              )}
+
+                              {["completed", "cancelled", "failed"].includes(action.status) && (
+                                <>
+                                  <div className="h-px bg-slate-100 my-1" />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDelete(action)}
+                                    className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete Action</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Footer Pagination Bar */}
+        <div className="flex items-center justify-between mt-4 select-none">
+          <div className="text-xs text-slate-500 font-normal">
+            Page {currentPage}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1 rounded border border-slate-200 text-xs font-normal text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="px-3 py-1 rounded border border-slate-200 text-xs font-normal text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* VIEW 1: ACTION REPORTS TABLE */}
-      {subTab === "history" && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-              {logView === "pending" ? "Pending" : "Completed"} actions ({filterActions(actions, logView).length})
-            </span>
-            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5" role="tablist" aria-label="Bulk action status">
-              {[["pending", "Pending"], ["completed", "Completed"]].map(([id, label]) => (
-                <button key={id} type="button" role="tab" aria-selected={logView === id} onClick={() => setLogView(id)} className={`rounded-md px-3 py-1 text-xs font-semibold ${logView === id ? "bg-white text-slate-800 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}>{label}</button>
-              ))}
-            </div>
-            <button
-              onClick={loadActions}
-              disabled={loadingActions}
-              className="flex items-center gap-1.5 text-xs text-slate-600 hover:text-[#188bf6] font-medium cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingActions ? "animate-spin" : ""}`} />
-              Refresh
-            </button>
-          </div>
-
-          {loadingActions ? (
-            <div className="flex justify-center py-20 bg-white rounded-xl border border-border">
-              <div className="w-7 h-7 border-3 border-[#188bf6]/30 border-t-[#188bf6] rounded-full animate-spin" />
-            </div>
-          ) : filterActions(actions, logView).length === 0 ? (
-            <div className="text-center py-16 bg-white rounded-xl border border-border text-slate-500">
-              <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-              <p className="text-sm font-semibold text-slate-700">{actions.length ? `No ${logView} bulk actions.` : "No bulk actions yet."}</p>
-              <p className="text-xs text-slate-400 mt-1">
-                Select contacts from the Contacts tab and trigger &quot;Send SMS&quot; or other bulk actions to see tracking reports here.
-              </p>
-            </div>
-          ) : (
-            <div className="border border-border rounded-xl bg-white overflow-hidden shadow-xs">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 border-b border-border text-slate-600 font-semibold text-xs uppercase tracking-wider">
-                  <tr>
-                    <th className="px-6 py-3.5">Action Name</th>
-                    <th className="px-6 py-3.5">Action Type</th>
-                    <th className="px-6 py-3.5">Status</th>
-                    <th className="px-6 py-3.5">Results</th>
-                    <th className="px-6 py-3.5">Created</th>
-                    <th className="px-6 py-3.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {filterActions(actions, logView).map((action) => {
-                    const title = action.action_name || action.name || "Bulk Action";
-                    const count = action.count || action.total || 0;
-                    const isProcessing = processingActionId === action.id;
-                    const dateStr = action.created_at
-                      ? new Date(action.created_at).toLocaleString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })
-                      : "—";
-
-                    return (
-                      <tr
-                        key={action.id}
-                        className="hover:bg-slate-50/80 transition-colors cursor-pointer"
-                        onClick={() => setSelectedAction(action)}
-                      >
-                        <td className="px-6 py-3.5">
-                          <div className="font-semibold text-slate-900 flex items-center gap-2">
-                            {getActionIcon(action.type)}
-                            <span>{title}</span>
-                          </div>
-                        </td>
-                        <td className="px-6 py-3.5 font-medium text-slate-600 capitalize text-xs">
-                          {action.channel ? `Bulk ${action.channel === "email" ? "Email" : "SMS"}` : (action.type ? action.type.replace(/_/g, " ") : "Action")}
-                          {action.channel && <span className="block text-[11px] font-normal normal-case text-slate-400">{describeDelivery(action)}</span>}
-                        </td>
-                        <td className="px-6 py-3.5">{renderStatusBadge(action)}</td>
-                        <td className="px-6 py-3.5 text-slate-700 font-medium text-xs">
-                          {action.stats ? (
-                            <>
-                              <span className="block">{action.stats.sent || 0} sent of {action.stats.eligible ?? count}{action.stats.skipped ? ` · ${action.stats.skipped} skipped` : ""}</span>
-                              <span className="mt-0.5 block text-[11px] text-slate-400">
-                                {action.channel === "sms"
-                                  ? `${action.stats.delivered || 0} delivered · ${(action.stats.failed || 0) + (action.stats.undelivered || 0)} failed`
-                                  : action.channel === "email"
-                                  ? `${action.stats.opened || 0} opened · ${action.stats.clicked || 0} clicked · ${action.stats.unsubscribed || 0} unsubscribed · ${action.stats.failed || 0} failed`
-                                  : `${action.stats.failed || 0} failed`}
-                              </span>
-                              {action.channel && isPendingStatus(action.status) && (
-                                <span className="mt-1 block h-1 w-28 overflow-hidden rounded bg-slate-200" role="progressbar" aria-valuenow={progressOf(action).percent} aria-valuemin={0} aria-valuemax={100}>
-                                  <span className="block h-full bg-blue-500" style={{ width: `${progressOf(action).percent}%` }} />
-                                </span>
-                              )}
-                            </>
-                          ) : (<>{count} contact{count === 1 ? "" : "s"}</>)}
-                        </td>
-                        <td className="px-6 py-3.5 text-slate-500 text-xs">{dateStr}{action.created_by && <span className="block text-[11px] text-slate-400">{action.created_by}</span>}</td>
-                        <td className="px-6 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1.5">
-                            {/* Run Now for scheduled */}
-                            {action.status === "scheduled" && action.channel && (
-                              <button
-                                type="button"
-                                disabled={isProcessing}
-                                onClick={() => handleRunNow(action)}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                                title="Dispatch all scheduled messages immediately"
-                              >
-                                {isProcessing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3 fill-amber-600 text-amber-600" />}
-                                <span>Run Now</span>
-                              </button>
-                            )}
-
-                            {/* Drip in_progress: Fast forward next batch */}
-                            {action.mode === "drip" && action.status === "in_progress" && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isProcessing}
-                                  onClick={() => handleRunNow(action)}
-                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                                  title="Send the next batch now without waiting for timer"
-                                >
-                                  {isProcessing ? <Loader2 className="w-3 h-3 animate-spin" /> : <FastForward className="w-3 h-3" />}
-                                  <span>Next Batch</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handlePause(action)}
-                                  className="p-1 hover:bg-slate-100 text-slate-500 hover:text-amber-600 rounded transition-colors cursor-pointer"
-                                  title="Pause drip campaign"
-                                >
-                                  <Pause className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
-
-                            {canPause(action) && action.channel && !(action.mode === "drip" && action.status === "in_progress") && (
-                              <button type="button" onClick={() => handlePause(action)} className="p-1 hover:bg-slate-100 text-slate-500 hover:text-amber-600 rounded transition-colors cursor-pointer" title="Pause this bulk action">
-                                <Pause className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            {/* Paused: Resume */}
-                            {canResume(action) && (
-                              <button
-                                type="button"
-                                onClick={() => handleResume(action)}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Resume drip campaign"
-                              >
-                                <Play className="w-3 h-3 fill-emerald-600 text-emerald-600" />
-                                <span>Resume</span>
-                              </button>
-                            )}
-
-                            {/* Cancel for active or scheduled actions */}
-                            {canCancel(action) && action.status !== "preparing" && (
-                              <button
-                                type="button"
-                                onClick={() => handleCancel(action)}
-                                className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer"
-                                title="Cancel this bulk action"
-                              >
-                                <Ban className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            {!isPendingStatus(action.status) && (
-                              <button type="button" onClick={() => handleRemove(action)} className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer" title="Remove from the log">
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            {/* Details View */}
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAction(action)}
-                              className="text-xs font-semibold text-[#188bf6] hover:underline px-1.5 py-0.5 cursor-pointer"
-                            >
-                              View
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* VIEW 2: BATCH TOOLS */}
-      {subTab === "tools" && (
-        <div className="space-y-4">
-          <div className="border border-border rounded-xl bg-white p-4 flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold text-foreground">Apply to contacts with status</span>
-            <select
-              value={targetStatus}
-              onChange={(e) => setTargetStatus(e.target.value)}
-              className="border border-input rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white capitalize"
-            >
-              <option value="all">All statuses</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <span className="text-xs font-bold text-primary bg-primary/10 border border-primary/20 px-2.5 py-1 rounded-full">
-              {targets.length} contacts targeted
-            </span>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="border border-border rounded-xl bg-white p-4 space-y-2">
-              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                <Tag className="w-4 h-4 text-muted-foreground" /> Add tag
-              </p>
-              <input
-                value={tagValue}
-                onChange={(e) => setTagValue(e.target.value)}
-                placeholder="e.g. newsletter"
-                className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary"
-              />
-              <button
-                type="button"
-                onClick={addTag}
-                disabled={busy}
-                className="w-full py-2 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50"
-              >
-                Add tag to {targets.length} contacts
-              </button>
-            </div>
-
-            <div className="border border-border rounded-xl bg-white p-4 space-y-2">
-              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-muted-foreground" /> Change status
-              </p>
-              <select
-                value={newStatus}
-                onChange={(e) => setNewStatus(e.target.value)}
-                className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white capitalize"
-              >
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={changeStatus}
-                disabled={busy}
-                className="w-full py-2 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-50"
-              >
-                Update {targets.length} contacts
-              </button>
-            </div>
-
-            <div className="border border-border rounded-xl bg-white p-4 space-y-2">
-              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                <Download className="w-4 h-4 text-muted-foreground rotate-180" /> Export CSV
-              </p>
-              <p className="text-xs text-muted-foreground">Download the targeted contacts as a spreadsheet.</p>
-              <button
-                type="button"
-                onClick={exportCsv}
-                className="w-full py-2 border border-border rounded-lg text-xs font-semibold hover:bg-muted"
-              >
-                Export {targets.length} contacts
-              </button>
-            </div>
-
-            <div className="border border-red-200 rounded-xl bg-white p-4 space-y-2">
-              <p className="text-sm font-semibold text-red-600 flex items-center gap-1.5">
-                <Trash2 className="w-4 h-4" /> Delete contacts
-              </p>
-              <p className="text-xs text-muted-foreground">This permanently removes the targeted contacts.</p>
-              <button
-                type="button"
-                onClick={deleteAll}
-                disabled={busy}
-                className="w-full py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700 disabled:opacity-50"
-              >
-                Delete {targets.length} contacts
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Action Details Dialog */}
-      {selectedAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
-              <div className="flex items-center gap-2.5">
-                {getActionIcon(selectedAction.type)}
-                <h3 className="font-bold text-slate-900 text-base">
-                  {selectedAction.action_name || selectedAction.name || "Bulk Action Details"}
-                </h3>
+      {/* STATISTICS MODAL (Real Firestore data) */}
+      {statsAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/80">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <svg
+                    className="w-5 h-5 text-blue-600"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <line x1="18" y1="20" x2="18" y2="10" />
+                    <line x1="12" y1="20" x2="12" y2="4" />
+                    <line x1="6" y1="20" x2="6" y2="14" />
+                  </svg>
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    {statsAction.action_name || statsAction.name || "Bulk Action Statistics"}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Operation: <span className="font-semibold text-slate-700">{getOperationText(statsAction)}</span> · Created {formatDateTimeEDT(statsAction.created_at)}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedAction(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                onClick={() => setStatsAction(null)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs overflow-y-auto">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                  <span className="text-slate-400 font-medium block">Status</span>
-                  <div className="mt-1">{renderStatusBadge(selectedAction)}</div>
+            {/* Content Area */}
+            <div className="p-6 space-y-5 overflow-y-auto flex-1">
+              {/* KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded">
+                  <span className="text-[11px] font-medium text-slate-500 block">Total Contacts</span>
+                  <span className="text-xl font-bold text-slate-900 mt-0.5 block">
+                    {statsAction.stats?.total || statsAction.count || 0}
+                  </span>
                 </div>
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                  <span className="text-slate-400 font-medium block">Records Affected</span>
-                  <p className="text-sm font-bold text-slate-800 mt-1">
-                    {selectedAction.stats?.total ?? selectedAction.count ?? 0} selected · {selectedAction.stats?.eligible ?? selectedAction.count ?? 0} eligible
-                  </p>
+
+                <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded">
+                  <span className="text-[11px] font-medium text-emerald-800 block">Successful / Delivered</span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xl font-bold text-emerald-700">
+                      {statsAction.stats?.delivered ?? statsAction.stats?.sent ?? 0}
+                    </span>
+                    <span className="text-[11px] text-emerald-600 font-medium">
+                      (
+                      {Math.round(
+                        ((statsAction.stats?.delivered ?? statsAction.stats?.sent ?? 0) /
+                          Math.max(1, statsAction.stats?.total || 1)) *
+                          100
+                      )}
+                      %)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-rose-50/60 border border-rose-200 rounded">
+                  <span className="text-[11px] font-medium text-rose-800 block">Failed / Undelivered</span>
+                  <span className="text-xl font-bold text-rose-700 mt-0.5 block">
+                    {statsAction.stats?.failed ?? 0}
+                  </span>
+                </div>
+
+                <div className="p-3 bg-amber-50/60 border border-amber-200 rounded">
+                  <span className="text-[11px] font-medium text-amber-800 block">Skipped / DND</span>
+                  <span className="text-xl font-bold text-amber-700 mt-0.5 block">
+                    {statsAction.stats?.skipped ?? 0}
+                  </span>
                 </div>
               </div>
 
-              {/* Drip Details */}
-              {selectedAction.mode === "drip" && selectedAction.drip_config && (
-                <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg space-y-2">
-                  <span className="text-blue-900 font-bold block">💧 Drip Campaign Configuration</span>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700">
-                    <div>Batch Size: <span className="font-semibold text-slate-900">{selectedAction.drip_config.batchQuantity || 10} contacts</span></div>
-                    <div>Repeat Every: <span className="font-semibold text-slate-900">{selectedAction.drip_config.repeatAfter} {selectedAction.drip_config.repeatUnit}</span></div>
-                    <div>Batch Progress: <span className="font-semibold text-slate-900">Batch {selectedAction.drip_config.currentBatch || 1} of {selectedAction.drip_config.totalBatches || 1}</span></div>
-                    <div>Next Batch: <span className="font-semibold text-blue-700">{selectedAction.next_run_at ? new Date(selectedAction.next_run_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : (selectedAction.status === "completed" ? "Finished" : "Scheduled")}</span></div>
-                  </div>
-                </div>
-              )}
-
-              {selectedAction.sender_number && (
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                  <span className="text-slate-400 font-medium block mb-1">From Phone Number</span>
-                  <span className="font-mono text-slate-800 text-xs font-semibold">
-                    {selectedAction.sender_number}
+              {/* Progress Visual Bar */}
+              <div>
+                <div className="flex items-center justify-between text-xs text-slate-600 mb-1.5 font-medium">
+                  <span>Execution Progress</span>
+                  <span>
+                    {statsAction.status === "completed" ? "100% Completed" : statsAction.status}
                   </span>
                 </div>
-              )}
-
-              {selectedAction.channel && (
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-slate-700">
-                  <span className="text-slate-400 font-medium block mb-1">Delivery</span>
-                  {describeDelivery(selectedAction)}
-                  {selectedAction.send_on_days?.length > 0 && <span className="block text-[11px] text-slate-500">Only on {selectedAction.send_on_days.map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]).join(", ")} ({selectedAction.window?.timezone})</span>}
-                  {selectedAction.window && (selectedAction.window.start !== "00:00" || selectedAction.window.end !== "24:00") && <span className="block text-[11px] text-slate-500">Between {selectedAction.window.start} and {selectedAction.window.end} ({selectedAction.window.timezone})</span>}
-                  {selectedAction.next_run_at && isPendingStatus(selectedAction.status) && <span className="block text-[11px] text-blue-700">Next run: {new Date(selectedAction.next_run_at).toLocaleString()}</span>}
-                  {selectedAction.last_error && <span className="mt-1 block text-[11px] text-rose-600">{selectedAction.last_error}</span>}
+                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                  <div
+                    className="h-full bg-emerald-500"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((statsAction.stats?.delivered ?? statsAction.stats?.sent ?? 0) /
+                            Math.max(1, statsAction.stats?.total || 1)) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-rose-500"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((statsAction.stats?.failed ?? 0) / Math.max(1, statsAction.stats?.total || 1)) * 100
+                        )
+                      )}%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-amber-500"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((statsAction.stats?.skipped ?? 0) / Math.max(1, statsAction.stats?.total || 1)) * 100
+                        )
+                      )}%`,
+                    }}
+                  />
                 </div>
-              )}
+              </div>
 
-              {selectedAction.content?.message && (
-                <div>
-                  <label className="text-slate-500 font-medium block mb-1.5">Message</label>
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 whitespace-pre-wrap leading-relaxed">{selectedAction.content.message}</div>
-                </div>
-              )}
-              {selectedAction.content?.subject && (
-                <div>
-                  <label className="text-slate-500 font-medium block mb-1.5">Subject</label>
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800">{selectedAction.content.subject}</div>
-                </div>
-              )}
+              {/* Recipients Log Section */}
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {["all", "delivered", "failed", "skipped"].map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setRecipientFilter(tab)}
+                        className={`px-2.5 py-1 text-xs rounded font-medium transition-colors capitalize ${
+                          recipientFilter === tab
+                            ? "bg-slate-900 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        {tab === "delivered" ? "Successful" : tab}
+                      </button>
+                    ))}
+                  </div>
 
-              {selectedAction.message_body && (
-                <div>
-                  <label className="text-slate-500 font-medium block mb-1.5">Message Content</label>
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 whitespace-pre-wrap leading-relaxed">
-                    {selectedAction.message_body}
+                  {/* Search inside recipients */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <input
+                      type="text"
+                      placeholder="Search recipients..."
+                      value={recipientSearch}
+                      onChange={(e) => setRecipientSearch(e.target.value)}
+                      className="h-7 pl-8 pr-2.5 text-xs rounded border border-slate-200 outline-none focus:border-blue-500 w-48 bg-slate-50"
+                    />
                   </div>
                 </div>
-              )}
 
-              {selectedAction.scheduled_at && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>Scheduled for: {new Date(selectedAction.scheduled_at).toLocaleString()}</span>
+                {/* Recipient list table (Boxy style) */}
+                <div className="border border-slate-200 rounded overflow-hidden max-h-56 overflow-y-auto">
+                  {loadingRecipients ? (
+                    <div className="p-8 text-center text-slate-400">Loading recipient breakdown...</div>
+                  ) : !recipients || recipients.length === 0 ? (
+                    <div className="p-8 text-center text-slate-400">No recipient records logged for this action.</div>
+                  ) : (
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600 sticky top-0">
+                        <tr>
+                          <th className="border-r border-slate-200 px-3 py-2">Contact</th>
+                          <th className="border-r border-slate-200 px-3 py-2">Destination</th>
+                          <th className="border-r border-slate-200 px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Details / Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {recipients
+                          .filter((r) => {
+                            if (recipientFilter !== "all" && r.status !== recipientFilter) return false;
+                            if (recipientSearch) {
+                              const q = recipientSearch.toLowerCase();
+                              return (
+                                r.contact_name?.toLowerCase().includes(q) ||
+                                r.phone?.toLowerCase().includes(q) ||
+                                r.email?.toLowerCase().includes(q)
+                              );
+                            }
+                            return true;
+                          })
+                          .map((rec) => (
+                            <tr key={rec.id} className="hover:bg-slate-50/50">
+                              <td className="border-r border-slate-100 px-3 py-2 font-medium text-slate-900">{rec.contact_name}</td>
+                              <td className="border-r border-slate-100 px-3 py-2 text-slate-600">{rec.phone || rec.email || "-"}</td>
+                              <td className="border-r border-slate-100 px-3 py-2">
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                    rec.status === "delivered" || rec.status === "sent"
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : rec.status === "failed"
+                                      ? "bg-rose-100 text-rose-800"
+                                      : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  {rec.status}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-[11px] text-slate-500">
+                                {rec.error || (rec.status === "delivered" ? "Delivered successfully" : "Processed")}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
-              )}
-
-              {selectedAction.stats && (
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                  <span className="text-slate-400 font-medium block mb-1">Delivery Stats</span>
-                  <div className="flex items-center gap-4 text-xs font-semibold">
-                    <span className="text-emerald-600">✓ {selectedAction.stats.sent || 0} Sent</span>
-                    {selectedAction.channel === "sms" && <span className="text-emerald-700">{selectedAction.stats.delivered || 0} Delivered</span>}
-                    <span className="text-rose-600">✗ {(selectedAction.stats.failed || 0) + (selectedAction.stats.undelivered || 0)} Failed</span>
-                    <span className="text-amber-600">{selectedAction.stats.skipped || 0} Skipped</span>
-                    {selectedAction.channel === "email" && <><span className="text-blue-600">{selectedAction.stats.opened || 0} Opened</span><span className="text-indigo-600">{selectedAction.stats.clicked || 0} Clicked</span><span className="text-slate-600">{selectedAction.stats.unsubscribed || 0} Unsubscribed</span></>}
-                  </div>
-                </div>
-              )}
-
-              {/* Per-contact results */}
-              {selectedAction.channel && (
-                <div>
-                  <div className="mb-1 flex items-center justify-between">
-                    <label className="text-slate-500 font-medium">Recipients{recipients ? ` (${recipients.length}${recipients.length >= 500 ? "+" : ""})` : ""}</label>
-                    <select aria-label="Filter recipients" className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px]" value={recipientFilter} onChange={(e) => setRecipientFilter(e.target.value)}>
-                      {["all", "pending", "sent", "failed", "skipped", "cancelled"].map((f) => <option key={f} value={f}>{f}</option>)}
-                    </select>
-                  </div>
-                  <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 text-[11px]">
-                    {!recipients ? <p className="p-3 text-center text-slate-400">Loading…</p> : (
-                      (() => {
-                        const rows = recipients.filter((r) => recipientFilter === "all" || r.status === recipientFilter);
-                        if (!rows.length) return <p className="p-3 text-center text-slate-400">Nothing to show.</p>;
-                        return rows.slice(0, 200).map((r) => (
-                          <div key={r.id} className="flex items-center justify-between gap-3 border-b border-slate-100 px-2.5 py-1.5 last:border-none">
-                            <span className="min-w-0 truncate font-medium text-slate-800">{r.contact_name || r.email || r.phone || r.contact_id}</span>
-                            <span className={`shrink-0 text-right ${r.status === "failed" ? "text-rose-600" : r.status === "skipped" ? "text-amber-600" : r.status === "sent" ? "text-emerald-600" : "text-slate-500"}`}>
-                              {r.status}{r.delivery_status === "delivered" ? " · delivered" : r.delivery_status === "undelivered" ? " · undelivered" : ""}{r.opened ? " · opened" : ""}{r.clicked ? " · clicked" : ""}
-                              {r.error && <span className="block max-w-[220px] truncate text-[10px] text-slate-400" title={r.error}>{SKIP_LABELS[r.error] || r.error}</span>}
-                            </span>
-                          </div>
-                        ));
-                      })()
-                    )}
-                  </div>
-                </div>
-              )}
+              </div>
             </div>
 
-            <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
+            {/* Footer with CSV Export options */}
+            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                {selectedAction.status === "scheduled" && selectedAction.channel && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const act = selectedAction;
-                      setSelectedAction(null);
-                      handleRunNow(act);
-                    }}
-                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-white" />
-                    <span>Run Now</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleDownloadCsv(statsAction, "all")}
+                  disabled={!recipients || recipients.length === 0}
+                  className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 text-slate-700 rounded hover:bg-slate-50 flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-40"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Download All Results</span>
+                </button>
 
-                {selectedAction.mode === "drip" && selectedAction.status === "in_progress" && (
+                {(statsAction.stats?.failed > 0 || statsAction.stats?.skipped > 0) && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const act = selectedAction;
-                      setSelectedAction(null);
-                      handleRunNow(act);
-                    }}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    onClick={() => handleDownloadCsv(statsAction, "errors")}
+                    disabled={!recipients || recipients.length === 0}
+                    className="px-3 py-1.5 text-xs font-semibold bg-white border border-rose-200 text-rose-700 rounded hover:bg-rose-50 flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-40"
                   >
-                    <FastForward className="w-3.5 h-3.5" />
-                    <span>Send Next Batch Now</span>
-                  </button>
-                )}
-
-                {canCancel(selectedAction) && selectedAction.status !== "preparing" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const act = selectedAction;
-                      setSelectedAction(null);
-                      handleCancel(act);
-                    }}
-                    className="px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 border border-red-200 rounded-lg font-semibold cursor-pointer"
-                  >
-                    Cancel Action
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Download Error List</span>
                   </button>
                 )}
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedAction(null)}
-                className="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-white transition-colors cursor-pointer"
+                onClick={() => setStatsAction(null)}
+                className="px-4 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW DETAILS MODAL */}
+      {detailsAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/80">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <FileText className="w-5 h-5 text-blue-600" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    {detailsAction.action_name || detailsAction.name || "Action Details"}
+                  </h2>
+                  <p className="text-xs text-slate-500">Operation: {getOperationText(detailsAction)}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailsAction(null)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Details Body */}
+            <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 text-slate-700">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-slate-50 rounded border border-slate-200">
+                  <span className="text-slate-400 font-medium block">Status</span>
+                  <div className="mt-1">{renderStatusBadge(detailsAction.status)}</div>
+                </div>
+
+                <div className="p-3 bg-slate-50 rounded border border-slate-200">
+                  <span className="text-slate-400 font-medium block">Created By</span>
+                  <span className="font-semibold text-slate-900 mt-1 block">
+                    {getUserInfo(detailsAction).name}
+                  </span>
+                </div>
+
+                <div className="p-3 bg-slate-50 rounded border border-slate-200">
+                  <span className="text-slate-400 font-medium block">Created (EDT)</span>
+                  <span className="font-medium text-slate-800 mt-1 block">
+                    {formatDateTimeEDT(detailsAction.created_at)}
+                  </span>
+                </div>
+
+                <div className="p-3 bg-slate-50 rounded border border-slate-200">
+                  <span className="text-slate-400 font-medium block">Completed (EDT)</span>
+                  <span className="font-medium text-slate-800 mt-1 block">
+                    {detailsAction.completed_at ? formatDateTimeEDT(detailsAction.completed_at) : "-"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Message preview if SMS or Email */}
+              {detailsAction.message_body && (
+                <div>
+                  <label className="text-slate-500 font-medium block mb-1">Message Content</label>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded text-slate-800 whitespace-pre-wrap font-sans text-xs">
+                    {detailsAction.message_body}
+                  </div>
+                </div>
+              )}
+
+              {detailsAction.file_name && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded">
+                  <span className="text-slate-400 font-medium block mb-0.5">Imported File</span>
+                  <span className="font-mono text-slate-800">{detailsAction.file_name}</span>
+                </div>
+              )}
+
+              {detailsAction.drip_config && (
+                <div className="p-3 bg-blue-50/60 border border-blue-200 rounded text-blue-900">
+                  <span className="font-bold block mb-1">Drip Execution Plan</span>
+                  <p className="text-xs">
+                    Batch Size: {detailsAction.drip_config.batchQuantity || 10} contacts every{" "}
+                    {detailsAction.drip_config.repeatAfter || 5} {detailsAction.drip_config.repeatUnit || "minutes"}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  const act = detailsAction;
+                  setDetailsAction(null);
+                  setStatsAction(act);
+                }}
+                className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 text-blue-600 hover:bg-slate-50 rounded flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <svg
+                  className="w-3.5 h-3.5 text-blue-600"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="18" y1="20" x2="18" y2="10" />
+                  <line x1="12" y1="20" x2="12" y2="4" />
+                  <line x1="6" y1="20" x2="6" y2="14" />
+                </svg>
+                <span>View Full Statistics</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDetailsAction(null)}
+                className="px-4 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 cursor-pointer"
               >
                 Close
               </button>

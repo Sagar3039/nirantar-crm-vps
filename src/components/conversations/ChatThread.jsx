@@ -594,6 +594,7 @@ export default function ChatThread({
                   staffList={staffList}
                   isIncoming={isIncoming}
                   onRetry={onRetry}
+                  accountId={accountId}
                 />
               );
             })

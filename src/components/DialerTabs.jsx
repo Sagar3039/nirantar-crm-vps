@@ -68,6 +68,7 @@ function EmptyTab({ icon: Icon, label }) {
 
 export function RecentsTab({ accountId, onDial, isExpanded }) {
   const [calls, setCalls] = useState(null);
+  const [openRecId, setOpenRecId] = useState(null);
   useEffect(() => {
     if (!accountId) return;
     _getDocs("Activity", { type: "call", sub_account_id: accountId })
@@ -89,48 +90,79 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
     <div className="h-full overflow-y-auto -mx-2 px-2 divide-y divide-border/30">
       {calls.map((call) => {
         const number = (call.title || "").replace(/.*to /i, "").replace(/\D/g, "") || "";
+        const hasRec = Boolean(call.has_recording || call.last_recording_sid || call.recording_sid);
+        const isOpen = openRecId === call.id;
+
         return (
-          <button
-            key={call.id}
-            onClick={() => number && onDial(number)}
-            className="w-full flex items-center justify-between py-2 px-2 hover:bg-muted/40 rounded-lg transition-colors text-left group cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-              <div
-                className={cn(
-                  "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors",
-                  call.status === "missed" ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-600"
-                )}
-              >
-                <Phone className="w-3.5 h-3.5" />
+          <div key={call.id} className="py-1">
+            <div
+              onClick={() => number && onDial(number)}
+              className="w-full flex items-center justify-between py-2 px-2 hover:bg-muted/40 rounded-lg transition-colors text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
+                <div
+                  className={cn(
+                    "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors",
+                    call.status === "missed" ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-600"
+                  )}
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                </div>
+                <div className="flex flex-col min-w-0 flex-1">
+                  <span className={cn("text-xs font-semibold text-foreground truncate flex items-center gap-1 group-hover:text-primary transition-colors", isExpanded ? "max-w-[220px]" : "max-w-[150px]")}>
+                    {call.contact_name || call.title?.replace("Outbound Call to ", "") || "Unknown"}
+                    {hasRec && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenRecId(isOpen ? null : call.id);
+                        }}
+                        title={isOpen ? "Close recording" : "Play recording"}
+                        className="p-0.5 hover:bg-red-50 rounded cursor-pointer transition-colors"
+                      >
+                        <Mic className={cn("w-3.5 h-3.5 text-red-500 flex-shrink-0", isOpen && "animate-pulse")} />
+                      </button>
+                    )}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {new Date(call.created_date).toLocaleDateString()}{" "}
+                    {new Date(call.created_date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-col min-w-0 flex-1">
-                <span className={cn("text-xs font-semibold text-foreground truncate flex items-center gap-1 group-hover:text-primary transition-colors", isExpanded ? "max-w-[220px]" : "max-w-[150px]")}>
-                  {call.contact_name || call.title?.replace("Outbound Call to ", "") || "Unknown"}
-                  {call.has_recording && <Mic className="w-3 h-3 text-red-500 flex-shrink-0" title="Recorded" />}
+              <div className="flex flex-col items-end gap-0.5 flex-shrink-0">
+                <span
+                  className={cn(
+                    "text-[9px] font-bold uppercase tracking-wider",
+                    call.status === "missed" ? "text-red-500" : "text-emerald-600"
+                  )}
+                >
+                  {call.status || "completed"}
                 </span>
-                <span className="text-[10px] text-muted-foreground">
-                  {new Date(call.created_date).toLocaleDateString()}{" "}
-                  {new Date(call.created_date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                </span>
+                {(call.duration_seconds != null || call.duration != null) && (
+                  <span className="text-[9px] text-muted-foreground font-mono">
+                    {formatCallDuration(call.duration_seconds ?? call.duration)}
+                  </span>
+                )}
               </div>
             </div>
-            <div className="flex flex-col items-end gap-0.5 flex-shrink-0">
-              <span
-                className={cn(
-                  "text-[9px] font-bold uppercase tracking-wider",
-                  call.status === "missed" ? "text-red-500" : "text-emerald-600"
-                )}
-              >
-                {call.status || "completed"}
-              </span>
-              {(call.duration_seconds != null || call.duration != null) && (
-                <span className="text-[9px] text-muted-foreground font-mono">
-                  {formatCallDuration(call.duration_seconds ?? call.duration)}
-                </span>
-              )}
-            </div>
-          </button>
+            {isOpen && hasRec && (
+              <div className="px-2 pb-2">
+                <RecordingPlayer
+                  recording={{
+                    id: call.last_recording_sid || call.recording_sid || call.id,
+                    recording_sid: call.last_recording_sid || call.recording_sid,
+                    recording_url: call.recording_url || call.audio_url,
+                    duration_seconds: call.duration_seconds ?? call.duration ?? 0,
+                  }}
+                  compact
+                  autoLoad
+                  className="mt-1"
+                />
+              </div>
+            )}
+          </div>
         );
       })}
     </div>
