@@ -142,6 +142,22 @@ service cloud.firestore {
         );
     }
 
+    // Tenant foreign keys (sub_account_id & agency_id) are strictly immutable on update
+    // so data cannot be smuggled or reassigned across tenant or agency boundaries.
+    function preservesTenantScope(prev, next) {
+      return isPlatformAdmin()
+        || (docSubAccount(next) == docSubAccount(prev)
+            && next.get('agency_id', null) == prev.get('agency_id', null));
+    }
+
+    function canUpdateTenantDoc(prev, next, moduleName) {
+      return preservesTenantScope(prev, next) && canWriteTenantDoc(prev, moduleName, 'edit');
+    }
+
+    function canFullyUpdateTenantDoc(prev, next) {
+      return preservesTenantScope(prev, next) && canFullyWriteTenantDoc(prev);
+    }
+
     // Fields a user may never change on their own profile - only the
     // Cloud Functions (Admin SDK) or a platform admin set these.
     function privilegedUserFields() {
@@ -185,13 +201,17 @@ service cloud.firestore {
       allow read: if isPlatformAdmin()
         || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)))
         || (isActiveUser() && subAccountId in assignedSubAccounts());
-      allow create: if isPlatformAdmin()
-        || (isAgencyOwner() && sameAgency(request.resource.data.get('agency_id', null)));
+      // Agency owners create sub-accounts through the `createSubAccount` Cloud
+      // Function so the plan's sub-account limit is enforced server-side.
+      allow create: if isPlatformAdmin();
+      // Plan-linked fields are server-owned: nobody can edit them from the browser
+      // (e.g. to move a client onto a SaaS plan they never bought).
       allow update: if isPlatformAdmin()
-        || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
+        || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['saas_plan_id', 'created_via', 'plan_kind'])
+          && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
-        || (isSubAccountAdmin() && subAccountId in assignedSubAccounts()
-            && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null));
+          || (isSubAccountAdmin() && subAccountId in assignedSubAccounts()
+            && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))));
       allow delete: if hasAgencyWideAccess(resource.data.get('agency_id', null));
     }
 
@@ -207,14 +227,14 @@ service cloud.firestore {
     match /AIAgent/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
     match /Activity/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
@@ -238,14 +258,14 @@ service cloud.firestore {
     match /Appointment/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'calendars', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
     match /Automation/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'automation', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'automation', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'automation');
       allow delete: if canWriteTenantDoc(resource.data, 'automation', 'delete');
     }
 
@@ -265,14 +285,14 @@ service cloud.firestore {
     match /EmailTemplate/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
     match /SmsTemplate/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
@@ -294,21 +314,21 @@ service cloud.firestore {
     match /Campaign/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
     match /CountdownTimer/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
     match /Affiliate/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
@@ -321,89 +341,91 @@ service cloud.firestore {
     match /AdCampaign/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'marketing', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
     match /Company/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
     match /Contact/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
     match /Document/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
     match /CustomField/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow delete: if canFullyWriteTenantDoc(resource.data);
     }
 
     match /CustomValue/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
     match /Deal/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities');
       allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
     }
 
     match /Opportunity/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities');
       allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
     }
 
     match /Conversation/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'conversations', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'conversations');
       allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
     }
 
     match /Message/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'conversations', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'conversations');
       allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
     }
 
     match /Folder/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow delete: if canFullyWriteTenantDoc(resource.data);
     }
 
     match /MediaFile/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
     match /Membership/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
@@ -412,13 +434,14 @@ service cloud.firestore {
     match /Payment/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow delete: if canFullyWriteTenantDoc(resource.data);
     }
 
     match /Pipeline/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities');
       allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
     }
 
@@ -431,35 +454,35 @@ service cloud.firestore {
     match /Review/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
     match /Site/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
     match /SmartList/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
     match /Snippet/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'conversations', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'conversations');
       allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
     }
 
     match /Task/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'general', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
@@ -472,26 +495,28 @@ service cloud.firestore {
     match /TriggerLink/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow delete: if canFullyWriteTenantDoc(resource.data);
     }
 
     match /VersionSnapshot/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update, delete: if canFullyWriteTenantDoc(resource.data);
+      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow delete: if canFullyWriteTenantDoc(resource.data);
     }
 
     match /Tag/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
     match /TagCategory/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canWriteTenantDoc(resource.data, 'contacts', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
@@ -503,6 +528,31 @@ service cloud.firestore {
     // Only Cloud Functions (Admin SDK) ever read or write these.
     match /OAuthConnections/{docId} { allow read, write: if false; }
     match /OAuthStates/{docId} { allow read, write: if false; }
+
+    // ---- Billing (prototype, mock provider) ------------------------------
+    // Written ONLY by Cloud Functions (Admin SDK) so a customer can never edit
+    // their own plan, wallet balance, invoices or usage. The browser reads all
+    // of it through the `billing`, `saas` and `payments` callables.
+    match /BillingAccount/{docId} { allow read, write: if false; }
+    match /BillingPaymentMethod/{docId} { allow read, write: if false; }
+    match /BillingInvoice/{docId} { allow read, write: if false; }
+    match /WalletTransaction/{docId} { allow read, write: if false; }
+    match /BillingUsage/{docId} { allow read, write: if false; }
+    match /BillingEvent/{docId} { allow read, write: if false; }
+    match /SaasPlan/{docId} { allow read, write: if false; }
+    match /SaasSubscription/{docId} { allow read, write: if false; }
+    match /PayProduct/{docId} { allow read, write: if false; }
+    match /PayInvoice/{docId} { allow read, write: if false; }
+    match /PayLink/{docId} { allow read, write: if false; }
+    match /PayTransaction/{docId} { allow read, write: if false; }
+    match /PaySubscription/{docId} { allow read, write: if false; }
+    match /ApiKey/{docId} { allow read, write: if false; }
+    match /BillingWebhookEvent/{docId} { allow read, write: if false; }
+    match /BillingDispute/{docId} { allow read, write: if false; }
+    match /AccountSnapshot/{docId} {
+      allow read: if isPlatformAdmin() || (isActiveUser() && (resource.data.agency_id == null || sameAgency(resource.data.agency_id)));
+      allow write: if false;
+    }
 
     // Fallback deny all
     match /{document=**} {

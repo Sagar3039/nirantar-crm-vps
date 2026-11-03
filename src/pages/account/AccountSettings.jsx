@@ -1,4 +1,5 @@
 import { useParams } from "react-router-dom";
+import SubAccountBilling from "@/components/billing/SubAccountBilling";
 import { useEffect, useState } from "react";
 import SubAccountPhoneSystem from "@/components/settings/SubAccountPhoneSystem";
 import CustomFieldsManager from "@/components/settings/CustomFieldsManager";
@@ -21,9 +22,8 @@ import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
-import {
-  CreditCard, GitBranch, Calendar,
-  MessageCircle, Lock, Activity, Palette, Trash2,
+import { GitBranch, Calendar,
+  MessageCircle, Lock, Activity, Palette,
   Boxes, Target, Globe, Headphones,
   KeyRound, Eye, EyeOff, ShieldCheck, AlertCircle, CheckCircle2, Shield
 } from "lucide-react";
@@ -430,7 +430,7 @@ export default function AccountSettings() {
       {tab === "my-profile" && <ProfilePasswordSection user={user} />}
       {tab === "billing" && (
         canManageBilling ? (
-          <Placeholder title="Billing" desc="Manage billing for this sub-account" icon={CreditCard} />
+          <SubAccountBilling accountId={accountId} canManage={canManageBilling} />
         ) : (
           <AccessDeniedSection message="Billing settings are restricted to Agency Owners." />
         )

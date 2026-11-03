@@ -1,9 +1,11 @@
+import { createSubAccountApi } from "@/lib/billingApi";
+import { useEntitlements } from "@/lib/EntitlementsContext";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Plus, Building2, Phone, Mail, MoreHorizontal, Edit, Trash2,
   ExternalLink, Search, RefreshCw, LayoutGrid, List, Sparkles, MapPin,
-  CheckCircle2, Shield, ChevronRight, Copy, Check, Key
+  CheckCircle2, Shield, ChevronRight, Copy, Check
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
@@ -89,6 +91,10 @@ const emptyForm = {
 export default function SubAccounts() {
   const navigate = useNavigate();
   const { user, activeAgencyId, setActiveAgencyId, refreshUserProfile } = useAuth();
+  const ent = useEntitlements();
+  const subLimit = ent.limit("sub_accounts");
+  const subUsed = ent.usage?.sub_accounts ?? 0;
+  const atLimit = !user?.isPlatformAdmin && subLimit !== -1 && subUsed >= subLimit;
   const [accounts, setAccounts] = useState([]);
   const [agencies, setAgencies] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -180,7 +186,8 @@ export default function SubAccounts() {
         toast.success("Sub-account updated successfully");
       } else {
         const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
-        const created = await _addDoc("SubAccount", { ...cleanForm, agency_id: targetAgencyId });
+        // Created server-side so the plan's sub-account limit cannot be bypassed.
+        const created = await createSubAccountApi({ agencyId: targetAgencyId, account: cleanForm });
         const assignResult = await assignSubAccountOwnerAfterSave(created.id, cleanForm);
         if (assignResult?.uid) {
           await _updateDoc("SubAccount", created.id, {
@@ -270,8 +277,13 @@ export default function SubAccounts() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {subLimit !== -1 && !user?.isPlatformAdmin && (
+            <span className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${atLimit ? "bg-red-50 text-red-700 border-red-200" : "bg-slate-50 text-slate-600 border-slate-200"}`}>{subUsed} of {subLimit} sub-account{subLimit === 1 ? "" : "s"}</span>
+          )}
           <Button
             size="sm"
+            disabled={atLimit}
+            title={atLimit ? "Your plan's sub-account limit is reached. Upgrade in Settings → Billing." : undefined}
             onClick={openNew}
             className="rounded-2xl text-xs gap-2 h-11 px-5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs font-bold transition-all cursor-pointer"
           >

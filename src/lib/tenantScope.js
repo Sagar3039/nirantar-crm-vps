@@ -37,12 +37,17 @@ async function subAccountIdsInScope(user) {
 }
 
 async function bySubAccountIds(coll, ids) {
+  if (!ids || ids.length === 0) return [];
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 30) {
+    chunks.push(ids.slice(i, i + 30));
+  }
   const parts = await Promise.all(
-    ids.map((id) =>
-      getDocs(query(collection(db, coll), where("sub_account_id", "==", id)))
+    chunks.map((chunk) =>
+      getDocs(query(collection(db, coll), where("sub_account_id", "in", chunk)))
         .then(docsOf)
         .catch((err) => {
-          console.warn(`Scoped read of ${coll} for ${id} failed:`, err?.code || err?.message);
+          console.warn(`Scoped read of ${coll} failed:`, err?.code || err?.message);
           return [];
         })
     )

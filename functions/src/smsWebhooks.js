@@ -3,6 +3,19 @@ const { db } = require("./lib/admin");
 const { FieldValue } = require("firebase-admin/firestore");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDocForInbound } = require("./lib/credentialsStore");
+const { getPhoneSearchCandidates } = require("./lib/guard");
+
+async function findContactDocByPhone(accountId, rawPhone) {
+  if (!accountId || !rawPhone) return null;
+  const candidates = getPhoneSearchCandidates(rawPhone);
+  if (candidates.length === 0) return null;
+  const snap = await db.collection("Contact")
+    .where("sub_account_id", "==", accountId)
+    .where("phone", "in", candidates.slice(0, 30))
+    .limit(1)
+    .get();
+  return snap.empty ? null : snap.docs[0];
+}
 
 /**
  * Phone number "A Message Comes In" webhook - handles both plain SMS and
@@ -47,35 +60,23 @@ const smsInbound = onRequest(async (req, res) => {
       }
     }
 
-    const cleanFrom = (from || "").replace("whatsapp:", "").replace(/\D/g, "");
-    const contactsSnap = await db.collection("Contact").where("sub_account_id", "==", accountId).get();
-    let match = contactsSnap.docs.find((d) => {
-      const data = d.data();
-      const p = (data.phone || "").replace(/\D/g, "");
-      const fn = (data.first_name || "").replace(/\D/g, "");
-      const n = (data.name || "").replace(/\D/g, "");
-      if (p && cleanFrom && (p.includes(cleanFrom) || cleanFrom.includes(p))) return true;
-      if (fn && fn.length >= 7 && cleanFrom && (fn.includes(cleanFrom) || cleanFrom.includes(fn))) return true;
-      if (n && n.length >= 7 && cleanFrom && (n.includes(cleanFrom) || cleanFrom.includes(n))) return true;
-      return false;
-    });
+    const displayFrom = (from || "").replace("whatsapp:", "").trim();
+    let match = await findContactDocByPhone(accountId, displayFrom);
 
-    // Fallback: If contact phone was empty or not matched, check if we sent an outbound SMS to cleanFrom
-    if (!match && cleanFrom) {
+    // Fallback: Check if we sent an outbound SMS to this phone number
+    if (!match && displayFrom) {
       try {
-        const outboundSnap = await db.collection("Activity")
-          .where("sub_account_id", "==", accountId)
-          .where("direction", "==", "outbound")
-          .limit(25)
-          .get();
-        const matchedOutbound = outboundSnap.docs.find((d) => {
-          const toNum = (d.data().to_number || "").replace(/\D/g, "");
-          return toNum && (toNum.includes(cleanFrom) || cleanFrom.includes(toNum));
-        });
-        if (matchedOutbound && matchedOutbound.data().contact_id) {
-          const foundDoc = await db.collection("Contact").doc(matchedOutbound.data().contact_id).get();
-          if (foundDoc.exists) {
-            match = foundDoc;
+        const candidates = getPhoneSearchCandidates(displayFrom);
+        if (candidates.length > 0) {
+          const outboundSnap = await db.collection("Activity")
+            .where("sub_account_id", "==", accountId)
+            .where("direction", "==", "outbound")
+            .where("to_number", "in", candidates.slice(0, 30))
+            .limit(1)
+            .get();
+          if (!outboundSnap.empty && outboundSnap.docs[0].data().contact_id) {
+            const foundDoc = await db.collection("Contact").doc(outboundSnap.docs[0].data().contact_id).get();
+            if (foundDoc.exists) match = foundDoc;
           }
         }
       } catch (err) {
@@ -83,7 +84,6 @@ const smsInbound = onRequest(async (req, res) => {
       }
     }
 
-    const displayFrom = (from || "").replace("whatsapp:", "");
     let contactId, contactName;
 
     if (match) {
@@ -131,6 +131,7 @@ const smsInbound = onRequest(async (req, res) => {
     console.error("Failed to save inbound message:", err);
   }
 
+  await require("./billing/hooks").recordInboundSms(accountId, { sid: messageSid, body, isWhatsApp });
   res.type("text/xml").send("<Response></Response>");
 });
 

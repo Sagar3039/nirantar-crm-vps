@@ -25,6 +25,8 @@ import AccountCalendars from './pages/account/AccountCalendars';
 import AccountContacts from './pages/account/AccountContacts';
 import Opportunities from './pages/account/Opportunities';
 import AccountPayments from './pages/account/AccountPayments';
+import PublicPay from './pages/PublicPay';
+import { EntitlementsProvider } from '@/lib/EntitlementsContext';
 import AccountAIAgents from './pages/account/AccountAIAgents';
 import AccountMarketing from './pages/account/AccountMarketing';
 import AccountAutomation from './pages/account/AccountAutomation';
@@ -100,7 +102,7 @@ const AuthenticatedApp = () => {
   }
 
   // Public routes allowed without login: landing page (/), login (/login), and signup (/signup)
-  const isPublicRoute = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/signup';
+  const isPublicRoute = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/signup' || location.pathname.startsWith('/pay/');
 
   if (!isAuthenticated && !isPublicRoute) {
     return <Navigate to="/login" replace />;
@@ -134,10 +136,12 @@ const AuthenticatedApp = () => {
         onDismiss={() => setDismissedOnboarding(true)}
       />
     )}
+    <EntitlementsProvider>
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<Login defaultMode="login" />} />
       <Route path="/signup" element={<Login defaultMode="signup" />} />
+      <Route path="/pay/:type/:token" element={<PublicPay />} />
       <Route path="/no-access" element={<NoSubAccountAssigned />} />
 
       {/* =========================================================================
@@ -217,6 +221,7 @@ const AuthenticatedApp = () => {
       <Route path="/v2/location/:accountId/contacts/import" element={<ContactsImportPage />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
+    </EntitlementsProvider>
     </>
   );
 };

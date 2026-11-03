@@ -149,7 +149,8 @@ const assignTwilioNumber = onCall(async (request) => {
   try {
     const allCreds = await listTwilioCredDocs();
     for (const other of allCreds) {
-      if (other.id !== cred.id && (other.assigned_numbers || []).includes(phoneNumber)) {
+      const sharesTwilioAccount = Boolean(cred.account_sid && other.account_sid === cred.account_sid);
+      if (other.id !== cred.id && sharesTwilioAccount && (other.assigned_numbers || []).includes(phoneNumber)) {
         const remaining = (other.assigned_numbers || []).filter((n) => n !== phoneNumber);
         const patch = { assigned_numbers: remaining };
         if (other.default_number === phoneNumber) {

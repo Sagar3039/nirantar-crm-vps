@@ -37,15 +37,32 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
     throw new Error("No SendGrid API key configured. Add one in Email Settings.");
   }
 
-  const fromEmail = from || settings?.from_email || DEFAULT_FROM_EMAIL;
-  if (!isValidEmail(fromEmail)) {
-    throw new Error(`The configured "from" address (${fromEmail}) isn't a valid email. Fix it in Email Settings.`);
+  const defaultFrom = settings?.from_email || DEFAULT_FROM_EMAIL;
+  if (!isValidEmail(defaultFrom)) {
+    throw new Error(`The configured "from" address (${defaultFrom}) isn't a valid email. Fix it in Email Settings.`);
+  }
+
+  // Prevent arbitrary sender email spoofing: if custom 'from' is provided, ensure its
+  // domain matches the verified from_email domain configured for this workspace.
+  let fromEmail = defaultFrom;
+  if (from) {
+    const cleanFrom = from.trim().toLowerCase();
+    if (!isValidEmail(cleanFrom)) {
+      throw new Error(`The provided "from" address (${from}) is not a valid email.`);
+    }
+    const fromDomain = cleanFrom.split("@")[1];
+    const allowedDomain = defaultFrom.split("@")[1];
+    if (fromDomain !== allowedDomain) {
+      throw new Error(`Sending from "${from}" is not permitted. Senders must use verified domain @${allowedDomain}.`);
+    }
+    fromEmail = cleanFrom;
   }
   const senderName = customSenderName || settings?.sender_name || DEFAULT_SENDER_NAME;
   const emailHtml =
     html || `<div style="font-family: sans-serif; line-height: 1.6; color: #333;">${String(text || "").replace(/\n/g, "<br/>")}</div>`;
 
   sgMail.setApiKey(apiKey);
+  if (subAccountId) await require("./billing/hooks").checkCanSend(subAccountId);
 
   try {
     const [response] = await sgMail.send({
@@ -57,6 +74,7 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
       ...(replyTo ? { replyTo } : {}),
     });
 
+    if (subAccountId) await require("./billing/hooks").recordEmail(subAccountId, recipientList.length, response?.headers?.["x-message-id"] || null);
     return {
       success: true,
       id: response?.headers?.["x-message-id"] || null,
@@ -106,6 +124,17 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
     throw new HttpsError("invalid-argument", "Subject is too long (max 200 characters).");
   }
 
+  const senderId = request.auth?.uid || null;
+  // User's own synchronized mailbox (Gmail API / Microsoft Graph) unless the
+  // caller explicitly asked for the workspace SendGrid transport.
+  const mailbox = transport === "sendgrid" ? null : await resolveSendingMailbox(senderId, mailboxProvider || null);
+
+  // When sending via SendGrid/workspace provider, require subAccountId so that
+  // tenant scope, sender domain, and billing are enforced.
+  if (!mailbox && !subAccountId) {
+    throw new HttpsError("invalid-argument", "subAccountId is required when sending via workspace SendGrid.");
+  }
+
   // Use the id the guard returns: for an agency owner "agency_default" is
   // remapped to their own agency's record (never the platform-level one).
   let scopedAccountId = subAccountId;
@@ -115,7 +144,6 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
 
   await enforceRateLimit("email", scopedAccountId || request.auth.uid, EMAIL_RATE_LIMIT_PER_MINUTE);
 
-  const senderId = request.auth?.uid || null;
   const senderEmail = profile?.email || request.auth?.token?.email || "";
   const senderName = request.data?.senderName ||
     profile?.display_name ||
@@ -127,10 +155,6 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
   const senderPhoto = request.data?.senderPhoto || profile?.photo_url || request.auth?.token?.picture || "";
 
   try {
-    // User's own synchronized mailbox (Gmail API / Microsoft Graph) unless the
-    // caller explicitly asked for the workspace SendGrid transport.
-    const mailbox = transport === "sendgrid" ? null : await resolveSendingMailbox(senderId, mailboxProvider || null);
-
     const result = mailbox
       ? await sendFromMailbox(mailbox, { to: recipientList, subject, text, html, replyTo, fromName: senderName })
       : {

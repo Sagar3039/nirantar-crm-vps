@@ -1,10 +1,14 @@
+import { useEntitlements } from "@/lib/EntitlementsContext";
+import UpgradeWall from "@/components/billing/UpgradeWall";
+import { SETTINGS_TAB_FEATURE } from "@/lib/planAccess";
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
-import { LogOut, Shield, Users, CreditCard, Mail, Bell, Workflow, Zap, Link2, HandCoins,
+import { LogOut, Shield, Mail, Bell, Workflow, Zap, Link2, HandCoins,
   Menu, Key, Scale, HardDrive, ChevronRight, ChevronDown, Building2, Camera, Info, User as UserIcon,
-  Settings as SettingsIcon, Globe
+  Settings as SettingsIcon, Globe, Trash2, Copy, Check, Plus
 } from "lucide-react";
+import { bill, agencyTarget } from "@/lib/billingApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +26,8 @@ import { doc, setDoc, getDoc } from "firebase/firestore";
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { toast } from "sonner";
 import Team from "@/pages/Team";
+import AgencyBilling from "@/components/billing/AgencyBilling";
+import StripeConnectPanel from "@/components/billing/StripeConnectPanel";
 
 const navItems = [
   { id: "my-profile", label: "My Profile" },
@@ -47,12 +53,20 @@ const navItems = [
 ];
 
 export default function Settings() {
+  const ent = useEntitlements();
   const { user, logout, refreshUserProfile, activeAgencyId, clearMustChangePassword } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
+  const visibleNav = navItems.filter((n) => {
+    const rule = SETTINGS_TAB_FEATURE[n.id];
+    return !rule || (ent.ready && ent.hasFeature(rule.feature));
+  });
   const initialTab = (tabParam && navItems.some((n) => n.id === tabParam)) ? tabParam : "my-profile";
   const [active, setActive] = useState(initialTab);
+  const gatedRule = SETTINGS_TAB_FEATURE[active];
+  const tabGated = Boolean(gatedRule && ent.ready && !ent.hasFeature(gatedRule.feature));
+  const tabKey = tabGated ? "__gated__" : active;
 
   useEffect(() => {
     const currentTab = searchParams.get("tab");
@@ -99,7 +113,7 @@ export default function Settings() {
 
         {/* Navigation Items */}
         <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5 custom-scrollbar">
-          {navItems.map((item) => (
+          {visibleNav.map((item) => (
             <button
               key={item.id}
               onClick={() => handleTabSelect(item.id)}
@@ -205,26 +219,27 @@ export default function Settings() {
         </header>
         {/* Page Content */}
         <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-[#f8fafc]">
-          {active === "my-profile" && <MyProfile user={user} refreshUserProfile={refreshUserProfile} logout={logout} />}
-          {active === "company" && <AgencyCompanySettings user={user} activeAgencyId={activeAgencyId} />}
-          {active === "team" && <TeamSettings />}
-          {active === "billing" && <BillingSettings />}
-          {active === "phone" && <AgencyPhoneIntegration />}
-          {active === "email-services" && <EmailServicesSettings />}
-          {active === "system-emails" && <Placeholder title="System Emails" desc="Customize automated system email templates" icon={Mail} />}
-          {active === "announcements" && <Placeholder title="Announcements" desc="Send announcements to your team and clients" icon={Bell} />}
-          {active === "workflow-premium" && <Placeholder title="Workflow - Premium Features" desc="Unlock advanced workflow capabilities" icon={Workflow} />}
-          {active === "workflow-ai" && <Placeholder title="Workflow - External AI Models" desc="Connect OpenAI, Anthropic, and other AI providers" icon={Zap} />}
-          {active === "domain-purchase" && <Placeholder title="Domain Purchase" desc="Search and register custom domains" icon={Globe} />}
-          {active === "private-integrations" && <Placeholder title="Private Integrations" desc="Manage private OAuth apps and webhooks" icon={Link2} />}
-          {active === "affiliates" && <Placeholder title="Affiliates" desc="Configure your affiliate program settings" icon={HandCoins} />}
-          {active === "custom-menu" && <Placeholder title="Custom Menu Links" desc="Add custom links to the sidebar navigation" icon={Menu} />}
-          {active === "stripe" && <Placeholder title="Stripe" desc="Connect your Stripe account for payments" icon={CreditCard} />}
-          {active === "api-keys" && <APIKeys />}
-          {active === "compliance" && <Placeholder title="Compliance" desc="HIPAA, GDPR, and other compliance settings" icon={Scale} />}
-          {active === "labs" && <Labs />}
-          {active === "audit-logs" && <AuditLogs />}
-          {active === "media-storage" && <Placeholder title="Media Storage Usage" desc="View and manage your media storage" icon={HardDrive} />}
+          {tabGated && <UpgradeWall featureKey={gatedRule.feature} title={gatedRule.label} />}
+          {tabKey === "my-profile" && <MyProfile user={user} refreshUserProfile={refreshUserProfile} logout={logout} />}
+          {tabKey === "company" && <AgencyCompanySettings user={user} activeAgencyId={activeAgencyId} />}
+          {tabKey === "team" && <TeamSettings />}
+          {tabKey === "billing" && <AgencyBilling />}
+          {tabKey === "phone" && <AgencyPhoneIntegration />}
+          {tabKey === "email-services" && <EmailServicesSettings />}
+          {tabKey === "system-emails" && <Placeholder title="System Emails" desc="Customize automated system email templates" icon={Mail} />}
+          {tabKey === "announcements" && <Placeholder title="Announcements" desc="Send announcements to your team and clients" icon={Bell} />}
+          {tabKey === "workflow-premium" && <Placeholder title="Workflow - Premium Features" desc="Unlock advanced workflow capabilities" icon={Workflow} />}
+          {tabKey === "workflow-ai" && <Placeholder title="Workflow - External AI Models" desc="Connect OpenAI, Anthropic, and other AI providers" icon={Zap} />}
+          {tabKey === "domain-purchase" && <Placeholder title="Domain Purchase" desc="Search and register custom domains" icon={Globe} />}
+          {tabKey === "private-integrations" && <Placeholder title="Private Integrations" desc="Manage private OAuth apps and webhooks" icon={Link2} />}
+          {tabKey === "affiliates" && <Placeholder title="Affiliates" desc="Configure your affiliate program settings" icon={HandCoins} />}
+          {tabKey === "custom-menu" && <Placeholder title="Custom Menu Links" desc="Add custom links to the sidebar navigation" icon={Menu} />}
+          {tabKey === "stripe" && <StripeConnectPanel />}
+          {tabKey === "api-keys" && <APIKeys />}
+          {tabKey === "compliance" && <Placeholder title="Compliance" desc="HIPAA, GDPR, and other compliance settings" icon={Scale} />}
+          {tabKey === "labs" && <Labs />}
+          {tabKey === "audit-logs" && <AuditLogs />}
+          {tabKey === "media-storage" && <Placeholder title="Media Storage Usage" desc="View and manage your media storage" icon={HardDrive} />}
         </div>
       </div>
     </div>
@@ -652,54 +667,161 @@ function TeamSettings() {
 }
 
 /* ---- Billing ---- */
-function BillingSettings() {
-  return (
-    <div>
-      <SectionHeader title="Billing" desc="Manage your subscription and payment methods" />
-      <div className="space-y-4">
-        <Card>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-semibold">Pro Plan</p>
-              <p className="text-sm text-muted-foreground mt-1">$297/month · Renews on May 4, 2026</p>
-            </div>
-            <span className="text-xs bg-green-100 text-green-700 px-3 py-1 rounded-full font-medium">Active</span>
-          </div>
-          <div className="mt-4 flex gap-2">
-            <Button variant="outline" className="rounded-xl">Change Plan</Button>
-            <Button variant="outline" className="rounded-xl text-red-500 hover:text-red-600">Cancel Subscription</Button>
-          </div>
-        </Card>
-        <Card>
-          <h3 className="font-semibold mb-4">Payment Method</h3>
-          <div className="flex items-center gap-3 p-3 bg-muted rounded-xl mb-4">
-            <CreditCard className="w-5 h-5 text-muted-foreground" />
-            <span className="text-sm">•••• •••• •••• 4242</span>
-            <span className="text-xs text-muted-foreground ml-auto">Expires 12/27</span>
-          </div>
-          <Button variant="outline" className="rounded-xl">Update Payment Method</Button>
-        </Card>
-      </div>
-    </div>
-  );
-}
 
 /* ---- API Keys ---- */
 function APIKeys() {
+  const { user } = useAuth();
+  const [keys, setKeys] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [showModal, setShowModal] = useState(false);
+  const [newKey, setNewKey] = useState(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const target = agencyTarget(user);
+
+  const loadKeys = async () => {
+    try {
+      setLoading(true);
+      const res = await bill(target, "api_keys_list");
+      setKeys(res.keys || []);
+    } catch (err) {
+      toast.error(err.message || "Failed to load API keys.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadKeys();
+  }, []);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) return toast.error("Key name is required.");
+    try {
+      setCreating(true);
+      const res = await bill(target, "api_keys_create", { name: name.trim() });
+      setNewKey(res.key);
+      setName("");
+      toast.success("API Key generated successfully! Please copy it now.");
+      loadKeys();
+    } catch (err) {
+      toast.error(err.message || "Failed to create API key.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleRevoke = async (keyId) => {
+    if (!window.confirm("Are you sure you want to revoke this API key? This action cannot be undone.")) return;
+    try {
+      await bill(target, "api_keys_revoke", { keyId });
+      toast.success("API Key revoked.");
+      loadKeys();
+    } catch (err) {
+      toast.error(err.message || "Failed to revoke API key.");
+    }
+  };
+
   return (
     <div>
       <SectionHeader title="API Keys" desc="Manage API keys for third-party integrations" />
       <Card>
         <div className="flex items-center justify-between mb-4">
           <p className="text-sm text-muted-foreground">Your API keys carry many privileges. Keep them secret!</p>
-          <Button className="rounded-xl gap-2"><Key className="w-4 h-4" />Generate Key</Button>
+          <Button onClick={() => setShowModal(true)} className="rounded-xl gap-2">
+            <Plus className="w-4 h-4" /> Generate Key
+          </Button>
         </div>
-        <div className="p-4 bg-muted rounded-xl flex items-center gap-3">
-          <Key className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-          <code className="text-xs text-muted-foreground flex-1">sk_live_••••••••••••••••••••••••••••••••</code>
-          <Button variant="ghost" size="sm" className="text-xs rounded-lg">Reveal</Button>
-          <Button variant="ghost" size="sm" className="text-xs rounded-lg">Copy</Button>
-        </div>
+
+        {newKey && (
+          <div className="mb-4 p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                Newly Generated Key (won't be shown again)
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs gap-1"
+                onClick={() => {
+                  navigator.clipboard.writeText(newKey);
+                  setCopiedKey(true);
+                  toast.success("Copied to clipboard");
+                  setTimeout(() => setCopiedKey(false), 2000);
+                }}
+              >
+                {copiedKey ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedKey ? "Copied" : "Copy"}
+              </Button>
+            </div>
+            <code className="block text-xs font-mono break-all bg-background/80 p-2 rounded border border-border">
+              {newKey}
+            </code>
+          </div>
+        )}
+
+        {showModal && (
+          <form onSubmit={handleCreate} className="mb-4 p-4 rounded-xl border border-border bg-muted/40 space-y-3">
+            <Label className="text-xs font-semibold">API Key Name</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="e.g. Zapier Integration, Mobile App"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-9 text-xs"
+                autoFocus
+              />
+              <Button type="submit" disabled={creating} size="sm" className="h-9 text-xs">
+                {creating ? "Creating..." : "Save"}
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-9 text-xs" onClick={() => setShowModal(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {loading ? (
+          <p className="text-xs text-muted-foreground py-4 text-center">Loading API keys...</p>
+        ) : keys.length === 0 ? (
+          <div className="text-center py-6 text-muted-foreground">
+            <Key className="w-8 h-8 mx-auto mb-2 opacity-40" />
+            <p className="text-xs">No active API keys found. Generate one to connect external tools.</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {keys.map((k) => (
+              <div key={k.id} className="p-3 bg-muted rounded-xl flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Key className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground truncate">{k.name}</p>
+                    <code className="text-[11px] text-muted-foreground font-mono">
+                      {k.prefix || "nnt_live_••••"}••••{k.last4 || ""}
+                    </code>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-muted-foreground hidden sm:inline">
+                    {k.created_at ? new Date(k.created_at).toLocaleDateString() : ""}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs text-red-500 hover:text-red-700 hover:bg-red-500/10 rounded-lg gap-1"
+                    onClick={() => handleRevoke(k.id)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Revoke
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );

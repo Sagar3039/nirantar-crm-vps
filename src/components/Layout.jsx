@@ -1,8 +1,11 @@
+import BillingBanner from "@/components/billing/BillingBanner";
 import { useState, useEffect } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
+import { useEntitlements } from "@/lib/EntitlementsContext";
+import UpgradeWall from "@/components/billing/UpgradeWall";
+import { AGENCY_ROUTE_FEATURE } from "@/lib/planAccess";
 import {
-  LayoutDashboard, Building2, GitBranch, Settings,
-  Search, Bell, ChevronDown, UserSearch, PuzzleIcon,
+  LayoutDashboard, Building2, GitBranch, Settings, Bell, ChevronDown, UserSearch, PuzzleIcon,
   Globe, BookOpen, Handshake,
   Camera, Smartphone, Menu, ChevronLeft,
   LogOut, Shield, Check, Sparkles, X
@@ -41,15 +44,33 @@ const menuNavItems = [
 ];
 
 const expansionNavItems = [
-  { label: "Account Snapshots", icon: Camera, path: "/snapshots" },
+  { label: "Account Snapshots", icon: Camera, path: "/snapshots", badge: "Soon" },
   { label: "Reselling", icon: GitBranch, path: "/reselling" },
   { label: "Add-Ons", icon: PuzzleIcon, path: "/add-ons" },
-  { label: "Affiliate Portal", icon: Handshake, path: "/affiliate" },
+  { label: "Affiliate Portal", icon: Handshake, path: "/affiliate", badge: "Soon" },
   { label: "Template Library", icon: BookOpen, path: "/templates" },
 ];
 
+/** Renders the page, or an upgrade wall when the plan does not include it / the subscription is inactive. */
+function GatedOutlet() {
+  const { pathname } = useLocation();
+  const ent = useEntitlements();
+  const rule = AGENCY_ROUTE_FEATURE[pathname];
+  if (!ent.permissive && ent.state === "restricted" && pathname !== "/add-ons") return <UpgradeWall restricted />;
+  if (rule) {
+    if (!ent.ready) return null;
+    if (!ent.hasFeature(rule.feature)) return <UpgradeWall featureKey={rule.feature} title={rule.label} />;
+  }
+  return <Outlet />;
+}
+
 export default function Layout() {
   const location = useLocation();
+  const ent = useEntitlements();
+  const showNav = (item) => {
+    const rule = AGENCY_ROUTE_FEATURE[item.path];
+    return !rule || (ent.ready && ent.hasFeature(rule.feature));
+  };
   const { user, logout, activeAgencyId, setActiveAgencyId } = useAuth();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(() => {
@@ -199,7 +220,7 @@ export default function Layout() {
                 Menu
               </p>
             )}
-            {menuNavItems.map((item) => renderNavItem(item, false))}
+            {menuNavItems.filter(showNav).map((item) => renderNavItem(item, false))}
           </div>
 
           {/* Expansion Section */}
@@ -209,7 +230,7 @@ export default function Layout() {
                 Expansion & Labs
               </p>
             )}
-            {expansionNavItems.map((item) => renderNavItem(item, false))}
+            {expansionNavItems.filter(showNav).map((item) => renderNavItem(item, false))}
           </div>
         </nav>
 
@@ -327,13 +348,13 @@ export default function Layout() {
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
                 Menu
               </p>
-              {menuNavItems.map((item) => renderNavItem(item, true))}
+              {menuNavItems.filter(showNav).map((item) => renderNavItem(item, true))}
             </div>
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
                 Expansion & Labs
               </p>
-              {expansionNavItems.map((item) => renderNavItem(item, true))}
+              {expansionNavItems.filter(showNav).map((item) => renderNavItem(item, true))}
             </div>
           </nav>
 
@@ -526,8 +547,9 @@ export default function Layout() {
         </header>
 
         {/* Main Content Viewport */}
+        <BillingBanner />
         <main className="flex-1 overflow-y-auto bg-[#F4F5F7]">
-          <Outlet />
+          <GatedOutlet />
         </main>
       </div>
 

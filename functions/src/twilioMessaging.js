@@ -5,6 +5,7 @@ const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { db } = require("./lib/admin");
 const { renderTemplate } = require("./lib/templateRender");
+const billingHooks = require("./billing/hooks");
 
 const SMS_RATE_LIMIT_PER_MINUTE = 60;
 
@@ -88,6 +89,7 @@ async function deliverSms(accountId, { to, from, message }) {
   }
 
   await enforceRateLimit("sms", accountId, SMS_RATE_LIMIT_PER_MINUTE);
+  await billingHooks.checkCanSend(accountId); // only blocks if the account opted into "pause when wallet is empty"
 
   const cred = await getTwilioCredDoc(accountId);
   const hasAuthToken = Boolean(cred?.auth_token);
@@ -160,6 +162,7 @@ async function deliverSms(accountId, { to, from, message }) {
     throw new HttpsError("invalid-argument", twilioErrorMessage(err, formattedTo));
   }
 
+  await billingHooks.recordSms(accountId, { sid: result.sid, body, isWhatsApp }); // wallet debit + usage roll-up
   return { sid: result.sid, status: result.status, formattedTo, isWhatsApp };
 }
 

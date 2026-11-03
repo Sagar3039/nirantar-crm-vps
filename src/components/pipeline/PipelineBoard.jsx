@@ -52,53 +52,8 @@ import {
   STATUS_CONFIG
 } from "./pipelineConstants";
 import { cn } from "@/lib/utils";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  deleteDoc,
-  updateDoc,
-  addDoc
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { requestDialer } from "@/lib/dialerStore";
-
-const cleanData = (obj) => {
-  if (!obj || typeof obj !== "object") return obj;
-  return Object.fromEntries(
-    Object.entries(obj).filter(([_, v]) => v !== undefined)
-  );
-};
-
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined && v !== null) q = query(q, where(k, "==", v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-};
-
-const _addDoc = async (coll, data) => {
-  const sanitized = cleanData(data);
-  const ref = await addDoc(collection(db, coll), sanitized);
-  return { id: ref.id, ...sanitized };
-};
-
-const _updateDoc = async (coll, id, data) => {
-  const sanitized = cleanData(data);
-  await updateDoc(doc(db, coll, id), sanitized);
-  return { id, ...sanitized };
-};
-
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
+import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 
 export default function PipelineBoard({
   accountId = null,

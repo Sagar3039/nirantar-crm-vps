@@ -69,7 +69,9 @@ const RECORDING_ACTIONS = new Set([
  */
 async function assertCallBelongsToAccount(callSid, accountId) {
   const snap = await db.collection("Activity").doc(`call_${callSid}`).get();
-  if (!snap.exists) return;
+  if (!snap.exists) {
+    throw new HttpsError("permission-denied", "That call does not belong to this account.");
+  }
   const owner = snap.data().sub_account_id;
   if (!owner || owner === accountId) return;
   const [mine, theirs] = await Promise.all([loadSubAccount(accountId), loadSubAccount(owner)]);
@@ -92,6 +94,7 @@ const invoke = onCall(async (request) => {
   if (!callSid) throw new HttpsError("invalid-argument", "callSid is required.");
 
   await enforceRateLimit("call_control", accountId, 120);
+  await assertCallBelongsToAccount(callSid, accountId);
 
   let caller = null;
   if (RECORDING_ACTIONS.has(action)) {
@@ -99,7 +102,6 @@ const invoke = onCall(async (request) => {
     if (!recording.canControlRecording(caller.profile)) {
       throw new HttpsError("permission-denied", "Your account is not allowed to record calls.");
     }
-    await assertCallBelongsToAccount(callSid, accountId);
   }
 
   const cred = await getTwilioCredDoc(accountId);

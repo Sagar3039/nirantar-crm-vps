@@ -1,11 +1,14 @@
 import { Outlet, Link, useLocation, useParams, useNavigate, Navigate } from "react-router-dom";
+import { useEntitlements } from "@/lib/EntitlementsContext";
+import UpgradeWall from "@/components/billing/UpgradeWall";
+import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE } from "@/lib/planAccess";
 import { useState, useEffect } from "react";
 import NoSubAccountAssigned from "./NoSubAccountAssigned";
 import {
   LayoutDashboard, MessageSquare, Calendar, Users, GitBranch,
   Megaphone, Zap, Settings, BarChart3, ChevronLeft, Menu,
-  Bell, Search, Rocket, Bot, Globe, ShoppingCart, Star,
-  HardDrive, Store, Smartphone, CreditCard, ChevronDown,
+  Bell, Rocket, Bot, Globe, ShoppingCart, Star,
+  HardDrive, Store, CreditCard, ChevronDown,
   Phone, Mail, MessageCircle, Hash, Lock, Tag, FlaskConical,
   ClipboardList, Palette, Activity, Link2, History, Boxes, Target, Headphones,
   LogOut, CornerUpLeft, Shield, X, Mic
@@ -14,8 +17,6 @@ import { cn } from "@/lib/utils";
 import { useAuth, hasSubAccountAccess } from "@/lib/AuthContext";
 import { isModuleEnabled } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import SubAccountSwitcher from "./SubAccountSwitcher";
 import Dialer from "./Dialer";
 import QuickNotesWidget from "./QuickNotesWidget";
@@ -68,6 +69,21 @@ const _getDoc = async (coll, id) => {
   const snap = await getDoc(doc(db, coll, id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
+
+/** Renders the sub-account page, or a wall when its module is not in the plan / the subscription is inactive. */
+function GatedSubOutlet() {
+  const { pathname } = useLocation();
+  const ent = useEntitlements();
+  const segment = pathname.split("/")[3] || "";
+  const planModule = SUB_PATH_MODULE[segment];
+  const saasClient = ent.source === "saas";
+  if (!ent.permissive && ent.state === "restricted" && segment !== "settings-account") return <UpgradeWall restricted saasClient={saasClient} />;
+  if (planModule) {
+    if (!ent.ready) return null;
+    if (!ent.hasModule(planModule)) return <UpgradeWall kind="module" featureKey={planModule} saasClient={saasClient} />;
+  }
+  return <Outlet />;
+}
 
 const mainNavItems = [
   { label: "Launchpad", icon: Rocket, path: "launchpad" },
@@ -141,6 +157,7 @@ export default function SubAccountLayout() {
   const location = useLocation();
   const { accountId } = useParams();
   const { user, logout } = useAuth();
+  const ent = useEntitlements();
   const navigate = useNavigate();
   const [account, setAccount] = useState(null);
 
@@ -250,6 +267,8 @@ export default function SubAccountLayout() {
 
   const filteredMainNavItems = mainNavItems.filter((item) => {
     if (item.divider) return true;
+    const planModule = SUB_PATH_MODULE[item.path];
+    if (planModule && !(ent.ready && ent.hasModule(planModule))) return false; // not in the plan
     // Call Recordings: admins, or staff an admin granted "Access Call Recordings"
     if (item.path === "recordings") return canAccessRecordings(user);
     if (isPlatformAdmin || isAgencyOwner || isSubAccountAdmin) return true;
@@ -264,6 +283,7 @@ export default function SubAccountLayout() {
   const filteredSettingsNavSections = settingsNavSections
     .map((section) => {
       const items = section.items.filter((item) => {
+        if (SUB_SETTINGS_MODULE[item.id] && !(ent.ready && ent.hasModule(SUB_SETTINGS_MODULE[item.id]))) return false;
         if (item.id === "billing" && !canManageBilling) return false;
         if (item.id === "my-staff" && !canManageStaff) return false;
         if (
@@ -850,7 +870,7 @@ export default function SubAccountLayout() {
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto bg-[#F4F5F7]">
-          <Outlet />
+          <GatedSubOutlet />
         </main>
       </div>
 

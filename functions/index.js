@@ -34,8 +34,9 @@ const recordings = require("./src/recordings");
 const smsWebhooks = require("./src/smsWebhooks");
 const otp = require("./src/otp");
 const automation = require("./src/automation/triggers");
-const bulkActions = require("./src/bulkActions");
 const subAccountTriggers = require("./src/subAccountTriggers");
+const billingApi = require("./src/billing/api");
+const snapshots = require("./src/snapshots");
 
 module.exports = {
   // OTP Authentication (Twilio Verify)
@@ -147,8 +148,16 @@ module.exports = {
   unsubscribe: tracking.unsubscribe, // unsubscribe page
   countdownTimer: tracking.countdownTimer, // embeddable countdown timer page
 
-  // Bulk Actions (Scheduled & Drip Delivery)
-  executeBulkAction: bulkActions.executeBulkAction,
-  updateBulkActionStatus: bulkActions.updateBulkActionStatus,
-  processDueBulkActionsSchedule: bulkActions.processDueBulkActionsSchedule,
+  // Billing (mock payment provider - swap in billing/provider.js for live Stripe)
+  billing: billingApi.billing,
+  access: billingApi.access, // plan entitlements (drives menus / route guards)
+  createSubAccount: billingApi.createSubAccount, // plan-limited sub-account creation
+  saas: billingApi.saas,
+  payments: billingApi.payments,
+  publicPayments: billingApi.publicPayments,
+  billingTick: billingApi.billingTick,
+  stripeWebhook: billingApi.stripeWebhook,
+
+  // Snapshots & Templates
+  snapshots: snapshots.snapshots,
 };

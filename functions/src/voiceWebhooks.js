@@ -3,6 +3,7 @@ const twilio = require("twilio");
 const { db } = require("./lib/admin");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDoc, getTwilioCredDocByAccountSid, getTwilioCredDocForInbound } = require("./lib/credentialsStore");
+const { getPhoneSearchCandidates } = require("./lib/guard");
 const { loadRecordingSettings, shouldAutoRecord, recordingStatusCallbackUrl } = require("./lib/callRecording");
 const { saveVoicemailRecording } = require("./recordings");
 
@@ -40,14 +41,18 @@ function getCallbackUrl(req, webhookPath, queryParams) {
 }
 
 async function findContactByPhone(accountId, phoneDigits) {
-  const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).get();
-  const match = snap.docs.find((d) => {
-    const p = (d.data().phone || "").replace(/\D/g, "");
-    return p && phoneDigits && (p.includes(phoneDigits) || phoneDigits.includes(p));
-  });
-  if (!match) return null;
+  if (!accountId || !phoneDigits) return null;
+  const candidates = getPhoneSearchCandidates(phoneDigits);
+  if (candidates.length === 0) return null;
+  const snap = await db.collection("Contact")
+    .where("sub_account_id", "==", accountId)
+    .where("phone", "in", candidates.slice(0, 30))
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  const match = snap.docs[0];
   const data = match.data();
-  return { id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || null };
+  return { id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || null };
 }
 
 /**
@@ -214,6 +219,9 @@ const outboundCallStatus = onRequest(async (req, res) => {
         },
         { merge: true }
       );
+      if (durSec > 0 && requestedAccountId) {
+        await require("./billing/hooks").recordCall(requestedAccountId, { callSid, seconds: durSec, direction: "outbound" });
+      }
     } catch (err) {
       console.error("Failed to finalize outbound call Activity:", err);
     }
@@ -332,6 +340,9 @@ const voicemailGreeting = onRequest(async (req, res) => {
         },
         { merge: true }
       );
+      if (answered && durSec > 0 && cred.sub_account_id) {
+        await require("./billing/hooks").recordCall(cred.sub_account_id, { callSid, seconds: durSec, direction: "inbound" });
+      }
     } catch (err) {
       console.error("Failed to finalize inbound call Activity:", err);
     }

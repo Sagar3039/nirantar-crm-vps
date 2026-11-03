@@ -83,6 +83,9 @@ const recordingStatus = onRequest(async (req, res) => {
       fromNumber: body.From,
       toNumber: body.To,
     });
+    if (status === "completed" && Number(body.RecordingDuration) > 0) {
+      await require("./billing/hooks").recordCallRecording(accountId || cred.sub_account_id, { recordingSid, seconds: Number(body.RecordingDuration) });
+    }
     res.status(200).send("ok");
   } catch (err) {
     console.error("[recordingStatus] Failed to save recording:", err);

@@ -8,53 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { listScoped } from "@/lib/tenantScope";
 import { httpsCallable } from "firebase/functions";
-
-
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _listDocs = async (coll, sortField, limitNum) => {
-  let results = await listScoped(coll);
-  if (sortField) {
-    const desc = sortField.startsWith('-');
-    const field = desc ? sortField.slice(1) : sortField;
-    results.sort((a, b) => {
-      const aVal = a[field] || '';
-      const bVal = b[field] || '';
-      return desc ? (bVal > aVal ? 1 : -1) : (aVal > bVal ? 1 : -1);
-    });
-  }
-  if (limitNum) {
-    results = results.slice(0, limitNum);
-  }
-  return results;
-};
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
+import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
 
 const STATUS_COLORS = {
   draft: "bg-gray-100 text-gray-600",

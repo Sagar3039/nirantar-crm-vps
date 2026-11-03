@@ -388,6 +388,9 @@ export function migrateOldCardFields(oldFields) {
 
 export function formatCurrency(amount) {
   const num = Number(amount) || 0;
+  if (num % 1 === 0) {
+    return `$${num.toLocaleString()}`;
+  }
   return `$${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 

@@ -121,6 +121,7 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
     sender_email: senderEmail, from_email: result.from || fromEmail, email_provider: result.provider || "sendgrid",
     status: "sent", direction: "outbound", campaign_id: campaign.id, created_date: new Date().toISOString(),
   });
+  await require("./billing/hooks").recordEmail(accountId, 1, result.id || null);
   return { ok: true, contactId: contact.id, messageId: result.id, links };
 }
 

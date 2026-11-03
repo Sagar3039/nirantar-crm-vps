@@ -263,7 +263,16 @@ async function assertPublicUrl(rawUrl) {
     failStep("Webhook URL is not a valid URL.");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") failStep("Webhook URL must start with http:// or https://.");
-  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".local") ||
+    host.includes("metadata.google")
+  ) {
+    failStep("Webhook URL points to a private or internal address, which is not allowed.");
+  }
   const addresses = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true }).catch(() => []);
   if (!addresses.length) failStep(`Could not resolve ${host}.`);
   if (addresses.some((a) => isPrivateAddress(a.address))) failStep("Webhook URL points to a private or internal address, which is not allowed.");
@@ -275,6 +284,8 @@ async function actionCustomWebhook(cfg, run) {
   const url = await assertPublicUrl(String(cfg.url || "").trim());
   const method = String(cfg.method || "POST").toUpperCase();
   if (!["POST", "PUT", "PATCH", "GET"].includes(method)) failStep(`Unsupported HTTP method "${method}".`);
+  // Premium action: needs the Workflow Premium add-on and is metered at $0.01 per execution.
+  await require("../billing/hooks").chargePremiumAction(automation.sub_account_id, `wf:${runId}:${automation.id}`).catch((e) => failStep(e.message));
 
   const headers = { "Content-Type": "application/json", "User-Agent": "Nirantar-Workflow/1.0" };
   for (const h of Array.isArray(cfg.headers) ? cfg.headers : []) {

@@ -1,0 +1,78 @@
+/**
+ * Thin, failure-tolerant bridge between the messaging/voice code and billing.
+ *
+ * Rules:
+ *  - Metering must NEVER break a send that already succeeded -> record* swallow errors.
+ *  - checkCanSend only throws when the account explicitly opted into
+ *    "pause sends when wallet is empty" (BillingError code resource-exhausted).
+ *  - Everything is lazy-required so unit tests that stub other modules are unaffected.
+ */
+const core = require("./core");
+
+let _svc = null;
+function billingService() {
+  if (!_svc) {
+    const { db } = require("../lib/admin");
+    const { getProvider } = require("./provider");
+    const { createBillingService } = require("./service");
+    _svc = createBillingService({ db, provider: getProvider() });
+  }
+  return _svc;
+}
+
+async function checkCanSend(accountId) {
+  try {
+    await billingService().assertCanSend(accountId);
+  } catch (err) {
+    rethrow(err, "checkCanSend");
+  }
+}
+
+/** BillingError (plan/limit/status) becomes a user-facing HttpsError; any other failure fails open. */
+function rethrow(err, where) {
+  if (err && err.name === "BillingError") {
+    const { HttpsError } = require("firebase-functions/v2/https");
+    throw new HttpsError(err.code, err.message);
+  }
+  console.warn(`[billing] ${where} skipped:`, err && err.message);
+}
+
+/** Throws when adding one more `key` (sub_accounts | users) would exceed the agency's plan. */
+async function checkLimit(agencyId, key) {
+  if (!agencyId) return;
+  try {
+    await billingService().assertWithinLimit(agencyId, key);
+  } catch (err) {
+    rethrow(err, "checkLimit");
+  }
+}
+
+async function record(accountId, category, units, ref) {
+  try {
+    if (!accountId || !(units > 0)) return;
+    await billingService().recordUsage({ accountId, category, units, ref });
+  } catch (err) {
+    console.warn("[billing] usage not recorded:", err && err.message);
+  }
+}
+
+const recordSms = (accountId, { sid, body, isWhatsApp }) =>
+  isWhatsApp ? record(accountId, "whatsapp", 1, sid) : record(accountId, "sms_outbound", core.smsSegments(body), sid);
+const recordInboundSms = (accountId, { sid, body, isWhatsApp }) =>
+  isWhatsApp ? record(accountId, "whatsapp", 1, `in:${sid}`) : record(accountId, "sms_inbound", core.smsSegments(body), `in:${sid}`);
+const recordCallRecording = (accountId, { recordingSid, seconds }) => record(accountId, "call_recording", core.callMinutes(seconds), `rec:${recordingSid}`);
+
+/** Premium workflow action: blocks (BillingError -> HttpsError message) when the add-on is missing, else meters $0.01. */
+async function chargePremiumAction(accountId, ref) {
+  try {
+    await billingService().meterPremiumAction(accountId, ref);
+  } catch (err) {
+    if (err && err.name === "BillingError") throw new Error(err.message);
+    console.warn("[billing] premium action not metered:", err && err.message);
+  }
+}
+const recordEmail = (accountId, count = 1, ref = null) => record(accountId, "email", count, ref);
+const recordCall = (accountId, { callSid, seconds, direction }) =>
+  record(accountId, direction === "inbound" ? "call_inbound" : "call_outbound", core.callMinutes(seconds), callSid);
+
+module.exports = { billingService, checkCanSend, checkLimit, recordCallRecording, chargePremiumAction, recordSms, recordInboundSms, recordEmail, recordCall };

@@ -1,3 +1,4 @@
+import { createSubAccountApi } from "@/lib/billingApi";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -18,11 +19,8 @@ import {
   Shield,
   Loader2,
   X,
-  PhoneForwarded,
-  Volume2,
   Clock,
   DollarSign,
-  Globe,
   SlidersHorizontal,
 } from "lucide-react";
 import {
@@ -30,9 +28,6 @@ import {
   setDoc,
   addDoc,
   collection,
-  getDocs,
-  query,
-  where,
 } from "firebase/firestore";
 import PhoneInput from "@/components/ui/phone-input";
 import { db } from "@/lib/firebase";
@@ -176,7 +171,7 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         setResolvedAgencyId(targetAgencyId);
 
         // 2. Create the first SubAccount
-        const subAccountRef = await addDoc(collection(db, "SubAccount"), {
+        const created = await createSubAccountApi({ agencyId: targetAgencyId || undefined, account: {
           name: subAccountName.trim(),
           agency_id: targetAgencyId || null,
           owner_uid: user?.uid || null,
@@ -196,7 +191,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
             auto_missed_call_text_back: autoMissedCallText,
             call_recording_notice: callRecordingEnabled,
           },
-        });
+        } });
+        const subAccountRef = { id: created.id };
 
         const newSubAccountId = subAccountRef.id;
         setCreatedSubAccountId(newSubAccountId);

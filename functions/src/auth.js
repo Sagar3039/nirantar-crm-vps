@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { admin, db } = require("./lib/admin");
 const { sendEmailInternal } = require("./email");
@@ -18,14 +19,15 @@ const {
   findUserDocByPhone,
 } = require("./lib/guard");
 
-/** Generates a random, Firebase-Auth-valid temporary password. */
+/** Generates a cryptographically strong, random temporary password. */
 function generateTempPassword() {
-  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*";
+  const bytes = crypto.randomBytes(16);
   let rand = "";
-  for (let i = 0; i < 6; i++) {
-    rand += chars.charAt(Math.floor(Math.random() * chars.length));
+  for (let i = 0; i < 16; i++) {
+    rand += chars[bytes[i] % chars.length];
   }
-  return `Nirantar@${rand}!`;
+  return `Nrt#${rand}9A`;
 }
 
 /**
@@ -163,9 +165,17 @@ const ensureUserProfile = onCall(async (request) => {
   const now = new Date().toISOString();
   let existing = await getUserDoc(auth.uid);
 
-  // If no user doc exists by auth.uid, check if they were pre-invited by email or phone
+  // If no user doc exists by auth.uid, check if they were pre-invited by email or phone.
+  // CRITICAL SECURITY: Only match invited user docs or sub-accounts by email if the
+  // sign-in provider or Firebase Auth has verified email ownership. Otherwise, an
+  // attacker could register an unverified password account with Alice's email and hijack her role.
   if (!existing) {
-    const userEmail = auth.token.email ? auth.token.email.toLowerCase().trim() : null;
+    const isEmailVerified = Boolean(
+      auth.token.email_verified ||
+      auth.token.firebase?.sign_in_provider === "google.com" ||
+      auth.token.firebase?.sign_in_provider === "apple.com"
+    );
+    const userEmail = isEmailVerified && auth.token.email ? auth.token.email.toLowerCase().trim() : null;
     const userPhone = auth.token.phone_number || (auth.token.phone ? auth.token.phone.trim() : null);
 
     let invitedDoc = null;
@@ -342,13 +352,18 @@ const ensureUserProfile = onCall(async (request) => {
   const updatePayload = {
     updated_at: now,
   };
-  if (auth.token.email && !existing.email) updatePayload.email = auth.token.email;
+  const isTokenEmailVerified = Boolean(
+    auth.token.email_verified ||
+    auth.token.firebase?.sign_in_provider === "google.com" ||
+    auth.token.firebase?.sign_in_provider === "apple.com"
+  );
+  if (auth.token.email && isTokenEmailVerified && !existing.email) updatePayload.email = auth.token.email;
   if (auth.token.name && !existing.display_name) updatePayload.display_name = auth.token.name;
   if (auth.token.picture && !existing.photo_url) updatePayload.photo_url = auth.token.picture;
 
   // Self-heal sub-account owner assignment: any sub-account where this user is
   // stamped as owner_uid or owner_email must be present in assigned_subaccounts.
-  const syncEmail = (auth.token.email || existing.email || "").toLowerCase().trim();
+  const syncEmail = (existing.email || (isTokenEmailVerified ? auth.token.email : "") || "").toLowerCase().trim();
   const ownedSubAccountIds = new Set(Array.isArray(existing.assigned_subaccounts) ? existing.assigned_subaccounts : []);
   try {
     const ownerUidSnaps = await db.collection("SubAccount").where("owner_uid", "==", auth.uid).get();
@@ -795,6 +810,7 @@ const inviteSubAccountStaff = onCall(async (request) => {
   // person shows up in the staff list but can never log in.
   let tempPassword = null;
   if (!targetUid) {
+    await require("./billing/hooks").checkLimit(agencyId, "users"); // plan seat limit (new people only)
     tempPassword = generateTempPassword();
     const createPayload = {
       displayName: fullName,
@@ -1410,6 +1426,9 @@ const addTeamMember = onCall(async (request) => {
       }
     }
   } else {
+    if (role !== ROLES.PLATFORM_ADMIN && role !== ROLES.AGENCY_OWNER && targetAgencyId) {
+      await require("./billing/hooks").checkLimit(targetAgencyId, "users"); // plan seat limit
+    }
     // Create new Firebase Auth user
     const createPayload = {
       email: cleanEmail,

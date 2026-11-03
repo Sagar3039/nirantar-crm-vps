@@ -28,6 +28,7 @@ function docRef(coll, id) {
     async set(data) { store.set(key, JSON.parse(JSON.stringify(data))); },
     async create(data) { if (store.has(key)) { const e = new Error("already exists"); e.code = 6; throw e; } store.set(key, JSON.parse(JSON.stringify(data))); },
     async update(upd) { if (!store.has(key)) throw new Error("not found"); store.set(key, applyUpdate(store.get(key), upd)); },
+    async delete() { store.delete(key); },
   };
 }
 function query(coll, filters = [], lim = Infinity) {
@@ -61,7 +62,12 @@ const fakeDb = {
     async add(data) { const id = `auto_${store.size}_${Math.random().toString(36).slice(2, 8)}`; store.set(`${coll}/${id}`, JSON.parse(JSON.stringify(data))); return { id }; },
   }),
   async runTransaction(fn) {
-    return fn({ get: (ref) => ref.get(), update: (ref, upd) => ref.update(upd) });
+    return fn({
+      get: (ref) => ref.get(),
+      set: (ref, data) => ref.set(data),
+      update: (ref, upd) => ref.update(upd),
+      delete: (ref) => ref.delete(),
+    });
   },
 };
 

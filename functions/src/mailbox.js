@@ -162,7 +162,7 @@ function allowedOrigins() {
  * return URL must be on an allow-listed origin, or on the exact origin the
  * authenticated callable request came from.
  */
-function validateReturnUrl(returnUrl, requestOrigin) {
+function validateReturnUrl(returnUrl) {
   let parsed;
   try {
     parsed = new URL(String(returnUrl || ""));
@@ -173,8 +173,7 @@ function validateReturnUrl(returnUrl, requestOrigin) {
     throw new HttpsError("invalid-argument", "returnUrl must be http(s).");
   }
   const origins = allowedOrigins();
-  const reqOrigin = typeof requestOrigin === "string" ? requestOrigin.replace(/\/+$/, "") : "";
-  if (!origins.has(parsed.origin) && parsed.origin !== reqOrigin) {
+  if (!origins.has(parsed.origin)) {
     throw new HttpsError(
       "invalid-argument",
       `returnUrl origin ${parsed.origin} is not allowed. Add it to APP_ALLOWED_ORIGINS.`
@@ -522,7 +521,7 @@ const startMailboxOAuth = onCall({ secrets: MAILBOX_SECRETS }, async (request) =
     );
   }
 
-  const returnUrl = validateReturnUrl(request.data?.returnUrl, request.rawRequest?.headers?.origin);
+  const returnUrl = validateReturnUrl(request.data?.returnUrl);
   const state = randomUrlSafe(32);
   const codeVerifier = randomUrlSafe(48);
   const redirectUri = getRedirectUri();

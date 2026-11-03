@@ -6,61 +6,61 @@ import { cn } from "@/lib/utils";
 export default function PricingSection() {
   const [billingCycle, setBillingCycle] = useState("annual"); // 'monthly' | 'annual'
 
+  // Mirrors PLANS in functions/src/billing/core.js (annual = 10 months' price / 12).
   const plans = [
     {
       name: "Starter",
       badge: "Solo & Small Teams",
-      priceMonthly: 49,
-      priceAnnual: 39,
-      desc: "Essential CRM, browser dialer, and 2-way SMS for solo operators and compact sales pods.",
+      priceMonthly: 97,
+      priceAnnual: 81,
+      desc: "Everything you need to run your own business: CRM, dialer, 2-way SMS and automation.",
       features: [
-        "1 Sub-Account Workspace",
-        "Up to 5,000 Active Contacts",
-        "In-Browser WebRTC Power Dialer",
-        "2-Way Twilio SMS & Call Recording",
-        "Visual Kanban Pipeline (3 Pipelines)",
-        "Standard Email Integration",
-        "Standard Community Support"
+        "Up to 3 Sub-Account Workspaces",
+        "Unlimited Users & Contacts",
+        "In-Browser WebRTC Power Dialer & Call Recording",
+        "2-Way SMS, Email & Visual Pipelines",
+        "Workflows, Sites, Reviews & Reporting",
+        "Pay-as-you-go wallet for SMS, calls & email",
+        "Standard Support"
       ],
       ctaText: "Start 14-Day Starter Trial",
       popular: false
     },
     {
-      name: "Growth Pro",
-      badge: "Most Popular for Revenue Teams",
-      priceMonthly: 149,
-      priceAnnual: 119,
-      desc: "Complete omnichannel power for scaling sales teams that need automation and WhatsApp.",
+      name: "Unlimited",
+      badge: "Most Popular for Agencies",
+      priceMonthly: 297,
+      priceAnnual: 248,
+      desc: "Unlimited client sub-accounts with white-label, API access and rebilling at cost.",
       features: [
-        "Up to 5 Sub-Account Workspaces",
-        "Unlimited Contacts & Smart Lists",
-        "Full Twilio Voice Dialer + Voicemail Drops",
-        "Official WhatsApp Business API Integration",
-        "Twilio SendGrid Transactional & Broadcast Email",
-        "Unlimited Automation Workflows & Triggers",
-        "Real-Time Delivery Callbacks & Status Tracking",
-        "Priority Email & Chat Support"
+        "Everything in Starter",
+        "Unlimited Client Sub-Accounts",
+        "Account Snapshots (1-Click System Cloner)",
+        "White-Label: Custom Domain, Menu & System Emails",
+        "REST API & Private Integrations",
+        "Memberships & App Marketplace",
+        "Wallet Rebilling at Cost",
+        "Optional Add-Ons (Conversation AI, Premium Workflow Actions)"
       ],
-      ctaText: "Start 14-Day Pro Trial",
+      ctaText: "Start 14-Day Agency Trial",
       popular: true
     },
     {
-      name: "Agency Unlimited",
-      badge: "For Agencies & Enterprises",
-      priceMonthly: 399,
-      priceAnnual: 319,
-      desc: "Unlimited multi-tenant client sub-accounts, snapshot cloner, and enterprise SLA.",
+      name: "Agency Pro",
+      badge: "SaaS Mode for Resellers",
+      priceMonthly: 497,
+      priceAnnual: 414,
+      desc: "Resell the platform as your own branded software and earn markup on every message and call.",
       features: [
-        "Unlimited Client Sub-Accounts",
-        "Account Snapshots (1-Click System Cloner)",
-        "Dedicated Twilio Phone Number Provisioning",
-        "Separate Firestore Isolation per Sub-Account",
-        "Agency Admin + Staff Permission Roles",
-        "Affiliate & Reselling Portal Engine",
-        "Custom Webhook & REST API Access",
-        "Dedicated 99.99% SLA & 1-on-1 Onboarding"
+        "Everything in Unlimited",
+        "SaaS Configurator: Sell Your Own Plans to Clients",
+        "Stripe Connect & Client Sign-Up Billing",
+        "Rebilling With Your Own Markup",
+        "AI Agents Included",
+        "White-Label Mobile App (Add-On)",
+        "Priority Support & Onboarding"
       ],
-      ctaText: "Start 14-Day Agency Trial",
+      ctaText: "Start 14-Day Pro Trial",
       popular: false
     }
   ];
