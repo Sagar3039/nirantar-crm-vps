@@ -194,10 +194,9 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                     {(!conn || conn.status === "needs_reauth") && p.auth === "oauth" && (
                       <button
                         type="button"
-                        disabled={working || configured[p.id] === false}
-                        title={configured[p.id] === false ? `${p.label} OAuth is not configured on the server yet` : ""}
+                        disabled={working}
                         onClick={() => run(p.id, () => connectOAuthCalendar(accountId, p.id))}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-60 cursor-pointer shadow-xs active:scale-95"
                       >
                         {working ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
                         {conn ? "Reconnect" : "Connect"}

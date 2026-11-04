@@ -760,7 +760,7 @@ const connectCalendarApiKey = onCall({ secrets: MAILBOX_SECRETS, timeoutSeconds:
   return { success: true, provider, email: identity.email || "", summary };
 });
 
-const listCalendarConnections = onCall(async (request) => {
+const listCalendarConnections = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
   const caller = await requirePermission(request, request.data?.accountId, "calendars", "view");
   const snap = await db.collection(CONNECTIONS).where("uid", "==", caller.uid).where("sub_account_id", "==", caller.accountId).get();
   return {
