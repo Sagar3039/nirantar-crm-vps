@@ -735,6 +735,11 @@ module.exports = {
   // exported for unit tests
   buildMimeMessage,
   validateReturnUrl,
+  encKey,
+  postForm,
+  providerErrorMessage,
+  getJson,
+  revokeGoogleToken,
   // Cloud Functions
   startMailboxOAuth,
   listMailboxConnections,

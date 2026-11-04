@@ -229,7 +229,11 @@ function detectAppointmentEvents(appointmentId, before, after) {
   if (!subAccountId) return [];
   const base = { subAccountId, contactId: after.contact_id || null, collection: "Appointment", recordId: appointmentId };
 
+  if (after.automation_skip) return []; // one-way / "disabled triggers" calendar imports never run workflows
   if (!before) {
+    // Events imported from an external calendar that match no contact are personal
+    // calendar noise, not CRM bookings - don't run workflows for them.
+    if (!after.contact_id && after.source && after.source !== "local") return [];
     return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_CREATED, payload: { status: after.status || "", appointment_type: after.type || "" } }];
   }
   if (!sameValue(before.status, after.status)) {

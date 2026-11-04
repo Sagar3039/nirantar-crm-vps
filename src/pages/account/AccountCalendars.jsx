@@ -22,8 +22,20 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import GoogleCalendarSync from "@/components/calendar/GoogleCalendarSync";
-import { createGoogleCalendarEvent, getStoredGoogleCalendarToken } from "@/lib/googleCalendarService";
+import CalendarIntegrations from "@/components/calendar/CalendarIntegrations";
+
+// Calendly / Cal.com bookings are imported read-only (edits would not sync back and would be overwritten).
+const isReadOnlySource = (src) => src === "calendly" || src === "calcom";
+const SOURCE_LABELS = { google: "Google", calendly: "Calendly", calcom: "Cal.com" };
+
+// ISO (UTC) -> value for <input type="datetime-local"> in the viewer's local time.
+const toLocalInput = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -92,6 +104,12 @@ const EVENT_TYPES = [
   { id: "other", label: "General Event", icon: CalendarIcon, color: "bg-slate-500/10 text-slate-600 border-slate-500/30 dark:bg-slate-500/20 dark:text-slate-300" },
 ];
 
+// GHL-style rendering: one-way calendar imports show grey; events marked "Free" upstream are dashed (they never block availability).
+const eventColor = (ev, typeObj) =>
+  ev?.sync_display === "muted"
+    ? "bg-slate-500/10 text-slate-500 border-slate-400/40 dark:bg-slate-500/15 dark:text-slate-400"
+    : cn(typeObj.color, ev?.busy === false && "border-dashed");
+
 const STATUS_CONFIG = {
   scheduled: { label: "Scheduled", color: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200" },
   completed: { label: "Completed", color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200" },
@@ -129,8 +147,7 @@ export default function AccountCalendars() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Google sync state
-  const [gcalEvents, setGcalEvents] = useState([]);
+  // Calendar sync: Google is connected when the integrations panel reports an active Google connection.
   const [gcalConnected, setGcalConnected] = useState(false);
   const [syncToGoogle, setSyncToGoogle] = useState(true);
 
@@ -173,44 +190,9 @@ export default function AccountCalendars() {
     }
   };
 
-  // Google calendar events normalizer
-  const normalizeGcalEvent = (ev) => {
-    let startTime = ev.start?.dateTime;
-    if (!startTime && ev.start?.date) {
-      startTime = `${ev.start.date}T00:00:00`;
-    }
-    let endTime = ev.end?.dateTime;
-    if (!endTime && ev.end?.date) {
-      endTime = `${ev.end.date}T23:59:59`;
-    }
-
-    const attendeesNames = (ev.attendees || [])
-      .map((a) => a.displayName || a.email)
-      .filter(Boolean)
-      .join(", ");
-
-    return {
-      id: `gcal_${ev.id}`,
-      title: ev.summary || "(Google Event)",
-      description: ev.description || "",
-      start_time: startTime || new Date().toISOString(),
-      end_time: endTime || new Date().toISOString(),
-      location: ev.location || (ev.hangoutLink ? "Google Meet" : ""),
-      type: ev.hangoutLink ? "meeting" : "other",
-      contact_name: attendeesNames || "",
-      source: "google",
-      status: "scheduled",
-      htmlLink: ev.htmlLink,
-      hangoutLink: ev.hangoutLink
-    };
-  };
-
   const allEvents = useMemo(() => {
-    const local = appointments || [];
-    const gcal = (gcalEvents || []).map(normalizeGcalEvent);
-    const merged = [...local, ...gcal];
-
-    return merged.filter((ev) => {
+    // Synced Google / Cal.com / Calendly events are stored as appointments, so one list covers everything.
+    return (appointments || []).filter((ev) => {
       if (typeFilter !== "all" && ev.type !== typeFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -219,7 +201,7 @@ export default function AccountCalendars() {
       }
       return true;
     });
-  }, [appointments, gcalEvents, typeFilter, searchQuery]);
+  }, [appointments, typeFilter, searchQuery]);
 
   // Quick Open New Event with prepopulated start time
   const handleOpenNewEvent = (targetDate = null) => {
@@ -264,13 +246,14 @@ export default function AccountCalendars() {
       title: event.title || "",
       description: event.description || "",
       contact_id: event.contact_id || "",
-      start_time: event.start_time?.slice(0, 16) || "",
-      end_time: event.end_time?.slice(0, 16) || "",
+      start_time: toLocalInput(event.start_time),
+      end_time: toLocalInput(event.end_time),
       location: event.location || "",
       type: event.type || "meeting",
       status: event.status || "scheduled",
       assigned_to: event.assigned_to || ""
     });
+    setSyncToGoogle(event.sync_to_google !== false);
     setIsEditMode(true);
     setIsDetailOpen(false);
     setIsModalOpen(true);
@@ -301,8 +284,11 @@ export default function AccountCalendars() {
         status: form.status || "scheduled",
         assigned_to: form.assigned_to || auth.currentUser?.email || "",
         sub_account_id: accountId,
+        sync_to_google: syncToGoogle,
         updated_at: new Date().toISOString()
       };
+      // Owner = whose Google Calendar this appointment is written to (kept on edit).
+      if (!isEditMode) eventPayload.owner_uid = auth.currentUser?.uid || null;
 
       if (isEditMode && form.id) {
         await _updateDoc("Appointment", form.id, eventPayload);
@@ -327,27 +313,6 @@ export default function AccountCalendars() {
           });
         }
         toast.success("Appointment scheduled successfully!");
-      }
-
-      // Sync with Google Calendar if enabled
-      if (gcalConnected && syncToGoogle) {
-        const stored = getStoredGoogleCalendarToken();
-        if (stored?.token) {
-          try {
-            await createGoogleCalendarEvent(stored.token, {
-              title: form.title.trim(),
-              description: form.description,
-              start_time: form.start_time,
-              end_time: form.end_time,
-              location: form.location,
-              attendees: contact?.email ? [contact.email] : []
-            });
-            toast.success("Event synced to Google Calendar!");
-          } catch (gErr) {
-            console.warn("Failed to sync to Google Calendar:", gErr);
-            toast.error(`Saved to CRM, but Google Calendar sync failed: ${gErr.message}`);
-          }
-        }
       }
 
       setIsModalOpen(false);
@@ -549,11 +514,11 @@ export default function AccountCalendars() {
 
         {/* ================= 2. MAIN CALENDAR BODY ================= */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Google Calendar Sync Banner */}
-          <GoogleCalendarSync
-            subAccountId={accountId}
-            onEvents={setGcalEvents}
-            onConnectedChange={setGcalConnected}
+          {/* Calendar sync: Google (two-way), Cal.com, Calendly */}
+          <CalendarIntegrations
+            accountId={accountId}
+            onSynced={fetchData}
+            onConnections={(list) => setGcalConnected(list.some((c) => (c.provider === "google" || c.provider === "outlook") && c.status === "connected" && c.push_enabled))}
           />
 
           {/* VIEW 1: MONTH VIEW */}
@@ -642,7 +607,7 @@ export default function AccountCalendars() {
                                 }}
                                 className={cn(
                                   "px-2 py-1 rounded-lg text-[11px] font-semibold border truncate flex items-center gap-1.5 transition-all shadow-2xs hover:scale-[1.02]",
-                                  typeObj.color
+                                  eventColor(ev, typeObj)
                                 )}
                               >
                                 <Icon className="w-3 h-3 flex-shrink-0" />
@@ -701,7 +666,7 @@ export default function AccountCalendars() {
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <div className={cn("p-1 rounded-md border", typeObj.color)}>
+                                <div className={cn("p-1 rounded-md border", eventColor(ev, typeObj))}>
                                   <Icon className="w-3.5 h-3.5" />
                                 </div>
                                 <h4 className="text-xs font-bold text-foreground truncate group-hover:text-primary transition-colors">
@@ -868,7 +833,7 @@ export default function AccountCalendars() {
                                   }}
                                   className={cn(
                                     "p-1.5 rounded-lg text-xs font-bold border truncate flex items-center gap-1.5 shadow-2xs",
-                                    typeObj.color
+                                    eventColor(ev, typeObj)
                                   )}
                                 >
                                   <Icon className="w-3 h-3 flex-shrink-0" />
@@ -946,13 +911,13 @@ export default function AccountCalendars() {
                                 }}
                                 className={cn(
                                   "p-4 rounded-xl border flex items-center justify-between gap-4 cursor-pointer shadow-xs",
-                                  typeObj.color
+                                  eventColor(ev, typeObj)
                                 )}
                               >
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-2">
                                     <Icon className="w-4 h-4" />
-                                    <h4 className="text-sm font-bold">{ev.title}</h4>
+                                    <h4 className="text-sm font-bold">{ev.title}{SOURCE_LABELS[ev.source] && <span className="ml-2 text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full align-middle">{SOURCE_LABELS[ev.source]}</span>}</h4>
                                   </div>
                                   <p className="text-xs opacity-80">
                                     {new Date(ev.start_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} - {new Date(ev.end_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} {ev.contact_name ? `• Contact: ${ev.contact_name}` : ""}
@@ -1037,7 +1002,7 @@ export default function AccountCalendars() {
                               </div>
                             </td>
                             <td className="px-4 py-3.5">
-                              <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold border", typeObj.color)}>
+                              <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold border", eventColor(ev, typeObj))}>
                                 {typeObj.label}
                               </span>
                             </td>
@@ -1062,7 +1027,7 @@ export default function AccountCalendars() {
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
-                                {ev.source !== "google" && (
+                                {!isReadOnlySource(ev.source) && (
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteAppointment(ev.id)}
@@ -1311,7 +1276,7 @@ export default function AccountCalendars() {
                     className="rounded text-primary h-4 w-4 border-input cursor-pointer"
                   />
                   <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Sync this appointment to your Google Calendar</span>
+                  <span>Write this appointment to your connected calendar</span>
                 </label>
               )}
             </div>
@@ -1416,7 +1381,7 @@ export default function AccountCalendars() {
               {/* Action Buttons */}
               <div className="flex items-center justify-between pt-3 border-t border-border">
                 <div className="flex items-center gap-2">
-                  {selectedEvent.source !== "google" && (
+                  {!isReadOnlySource(selectedEvent.source) && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -1427,7 +1392,7 @@ export default function AccountCalendars() {
                     </Button>
                   )}
 
-                  {selectedEvent.source !== "google" && (
+                  {!isReadOnlySource(selectedEvent.source) && (
                     <Button
                       size="sm"
                       variant="destructive"

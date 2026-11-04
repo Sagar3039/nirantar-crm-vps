@@ -65,6 +65,10 @@
         "function": "mailboxOAuthCallback"
       },
       {
+        "source": "/oauth/calendar/callback",
+        "function": "calendarOAuthCallback"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

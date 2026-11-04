@@ -37,6 +37,8 @@ const automation = require("./src/automation/triggers");
 const subAccountTriggers = require("./src/subAccountTriggers");
 const billingApi = require("./src/billing/api");
 const snapshots = require("./src/snapshots");
+const calendarSync = require("./src/calendarSync");
+const calendarBooking = require("./src/calendarBooking");
 
 module.exports = {
   // OTP Authentication (Twilio Verify)
@@ -92,6 +94,20 @@ module.exports = {
   setDefaultMailbox: mailbox.setDefaultMailbox,
   disconnectMailbox: mailbox.disconnectMailbox,
   mailboxOAuthCallback: mailbox.mailboxOAuthCallback, // OAuth redirect URI (Google + Microsoft)
+
+  // Calendar sync (Google two-way, Cal.com + Calendly import). See CALENDAR_SYNC.md.
+  startCalendarOAuth: calendarSync.startCalendarOAuth,
+  calendarOAuthCallback: calendarSync.calendarOAuthCallback, // Google redirect URI
+  connectCalendarApiKey: calendarSync.connectCalendarApiKey,
+  listCalendarConnections: calendarSync.listCalendarConnections,
+  syncCalendarNow: calendarSync.syncCalendarNow,
+  listProviderCalendars: calendarSync.listProviderCalendars,
+  updateCalendarSettings: calendarSync.updateCalendarSettings,
+  disconnectCalendar: calendarSync.disconnectCalendar,
+  appointmentCalendarPush: calendarSync.appointmentCalendarPush,
+  calendarSyncScheduled: calendarSync.calendarSyncScheduled,
+  getBookingAvailability: calendarBooking.getBookingAvailability,
+  createBooking: calendarBooking.createBooking,
 
   // Twilio credentials / settings
   getTwilioStatus: twilioCredentials.getTwilioStatus,

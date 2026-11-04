@@ -255,6 +255,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // BookingCalendar: GHL-style bookable calendars (hours, buffers, team members). Staff manage; availability/booking go through functions.
+    match /BookingCalendar/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
+      allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
+    }
+
     match /Appointment/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
@@ -528,6 +536,8 @@ service cloud.firestore {
     // Only Cloud Functions (Admin SDK) ever read or write these.
     match /OAuthConnections/{docId} { allow read, write: if false; }
     match /OAuthStates/{docId} { allow read, write: if false; }
+    // CalendarConnections: Google / Cal.com / Calendly tokens + API keys (encrypted). Functions only.
+    match /CalendarConnections/{docId} { allow read, write: if false; }
 
     // ---- Billing (prototype, mock provider) ------------------------------
     // Written ONLY by Cloud Functions (Admin SDK) so a customer can never edit
