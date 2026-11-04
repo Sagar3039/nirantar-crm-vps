@@ -31,11 +31,58 @@ const call = async (name, data) => (await httpsCallable(functions, name)(data)).
 
 export const listCalendarConnections = (accountId) => call("listCalendarConnections", { accountId });
 
-/** Navigates to Google's consent screen; Google returns via the backend to `returnUrl`. */
+/** Navigates to Google's consent screen in a popup window; Google returns via the backend to `returnUrl`. */
 export async function connectOAuthCalendar(accountId, provider, returnUrl = window.location.href.split("?")[0]) {
   const data = await call("startCalendarOAuth", { accountId, provider, returnUrl });
   if (!data?.url) throw new Error("Could not start the connection. Please try again.");
-  window.location.assign(data.url);
+
+  const width = 600;
+  const height = 700;
+  const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+  const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2.5));
+
+  const popup = window.open(
+    data.url,
+    "calendar_oauth_popup",
+    `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,status=no,resizable=yes,scrollbars=yes`
+  );
+
+  if (!popup || popup.closed || typeof popup.closed === "undefined") {
+    // Popup was blocked by browser popup blocker, fallback to window navigation
+    window.location.assign(data.url);
+    return;
+  }
+
+  return new Promise((resolve, reject) => {
+    let resolved = false;
+
+    const handler = (event) => {
+      if (event.data?.type === "CALENDAR_OAUTH_SUCCESS") {
+        resolved = true;
+        window.removeEventListener("message", handler);
+        clearInterval(timer);
+        resolve(event.data);
+      } else if (event.data?.type === "CALENDAR_OAUTH_ERROR") {
+        resolved = true;
+        window.removeEventListener("message", handler);
+        clearInterval(timer);
+        reject(new Error(event.data.error || "Calendar connection failed"));
+      }
+    };
+
+    window.addEventListener("message", handler);
+
+    const timer = setInterval(() => {
+      if (popup.closed) {
+        clearInterval(timer);
+        window.removeEventListener("message", handler);
+        if (!resolved) {
+          // If popup closed without a postMessage, resolve to trigger connection reload
+          resolve({ popupClosed: true });
+        }
+      }
+    }, 800);
+  });
 }
 
 export const connectCalendarApiKey = (accountId, provider, apiKey) =>

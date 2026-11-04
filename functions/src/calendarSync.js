@@ -602,8 +602,48 @@ const startCalendarOAuth = onCall({ secrets: MAILBOX_SECRETS }, async (request) 
 function redirectBack(res, returnUrl, params) {
   const url = new URL(returnUrl);
   for (const [k, v] of Object.entries(params)) if (v) url.searchParams.set(k, String(v));
-  res.set("Cache-Control", "no-store");
-  res.redirect(302, url.toString());
+  const fullUrl = url.toString();
+  const isSuccess = Boolean(params.calendar_connected);
+  const payload = JSON.stringify({
+    type: isSuccess ? "CALENDAR_OAUTH_SUCCESS" : "CALENDAR_OAUTH_ERROR",
+    provider: params.calendar_connected || params.calendar_provider || "",
+    email: params.calendar_email || "",
+    error: params.calendar_error || null,
+  });
+
+  res
+    .status(200)
+    .set("Content-Type", "text/html; charset=utf-8")
+    .set("Cache-Control", "no-store")
+    .send(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${isSuccess ? "Calendar Connected" : "Connection Error"}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8fafc; color: #1e293b; text-align: center; }
+    .card { background: #fff; padding: 32px; border-radius: 16px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); max-width: 400px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h3>${isSuccess ? "Connected!" : "Connection Error"}</h3>
+    <p>${isSuccess ? "Your calendar was connected successfully. Closing window..." : escapeHtml(params.calendar_error || "Connection failed")}</p>
+  </div>
+  <script>
+    try {
+      if (window.opener && window.opener !== window) {
+        window.opener.postMessage(${payload}, '*');
+        setTimeout(function() { window.close(); }, 600);
+      } else {
+        window.location.replace(${JSON.stringify(fullUrl)});
+      }
+    } catch (e) {
+      window.location.replace(${JSON.stringify(fullUrl)});
+    }
+  </script>
+</body>
+</html>`);
 }
 
 const escapeHtml = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
