@@ -31,26 +31,33 @@ const call = async (name, data) => (await httpsCallable(functions, name)(data)).
 
 export const listCalendarConnections = (accountId) => call("listCalendarConnections", { accountId });
 
-/** Navigates to Google's consent screen in a popup window; Google returns via the backend to `returnUrl`. */
+/** Navigates to Google/Microsoft consent screen in a popup window; Google/Microsoft returns via the backend. */
 export async function connectOAuthCalendar(accountId, provider, returnUrl = window.location.href.split("?")[0]) {
-  const data = await call("startCalendarOAuth", { accountId, provider, returnUrl });
-  if (!data?.url) throw new Error("Could not start the connection. Please try again.");
-
   const width = 600;
   const height = 700;
   const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
   const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2.5));
 
+  // Open synchronously so the browser popup blocker never blocks the user gesture
   const popup = window.open(
-    data.url,
+    "about:blank",
     "calendar_oauth_popup",
     `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,status=no,resizable=yes,scrollbars=yes`
   );
 
-  if (!popup || popup.closed || typeof popup.closed === "undefined") {
-    // Popup was blocked by browser popup blocker, fallback to window navigation
-    window.location.assign(data.url);
-    return;
+  let data;
+  try {
+    data = await call("startCalendarOAuth", { accountId, provider, returnUrl });
+    if (!data?.url) throw new Error("Could not start the connection. Please try again.");
+    if (popup && !popup.closed) {
+      popup.location.href = data.url;
+    } else {
+      window.location.assign(data.url);
+      return;
+    }
+  } catch (err) {
+    if (popup && !popup.closed) popup.close();
+    throw err;
   }
 
   return new Promise((resolve, reject) => {
@@ -73,11 +80,10 @@ export async function connectOAuthCalendar(accountId, provider, returnUrl = wind
     window.addEventListener("message", handler);
 
     const timer = setInterval(() => {
-      if (popup.closed) {
+      if (!popup || popup.closed) {
         clearInterval(timer);
         window.removeEventListener("message", handler);
         if (!resolved) {
-          // If popup closed without a postMessage, resolve to trigger connection reload
           resolve({ popupClosed: true });
         }
       }
