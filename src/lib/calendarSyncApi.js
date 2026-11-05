@@ -103,6 +103,16 @@ export const updateCalendarSettings = (accountId, provider, settings) => call("u
 export const getBookingAvailability = (accountId, calendarId, from, to) => call("getBookingAvailability", { accountId, calendarId, from, to });
 export const createBooking = (accountId, calendarId, start, contact, notes) => call("createBooking", { accountId, calendarId, start, contact, notes });
 
+// Public booking endpoints (no login required for clients & leads)
+export const getPublicBookingCalendar = (accountId, slugOrId) =>
+  call("getPublicBookingCalendar", { accountId, slug: slugOrId, calendarId: slugOrId });
+
+export const getPublicBookingAvailability = (accountId, slugOrId, from, to, timezone) =>
+  call("getPublicBookingAvailability", { accountId, slug: slugOrId, calendarId: slugOrId, from, to, timezone });
+
+export const createPublicBooking = (accountId, slugOrId, { start, contact, notes }) =>
+  call("createPublicBooking", { accountId, slug: slugOrId, calendarId: slugOrId, start, contact, notes });
+
 export const SYNC_MODES = [
   { id: "two_way", label: "Two-way", hint: "Events show in colour, invitees become contacts, workflows run." },
   { id: "one_way", label: "One-way", hint: "CRM appointments go to the calendar. Calendar events show grey; no contacts or workflows." },

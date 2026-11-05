@@ -12,6 +12,7 @@ import EmailServicesSettings from "@/components/settings/EmailServicesSettings";
 import EmailSynchronizationSection from "@/components/settings/EmailSynchronizationSection";
 import TagsManager from "@/components/settings/TagsManager";
 import ImportDataSection from "@/components/settings/ImportDataSection";
+import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import { captureSnapshot } from "@/utils/versionHistory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -443,7 +444,7 @@ export default function AccountSettings() {
         )
       )}
       {tab === "opportunities-pipelines" && <Placeholder title="Opportunities & Pipelines" desc="Manage pipelines in the CRM page instead." icon={GitBranch} />}
-      {tab === "calendars" && <Placeholder title="Calendars" desc="Manage calendars in the Calendars app." icon={Calendar} />}
+      {tab === "calendars" && <CalendarSettingsTab accountId={accountId} />}
       {tab === "email-services" && (
         <div>
           <EmailServicesSettings subAccountId={accountId} />

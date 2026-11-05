@@ -175,3 +175,28 @@ test("availability: DST-safe zone conversion", () => {
   assert.equal(new Date(A.zonedToUtc(2026, 3, 8, 9, 0, "America/New_York")).toISOString(), "2026-03-08T13:00:00.000Z");
   assert.equal(new Date(A.zonedToUtc(2026, 3, 9, 9, 0, "America/New_York")).toISOString(), "2026-03-09T13:00:00.000Z");
 });
+
+test("presets: PRESET_CALENDARS definitions are valid and generate slots", () => {
+  const { PRESET_CALENDARS } = require("../src/calendarBooking");
+  assert.ok(PRESET_CALENDARS["15-min-discovery"]);
+  assert.ok(PRESET_CALENDARS["30-min-demo"]);
+  assert.ok(PRESET_CALENDARS["45-min-strategy"]);
+  assert.ok(PRESET_CALENDARS["vip-consultation"]);
+
+  const preset = PRESET_CALENDARS["30-min-demo"];
+  assert.equal(preset.duration_minutes, 30);
+  assert.equal(preset.slot_interval_minutes, 30);
+
+  const now = Date.parse("2026-11-06T08:00:00Z");
+  const slots = A.computeSlots(
+    {
+      ...preset,
+      timezone: "UTC",
+      hours: { fri: [{ start: "09:00", end: "11:00" }] }
+    },
+    { members: ["u1"], range: { from: "2026-11-06", to: "2026-11-06" }, now }
+  );
+  // min_notice is 120m (so earliest is 10:00). 10:00 to 11:00 with 30m dur + 10m buffer after gives 1 slot at 10:00
+  assert.ok(slots.length > 0);
+  assert.equal(slots[0].start, "2026-11-06T10:00:00.000Z");
+});

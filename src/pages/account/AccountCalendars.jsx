@@ -18,11 +18,24 @@ import {
   Link2,
   Sparkles,
   ListFilter,
-  CalendarCheck
+  CalendarCheck,
+  ExternalLink,
+  Code,
+  Globe,
+  Settings,
+  SlidersHorizontal,
+  MoreVertical,
+  Filter,
+  ArrowUpDown,
+  Columns,
+  CheckCircle2,
+  CalendarDays,
+  Layers
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import CalendarIntegrations from "@/components/calendar/CalendarIntegrations";
+import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 
 // Calendly / Cal.com bookings are imported read-only (edits would not sync back and would be overwritten).
 const isReadOnlySource = (src) => src === "calendly" || src === "calcom";
@@ -36,6 +49,14 @@ const toLocalInput = (iso) => {
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator
+} from "@/components/ui/dropdown-menu";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -119,10 +140,10 @@ const STATUS_CONFIG = {
 };
 
 const QUICK_TEMPLATES = [
-  { title: "15-Min Discovery Call", duration: 15, type: "call", desc: "Introductory discovery discussion on business goals and requirements." },
-  { title: "30-Min Product Demo", duration: 30, type: "meeting", desc: "Live walkthrough of Nirantar CRM features, pipelines, and automations." },
-  { title: "45-Min Strategy Session", duration: 45, type: "meeting", desc: "Deep dive consulting and workflow implementation planning." },
-  { title: "60-Min Quarterly Review", duration: 60, type: "in_person", desc: "Account quarterly performance review and milestones roadmap." },
+  { title: "15-Min Discovery Call", slug: "15-min-discovery", duration: 15, type: "call", desc: "Introductory discovery discussion on business goals and requirements." },
+  { title: "30-Min Product Demo", slug: "30-min-demo", duration: 30, type: "meeting", desc: "Live walkthrough of Nirantar CRM features, pipelines, and automations." },
+  { title: "45-Min Strategy Session", slug: "45-min-strategy", duration: 45, type: "meeting", desc: "Deep dive consulting and workflow implementation planning." },
+  { title: "60-Min Quarterly Review", slug: "vip-consultation", duration: 60, type: "in_person", desc: "Account quarterly performance review and milestones roadmap." },
 ];
 
 export default function AccountCalendars() {
@@ -134,7 +155,19 @@ export default function AccountCalendars() {
   const [staffList, setStaffList] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // View state: 'month' | 'week' | 'day' | 'agenda' | 'booking_links'
+  // GoHighLevel Tab Navigation: 'calendar_view' | 'appointment_list' | 'calendar_settings'
+  const [ghlTab, setGhlTab] = useState("calendar_view");
+  // Calendar Settings Subtabs: 'calendars' | 'groups' | 'preferences'
+  const [settingsSubTab, setSettingsSubTab] = useState("calendars");
+  // Appointment List Filter Tabs: 'upcoming' | 'cancelled' | 'all'
+  const [apptListFilter, setApptListFilter] = useState("upcoming");
+  // Manage view right drawer state on calendar view (Screenshot 1)
+  const [manageViewOpen, setManageViewOpen] = useState(false);
+  const [viewByType, setViewByType] = useState("all"); // 'all' | 'appointments' | 'blocked'
+  const [selectedCalendarFilter, setSelectedCalendarFilter] = useState("all");
+  const [filterSearch, setFilterSearch] = useState("");
+
+  // View state: 'month' | 'week' | 'day'
   const [viewMode, setViewMode] = useState("month");
   const [currentDate, setCurrentDate] = useState(new Date());
   const [typeFilter, setTypeFilter] = useState("all");
@@ -165,6 +198,54 @@ export default function AccountCalendars() {
     assigned_to: ""
   });
 
+  const [customCalendars, setCustomCalendars] = useState([]);
+  const [embedModalOpen, setEmbedModalOpen] = useState(false);
+  const [selectedEmbedCal, setSelectedEmbedCal] = useState(null);
+  const [createCalModalOpen, setCreateCalModalOpen] = useState(false);
+  const [calForm, setCalForm] = useState({
+    name: "",
+    slug: "",
+    description: "",
+    duration_minutes: 30,
+    appointment_type: "video",
+    location: "Google Meet / Video Call"
+  });
+  const [savingCal, setSavingCal] = useState(false);
+
+  // GHL Appointment List Sort & Column state
+  const [apptSortBy, setApptSortBy] = useState("time_asc");
+
+  // GHL Calendar Settings: Groups state
+  const [calendarGroups, setCalendarGroups] = useState([
+    {
+      id: "grp_sales",
+      name: "Sales & Consultations",
+      slug: "sales-team",
+      description: "Introductory discovery calls and custom solution walkthroughs.",
+      calendars: ["15-min-discovery", "30-min-demo", "45-min-strategy"]
+    },
+    {
+      id: "grp_vip",
+      name: "Executive & VIP Services",
+      slug: "vip-clients",
+      description: "Dedicated 1-on-1 strategy sessions for enterprise and VIP partners.",
+      calendars: ["vip-consultation"]
+    }
+  ]);
+  const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false);
+  const [groupForm, setGroupForm] = useState({ name: "", slug: "", description: "", calendars: ["30-min-demo"] });
+
+  // GHL Calendar Settings: Preferences state
+  const [calendarPrefs, setCalendarPrefs] = useState({
+    defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York",
+    startHour: "09:00",
+    endHour: "17:00",
+    slotDuration: "30",
+    workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+    autoConfirm: true
+  });
+  const [calActiveStatus, setCalActiveStatus] = useState({});
+
   const today = new Date();
 
   useEffect(() => {
@@ -174,14 +255,16 @@ export default function AccountCalendars() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [apptsRes, contactsRes, usersRes] = await Promise.all([
+      const [apptsRes, contactsRes, usersRes, customCalsRes] = await Promise.all([
         _getDocs("Appointment", { sub_account_id: accountId }),
         _getDocs("Contact", { sub_account_id: accountId }),
-        _getDocs("User", { account_id: accountId }).catch(() => [])
+        _getDocs("User", { account_id: accountId }).catch(() => []),
+        _getDocs("BookingCalendar", { sub_account_id: accountId }).catch(() => [])
       ]);
       setAppointments(apptsRes || []);
       setContacts(contactsRes || []);
       setStaffList(usersRes || []);
+      setCustomCalendars(customCalsRes || []);
     } catch (err) {
       console.error("Failed to load calendar data:", err);
       toast.error("Failed to load appointments");
@@ -190,9 +273,89 @@ export default function AccountCalendars() {
     }
   };
 
+  const handleCreateCustomCalendar = async (e) => {
+    e.preventDefault();
+    if (!calForm.name.trim()) {
+      toast.error("Please enter a calendar name.");
+      return;
+    }
+    const cleanSlug = (calForm.slug.trim() || calForm.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")).replace(/^-|-$/g, "");
+    setSavingCal(true);
+    try {
+      const newCal = {
+        name: calForm.name.trim(),
+        slug: cleanSlug,
+        description: calForm.description.trim(),
+        duration_minutes: Number(calForm.duration_minutes) || 30,
+        slot_interval_minutes: Number(calForm.duration_minutes) || 30,
+        appointment_type: calForm.appointment_type,
+        location: calForm.location,
+        sub_account_id: accountId,
+        active: true,
+        created_at: new Date().toISOString()
+      };
+      await _addDoc("BookingCalendar", newCal);
+      toast.success("New booking calendar created!");
+      setCreateCalModalOpen(false);
+      setCalForm({
+        name: "",
+        slug: "",
+        description: "",
+        duration_minutes: 30,
+        appointment_type: "video",
+        location: "Google Meet / Video Call"
+      });
+      fetchData();
+    } catch (err) {
+      console.error("Failed to create booking calendar:", err);
+      toast.error("Failed to create calendar. Please try again.");
+    } finally {
+      setSavingCal(false);
+    }
+  };
+
+  // Full list of booking calendars combining custom and preset templates
+  const allCalendarsList = useMemo(() => {
+    return [
+      ...customCalendars.map((c) => ({
+        id: c.id,
+        title: c.name,
+        slug: c.slug || c.id,
+        desc: c.description || "Custom appointment booking calendar.",
+        duration: c.duration_minutes || 30,
+        type: c.appointment_type === "phone" ? "Phone Call" : c.location || "Video Meeting",
+        isCustom: true,
+        active: calActiveStatus[c.slug || c.id] !== false
+      })),
+      ...QUICK_TEMPLATES.map((tmpl) => ({
+        id: tmpl.slug,
+        title: tmpl.title,
+        slug: tmpl.slug,
+        desc: tmpl.desc,
+        duration: tmpl.duration,
+        type: tmpl.type === "call" ? "Phone Call" : "Video Meeting",
+        isCustom: false,
+        active: calActiveStatus[tmpl.slug] !== false
+      })).filter((p) => !customCalendars.some((c) => (c.slug || c.id) === p.slug))
+    ];
+  }, [customCalendars, calActiveStatus]);
+
   const allEvents = useMemo(() => {
     // Synced Google / Cal.com / Calendly events are stored as appointments, so one list covers everything.
     return (appointments || []).filter((ev) => {
+      // Manage view: View by type filter
+      if (viewByType === "appointments" && (ev.type === "blocked" || ev.status === "blocked")) return false;
+      if (viewByType === "blocked" && ev.type !== "blocked" && ev.status !== "blocked") return false;
+
+      // Manage view: Selected calendar filter
+      if (selectedCalendarFilter !== "all") {
+        const matchesCal =
+          ev.calendar_slug === selectedCalendarFilter ||
+          (ev.source && ev.source === selectedCalendarFilter) ||
+          (ev.title || "").toLowerCase().includes(selectedCalendarFilter.toLowerCase());
+        if (!matchesCal) return false;
+      }
+
       if (typeFilter !== "all" && ev.type !== typeFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -201,7 +364,7 @@ export default function AccountCalendars() {
       }
       return true;
     });
-  }, [appointments, typeFilter, searchQuery]);
+  }, [appointments, typeFilter, searchQuery, viewByType, selectedCalendarFilter]);
 
   // Quick Open New Event with prepopulated start time
   const handleOpenNewEvent = (targetDate = null) => {
@@ -392,137 +555,208 @@ export default function AccountCalendars() {
       .sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
   }, [allEvents]);
 
+  // Filtered appointments for Appointment List View (Screenshot 2)
+  const filteredAppts = useMemo(() => {
+    const now = new Date();
+    let list = (appointments || [])
+      .filter((a) => {
+        if (apptListFilter === "upcoming") {
+          return a.status !== "cancelled" && new Date(a.start_time || a.created_at) >= now;
+        }
+        if (apptListFilter === "cancelled") {
+          return a.status === "cancelled";
+        }
+        return true; // 'all'
+      })
+      .filter((a) => {
+        if (!filterSearch.trim()) return true;
+        const q = filterSearch.toLowerCase();
+        return (
+          (a.title || "").toLowerCase().includes(q) ||
+          (a.contact_name || "").toLowerCase().includes(q) ||
+          (a.contact_email || "").toLowerCase().includes(q) ||
+          (a.calendar_slug || "").toLowerCase().includes(q)
+        );
+      });
+
+    if (apptSortBy === "time_asc") {
+      list.sort((a, b) => new Date(a.start_time || 0) - new Date(b.start_time || 0));
+    } else if (apptSortBy === "time_desc") {
+      list.sort((a, b) => new Date(b.start_time || 0) - new Date(a.start_time || 0));
+    } else if (apptSortBy === "title") {
+      list.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+    }
+
+    return list;
+  }, [appointments, apptListFilter, filterSearch, apptSortBy]);
+
   return (
     <TooltipProvider delayDuration={150}>
       <div className="flex flex-col h-full min-h-0 bg-background overflow-hidden select-none">
-        {/* ================= 1. CALENDAR TOP NAVIGATION HEADER ================= */}
-        <div className="h-14 px-6 border-b border-border bg-card flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-xs">
-                <CalendarIcon className="w-4 h-4" />
-              </div>
-              <h1 className="text-base font-extrabold text-foreground tracking-tight">
-                Calendar & Appointments
-              </h1>
-            </div>
-
-            {/* Date Navigation Bar */}
-            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
+        {/* ================= 1. GHL TOP TAB NAVIGATION (Matching FranNest LLC) ================= */}
+        <div className="h-12 px-6 border-b border-border bg-card flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-8">
+            <h1 className="text-base font-bold text-foreground">Calendars</h1>
+            <div className="flex items-center gap-6 text-xs sm:text-sm font-medium">
               <button
                 type="button"
-                onClick={() => {
-                  if (viewMode === "week") {
-                    setCurrentDate(new Date(currentDate.getTime() - 7 * 86400000));
-                  } else if (viewMode === "day") {
-                    setCurrentDate(new Date(currentDate.getTime() - 86400000));
-                  } else {
-                    setCurrentDate(new Date(year, month - 1, 1));
-                  }
-                }}
-                className="p-1.5 hover:bg-card rounded-lg text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+                onClick={() => setGhlTab("calendar_view")}
+                className={cn(
+                  "py-3 border-b-2 font-semibold transition-all cursor-pointer flex items-center gap-1.5",
+                  ghlTab === "calendar_view"
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                )}
               >
-                <ChevronLeft className="w-4 h-4" />
+                <span>Calendar view</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setCurrentDate(new Date())}
-                className="px-2.5 py-1 text-xs font-bold text-foreground hover:bg-card rounded-lg transition-all cursor-pointer"
+                onClick={() => setGhlTab("appointment_list")}
+                className={cn(
+                  "py-3 border-b-2 font-semibold transition-all cursor-pointer flex items-center gap-1.5",
+                  ghlTab === "appointment_list"
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                )}
               >
-                Today
+                <span>Appointment list view</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  if (viewMode === "week") {
-                    setCurrentDate(new Date(currentDate.getTime() + 7 * 86400000));
-                  } else if (viewMode === "day") {
-                    setCurrentDate(new Date(currentDate.getTime() + 86400000));
-                  } else {
-                    setCurrentDate(new Date(year, month + 1, 1));
-                  }
-                }}
-                className="p-1.5 hover:bg-card rounded-lg text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+                onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}
+                className="py-3 border-b-2 font-semibold transition-all cursor-pointer flex items-center gap-1.5 border-transparent text-muted-foreground hover:text-foreground"
               >
-                <ChevronRight className="w-4 h-4" />
+                <Settings className="w-3.5 h-3.5" />
+                <span>Calendar settings</span>
               </button>
             </div>
-
-            {/* Current Period Label */}
-            <span className="text-sm font-bold text-foreground">
-              {viewMode === "day"
-                ? currentDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
-                : currentDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-            </span>
-          </div>
-
-          {/* View Mode Pills & Action Button */}
-          <div className="flex items-center gap-3">
-            {/* View Switcher Pills */}
-            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
-              {[
-                { id: "month", label: "Month" },
-                { id: "week", label: "Week" },
-                { id: "day", label: "Day" },
-                { id: "agenda", label: "Agenda" },
-                { id: "booking_links", label: "Booking Links" }
-              ].map((v) => {
-                const isActive = viewMode === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => setViewMode(v.id)}
-                    className={cn(
-                      "px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer",
-                      isActive
-                        ? "bg-card text-foreground shadow-xs font-bold"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {v.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Type Filter */}
-            <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="w-36 h-9 text-xs font-medium rounded-xl border-input">
-                <SelectValue placeholder="All Event Types" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Event Types</SelectItem>
-                {EVENT_TYPES.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* Primary New Event Button */}
-            <Button
-              onClick={() => handleOpenNewEvent()}
-              className="h-9 px-4 rounded-xl text-xs font-bold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Appointment</span>
-            </Button>
           </div>
         </div>
 
-        {/* ================= 2. MAIN CALENDAR BODY ================= */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Calendar sync: Google (two-way), Cal.com, Calendly */}
-          <CalendarIntegrations
-            accountId={accountId}
-            onSynced={fetchData}
-            onConnections={(list) => setGcalConnected(list.some((c) => (c.provider === "google" || c.provider === "outlook") && c.status === "connected" && c.push_enabled))}
-          />
+        {/* ================= CALENDAR VIEW TOOLBAR (Screenshot 1) ================= */}
+        {ghlTab === "calendar_view" && (
+          <div className="h-12 px-6 border-b border-border/80 bg-muted/20 flex items-center justify-between flex-shrink-0">
+            <div className="flex items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentDate(new Date())}
+                className="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                Today
+              </Button>
 
-          {/* VIEW 1: MONTH VIEW */}
-          {viewMode === "month" && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() - 7 * 86400000));
+                    else if (viewMode === "day") setCurrentDate(new Date(currentDate.getTime() - 86400000));
+                    else setCurrentDate(new Date(year, month - 1, 1));
+                  }}
+                  className="p-1.5 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs sm:text-sm font-bold text-foreground px-1.5 min-w-[130px] text-center">
+                  {viewMode === "day"
+                    ? currentDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+                    : currentDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() + 7 * 86400000));
+                    else if (viewMode === "day") setCurrentDate(new Date(currentDate.getTime() + 86400000));
+                    else setCurrentDate(new Date(year, month + 1, 1));
+                  }}
+                  className="p-1.5 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* View Mode Dropdown: Month view v */}
+              <Select value={viewMode} onValueChange={setViewMode}>
+                <SelectTrigger className="w-32 h-8 text-xs font-semibold rounded-lg bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="month">Month view</SelectItem>
+                  <SelectItem value="week">Week view</SelectItem>
+                  <SelectItem value="day">Day view</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* Manage view button (Screenshot 1) */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setManageViewOpen(!manageViewOpen)}
+                className={cn("h-8 px-3 rounded-lg text-xs font-medium gap-1.5 cursor-pointer", manageViewOpen && "bg-muted border-primary text-primary")}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Manage view</span>
+              </Button>
+
+              {/* 3-dots dropdown menu (Screenshot 1) */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-8 w-8 p-0 rounded-lg cursor-pointer">
+                    <MoreVertical className="w-4 h-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 text-xs">
+                  <DropdownMenuItem onClick={() => {
+                    const origin = typeof window !== "undefined" ? window.location.origin : "";
+                    window.open(`${origin}/book/${accountId || "default"}/30-min-demo`, "_blank");
+                  }}>
+                    <ExternalLink className="w-3.5 h-3.5 mr-2" />
+                    <span>Open Public Booking Page</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => {
+                    const origin = typeof window !== "undefined" ? window.location.origin : "";
+                    navigator.clipboard.writeText(`${origin}/book/${accountId || "default"}/30-min-demo`);
+                    toast.success("Public booking link copied!");
+                  }}>
+                    <Copy className="w-3.5 h-3.5 mr-2" />
+                    <span>Copy Booking Link</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}>
+                    <Settings className="w-3.5 h-3.5 mr-2" />
+                    <span>Calendar Settings</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Blue + New Button (Screenshot 1) */}
+              <Button
+                size="sm"
+                onClick={() => handleOpenNewEvent()}
+                className="h-8 px-3.5 rounded-lg text-xs font-bold gap-1 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New</span>
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* ================= 2. MAIN GHL TAB VIEWS ================= */}
+
+        {/* TAB 1: CALENDAR VIEW (Screenshot 1) */}
+        {ghlTab === "calendar_view" && (
+          <div className="flex-1 flex overflow-hidden">
+            {/* Main Calendar Scrollable Grid */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {/* VIEW 1: MONTH VIEW */}
+              {viewMode === "month" && (
             <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
               {/* Month Grid Card */}
               <div className="xl:col-span-3 bg-card border border-border rounded-2xl shadow-xs p-5 flex flex-col min-h-[640px]">
@@ -699,57 +933,110 @@ export default function AccountCalendars() {
                   </div>
                 </div>
 
-                {/* Quick Booking Templates */}
-                <div className="bg-card border border-border rounded-2xl p-5 shadow-xs space-y-3">
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-amber-500" />
-                    <span>Quick Booking Presets</span>
-                  </h3>
+                {/* Quick Booking Templates & Public Booking Links */}
+                <div className="bg-card border border-border rounded-2xl p-5 shadow-xs space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                      <span>Quick Booking Presets</span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}
+                      className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Manage All</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                   <p className="text-xs text-muted-foreground">
-                    1-Click to schedule predefined appointments:
+                    Predefined 1-click booking templates with shareable public pages:
                   </p>
 
-                  <div className="grid grid-cols-1 gap-2">
-                    {QUICK_TEMPLATES.map((tmpl, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => {
-                          const start = new Date();
-                          start.setHours(start.getHours() + 1, 0, 0, 0);
-                          const end = new Date(start.getTime() + tmpl.duration * 60000);
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {QUICK_TEMPLATES.map((tmpl, idx) => {
+                      const origin = typeof window !== "undefined" ? window.location.origin : "";
+                      const publicUrl = `${origin}/book/${accountId}/${tmpl.slug}`;
 
-                          const formatForInput = (d) => {
-                            const pad = (n) => String(n).padStart(2, "0");
-                            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                          };
+                      return (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-xl border border-border/80 bg-muted/20 hover:border-primary/40 text-left transition-all flex flex-col justify-between gap-2 group"
+                        >
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
+                                {tmpl.title}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {tmpl.duration} mins • {tmpl.type === "call" ? "Phone Call" : "Video Meeting"}
+                              </p>
+                            </div>
+                            <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border/50">
+                              /{tmpl.slug}
+                            </span>
+                          </div>
 
-                          setForm({
-                            id: null,
-                            title: tmpl.title,
-                            description: tmpl.desc,
-                            contact_id: "",
-                            start_time: formatForInput(start),
-                            end_time: formatForInput(end),
-                            location: "",
-                            type: tmpl.type,
-                            status: "scheduled",
-                            assigned_to: auth.currentUser?.email || ""
-                          });
-                          setIsEditMode(false);
-                          setIsModalOpen(true);
-                        }}
-                        className="p-2.5 rounded-xl border border-border/80 bg-muted/20 hover:bg-muted hover:border-primary/40 text-left transition-all cursor-pointer flex items-center justify-between group"
-                      >
-                        <div>
-                          <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
-                            {tmpl.title}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground">{tmpl.duration} mins • {tmpl.type}</p>
+                          <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const start = new Date();
+                                start.setHours(start.getHours() + 1, 0, 0, 0);
+                                const end = new Date(start.getTime() + tmpl.duration * 60000);
+
+                                const formatForInput = (d) => {
+                                  const pad = (n) => String(n).padStart(2, "0");
+                                  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                                };
+
+                                setForm({
+                                  id: null,
+                                  title: tmpl.title,
+                                  description: tmpl.desc,
+                                  contact_id: "",
+                                  start_time: formatForInput(start),
+                                  end_time: formatForInput(end),
+                                  location: "",
+                                  type: tmpl.type,
+                                  status: "scheduled",
+                                  assigned_to: auth.currentUser?.email || ""
+                                });
+                                setIsEditMode(false);
+                                setIsModalOpen(true);
+                              }}
+                              className="text-[11px] font-bold text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer"
+                              title="Schedule internally inside CRM"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-primary" />
+                              <span>Schedule</span>
+                            </button>
+
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(publicUrl);
+                                  toast.success(`Copied public link for ${tmpl.title}!`);
+                                }}
+                                className="p-1 text-muted-foreground hover:text-primary rounded hover:bg-muted/60 transition-colors cursor-pointer"
+                                title="Copy Public Booking Link"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => window.open(publicUrl, "_blank")}
+                                className="p-1 text-primary hover:text-primary/80 rounded hover:bg-primary/10 transition-colors cursor-pointer flex items-center gap-0.5"
+                                title="Open Public Booking Page"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <Plus className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary" />
-                      </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -939,100 +1226,445 @@ export default function AccountCalendars() {
             </div>
           )}
 
-          {/* VIEW 4: AGENDA / TABLE VIEW */}
-          {viewMode === "agenda" && (
-            <div className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
-              <div className="p-4 border-b border-border flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ListFilter className="w-4 h-4 text-primary" />
-                  <h3 className="text-sm font-bold text-foreground">Appointments Master List</h3>
-                  <span className="text-xs font-mono font-bold bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
-                    {allEvents.length} total
-                  </span>
+            </div>
+
+            {/* Manage View Right Drawer (Screenshot 1) */}
+            {manageViewOpen && (
+              <div className="w-80 border-l border-border bg-card p-5 overflow-y-auto flex-shrink-0 animate-in slide-in-from-right-3 duration-150 space-y-6">
+                <div className="flex items-center justify-between pb-3 border-b border-border">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-primary" />
+                    <span>Manage view</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setManageViewOpen(false)}
+                    className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <div className="relative w-64">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search appointments..."
-                    className="w-full bg-muted/60 border border-input rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary"
-                  />
+                {/* View by type */}
+                <div className="space-y-2">
+                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    View by type
+                  </Label>
+                  <div className="grid grid-cols-3 gap-1 bg-muted/50 p-1 rounded-xl text-xs">
+                    {[
+                      { id: "all", label: "All" },
+                      { id: "appointments", label: "Appts" },
+                      { id: "blocked", label: "Blocked" }
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setViewByType(t.id)}
+                        className={cn(
+                          "py-1.5 rounded-lg font-semibold text-center transition-all cursor-pointer text-[11px]",
+                          viewByType === t.id
+                            ? "bg-card text-foreground shadow-2xs font-bold"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Filter Calendars Checklist */}
+                <div className="space-y-2">
+                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Calendars
+                  </Label>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Search calendars..."
+                      value={filterSearch}
+                      onChange={(e) => setFilterSearch(e.target.value)}
+                      className="w-full bg-muted/50 border border-input rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 pt-2">
+                    <div
+                      onClick={() => setSelectedCalendarFilter("all")}
+                      className={cn(
+                        "p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all",
+                        selectedCalendarFilter === "all"
+                          ? "bg-primary/5 border-primary/40 text-primary font-bold"
+                          : "border-border/60 hover:bg-muted/40 text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                        <span className="text-xs">All Calendars</span>
+                      </div>
+                      {selectedCalendarFilter === "all" && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                    </div>
+
+                    {allCalendarsList
+                      .filter((c) => !filterSearch || c.title.toLowerCase().includes(filterSearch.toLowerCase()))
+                      .map((cal) => (
+                        <div
+                          key={cal.slug}
+                          onClick={() => setSelectedCalendarFilter(selectedCalendarFilter === cal.slug ? "all" : cal.slug)}
+                          className={cn(
+                            "p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all",
+                            selectedCalendarFilter === cal.slug
+                              ? "bg-primary/5 border-primary/40 text-primary font-bold"
+                              : "border-border/60 hover:bg-muted/40 text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                            <div className="truncate text-left">
+                              <p className="text-xs font-semibold truncate text-foreground">{cal.title}</p>
+                              <p className="text-[10px] text-muted-foreground font-mono truncate">/{cal.slug}</p>
+                            </div>
+                          </div>
+                          {selectedCalendarFilter === cal.slug && <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-border flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground font-medium">Calendar Settings</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}
+                    className="text-primary font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Configure</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
+            )}
+          </div>
+        )}
 
+        {/* TAB 2: APPOINTMENT LIST VIEW (Matching FranNest LLC Screenshot) */}
+        {ghlTab === "appointment_list" && (
+          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+            {/* Top Heading & + New appointment Button */}
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold text-foreground tracking-tight">Appointments</h2>
+              <Button
+                onClick={() => handleOpenNewEvent()}
+                className="h-9 px-4 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New appointment</span>
+              </Button>
+            </div>
+
+            {/* Sub-tabs Row: Upcoming | Cancelled | All | + Smart list ... Customize list */}
+            <div className="flex items-center justify-between border-b border-border">
+              <div className="flex items-center gap-6">
+                {[
+                  { id: "upcoming", label: "Upcoming" },
+                  { id: "cancelled", label: "Cancelled" },
+                  { id: "all", label: "All" }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setApptListFilter(f.id)}
+                    className={cn(
+                      "pb-2.5 text-sm font-medium transition-all cursor-pointer border-b-2 -mb-[1px]",
+                      apptListFilter === f.id
+                        ? "border-blue-600 text-blue-600 font-semibold"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => toast.info("Smart list created from current filter")}
+                  className="pb-2.5 text-sm font-medium text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Smart list</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => toast.info("Customize list view")}
+                className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer transition-colors pb-2.5"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Customize list</span>
+              </button>
+            </div>
+
+            {/* Actions & Filters Row */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-2">
+                {/* Advanced filters ( 1 ) */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 px-3 rounded-md text-xs font-medium gap-1.5 bg-background border-border text-foreground hover:bg-muted cursor-pointer shadow-2xs">
+                      <Filter className="w-3.5 h-3.5 text-muted-foreground" />
+                      <span>Advanced filters ( 1 )</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-52 text-xs">
+                    <DropdownMenuItem onClick={() => setViewByType("all")}>All Appointment Types</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setViewByType("appointments")}>Scheduled Meetings Only</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setViewByType("blocked")}>Blocked Time Only</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                {/* Sort by ( 1 ) */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 px-3 rounded-md text-xs font-medium gap-1.5 bg-background border-border text-foreground hover:bg-muted cursor-pointer shadow-2xs">
+                      <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
+                      <span>Sort by ( 1 )</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-52 text-xs">
+                    <DropdownMenuItem onClick={() => setApptSortBy("time_asc")}>Appointment time (Soonest)</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setApptSortBy("time_desc")}>Appointment time (Latest)</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setApptSortBy("title")}>Title (A to Z)</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {/* Search input: Search by title */}
+                <div className="relative w-64 sm:w-72">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={filterSearch}
+                    onChange={(e) => setFilterSearch(e.target.value)}
+                    placeholder="Search by title"
+                    className="w-full h-8 bg-background border border-input rounded-md pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-blue-600 shadow-2xs"
+                  />
+                  {filterSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setFilterSearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Manage columns */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 px-3 rounded-md text-xs font-medium gap-1.5 bg-background border-border text-foreground hover:bg-muted cursor-pointer shadow-2xs">
+                      <Columns className="w-3.5 h-3.5 text-muted-foreground" />
+                      <span>Manage columns</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48 text-xs">
+                    <DropdownMenuItem className="font-semibold text-muted-foreground">Visible Columns</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem>✓ Title</DropdownMenuItem>
+                    <DropdownMenuItem>✓ Contact</DropdownMenuItem>
+                    <DropdownMenuItem>✓ Status</DropdownMenuItem>
+                    <DropdownMenuItem>✓ Appointment time</DropdownMenuItem>
+                    <DropdownMenuItem>✓ Calendar</DropdownMenuItem>
+                    <DropdownMenuItem>✓ Appointment owner</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
+
+            {/* Table & Exact GHL Empty State */}
+            <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/40 border-b border-border text-muted-foreground font-bold uppercase text-[10px] tracking-wider">
+                  <thead className="bg-muted/40 border-b border-border text-muted-foreground font-semibold text-[11px]">
                     <tr>
-                      <th className="px-5 py-3">Event Title</th>
-                      <th className="px-4 py-3">Type</th>
-                      <th className="px-4 py-3">Contact</th>
-                      <th className="px-4 py-3">Date & Time</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
+                      <th className="px-5 py-3 w-12 font-medium">#</th>
+                      <th className="px-5 py-3 font-medium">Title</th>
+                      <th className="px-5 py-3 font-medium">Contact</th>
+                      <th className="px-5 py-3 font-medium">Status</th>
+                      <th className="px-5 py-3 font-medium">Appointment time</th>
+                      <th className="px-5 py-3 font-medium">Calendar</th>
+                      <th className="px-5 py-3 font-medium">Appointment owner</th>
+                      <th className="px-4 py-3 text-right font-medium">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
-                    {allEvents.length === 0 ? (
+                    {filteredAppts.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="text-center py-12 text-muted-foreground">
-                          No appointments found
+                        <td colSpan={8} className="py-24 text-center">
+                          <div className="max-w-md mx-auto space-y-4">
+                            {/* Exact GHL Desk Calendar Illustration */}
+                            <div className="w-44 h-28 mx-auto flex items-center justify-center">
+                              <svg viewBox="0 0 160 120" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-xs">
+                                {/* Pen cup on left */}
+                                <rect x="24" y="55" width="22" height="34" rx="3" stroke="#94a3b8" strokeWidth="1.5" fill="#f8fafc" />
+                                <line x1="29" y1="55" x2="29" y2="89" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="2 2" />
+                                <line x1="39" y1="55" x2="39" y2="89" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="2 2" />
+                                {/* Pens / pencils */}
+                                <path d="M28 55 L24 35 L28 35 L30 55" stroke="#64748b" strokeWidth="1.5" fill="#e2e8f0" />
+                                <path d="M34 55 L38 28 L42 30 L37 55" stroke="#64748b" strokeWidth="1.5" fill="#e2e8f0" />
+                                <path d="M40 55 L46 40 L44 38 L38 55" stroke="#64748b" strokeWidth="1.5" fill="#e2e8f0" />
+                                {/* Desk Calendar Stand Base */}
+                                <polygon points="54,92 126,92 132,97 48,97" fill="#0f172a" />
+                                {/* Desk Calendar Body */}
+                                <rect x="54" y="34" width="72" height="58" rx="4" stroke="#0f172a" strokeWidth="2" fill="#ffffff" />
+                                {/* Spiral rings */}
+                                <circle cx="68" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
+                                <circle cx="80" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
+                                <circle cx="92" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
+                                <circle cx="104" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
+                                <circle cx="116" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
+                                {/* Calendar grid lines / marks */}
+                                <line x1="62" y1="50" x2="118" y2="50" stroke="#e2e8f0" strokeWidth="1.2" />
+                                <line x1="62" y1="63" x2="118" y2="63" stroke="#e2e8f0" strokeWidth="1.2" />
+                                <line x1="62" y1="76" x2="118" y2="76" stroke="#e2e8f0" strokeWidth="1.2" />
+                                <line x1="80" y1="42" x2="80" y2="86" stroke="#e2e8f0" strokeWidth="1.2" />
+                                <line x1="100" y1="42" x2="100" y2="86" stroke="#e2e8f0" strokeWidth="1.2" />
+                                {/* Cross mark */}
+                                <path d="M70 56 L76 62 M76 56 L70 62" stroke="#94a3b8" strokeWidth="1.2" />
+                                {/* Sticky note on right */}
+                                <rect x="132" y="46" width="16" height="22" rx="1.5" stroke="#94a3b8" strokeWidth="1.2" fill="#fef08a" />
+                                <line x1="135" y1="53" x2="145" y2="53" stroke="#d97706" strokeWidth="1" />
+                                <line x1="135" y1="58" x2="143" y2="58" stroke="#d97706" strokeWidth="1" />
+                              </svg>
+                            </div>
+
+                            <div className="space-y-1">
+                              <p className="text-base font-bold text-foreground">
+                                {apptListFilter === "upcoming"
+                                  ? "No upcoming appointments"
+                                  : apptListFilter === "cancelled"
+                                  ? "No cancelled appointments"
+                                  : "No appointments found"}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {apptListFilter === "upcoming"
+                                  ? "You don't have any upcoming appointments right now."
+                                  : apptListFilter === "cancelled"
+                                  ? "You don't have any cancelled appointments right now."
+                                  : "You don't have any appointments right now."}
+                              </p>
+                            </div>
+
+                            {apptListFilter !== "all" ? (
+                              <Button
+                                size="sm"
+                                onClick={() => setApptListFilter("all")}
+                                className="h-9 px-4 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                              >
+                                See all appointments
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                onClick={() => handleOpenNewEvent()}
+                                className="h-9 px-4 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                              >
+                                + New appointment
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ) : (
-                      allEvents.map((ev) => {
-                        const typeObj = EVENT_TYPES.find((t) => t.id === ev.type) || EVENT_TYPES[0];
+                      filteredAppts.map((appt, idx) => {
+                        const typeObj = EVENT_TYPES.find((t) => t.id === appt.type) || EVENT_TYPES[0];
                         const Icon = typeObj.icon;
+                        const statusObj = STATUS_CONFIG[appt.status] || STATUS_CONFIG.scheduled;
+                        const startTime = appt.start_time ? new Date(appt.start_time) : null;
+                        const calendarName = appt.calendar_title || appt.calendar_slug || (appt.source ? SOURCE_LABELS[appt.source] : "General Calendar");
+                        const ownerEmail = appt.assigned_to || auth.currentUser?.email || "FranNest Host";
+                        const ownerInitial = ownerEmail.charAt(0).toUpperCase();
 
                         return (
                           <tr
-                            key={ev.id}
+                            key={appt.id || idx}
                             onClick={() => {
-                              setSelectedEvent(ev);
+                              setSelectedEvent(appt);
                               setIsDetailOpen(true);
                             }}
-                            className="hover:bg-muted/40 transition-colors cursor-pointer"
+                            className="hover:bg-muted/30 transition-colors cursor-pointer group"
                           >
+                            <td className="px-5 py-3.5 font-mono text-[11px] text-muted-foreground">
+                              {idx + 1}
+                            </td>
                             <td className="px-5 py-3.5 font-bold text-foreground">
                               <div className="flex items-center gap-2">
-                                <Icon className="w-4 h-4 text-primary" />
-                                <span>{ev.title}</span>
+                                <span className={cn("p-1.5 rounded-lg border shrink-0", eventColor(appt, typeObj))}>
+                                  <Icon className="w-3.5 h-3.5" />
+                                </span>
+                                <div>
+                                  <p className="font-semibold text-foreground group-hover:text-primary transition-colors">{appt.title}</p>
+                                  {appt.location && <p className="text-[10px] text-muted-foreground">{appt.location}</p>}
+                                </div>
                               </div>
                             </td>
-                            <td className="px-4 py-3.5">
-                              <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold border", eventColor(ev, typeObj))}>
-                                {typeObj.label}
+                            <td className="px-5 py-3.5">
+                              <div>
+                                <p className="font-bold text-foreground">{appt.contact_name || "—"}</p>
+                                {appt.contact_email && <p className="text-[10px] text-muted-foreground font-mono">{appt.contact_email}</p>}
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5">
+                              <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-bold border inline-block", statusObj.color)}>
+                                {statusObj.label}
                               </span>
                             </td>
-                            <td className="px-4 py-3.5 font-medium text-foreground">
-                              {ev.contact_name || "—"}
+                            <td className="px-5 py-3.5 text-foreground font-medium">
+                              {startTime ? (
+                                <div>
+                                  <p className="font-semibold">{startTime.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+                                  <p className="text-[10px] text-muted-foreground font-mono">
+                                    {startTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                  </p>
+                                </div>
+                              ) : (
+                                "—"
+                              )}
                             </td>
-                            <td className="px-4 py-3.5 font-mono text-muted-foreground">
-                              {new Date(ev.start_time).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold border", STATUS_CONFIG[ev.status]?.color || "bg-muted text-muted-foreground")}>
-                                {STATUS_CONFIG[ev.status]?.label || ev.status || "Scheduled"}
+                            <td className="px-5 py-3.5">
+                              <span className="px-2 py-0.5 rounded-lg bg-muted text-[11px] font-medium border border-border/60 text-muted-foreground">
+                                {calendarName}
                               </span>
                             </td>
-                            <td className="px-5 py-3.5 text-right">
-                              <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            <td className="px-5 py-3.5">
+                              <div className="flex items-center gap-2">
+                                <span className="w-6 h-6 rounded-full bg-primary/10 text-primary font-bold text-[10px] flex items-center justify-center shrink-0 border border-primary/20">
+                                  {ownerInitial}
+                                </span>
+                                <span className="text-xs text-muted-foreground truncate max-w-[140px]" title={ownerEmail}>
+                                  {ownerEmail.split("@")[0]}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5 text-right">
+                              <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                                 <button
                                   type="button"
-                                  onClick={() => handleEditEvent(ev)}
-                                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                                  title="Edit"
+                                  onClick={() => handleEditEvent(appt)}
+                                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                                  title="Edit appointment"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
-                                {!isReadOnlySource(ev.source) && (
+                                {!isReadOnlySource(appt.source) && (
                                   <button
                                     type="button"
-                                    onClick={() => handleDeleteAppointment(ev.id)}
-                                    className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-                                    title="Delete"
+                                    onClick={() => handleDeleteAppointment(appt.id)}
+                                    className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+                                    title="Delete appointment"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1047,98 +1679,304 @@ export default function AccountCalendars() {
                 </table>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* VIEW 5: SHAREABLE BOOKING LINKS */}
-          {viewMode === "booking_links" && (
-            <div className="bg-card border border-border rounded-2xl shadow-xs p-6 space-y-6 max-w-4xl mx-auto">
-              <div className="flex items-center justify-between pb-4 border-b border-border">
-                <div>
-                  <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                    <Link2 className="w-4 h-4 text-primary" />
-                    <span>Public Scheduling & Booking Links</span>
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Share your calendar link with leads and clients to let them book appointments directly into your CRM.
-                  </p>
+        {/* TAB 3: CALENDAR SETTINGS (Fallback if accessed directly) */}
+        {ghlTab === "calendar_settings" && (
+          <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
+            <CalendarSettingsTab accountId={accountId} />
+          </div>
+        )}
+
+        {/* ================= MODAL: EMBED CALENDAR WIDGET ================= */}
+        <Dialog open={embedModalOpen} onOpenChange={setEmbedModalOpen}>
+          <DialogContent className="sm:max-w-[550px] rounded-2xl">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold flex items-center gap-2">
+                <Code className="w-5 h-5 text-primary" />
+                <span>Embed Booking Calendar</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs">
+                Embed <b>{selectedEmbedCal?.title}</b> directly into your website, landing page, WordPress, or GoHighLevel funnel.
+              </DialogDescription>
+            </DialogHeader>
+
+            {selectedEmbedCal && (
+              <div className="space-y-4 py-2">
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">1. Inline iFrame Embed Code</Label>
+                  <div className="relative">
+                    <pre className="p-3 rounded-xl bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
+                      {`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`}
+                    </pre>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`);
+                        toast.success("iFrame code copied to clipboard!");
+                      }}
+                      className="absolute top-2 right-2 h-7 px-2.5 rounded-lg text-xs font-bold gap-1"
+                    >
+                      <Copy className="w-3 h-3" /> Copy
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">2. Direct Booking URL</Label>
+                  <div className="flex items-center gap-2">
+                    <Input readOnly value={selectedEmbedCal.shareUrl} className="h-9 text-xs font-mono" />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        navigator.clipboard.writeText(selectedEmbedCal.shareUrl);
+                        toast.success("Link copied!");
+                      }}
+                      className="h-9 rounded-xl text-xs font-bold shrink-0"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => setEmbedModalOpen(false)} className="rounded-xl">
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* ================= MODAL: CREATE CUSTOM BOOKING CALENDAR ================= */}
+        <Dialog open={createCalModalOpen} onOpenChange={setCreateCalModalOpen}>
+          <DialogContent className="sm:max-w-[500px] rounded-2xl">
+            <form onSubmit={handleCreateCustomCalendar}>
+              <DialogHeader>
+                <DialogTitle className="text-base font-bold flex items-center gap-2">
+                  <CalendarCheck className="w-5 h-5 text-primary" />
+                  <span>Create Booking Calendar</span>
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Create a new bookable calendar link with custom meeting duration, location, and description.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="grid gap-4 py-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">Calendar Name *</Label>
+                  <Input
+                    required
+                    placeholder="e.g. VIP Client Consultation"
+                    value={calForm.name}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                      setCalForm({ ...calForm, name, slug: calForm.slug ? calForm.slug : slug });
+                    }}
+                    className="h-9 text-xs rounded-xl"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">URL Slug *</Label>
+                  <div className="flex items-center">
+                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-border text-[11px] font-mono text-muted-foreground flex items-center">
+                      /book/{accountId}/
+                    </span>
+                    <Input
+                      required
+                      placeholder="vip-consultation"
+                      value={calForm.slug}
+                      onChange={(e) => setCalForm({ ...calForm, slug: e.target.value })}
+                      className="h-9 text-xs rounded-none rounded-r-xl font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-bold">Duration (Minutes)</Label>
+                    <Select
+                      value={String(calForm.duration_minutes)}
+                      onValueChange={(v) => setCalForm({ ...calForm, duration_minutes: Number(v) })}
+                    >
+                      <SelectTrigger className="h-9 text-xs rounded-xl">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="15">15 Minutes</SelectItem>
+                        <SelectItem value="30">30 Minutes</SelectItem>
+                        <SelectItem value="45">45 Minutes</SelectItem>
+                        <SelectItem value="60">60 Minutes</SelectItem>
+                        <SelectItem value="90">90 Minutes</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-bold">Meeting Type</Label>
+                    <Select
+                      value={calForm.appointment_type}
+                      onValueChange={(v) => {
+                        const loc = v === "phone" ? "Phone Call" : v === "in_person" ? "Office / In-Person" : "Google Meet / Video Call";
+                        setCalForm({ ...calForm, appointment_type: v, location: loc });
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-xs rounded-xl">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="video">Video Call (Google Meet / Zoom)</SelectItem>
+                        <SelectItem value="phone">Phone Call</SelectItem>
+                        <SelectItem value="in_person">In-Person Meeting</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">Location Details</Label>
+                  <Input
+                    placeholder="e.g. Google Meet link or phone number"
+                    value={calForm.location}
+                    onChange={(e) => setCalForm({ ...calForm, location: e.target.value })}
+                    className="h-9 text-xs rounded-xl"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">Description</Label>
+                  <Textarea
+                    rows={2}
+                    placeholder="Provide context for attendees about what this meeting will cover..."
+                    value={calForm.description}
+                    onChange={(e) => setCalForm({ ...calForm, description: e.target.value })}
+                    className="text-xs rounded-xl resize-none"
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {[
-                  {
-                    title: "15-Minute Intro Discovery",
-                    slug: "15-min-discovery",
-                    desc: "Quick introduction call to qualify new leads and understand pain points.",
-                    duration: "15 mins",
-                    type: "Phone Call"
-                  },
-                  {
-                    title: "30-Minute Product Demo",
-                    slug: "30-min-demo",
-                    desc: "Comprehensive product demonstration of Nirantar CRM features.",
-                    duration: "30 mins",
-                    type: "Video Meeting"
-                  },
-                  {
-                    title: "45-Minute Strategy Consulting",
-                    slug: "45-min-strategy",
-                    desc: "In-depth consultation for onboarding, custom automations, and pipelines.",
-                    duration: "45 mins",
-                    type: "Video Meeting"
-                  },
-                  {
-                    title: "VIP Executive Consultation",
-                    slug: "vip-consultation",
-                    desc: "Dedicated 1-on-1 strategy meeting for enterprise clients.",
-                    duration: "60 mins",
-                    type: "In-Person / Video"
-                  }
-                ].map((link, idx) => {
-                  const shareUrl = `https://nirantarcrm.web.app/book/${accountId}/${link.slug}`;
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCreateCalModalOpen(false)}
+                  className="rounded-xl"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savingCal}
+                  className="rounded-xl font-bold bg-primary text-primary-foreground"
+                >
+                  {savingCal ? "Creating..." : "Create Calendar"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
 
-                  return (
-                    <div key={idx} className="p-5 rounded-2xl border border-border bg-muted/20 hover:border-primary/50 transition-all space-y-3 flex flex-col justify-between">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-sm font-bold text-foreground">{link.title}</h4>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                            {link.duration}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          {link.desc}
-                        </p>
-                      </div>
+        {/* ================= MODAL: CREATE CALENDAR GROUP ================= */}
+        <Dialog open={createGroupModalOpen} onOpenChange={setCreateGroupModalOpen}>
+          <DialogContent className="sm:max-w-[500px] rounded-2xl">
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (!groupForm.name.trim()) return;
+              const slug = groupForm.slug.trim() || groupForm.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+              setCalendarGroups([...calendarGroups, {
+                id: `grp_${Date.now()}`,
+                name: groupForm.name.trim(),
+                slug,
+                description: groupForm.description.trim() || "Team booking calendar group.",
+                calendars: groupForm.calendars || ["30-min-demo"]
+              }]);
+              toast.success("Calendar group created!");
+              setCreateGroupModalOpen(false);
+              setGroupForm({ name: "", slug: "", description: "", calendars: ["30-min-demo"] });
+            }}>
+              <DialogHeader>
+                <DialogTitle className="text-base font-bold flex items-center gap-2">
+                  <Layers className="w-5 h-5 text-primary" />
+                  <span>Create Calendar Group</span>
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Create a shared team group to bundle multiple booking calendars under one URL.
+                </DialogDescription>
+              </DialogHeader>
 
-                      <div className="pt-2 border-t border-border/50 flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-mono text-muted-foreground truncate">
-                          /book/{accountId}/{link.slug}
-                        </span>
+              <div className="grid gap-4 py-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">Group Name *</Label>
+                  <Input
+                    required
+                    placeholder="e.g. Sales & Consultation Team"
+                    value={groupForm.name}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                      setGroupForm({ ...groupForm, name, slug: groupForm.slug || slug });
+                    }}
+                    className="h-9 text-xs rounded-xl"
+                  />
+                </div>
 
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              navigator.clipboard.writeText(shareUrl);
-                              toast.success("Booking link copied to clipboard!");
-                            }}
-                            className="h-8 rounded-lg text-xs font-bold gap-1 cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" /> Copy Link
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">URL Slug *</Label>
+                  <div className="flex items-center">
+                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-border text-[11px] font-mono text-muted-foreground flex items-center">
+                      /book/{accountId}?group=
+                    </span>
+                    <Input
+                      required
+                      placeholder="sales-team"
+                      value={groupForm.slug}
+                      onChange={(e) => setGroupForm({ ...groupForm, slug: e.target.value })}
+                      className="h-9 text-xs rounded-none rounded-r-xl font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">Description</Label>
+                  <Textarea
+                    rows={2}
+                    placeholder="Describe the purpose of this group..."
+                    value={groupForm.description}
+                    onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
+                    className="text-xs rounded-xl resize-none"
+                  />
+                </div>
               </div>
-            </div>
-          )}
-        </div>
 
-        {/* ================= 3. MODAL: CREATE / EDIT APPOINTMENT ================= */}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCreateGroupModalOpen(false)}
+                  className="rounded-xl"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="rounded-xl font-bold bg-primary text-primary-foreground"
+                >
+                  Create Group
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
         <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
           <DialogContent className="sm:max-w-[500px] rounded-2xl">
             <DialogHeader>
@@ -1150,6 +1988,29 @@ export default function AccountCalendars() {
                 Schedule a meeting, phone call, or client consultation.
               </DialogDescription>
             </DialogHeader>
+
+            {/* Quick Public Link Helper Banner */}
+            <div className="p-2.5 rounded-xl bg-primary/5 border border-primary/20 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 truncate">
+                <Globe className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span className="text-[11px] text-muted-foreground truncate font-mono">
+                  /book/{accountId || "default"}/30-min-demo
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const origin = typeof window !== "undefined" ? window.location.origin : "";
+                  const url = `${origin}/book/${accountId || "default"}/30-min-demo`;
+                  window.open(url, "_blank");
+                }}
+                className="h-7 px-2 text-[11px] font-bold text-primary hover:bg-primary/10 gap-1 cursor-pointer shrink-0"
+              >
+                <ExternalLink className="w-3 h-3" /> View Public Page
+              </Button>
+            </div>
 
             <div className="grid gap-4 py-2">
               {/* Event Title */}

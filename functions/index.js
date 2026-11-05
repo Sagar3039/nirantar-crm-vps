@@ -108,6 +108,9 @@ module.exports = {
   calendarSyncScheduled: calendarSync.calendarSyncScheduled,
   getBookingAvailability: calendarBooking.getBookingAvailability,
   createBooking: calendarBooking.createBooking,
+  getPublicBookingCalendar: calendarBooking.getPublicBookingCalendar,
+  getPublicBookingAvailability: calendarBooking.getPublicBookingAvailability,
+  createPublicBooking: calendarBooking.createPublicBooking,
 
   // Twilio credentials / settings
   getTwilioStatus: twilioCredentials.getTwilioStatus,

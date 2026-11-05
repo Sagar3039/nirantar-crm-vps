@@ -26,6 +26,7 @@ import AccountContacts from './pages/account/AccountContacts';
 import Opportunities from './pages/account/Opportunities';
 import AccountPayments from './pages/account/AccountPayments';
 import PublicPay from './pages/PublicPay';
+import PublicBooking from './pages/PublicBooking';
 import { EntitlementsProvider } from '@/lib/EntitlementsContext';
 import AccountAIAgents from './pages/account/AccountAIAgents';
 import AccountMarketing from './pages/account/AccountMarketing';
@@ -101,8 +102,14 @@ const AuthenticatedApp = () => {
     }
   }
 
-  // Public routes allowed without login: landing page (/), login (/login), and signup (/signup)
-  const isPublicRoute = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/signup' || location.pathname.startsWith('/pay/');
+  // Public routes allowed without login: landing page (/), login (/login), signup (/signup), hosted checkout (/pay/), and public calendar booking (/book/, /booking/)
+  const isPublicRoute =
+    location.pathname === '/' ||
+    location.pathname === '/login' ||
+    location.pathname === '/signup' ||
+    location.pathname.startsWith('/pay/') ||
+    location.pathname.startsWith('/book/') ||
+    location.pathname.startsWith('/booking/');
 
   if (!isAuthenticated && !isPublicRoute) {
     return <Navigate to="/login" replace />;
@@ -142,6 +149,10 @@ const AuthenticatedApp = () => {
       <Route path="/login" element={<Login defaultMode="login" />} />
       <Route path="/signup" element={<Login defaultMode="signup" />} />
       <Route path="/pay/:type/:token" element={<PublicPay />} />
+      <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
+      <Route path="/book/:slug" element={<PublicBooking />} />
+      <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />
+      <Route path="/booking/:slug" element={<PublicBooking />} />
       <Route path="/no-access" element={<NoSubAccountAssigned />} />
 
       {/* =========================================================================
