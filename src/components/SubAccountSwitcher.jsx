@@ -70,6 +70,7 @@ export default function SubAccountSwitcher({ collapsed }) {
     let isMounted = true;
     const fetchAccounts = async () => {
       try {
+        const fetchedMap = new Map();
         if (isPlatformAdmin) {
           // Platform Admin can see all or scoped to activeAgencyId
           let accs = [];
@@ -81,38 +82,47 @@ export default function SubAccountSwitcher({ collapsed }) {
             const snap = await getDocs(collection(db, "SubAccount"));
             accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           }
-          if (isMounted && Array.isArray(accs)) setAccounts(accs);
-        } else if (isAgencyOwner && userAgencyId) {
-          // STRICT AGENCY ISOLATION: Agency Owner sees ONLY sub-accounts belonging to their agency
-          const q = query(collection(db, "SubAccount"), where("agency_id", "==", userAgencyId));
-          const snap = await getDocs(q);
-          const accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-          if (isMounted && Array.isArray(accs)) setAccounts(accs);
+          accs.forEach((a) => fetchedMap.set(a.id, a));
         } else {
-          // Staff / Viewer / SubAccount Admin sees their assigned subaccounts + any they own
-          const fetchedMap = new Map();
+          // 1. If Agency Owner, load sub-accounts belonging to their agency
+          if (isAgencyOwner && userAgencyId) {
+            try {
+              const q = query(collection(db, "SubAccount"), where("agency_id", "==", userAgencyId));
+              const snap = await getDocs(q);
+              snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+            } catch (err) {
+              console.warn("Error fetching agency sub-accounts:", err);
+            }
+          }
+          // 2. Multi-location: Fetch assigned subaccounts for ALL users (including Agency Owners assigned elsewhere)
           if (assignedIds.length > 0) {
             const snaps = await Promise.all(
               assignedIds.map((id) => _getDoc("SubAccount", id).catch(() => null))
             );
             snaps.filter(Boolean).forEach((acc) => fetchedMap.set(acc.id, acc));
           }
+          // 3. Fetch subaccounts by owner_uid
           if (user?.uid) {
             try {
               const ownSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_uid", "==", user.uid)));
               ownSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
             } catch {}
           }
+          // 4. Fetch subaccounts by owner_email / email
           if (user?.email) {
             const cleanUserEmail = user.email.toLowerCase().trim();
             try {
               const emailSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_email", "==", cleanUserEmail)));
               emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
             } catch {}
+            try {
+              const emailSnap2 = await getDocs(query(collection(db, "SubAccount"), where("email", "==", cleanUserEmail)));
+              emailSnap2.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+            } catch {}
           }
-          if (isMounted) {
-            setAccounts(Array.from(fetchedMap.values()));
-          }
+        }
+        if (isMounted) {
+          setAccounts(Array.from(fetchedMap.values()));
         }
       } catch (err) {
         console.warn("Error fetching accounts in switcher:", err);
@@ -128,8 +138,12 @@ export default function SubAccountSwitcher({ collapsed }) {
 
   const accessibleAccounts = accounts.filter((a) => {
     if (isPlatformAdmin) return true;
-    if (isAgencyOwner && userAgencyId) return a.agency_id === userAgencyId;
-    return assignedIds.includes(a.id);
+    if (isAgencyOwner && userAgencyId && a.agency_id === userAgencyId) return true;
+    if (assignedIds.includes(a.id)) return true;
+    if (user?.uid && a.owner_uid === user.uid) return true;
+    const cleanUserEmail = user?.email?.toLowerCase().trim();
+    if (cleanUserEmail && (a.owner_email?.toLowerCase() === cleanUserEmail || a.email?.toLowerCase() === cleanUserEmail)) return true;
+    return false;
   });
 
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Toaster } from "@/components/ui/toaster"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
+import BackgroundImportPopup from "@/components/contacts/BackgroundImportPopup"
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -59,6 +60,7 @@ import DesktopApp from './pages/DesktopApp';
 import AppMarketplace from './pages/AppMarketplace';
 import LandingPage from './pages/LandingPage';
 import Login from './pages/Login';
+import AcceptInvitation from './pages/AcceptInvitation';
 import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import AgencyGuard from './components/AgencyGuard';
 import PlatformAdminGuard from './components/PlatformAdminGuard';
@@ -148,6 +150,8 @@ const AuthenticatedApp = () => {
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<Login defaultMode="login" />} />
       <Route path="/signup" element={<Login defaultMode="signup" />} />
+      <Route path="/join/:token" element={<AcceptInvitation />} />
+      <Route path="/invite/:token" element={<AcceptInvitation />} />
       <Route path="/pay/:type/:token" element={<PublicPay />} />
       <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
       <Route path="/book/:slug" element={<PublicBooking />} />
@@ -248,6 +252,7 @@ function App() {
         </Router>
         <Toaster />
         <SonnerToaster richColors position="top-right" />
+        <BackgroundImportPopup />
       </QueryClientProvider>
     </AuthProvider>
   )

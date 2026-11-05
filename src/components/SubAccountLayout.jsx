@@ -2,7 +2,7 @@ import { Outlet, Link, useLocation, useParams, useNavigate, Navigate } from "rea
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import UpgradeWall from "@/components/billing/UpgradeWall";
 import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE } from "@/lib/planAccess";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import NoSubAccountAssigned from "./NoSubAccountAssigned";
 import {
   LayoutDashboard, MessageSquare, Calendar, Users, GitBranch,
@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth, hasSubAccountAccess } from "@/lib/AuthContext";
-import { isModuleEnabled } from "@/lib/permissions";
+import { isModuleEnabled, getScopedUser } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
 import SubAccountSwitcher from "./SubAccountSwitcher";
 import Dialer from "./Dialer";
@@ -244,9 +244,31 @@ export default function SubAccountLayout() {
   const isStaff = user?.isStaff === true || user?.role === "staff";
   const isViewer = user?.isViewer === true || user?.role === "viewer";
 
-  const canManageStaff = isPlatformAdmin || isAgencyOwner || isSubAccountAdmin;
+  // When an agency owner enters a sub-account, check if he is the sub-account admin/owner
+  const isSubAccountOwnerOrAdmin =
+    Boolean(isOwner) ||
+    (isAgencyOwner && account?.agency_id && account.agency_id === user?.agency_id) ||
+    user?.subaccount_access?.[accountId]?.role === "sub_account_admin" ||
+    user?.subaccount_access?.[accountId]?.role === "sub_account_owner" ||
+    (!isAgencyOwner && isSubAccountAdmin);
+
+  // If agency owner is sub-account admin, show as Account Admin; if not, show as normal Staff
+  const effectiveRole = isPlatformAdmin
+    ? "Platform Admin"
+    : isAgencyOwner
+    ? isSubAccountOwnerOrAdmin
+      ? "Account Admin"
+      : "Staff"
+    : isSubAccountAdmin
+    ? "Account Admin"
+    : isViewer
+    ? "Viewer"
+    : "Staff";
+
+  const effectiveIsSubAccountAdmin = isPlatformAdmin || isSubAccountOwnerOrAdmin;
+  const canManageStaff = effectiveIsSubAccountAdmin;
   const canManageBilling = isPlatformAdmin || isAgencyOwner;
-  const canManageAdvancedSettings = !isViewer;
+  const canManageAdvancedSettings = effectiveIsSubAccountAdmin;
 
   const modulePermKeyMap = {
     conversations: "conversations",
@@ -265,18 +287,19 @@ export default function SubAccountLayout() {
     reporting: "reporting",
   };
 
+  const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
+
   const filteredMainNavItems = mainNavItems.filter((item) => {
     if (item.divider) return true;
     const planModule = SUB_PATH_MODULE[item.path];
     if (planModule && !(ent.ready && ent.hasModule(planModule))) return false; // not in the plan
     // Call Recordings: admins, or staff an admin granted "Access Call Recordings"
-    if (item.path === "recordings") return canAccessRecordings(user);
-    if (isPlatformAdmin || isAgencyOwner || isSubAccountAdmin) return true;
+    if (item.path === "recordings") return canAccessRecordings(scopedUser);
+    if (effectiveIsSubAccountAdmin) return true;
 
-    // For staff and viewer, check granular module permissions saved on the
-    // Roles & Permissions tab ({ [moduleId]: { enabled: false, ... } }).
+    // For staff, viewer, and agency owner in a sub-account, check granular module permissions
     const permKey = modulePermKeyMap[item.path];
-    if (permKey && !isModuleEnabled(user, permKey)) return false;
+    if (permKey && !isModuleEnabled(scopedUser, permKey)) return false;
     return true;
   });
 
@@ -292,14 +315,14 @@ export default function SubAccountLayout() {
         ) {
           return false;
         }
-        if (item.id === "audit-logs" && !isPlatformAdmin && !isAgencyOwner && !isSubAccountAdmin) {
-          if (!isModuleEnabled(user, "audit_logs")) return false;
+        if (item.id === "audit-logs" && !effectiveIsSubAccountAdmin) {
+          if (!isModuleEnabled(scopedUser, "audit_logs")) return false;
         }
         if (
           ["custom-fields", "custom-values", "domains"].includes(item.id) &&
-          !isPlatformAdmin && !isAgencyOwner && !isSubAccountAdmin
+          !effectiveIsSubAccountAdmin
         ) {
-          if (!isModuleEnabled(user, "account_tools")) return false;
+          if (!isModuleEnabled(scopedUser, "account_tools")) return false;
         }
         return true;
       });
@@ -795,7 +818,7 @@ export default function SubAccountLayout() {
                     </div>
                     <div className="hidden lg:block text-left">
                       <p className="text-xs font-bold text-slate-900 leading-tight truncate max-w-[120px]">{user.full_name || "Account User"}</p>
-                      <p className="text-[10px] text-slate-400 capitalize truncate max-w-[120px]">{user.role || "Staff"}</p>
+                      <p className="text-[10px] text-slate-400 capitalize truncate max-w-[120px]">{effectiveRole}</p>
                     </div>
                     <ChevronDown className="w-3 h-3 text-slate-400 group-hover:text-slate-700 transition-colors" />
                   </button>
@@ -808,7 +831,7 @@ export default function SubAccountLayout() {
                       <div className="pt-1">
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200/60 px-2 py-0.5 rounded-full capitalize">
                           <Shield className="w-2.5 h-2.5 text-blue-600" />
-                          {user.role || "Staff"}
+                          {effectiveRole}
                         </span>
                       </div>
                     </div>

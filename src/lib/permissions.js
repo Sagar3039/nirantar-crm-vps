@@ -172,7 +172,8 @@ const MODULE_IDS = new Set(MODULE_PERMISSIONS_CONFIG.map((m) => m.id));
 
 /** Roles that always bypass granular permission checks (full access). */
 function isUnrestrictedRole(user) {
-  return Boolean(user?.isPlatformAdmin || user?.isAgencyOwner || user?.isSubAccountAdmin);
+  // In a sub-account, sub_account_admin has the most power; agency owner is a normal user
+  return Boolean(user?.isPlatformAdmin || user?.isSubAccountAdmin);
 }
 
 /**
@@ -242,4 +243,22 @@ export function canPerform(user, moduleName, action) {
   const subPermissionId = ACTION_ALIASES[moduleName]?.[action];
   if (subPermissionId) return hasSubPermission(user, moduleName, subPermissionId);
   return isModuleEnabled(user, moduleName);
+}
+
+/**
+ * Returns a user object with role & permissions scoped to a specific sub-account
+ * if custom subaccount_access exists.
+ */
+export function getScopedUser(user, accountId) {
+  if (!user || !accountId || !user.subaccount_access?.[accountId]) return user;
+  const scoped = user.subaccount_access[accountId];
+  const isAdm = scoped.role === "sub_account_admin" || scoped.role === "sub_account_owner";
+  return {
+    ...user,
+    role: scoped.role,
+    isSubAccountAdmin: isAdm,
+    isStaff: scoped.role === "staff",
+    isViewer: scoped.role === "viewer",
+    permissions: scoped.permissions || user.permissions || {}
+  };
 }

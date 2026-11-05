@@ -22,6 +22,7 @@ export function setTenantContext(user) {
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
 async function subAccountIdsInScope(user) {
+  const ids = new Set(Array.isArray(user.assigned_subaccounts) ? user.assigned_subaccounts : []);
   if (user.isPlatformAdmin) {
     const agencyId = user.activeAgencyId || null;
     const snap = await getDocs(
@@ -30,10 +31,12 @@ async function subAccountIdsInScope(user) {
     return snap.docs.map((d) => d.id);
   }
   if (user.isAgencyOwner && user.agency_id) {
-    const snap = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", user.agency_id)));
-    return snap.docs.map((d) => d.id);
+    try {
+      const snap = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", user.agency_id)));
+      snap.docs.forEach((d) => ids.add(d.id));
+    } catch {}
   }
-  return Array.isArray(user.assigned_subaccounts) ? user.assigned_subaccounts : [];
+  return Array.from(ids);
 }
 
 async function bySubAccountIds(coll, ids) {
@@ -62,14 +65,22 @@ export async function listScoped(coll) {
 
   if (coll === "SubAccount") {
     if (user.isPlatformAdmin && !user.activeAgencyId) return docsOf(await getDocs(collection(db, "SubAccount")));
+    const map = new Map();
     if (user.isPlatformAdmin || (user.isAgencyOwner && user.agency_id)) {
       const agencyId = user.isPlatformAdmin ? user.activeAgencyId : user.agency_id;
-      return docsOf(await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId))));
+      try {
+        const snap = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)));
+        snap.docs.forEach((d) => map.set(d.id, { id: d.id, ...d.data() }));
+      } catch {}
     }
-    const snaps = await Promise.all(
-      (user.assigned_subaccounts || []).map((id) => getDoc(doc(db, "SubAccount", id)).catch(() => null))
-    );
-    return snaps.filter((s) => s && s.exists()).map((s) => ({ id: s.id, ...s.data() }));
+    const assigned = Array.isArray(user.assigned_subaccounts) ? user.assigned_subaccounts : [];
+    if (assigned.length > 0) {
+      const snaps = await Promise.all(
+        assigned.map((id) => getDoc(doc(db, "SubAccount", id)).catch(() => null))
+      );
+      snaps.filter((s) => s && s.exists()).forEach((s) => map.set(s.id, { id: s.id, ...s.data() }));
+    }
+    return Array.from(map.values());
   }
 
   const routeMatch = typeof window !== "undefined" ? window.location.pathname.match(/^\/account\/([^/]+)/) : null;

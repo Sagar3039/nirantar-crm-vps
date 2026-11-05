@@ -37,8 +37,12 @@ const { encryptToken, decryptToken, randomUrlSafe, pkceChallenge } = require("./
 const GOOGLE_OAUTH_CLIENT_SECRET = defineSecret("GOOGLE_OAUTH_CLIENT_SECRET");
 const GOOGLE_OAUTH_CLIENT_ID = defineSecret("GOOGLE_OAUTH_CLIENT_ID");
 const MICROSOFT_OAUTH_CLIENT_SECRET = defineSecret("MICROSOFT_OAUTH_CLIENT_SECRET");
+const MICROSOFT_OAUTH_CLIENT_ID = defineSecret("MICROSOFT_OAUTH_CLIENT_ID");
 const MAILBOX_TOKEN_ENCRYPTION_KEY = defineSecret("MAILBOX_TOKEN_ENCRYPTION_KEY");
-/** Every function that refreshes tokens / sends mail must bind these. */
+/** Every function that refreshes tokens / sends mail must bind these.
+ * Note: MICROSOFT_OAUTH_CLIENT_ID is supplied as a standard env var,
+ * so we exclude it here to avoid Cloud Run "Secret env overlaps non-secret env" errors.
+ */
 const MAILBOX_SECRETS = [
   GOOGLE_OAUTH_CLIENT_SECRET,
   GOOGLE_OAUTH_CLIENT_ID,
@@ -101,6 +105,12 @@ const PROVIDERS = {
     label: "Outlook",
     clientIdEnv: "MICROSOFT_OAUTH_CLIENT_ID",
     clientId: () => {
+      try {
+        if (typeof MICROSOFT_OAUTH_CLIENT_ID?.value === "function") {
+          const val = MICROSOFT_OAUTH_CLIENT_ID.value();
+          if (val) return String(val).trim();
+        }
+      } catch (_) {}
       return (
         process.env.MICROSOFT_OAUTH_CLIENT_ID ||
         process.env.MICROSOFT_CLIENT_ID ||

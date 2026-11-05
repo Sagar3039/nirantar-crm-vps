@@ -323,7 +323,7 @@ export default function ContactDetail() {
 
       // 2. Load custom fields
       const cfs = await _listDocs("CustomField");
-      setCustomFields((cfs || []).filter(f => !f.sub_account_id || f.sub_account_id === accountId));
+      setCustomFields((cfs || []).filter(f => (!f.sub_account_id || f.sub_account_id === accountId) && (!f.object_type || f.object_type === "Contact")));
 
       // 3. Load current user
       const currentUser = auth.currentUser;

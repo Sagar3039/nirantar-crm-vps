@@ -254,7 +254,8 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
     "designation", "linkedin_url"
   ];
   const dynamicCustomFields = customFields.filter(cf => {
-    const key = (cf.field_name || "").toLowerCase().replace(/\s+/g, "_");
+    if (cf.object_type && cf.object_type !== "Contact") return false;
+    const key = (cf.field_name || cf.name || "").toLowerCase().replace(/\s+/g, "_");
     return !standardFieldKeys.includes(key);
   });
 

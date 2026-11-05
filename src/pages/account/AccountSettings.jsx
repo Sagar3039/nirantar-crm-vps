@@ -187,7 +187,7 @@ function AccessDeniedSection({ message }) {
   );
 }
 
-function ProfilePasswordSection({ user }) {
+function ProfilePasswordSection({ user, accountId }) {
   const { clearMustChangePassword, refreshUserProfile } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -196,6 +196,13 @@ function ProfilePasswordSection({ user }) {
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [account, setAccount] = useState(null);
+
+  useEffect(() => {
+    if (accountId) {
+      _getDoc("SubAccount", accountId).then(setAccount).catch(() => {});
+    }
+  }, [accountId]);
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
@@ -247,13 +254,26 @@ function ProfilePasswordSection({ user }) {
     }
   };
 
+  const isOwner =
+    account &&
+    (account.owner_uid === user?.uid ||
+      (account.owner_email && user?.email && account.owner_email.toLowerCase() === user.email.toLowerCase()) ||
+      (account.email && user?.email && account.email.toLowerCase() === user.email.toLowerCase()));
+
+  const isSubAdmin =
+    Boolean(isOwner) ||
+    user?.subaccount_access?.[accountId]?.role === "sub_account_admin" ||
+    user?.subaccount_access?.[accountId]?.role === "sub_account_owner" ||
+    user?.role === "sub_account_admin" ||
+    user?.role === "sub_account_owner";
+
+  const isAgencyOwner = user?.role === "agency_owner" || user?.isAgencyOwner;
+
   const roleLabel =
-    user?.role === "sub_account_owner" ? "Sub-Account Owner" :
-    user?.role === "sub_account_admin" ? "Sub-Account Admin" :
-    user?.role === "agency_owner" ? "Agency Owner" :
     user?.role === "platform_admin" ? "Platform Admin" :
-    user?.role === "staff" ? "Staff Member" :
-    user?.role === "viewer" ? "Viewer" : (user?.role || "User");
+    isAgencyOwner ? (isSubAdmin ? "Account Admin" : "Staff Member") :
+    isSubAdmin ? "Account Admin" :
+    user?.role === "viewer" ? "Viewer" : "Staff Member";
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -420,15 +440,35 @@ export default function AccountSettings() {
   const isAgencyOwner = user?.isAgencyOwner === true || user?.role === "agency_owner";
   const isSubAccountAdmin = user?.isSubAccountAdmin === true || user?.role === "sub_account_admin" || user?.role === "sub_account_owner" || user?.isSubAccountOwner === true;
   const isViewer = user?.isViewer === true || user?.role === "viewer";
+  const [account, setAccount] = useState(null);
 
-  const canManageStaff = isPlatformAdmin || isAgencyOwner || isSubAccountAdmin;
+  useEffect(() => {
+    if (accountId) {
+      _getDoc("SubAccount", accountId).then(setAccount).catch(() => {});
+    }
+  }, [accountId]);
+
+  const isOwner =
+    account &&
+    (account.owner_uid === user?.uid ||
+      (account.owner_email && user?.email && account.owner_email.toLowerCase() === user.email.toLowerCase()) ||
+      (account.email && user?.email && account.email.toLowerCase() === user.email.toLowerCase()));
+
+  const effectiveIsSubAccountAdmin =
+    Boolean(isOwner) ||
+    user?.subaccount_access?.[accountId]?.role === "sub_account_admin" ||
+    user?.subaccount_access?.[accountId]?.role === "sub_account_owner" ||
+    (!isAgencyOwner && isSubAccountAdmin);
+
+  // In a sub-account, sub-account admin has the most power; agency owner is a normal user
+  const canManageStaff = isPlatformAdmin || effectiveIsSubAccountAdmin;
   const canManageBilling = isPlatformAdmin || isAgencyOwner;
-  const canManageAdvancedSettings = !isViewer;
+  const canManageAdvancedSettings = isPlatformAdmin || effectiveIsSubAccountAdmin;
 
   return (
     <div className="p-8">
       {tab === "business-profile" && <BusinessProfile accountId={accountId} />}
-      {tab === "my-profile" && <ProfilePasswordSection user={user} />}
+      {tab === "my-profile" && <ProfilePasswordSection user={user} accountId={accountId} />}
       {tab === "billing" && (
         canManageBilling ? (
           <SubAccountBilling accountId={accountId} canManage={canManageBilling} />
@@ -440,7 +480,7 @@ export default function AccountSettings() {
         canManageStaff ? (
           <MyStaff accountId={accountId} />
         ) : (
-          <AccessDeniedSection message="Staff management is restricted to Administrators and Agency Owners." />
+          <AccessDeniedSection message="Staff management is restricted to Sub-Account Administrators." />
         )
       )}
       {tab === "opportunities-pipelines" && <Placeholder title="Opportunities & Pipelines" desc="Manage pipelines in the CRM page instead." icon={GitBranch} />}

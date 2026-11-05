@@ -999,7 +999,16 @@ export default function NavSearchBar({
         />
         <input
           ref={inputRef}
-          type="text"
+          type="search"
+          name="global_nav_search"
+          id="global_nav_search"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          data-lpignore="true"
+          data-1p-ignore="true"
+          data-form-type="other"
           value={queryText}
           onChange={(e) => {
             setQueryText(e.target.value);

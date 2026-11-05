@@ -1,121 +1,22 @@
-import { useState, useEffect } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { toast } from "sonner";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import SmartListsView from "@/components/contacts/tabs/SmartListsView";
+import { useParams, useNavigate } from "react-router-dom";
 
-export default function SmartListsTab() {
-  const [lists, setLists] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [showAdd, setShowAdd] = useState(false);
-  const [name, setName] = useState("");
-  const [filterStr, setFilterStr] = useState("");
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      const data = await _listDocs("SmartList", "-created_at", 500);
-      setLists(data || []);
-    } catch (err) {
-      toast.error("Failed to load smart lists");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { load(); }, []);
-
-  const handleSave = async () => {
-    if (!name.trim()) return toast.error("Name is required");
-    try {
-      await _addDoc("SmartList", { name, filters: filterStr, created_at: new Date().toISOString() });
-      toast.success("Smart list created");
-      setShowAdd(false);
-      load();
-    } catch (err) {
-      toast.error("Failed to create list");
-    }
-  };
-
-  const handleDelete = async (id) => {
-    if (!confirm("Are you sure?")) return;
-    try {
-      await _deleteDoc("SmartList", id);
-      toast.success("List deleted");
-      load();
-    } catch (err) {
-      toast.error("Failed to delete list");
-    }
-  };
+export default function SmartListsTab({ accountId: propAccountId, contacts = [] }) {
+  const params = useParams();
+  const navigate = useNavigate();
+  const accountId = propAccountId || params.accountId;
 
   return (
-    <div className="flex flex-col bg-white min-h-[500px]">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-        <h2 className="text-xl font-bold text-slate-800">Smart Lists</h2>
-        <Button onClick={() => { setName(""); setFilterStr(""); setShowAdd(true); }} className="h-9 px-4 bg-[#188bf6] hover:bg-blue-600 text-white font-medium rounded-md">
-          <Plus className="w-4 h-4 mr-1.5" /> Create Smart List
-        </Button>
-      </div>
-
-      <div className="p-6">
-        {loading ? (
-          <div className="flex justify-center py-10"><div className="w-6 h-6 border-2 border-[#188bf6]/30 border-t-[#188bf6] rounded-full animate-spin" /></div>
-        ) : lists.length === 0 ? (
-          <div className="text-center py-20 text-slate-500">No smart lists found.</div>
-        ) : (
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                <tr>
-                  <th className="px-6 py-3">Name</th>
-                  <th className="px-6 py-3">Filters</th>
-                  <th className="px-6 py-3">Created</th>
-                  <th className="px-6 py-3 w-16"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {lists.map(list => (
-                  <tr key={list.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="px-6 py-3 font-medium text-slate-800">{list.name}</td>
-                    <td className="px-6 py-3 text-slate-600">{list.filters || "None"}</td>
-                    <td className="px-6 py-3 text-slate-500">{new Date(list.created_at).toLocaleDateString()}</td>
-                    <td className="px-6 py-3 text-right">
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(list.id)} className="h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-50">
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <Dialog open={showAdd} onOpenChange={setShowAdd}>
-        <DialogContent className="max-w-md rounded-xl bg-white border-slate-100 shadow-xl">
-          <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-slate-800">Create Smart List</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div>
-              <Label className="text-sm font-semibold text-slate-700">List Name</Label>
-              <Input value={name} onChange={e => setName(e.target.value)} className="mt-1.5 border-slate-300" />
-            </div>
-            <div>
-              <Label className="text-sm font-semibold text-slate-700">Filters (JSON/String)</Label>
-              <Input value={filterStr} onChange={e => setFilterStr(e.target.value)} placeholder="e.g. status=customer" className="mt-1.5 border-slate-300" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAdd(false)}>Cancel</Button>
-            <Button onClick={handleSave} className="bg-[#188bf6] text-white hover:bg-blue-600">Save</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+    <SmartListsView
+      accountId={accountId}
+      contacts={contacts}
+      onOpenList={(name) => {
+        if (accountId) {
+          navigate(`/account/${accountId}/contacts?smartList=${encodeURIComponent(name)}`);
+        } else {
+          navigate(`/contacts?tab=contacts&smartList=${encodeURIComponent(name)}`);
+        }
+      }}
+    />
   );
 }

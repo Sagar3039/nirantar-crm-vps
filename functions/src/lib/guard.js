@@ -73,13 +73,23 @@ function isAgencyOwner(profile) {
   );
 }
 
-function isSubAccountAdmin(profile) {
-  return (
+function isSubAccountAdmin(profile, accountId) {
+  if (
     profile?.role === ROLES.SUB_ACCOUNT_ADMIN ||
     profile?.role === ROLES.SUB_ACCOUNT_OWNER ||
     profile?.role === "subaccount_admin" ||
     profile?.role === "sub_account_owner"
-  );
+  ) {
+    return true;
+  }
+  if (accountId && (
+    profile?.subaccount_access?.[accountId]?.role === ROLES.SUB_ACCOUNT_ADMIN ||
+    profile?.subaccount_access?.[accountId]?.role === "sub_account_admin" ||
+    profile?.subaccount_access?.[accountId]?.role === "sub_account_owner"
+  )) {
+    return true;
+  }
+  return false;
 }
 
 /** Platform Admin only - can cross agency boundaries. */
@@ -194,6 +204,10 @@ async function requireAccountAccess(request, accountId) {
     throw new HttpsError("permission-denied", "Your user profile is not linked to any agency.");
   }
 
+  if (!callerAgencyId) {
+    throw new HttpsError("permission-denied", "Your user profile is not linked to any agency.");
+  }
+
   const subAccount = await loadSubAccount(accId);
   if (!subAccount) {
     throw new HttpsError("not-found", "Sub-account not found.");
@@ -201,37 +215,38 @@ async function requireAccountAccess(request, accountId) {
 
   const subAgencyId = subAccount.agency_id || null;
 
+  // Sub-Account Owner (by UID or email matching sub-account's email or owner_email)
+  const cleanEmail = (caller.profile?.email || caller.email || "").toLowerCase().trim();
+  const subEmail = (subAccount.email || "").toLowerCase().trim();
+  const subOwnerEmail = (subAccount.owner_email || "").toLowerCase().trim();
+  const isSubAccountOwner =
+    (subAccount.owner_uid && subAccount.owner_uid === caller.uid) ||
+    (cleanEmail && (cleanEmail === subOwnerEmail || cleanEmail === subEmail));
+
+  // The sub-account owner always has access to their own sub-account
+  if (isSubAccountOwner) {
+    return accId;
+  }
+
   // STRICT AGENCY ISOLATION: a non-platform-admin can never touch a
-  // sub-account that belongs to another agency.
+  // sub-account that belongs to another agency (unless they are the owner).
   if (subAgencyId && subAgencyId !== callerAgencyId) {
     throw new HttpsError("permission-denied", "You do not have access to this sub-account.");
   }
 
-  // If sub-account has no agency_id yet, but belongs to this caller
-  // (by owner_uid or assigned_subaccounts), safely stamp and adopt it
-  if (!subAgencyId && callerAgencyId) {
-    const isOwnerOrAssigned =
-      subAccount.owner_uid === caller.uid ||
-      assignedSubaccountsOf(caller.profile).includes(accId);
-    if (isOwnerOrAssigned) {
-      await db.collection("SubAccount").doc(accId).set({ agency_id: callerAgencyId }, { merge: true });
-      return accId;
-    }
+  // Orphan sub-accounts (no agency_id) are not accessible by normal users
+  if (!subAgencyId) {
+    throw new HttpsError("permission-denied", "You do not have access to this sub-account.");
   }
 
-  // Agency Owner: every sub-account of their own agency (and only those).
+  // Agency Owner: every sub-account of their own agency
   if (isAgencyOwner(caller.profile)) {
     if (subAgencyId === callerAgencyId) return accId;
     throw new HttpsError("permission-denied", "You do not have access to this sub-account.");
   }
 
-  // Sub-Account Owner or explicit assignment.
-  const isSubAccountOwner =
-    subAccount.owner_uid === caller.uid ||
-    (subAccount.owner_email && caller.profile?.email && subAccount.owner_email.toLowerCase() === caller.profile.email.toLowerCase()) ||
-    (subAccount.email && caller.profile?.email && subAccount.email.toLowerCase() === caller.profile.email.toLowerCase());
-
-  if (isSubAccountOwner || assignedSubaccountsOf(caller.profile).includes(accId)) {
+  // Sub-Account Admin / Staff: assigned to this sub-account in their agency
+  if (assignedSubaccountsOf(caller.profile).includes(accId) && subAgencyId === callerAgencyId) {
     return accId;
   }
 
@@ -239,30 +254,54 @@ async function requireAccountAccess(request, accountId) {
 }
 
 /**
- * Platform admin, this sub-account's agency_owner, or a sub_account_admin
+ * Platform admin, this sub-account's agency_owner, or a sub_account_admin / sub_account_owner
  * assigned to this specific sub-account. Used for team-management actions
- * scoped to one sub-account (inviting/removing staff, assigning roles).
+ * scoped to one sub-account (inviting/removing staff, assigning roles, creating invitation links).
  */
 async function requireSubAccountAdmin(request, accountId) {
   const caller = await requireActiveUser(request);
   const accId = await requireAccountAccess(request, accountId);
-  if (isPlatformAdmin(caller.profile) || isAgencyOwner(caller.profile)) {
-    return { ...caller, accountId: accId };
+  const subAccount = await loadSubAccount(accId);
+
+  // 1. Platform Admin has universal admin access
+  if (isPlatformAdmin(caller.profile)) {
+    return { ...caller, accountId: accId, subAccount };
   }
-  if (isSubAccountAdmin(caller.profile)) {
-    return { ...caller, accountId: accId };
+
+  // 2. Agency owner of this sub-account's agency
+  if (isAgencyOwner(caller.profile) && subAccount?.agency_id && caller.profile?.agency_id && subAccount.agency_id === caller.profile.agency_id) {
+    return { ...caller, accountId: accId, subAccount };
   }
+
+  // 3. Sub-Account Owner: user whose email or uid matches the sub-account's email / owner_email / owner_uid
+  const cleanEmail = (caller.profile?.email || caller.email || "").toLowerCase().trim();
+  const subEmail = (subAccount?.email || "").toLowerCase().trim();
+  const subOwnerEmail = (subAccount?.owner_email || "").toLowerCase().trim();
+  const isSubAccountOwner =
+    (subAccount?.owner_uid && subAccount.owner_uid === caller.uid) ||
+    (cleanEmail && (cleanEmail === subOwnerEmail || cleanEmail === subEmail));
+
+  if (isSubAccountOwner) {
+    return { ...caller, accountId: accId, subAccount };
+  }
+
+  // 4. Sub-Account Admin (explicit role or granular access)
+  if (isSubAccountAdmin(caller.profile, accId)) {
+    return { ...caller, accountId: accId, subAccount };
+  }
+
+  // 5. Agency owner assigned to this sub-account
+  if (isAgencyOwner(caller.profile) && assignedSubaccountsOf(caller.profile).includes(accId)) {
+    return { ...caller, accountId: accId, subAccount };
+  }
+
   throw new HttpsError("permission-denied", "This action requires a sub-account admin.");
 }
 
 /**
  * Checks a granular staff permission for a given module/action, e.g.
  * requirePermission(request, accountId, 'contacts', 'delete').
- * platform_admin / agency_owner / sub_account_admin always pass (full
- * access within their scope). staff passes only if explicitly granted
- * (permissions.<module>.<action> === true) or, for create/edit, if no
- * explicit permissions map exists yet (defaults to allowed, matching the
- * spec's "permission-based, defaults to create/edit yes, delete no").
+ * platform_admin, agency_owner, and sub_account_admin/owner pass with full access.
  * viewer never passes for a write action.
  */
 async function requirePermission(request, accountId, moduleName, action) {
@@ -270,8 +309,21 @@ async function requirePermission(request, accountId, moduleName, action) {
   const caller = await requireActiveUser(request);
   caller.accountId = accId;
 
-  if (isPlatformAdmin(caller.profile) || isAgencyOwner(caller.profile)) return caller;
-  if (isSubAccountAdmin(caller.profile)) return caller;
+  if (isPlatformAdmin(caller.profile)) return caller;
+
+  const subAccount = await loadSubAccount(accId);
+  const cleanEmail = (caller.profile?.email || caller.email || "").toLowerCase().trim();
+  const isSubAccountOwner = subAccount && (
+    (subAccount.owner_uid && subAccount.owner_uid === caller.uid) ||
+    (cleanEmail && (cleanEmail === subAccount.owner_email?.toLowerCase() || cleanEmail === subAccount.email?.toLowerCase()))
+  );
+  if (isSubAccountOwner) return caller;
+
+  if (isAgencyOwner(caller.profile) && subAccount?.agency_id && caller.profile?.agency_id && subAccount.agency_id === caller.profile.agency_id) {
+    return caller;
+  }
+
+  if (isSubAccountAdmin(caller.profile, accId)) return caller;
 
   if (caller.profile.role === ROLES.VIEWER) {
     throw new HttpsError("permission-denied", "Viewers have read-only access.");

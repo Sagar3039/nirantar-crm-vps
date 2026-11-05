@@ -502,7 +502,35 @@ export default function ContactDetailsPanel({
         >
           {saving ? "Saving..." : <><Check className="w-4 h-4" /> Save changes</>}
         </button>
-        <p className="text-[11px] text-muted-foreground">Created by: <span className="text-primary">{contact.created_by_id ? "CRM UI" : "CSV import"}</span></p>
+        <p className="text-[11px] text-muted-foreground">
+          Created by:{" "}
+          <span className="text-primary font-medium">
+            {(() => {
+              const isExplicitManual = contact.created_source === "manual";
+              const isImported = !isExplicitManual && (
+                contact.created_source === "import" ||
+                contact.created_by_name === "CSV import" ||
+                Boolean(contact.import_file) ||
+                contact.source === "import" ||
+                Boolean(contact.import_session_id || contact.batch_import_id) ||
+                (Array.isArray(contact.tags) &&
+                  contact.tags.some(
+                    (t) =>
+                      typeof t === "string" &&
+                      (t.toLowerCase().startsWith("import_") ||
+                       t.toLowerCase() === "csv import" ||
+                       t.toLowerCase() === "imported")
+                  )) ||
+                (!contact.created_by_id && !contact.created_by_name && !contact.created_by_email)
+              );
+
+              if (isImported) {
+                return contact.import_file ? `CSV import (${contact.import_file})` : "CSV import";
+              }
+              return contact.created_by_name || contact.created_by_email || "CRM UI";
+            })()}
+          </span>
+        </p>
         <button
           type="button"
           onClick={onAuditLogs}

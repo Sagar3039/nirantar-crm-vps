@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Upload, FileText, CheckCircle2, AlertCircle, Clock, Download,
-  FileSpreadsheet, ExternalLink, Eye,
+  FileSpreadsheet, ExternalLink, Eye, EyeOff,
   Loader2, ShieldCheck, X
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { collection, query, where, getDocs, addDoc, onSnapshot } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { parseContactsCsv, batchImportContacts } from "@/utils/csvHelper";
+import { runBackgroundImport } from "@/lib/backgroundImport";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import { cn } from "@/lib/utils";
@@ -63,6 +64,7 @@ export default function ImportDataSection({ accountId }) {
   // HubSpot Migration State
   const [hubspotToken, setHubspotToken] = useState("");
   const [hubspotLoading, setHubspotLoading] = useState(false);
+  const [showHubspotToken, setShowHubspotToken] = useState(false);
 
   // History State
   const [history, setHistory] = useState([]);
@@ -97,8 +99,33 @@ export default function ImportDataSection({ accountId }) {
 
     const unsubscribe = onSnapshot(
       q,
-      (snap) => {
-        const logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      async (snap) => {
+        let logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        if (logs.length === 0) {
+          try {
+            const bSnap = await getDocs(
+              query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId))
+            );
+            const bLogs = bSnap.docs
+              .map((d) => ({ id: d.id, ...d.data() }))
+              .filter((b) => b.type === "import" || b.operation === "Import" || String(b.action_name || "").toLowerCase().includes("import"))
+              .map((b) => ({
+                id: b.id,
+                source: "CSV File",
+                fileName: b.file_name || b.action_name || "contacts-import.csv",
+                importedBy: b.created_by || "User",
+                status: b.status === "completed" || b.status === "Completed" ? "completed" : "failed",
+                records: b.stats?.delivered || b.stats?.sent || b.count || 0,
+                skipped: b.stats?.skipped || 0,
+                errors: b.stats?.failed || 0,
+                created_date: b.created_at || b.executed_at,
+                completedAt: b.completed_at || b.executed_at,
+              }));
+            logs = bLogs;
+          } catch {
+            // ignore
+          }
+        }
         logs.sort((a, b) => new Date(b.created_date || b.startedAt || 0) - new Date(a.created_date || a.startedAt || 0));
         setHistory(logs);
         setLoadingHistory(false);
@@ -132,7 +159,7 @@ export default function ImportDataSection({ accountId }) {
       }
 
       try {
-        const parsed = parseContactsCsv(text, accountId);
+        const parsed = parseContactsCsv(text, accountId, fileName);
         if (!parsed || parsed.length === 0) {
           toast.error("No valid contact rows found. Check your CSV headers.");
           return;
@@ -178,92 +205,20 @@ export default function ImportDataSection({ accountId }) {
     }
   };
 
-  // Confirm and execute the batch import
+  // Confirm and execute the batch import in the background
   const confirmCsvImport = async () => {
     if (!csvPreview) return;
-    const { contacts: parsed, fileName, startedAt } = csvPreview;
+    const { contacts: parsed, fileName } = csvPreview;
+    setCsvPreview(null);
 
-    setImporting(true);
-    toast.loading(`Importing ${parsed.length} contacts...`, { id: "csv-import-task" });
-
-    let userName = "Team Member";
-    let userEmail = "";
-    try {
-      const u = auth.currentUser;
-      if (u) {
-        userName = u.displayName || u.email?.split("@")[0] || "User";
-        userEmail = u.email || "";
+    runBackgroundImport({
+      contactsToImport: parsed,
+      accountId,
+      fileName,
+      onComplete: () => {
+        loadData();
       }
-    } catch {
-      // ignore
-    }
-
-    try {
-      const { imported, errors, skippedDuplicates } = await batchImportContacts(
-        parsed,
-        (done, total) => {
-          toast.loading(`Importing ${done} of ${total} contacts...`, { id: "csv-import-task" });
-        },
-        existingContacts,
-        { deduplicate_by: "email" }
-      );
-
-      const completedAt = new Date().toISOString();
-      const isSuccess = imported > 0 || (skippedDuplicates > 0 && errors === 0);
-
-      // Save persistent audit record to Activity collection
-      await addDoc(collection(db, "Activity"), {
-        sub_account_id: accountId,
-        type: "import",
-        action: "contact_import",
-        source: "CSV File",
-        fileName,
-        importedBy: userName,
-        importedByEmail: userEmail,
-        status: isSuccess ? "completed" : "failed",
-        objects: "Contacts",
-        records: imported,
-        errors: errors,
-        skipped: skippedDuplicates || 0,
-        startedAt,
-        completedAt,
-        created_date: completedAt,
-      });
-
-      toast.success(
-        `Import completed: ${imported} contacts added${skippedDuplicates ? `, ${skippedDuplicates} duplicates skipped` : ""}${errors ? `, ${errors} errors` : ""}!`,
-        { id: "csv-import-task", duration: 5000 }
-      );
-
-      setCsvPreview(null);
-    } catch (err) {
-      console.error("Batch import error:", err);
-      toast.error(err.message || "Import encountered an error", { id: "csv-import-task" });
-
-      try {
-        await addDoc(collection(db, "Activity"), {
-          sub_account_id: accountId,
-          type: "import",
-          action: "contact_import",
-          source: "CSV File",
-          fileName,
-          importedBy: userName,
-          importedByEmail: userEmail,
-          status: "failed",
-          objects: "Contacts",
-          records: 0,
-          errors: 1,
-          error_message: err.message,
-          startedAt,
-          completedAt: new Date().toISOString(),
-          created_date: new Date().toISOString(),
-        });
-      } catch {
-        // ignore
-      }
-    } finally {
-      setImporting(false);
-    }
+    });
   };
 
   // Filtered import history
@@ -431,13 +386,31 @@ export default function ImportDataSection({ accountId }) {
                   Generate token <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
-              <Input
-                type="password"
-                value={hubspotToken}
-                onChange={(e) => setHubspotToken(e.target.value)}
-                placeholder="pat-na1-xxxxxxxx-xxxx-xxxx-xxxx"
-                className="font-mono text-xs rounded-xl"
-              />
+              <div className="relative">
+                <Input
+                  id="hubspot_api_token"
+                  name="hubspot_api_token"
+                  type={showHubspotToken ? "text" : "password"}
+                  value={hubspotToken}
+                  onChange={(e) => setHubspotToken(e.target.value)}
+                  placeholder="pat-na1-xxxxxxxx-xxxx-xxxx-xxxx"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
+                  spellCheck={false}
+                  className="font-mono text-xs rounded-xl pr-9"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowHubspotToken(!showHubspotToken)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer p-0.5"
+                  title={showHubspotToken ? "Hide token" : "Show token"}
+                >
+                  {showHubspotToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4 text-slate-400" />}
+                </button>
+              </div>
               <p className="text-[10px] text-muted-foreground">
                 Requires <span className="font-mono text-slate-700">crm.objects.contacts.read</span> scope.
               </p>

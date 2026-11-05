@@ -63,6 +63,11 @@ function formatDateDisplay(isoDateString) {
   return `${day} / ${month} / ${year}`;
 }
 
+const getTodayIsoDate = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 // Generate initials from name (e.g. "Tuhin Das" -> "TD")
 function getInitials(name) {
   if (!name || typeof name !== "string") return "TD";
@@ -77,9 +82,9 @@ export default function BulkActionsView({ contacts = [], onDone }) {
   const [actions, setActions] = useState([]);
   const [loadingActions, setLoadingActions] = useState(true);
 
-  // Filters state (matching screenshot: 30 / 04 / 2026 to 01 / 11 / 2026)
+  // Filters state
   const [startDate, setStartDate] = useState("2026-04-30");
-  const [endDate, setEndDate] = useState("2026-11-01");
+  const [endDate, setEndDate] = useState(getTodayIsoDate);
   const [statusFilter, setStatusFilter] = useState("all");
   const [actionFilter, setActionFilter] = useState("all");
 
@@ -616,14 +621,14 @@ export default function BulkActionsView({ contacts = [], onDone }) {
           </div>
 
           {/* Clear filters shortcut */}
-          {(statusFilter !== "all" || actionFilter !== "all" || startDate !== "2026-04-30" || endDate !== "2026-11-01") && (
+          {(statusFilter !== "all" || actionFilter !== "all" || startDate !== "2026-04-30" || endDate !== getTodayIsoDate()) && (
             <button
               type="button"
               onClick={() => {
                 setStatusFilter("all");
                 setActionFilter("all");
                 setStartDate("2026-04-30");
-                setEndDate("2026-11-01");
+                setEndDate(getTodayIsoDate());
               }}
               className="text-xs font-medium text-blue-600 hover:text-blue-800 ml-auto cursor-pointer"
             >

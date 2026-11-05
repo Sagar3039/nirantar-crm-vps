@@ -108,13 +108,32 @@ service cloud.firestore {
     function assignedToDoc(data) {
       let subAccountId = docSubAccount(data);
       return subAccountId != ''
-        && subAccountId in assignedSubAccounts()
-        && subAccountAgency(subAccountId) != null
-        && subAccountAgency(subAccountId) == callerAgencyId();
+        && subAccountId in assignedSubAccounts();
     }
 
-    function staffModulePermission(moduleName, action) {
-      return callerProfile().get('permissions', {}).get(moduleName, {}).get(action, null);
+    function staffModulePermission(subAccountId, moduleName, action) {
+      let scoped = subAccountId != '' ? callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('permissions', {}).get(moduleName, {}).get(action, null) : null;
+      return scoped != null ? scoped : callerProfile().get('permissions', {}).get(moduleName, {}).get(action, null);
+    }
+
+    function isSubAccountAdminForDoc(data) {
+      let subAccountId = docSubAccount(data);
+      return isActiveUser() && (
+        isSubAccountAdmin()
+        || (subAccountId != '' && (
+          callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('role', '') == 'sub_account_admin'
+          || callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('role', '') == 'sub_account_owner'
+        ))
+      );
+    }
+
+    function isStaffForDoc(data) {
+      let subAccountId = docSubAccount(data);
+      return isActiveUser() && (
+        callerRole() == 'staff'
+        || callerRole() == 'agency_owner'
+        || (subAccountId != '' && callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('role', '') == 'staff')
+      );
     }
 
     function canReadTenantDoc(data) {
@@ -126,18 +145,18 @@ service cloud.firestore {
     function canFullyWriteTenantDoc(data) {
       return isPlatformAdmin()
         || ownsDoc(data)
-        || (isSubAccountAdmin() && assignedToDoc(data));
+        || (isSubAccountAdminForDoc(data) && assignedToDoc(data));
     }
 
     function canWriteTenantDoc(data, moduleName, action) {
       return canFullyWriteTenantDoc(data)
         || (
-          isStaff()
+          isStaffForDoc(data)
           && assignedToDoc(data)
           && (
             action == 'delete'
-              ? staffModulePermission(moduleName, 'delete') == true
-              : staffModulePermission(moduleName, action) != false
+              ? staffModulePermission(docSubAccount(data), moduleName, 'delete') == true
+              : staffModulePermission(docSubAccount(data), moduleName, action) != false
           )
         );
     }
@@ -200,7 +219,12 @@ service cloud.firestore {
     match /SubAccount/{subAccountId} {
       allow read: if isPlatformAdmin()
         || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)))
-        || (isActiveUser() && subAccountId in assignedSubAccounts());
+        || (isActiveUser() && (
+          subAccountId in assignedSubAccounts()
+          || resource.data.get('owner_uid', '') == request.auth.uid
+          || (request.auth.token.email != null && resource.data.get('owner_email', '') == request.auth.token.email)
+          || (request.auth.token.email != null && resource.data.get('email', '') == request.auth.token.email)
+        ));
       // Agency owners create sub-accounts through the `createSubAccount` Cloud
       // Function so the plan's sub-account limit is enforced server-side.
       allow create: if isPlatformAdmin();
@@ -210,9 +234,19 @@ service cloud.firestore {
         || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['saas_plan_id', 'created_via', 'plan_kind'])
           && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
-          || (isSubAccountAdmin() && subAccountId in assignedSubAccounts()
-            && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))));
+          || ((isSubAccountAdmin() || isAgencyOwner() || isActiveUser()) && (
+              subAccountId in assignedSubAccounts()
+              || resource.data.get('owner_uid', '') == request.auth.uid
+              || (request.auth.token.email != null && resource.data.get('owner_email', '') == request.auth.token.email)
+            ) && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))));
       allow delete: if hasAgencyWideAccess(resource.data.get('agency_id', null));
+    }
+
+    // ---- Sub-account invitation links ----------------------------------
+    // Read is public so invitees can see the preview page; write is server-only.
+    match /SubAccountInvitations/{inviteId} {
+      allow read: if true;
+      allow write: if isPlatformAdmin();
     }
 
     // ---- Tenant-scoped business data ------------------------------------

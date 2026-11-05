@@ -75,6 +75,7 @@ function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = nul
     agencyId,
     activeAgencyId: isPlatformAdmin ? currentActiveAgency : null,
     assigned_subaccounts: assigned,
+    subaccount_access: data.subaccount_access || {},
     permissions,
     isPlatformAdmin,
     isAgencyOwner,
@@ -113,8 +114,8 @@ export { canPerform } from "./permissions";
 export function hasSubAccountAccess(user, accountId, subAccountAgencyId = null, subAccount = null) {
   if (!user || !accountId) return false;
   if (user.isPlatformAdmin) return true;
-  if (user.isAgencyOwner) {
-    return Boolean(subAccountAgencyId) && subAccountAgencyId === user.agency_id;
+  if (user.isAgencyOwner && Boolean(subAccountAgencyId) && subAccountAgencyId === user.agency_id) {
+    return true;
   }
   const isOwner =
     subAccount &&
@@ -448,6 +449,58 @@ export const AuthProvider = ({ children }) => {
     }
   }, [refreshUserProfile]);
 
+  const getSubAccountRoleAndPermissions = useCallback((targetAccountId) => {
+    if (!user) return { role: ROLES.VIEWER, permissions: {}, isSubAccountAdmin: false, isStaff: false, isViewer: true };
+    if (user.isPlatformAdmin) return { role: ROLES.PLATFORM_ADMIN, permissions: {}, isSubAccountAdmin: true, isStaff: false, isViewer: false };
+    if (user.isAgencyOwner) {
+      // In a sub-account, an agency owner is a normal user (staff)
+      const specific = user.subaccount_access?.[targetAccountId];
+      const isSubAdmin = specific?.role === ROLES.SUB_ACCOUNT_ADMIN || specific?.role === 'sub_account_admin';
+      if (isSubAdmin) {
+        return {
+          role: ROLES.SUB_ACCOUNT_ADMIN,
+          roleLabel: ROLE_LABELS[ROLES.SUB_ACCOUNT_ADMIN] || 'Sub-Account Admin',
+          permissions: specific.permissions || {},
+          isSubAccountAdmin: true,
+          isStaff: false,
+          isViewer: false
+        };
+      }
+      return {
+        role: ROLES.STAFF,
+        roleLabel: ROLE_LABELS[ROLES.STAFF] || 'Staff',
+        permissions: specific?.permissions || user.permissions || {},
+        isSubAccountAdmin: false,
+        isStaff: true,
+        isViewer: false
+      };
+    }
+
+    const specific = user.subaccount_access?.[targetAccountId];
+    if (specific?.role) {
+      const isAdm = specific.role === ROLES.SUB_ACCOUNT_ADMIN || specific.role === 'sub_account_admin';
+      const isStf = specific.role === ROLES.STAFF || specific.role === 'staff';
+      const isVw = specific.role === ROLES.VIEWER || specific.role === 'viewer';
+      return {
+        role: specific.role,
+        roleLabel: ROLE_LABELS[specific.role] || specific.role,
+        permissions: specific.permissions || user.permissions || {},
+        isSubAccountAdmin: isAdm,
+        isStaff: isStf,
+        isViewer: isVw,
+      };
+    }
+
+    return {
+      role: user.role,
+      roleLabel: user.roleLabel,
+      permissions: user.permissions || {},
+      isSubAccountAdmin: user.isSubAccountAdmin,
+      isStaff: user.isStaff,
+      isViewer: user.isViewer,
+    };
+  }, [user]);
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -471,6 +524,7 @@ export const AuthProvider = ({ children }) => {
       activeAgencyId,
       setActiveAgencyId,
       clearMustChangePassword,
+      getSubAccountRoleAndPermissions,
     }}>
       {children}
     </AuthContext.Provider>

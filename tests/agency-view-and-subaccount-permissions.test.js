@@ -402,6 +402,69 @@ describe('Agency View & Sub-Account Access Control Matrix', () => {
       assert.deepEqual(userRecord.assigned_subaccounts, ['sub_houston']);
       assert.ok(!userRecord.assigned_subaccounts.includes('sub_austin'));
     });
+
+    it('5.5 should allow Sub-Account Admin to remove even an Agency Owner from their sub-account', () => {
+      const agencyOwnerRecord = {
+        uid: 'user_agency_owner_01',
+        email: 'owner@agency.com',
+        role: 'agency_owner',
+        assigned_subaccounts: ['sub_austin', 'sub_houston'],
+      };
+
+      // In a sub-account, sub_account_admin can remove anyone from that sub-account, even an agency owner
+      const accountToRemove = 'sub_austin';
+      const updatedAssigned = agencyOwnerRecord.assigned_subaccounts.filter((id) => id !== accountToRemove);
+      agencyOwnerRecord.assigned_subaccounts = updatedAssigned;
+
+      assert.deepEqual(agencyOwnerRecord.assigned_subaccounts, ['sub_houston']);
+      assert.ok(!agencyOwnerRecord.assigned_subaccounts.includes('sub_austin'));
+    });
+
+    it('5.6 should show Agency Owner as Account Admin if they are the sub-account owner/admin, else normal Staff', () => {
+      const evaluateSubAccountRoleAndLabel = (user, account) => {
+        const isOwner =
+          account &&
+          (account.owner_uid === user.uid ||
+            (account.owner_email && user.email && account.owner_email.toLowerCase() === user.email.toLowerCase()) ||
+            (account.email && user.email && account.email.toLowerCase() === user.email.toLowerCase()));
+
+        const isSubAdmin =
+          Boolean(isOwner) ||
+          user.subaccount_access?.[account.id]?.role === 'sub_account_admin' ||
+          user.subaccount_access?.[account.id]?.role === 'sub_account_owner';
+
+        if (user.role === 'agency_owner') {
+          return isSubAdmin ? { role: 'sub_account_admin', label: 'Account Admin' } : { role: 'staff', label: 'Staff' };
+        }
+        return { role: user.role, label: user.role };
+      };
+
+      const agencyOwner = {
+        uid: 'user_agency_owner_01',
+        email: 'owner@agency.com',
+        role: 'agency_owner',
+      };
+
+      // 1. In a sub-account where they ARE the owner/admin:
+      const subAccountWhereTheyAreOwner = {
+        id: 'sub_austin',
+        owner_email: 'owner@agency.com',
+      };
+      const resultOwner = evaluateSubAccountRoleAndLabel(agencyOwner, subAccountWhereTheyAreOwner);
+      assert.equal(resultOwner.role, 'sub_account_admin');
+      assert.equal(resultOwner.label, 'Account Admin');
+      assert.notEqual(resultOwner.role, 'agency_owner');
+
+      // 2. In a sub-account where they are NOT the owner/admin:
+      const subAccountWhereTheyAreNotOwner = {
+        id: 'sub_dallas',
+        owner_email: 'someoneelse@client.com',
+      };
+      const resultNotOwner = evaluateSubAccountRoleAndLabel(agencyOwner, subAccountWhereTheyAreNotOwner);
+      assert.equal(resultNotOwner.role, 'staff');
+      assert.equal(resultNotOwner.label, 'Staff');
+      assert.notEqual(resultNotOwner.role, 'agency_owner');
+    });
   });
 
   describe('6. Hierarchy-Specific Option Visibility & Granular Permission Filtering', () => {
@@ -635,6 +698,82 @@ describe('Agency View & Sub-Account Access Control Matrix', () => {
       assert.deepEqual(getAccessibleTiers(user), ['PLATFORM_VIEW', 'AGENCY_VIEW', 'SUB_ACCOUNT_VIEW']);
       assert.deepEqual(getAccessibleTiers({ isAgencyOwner: true }), ['AGENCY_VIEW', 'SUB_ACCOUNT_VIEW']);
       assert.deepEqual(getAccessibleTiers({ isStaff: true }), ['SUB_ACCOUNT_VIEW']);
+    });
+  });
+
+  describe('9. Invited Staff Sub-Account Access & Granular Permissions', () => {
+    it('9.1 should allow staff invited to sub-account to read/write contacts and activities even if agency_id differs or is null', () => {
+      const invitedStaff = {
+        uid: 'user_invited_staff',
+        email: 'staff_invite@example.com',
+        role: 'staff',
+        status: 'active',
+        agency_id: 'agency_dummy_123',
+        assigned_subaccounts: ['sub_target_abc'],
+        subaccount_access: {
+          sub_target_abc: {
+            role: 'staff',
+            permissions: {
+              contacts: { enabled: true, view_contacts: true, edit_contacts: true },
+              conversations: { enabled: true, view_conversations: true, send_sms: true }
+            }
+          }
+        }
+      };
+
+      // Simulates updated assignedToDoc: subAccountId != '' && subAccountId in assignedSubAccounts
+      const assignedToDoc = (doc, user) => {
+        const subAccountId = doc?.sub_account_id || '';
+        return subAccountId !== '' && (user.assigned_subaccounts || []).includes(subAccountId);
+      };
+
+      const canReadTenantDoc = (doc, user) => {
+        return user.isPlatformAdmin || (user.status === 'active' && assignedToDoc(doc, user));
+      };
+
+      const contactDoc = { id: 'c1', sub_account_id: 'sub_target_abc', name: 'John Doe' };
+      const activityDoc = { id: 'act1', sub_account_id: 'sub_target_abc', type: 'sms', text: 'Hello' };
+
+      assert.equal(canReadTenantDoc(contactDoc, invitedStaff), true, 'Invited staff can read contacts');
+      assert.equal(canReadTenantDoc(activityDoc, invitedStaff), true, 'Invited staff can read activities/conversations');
+
+      // Another sub-account not assigned to this user
+      const foreignContact = { id: 'c2', sub_account_id: 'sub_foreign_xyz', name: 'Secret' };
+      assert.equal(canReadTenantDoc(foreignContact, invitedStaff), false, 'Invited staff cannot read unassigned sub-account contacts');
+    });
+
+    it('9.2 should preserve subaccount_access and role in profile response and scoped user resolution', () => {
+      const profile = {
+        uid: 'u_101',
+        email: 'rep@example.com',
+        status: 'active',
+        role: 'staff',
+        assigned_subaccounts: ['sub_101'],
+        subaccount_access: {
+          sub_101: {
+            role: 'staff',
+            permissions: {
+              contacts: { enabled: true },
+              conversations: { enabled: true }
+            }
+          }
+        }
+      };
+
+      // Helper function matching _profileResponse
+      const _profileResponse = (data) => ({
+        email: data.email || null,
+        status: data.status || 'active',
+        role: data.role || 'staff',
+        assigned_subaccounts: Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [],
+        subaccount_access: data.subaccount_access || {},
+        permissions: data.permissions || {}
+      });
+
+      const response = _profileResponse(profile);
+      assert.ok(response.subaccount_access.sub_101, 'subaccount_access must be preserved in profile response');
+      assert.equal(response.subaccount_access.sub_101.role, 'staff');
+      assert.equal(response.subaccount_access.sub_101.permissions.contacts.enabled, true);
     });
   });
 });

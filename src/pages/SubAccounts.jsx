@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
@@ -21,14 +21,48 @@ import { toast } from "sonner";
 
 const _listDocs = async (coll, sortField, limitNum, user) => {
   try {
-    let q;
-    if (coll === "SubAccount" && user?.agency_id && !user?.isPlatformAdmin) {
-      q = query(collection(db, coll), where("agency_id", "==", user.agency_id));
+    const fetchedMap = new Map();
+    if (coll === "SubAccount") {
+      if (user?.isPlatformAdmin) {
+        const snap = await getDocs(collection(db, coll));
+        snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+      } else {
+        if (user?.agency_id) {
+          try {
+            const snap = await getDocs(query(collection(db, coll), where("agency_id", "==", user.agency_id)));
+            snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+          } catch {}
+        }
+        const assigned = Array.isArray(user?.assigned_subaccounts) ? user.assigned_subaccounts : [];
+        if (assigned.length > 0) {
+          const snaps = await Promise.all(
+            assigned.map((id) => getDoc(doc(db, coll, id)).catch(() => null))
+          );
+          snaps.filter((s) => s && s.exists()).forEach((s) => fetchedMap.set(s.id, { id: s.id, ...s.data() }));
+        }
+        if (user?.uid) {
+          try {
+            const ownSnap = await getDocs(query(collection(db, coll), where("owner_uid", "==", user.uid)));
+            ownSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+          } catch {}
+        }
+        if (user?.email) {
+          const cleanEmail = user.email.toLowerCase().trim();
+          try {
+            const emailSnap = await getDocs(query(collection(db, coll), where("owner_email", "==", cleanEmail)));
+            emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+          } catch {}
+          try {
+            const emailSnap2 = await getDocs(query(collection(db, coll), where("email", "==", cleanEmail)));
+            emailSnap2.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
+          } catch {}
+        }
+      }
     } else {
-      q = collection(db, coll);
+      const snap = await getDocs(collection(db, coll));
+      snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
     }
-    const snap = await getDocs(q);
-    let results = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    let results = Array.from(fetchedMap.values());
     if (sortField) {
       const desc = sortField.startsWith('-');
       const field = desc ? sortField.slice(1) : sortField;
@@ -172,12 +206,13 @@ export default function SubAccounts() {
 
       if (editing) {
         const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
-        await _updateDoc("SubAccount", editing, { ...cleanForm, agency_id: targetAgencyId });
+        await _updateDoc("SubAccount", editing, { ...cleanForm, agency_id: targetAgencyId, email: cleanEmail, owner_email: cleanEmail });
         const assignResult = await assignSubAccountOwnerAfterSave(editing, cleanForm);
         if (assignResult?.uid) {
           await _updateDoc("SubAccount", editing, {
             owner_uid: assignResult.uid,
             owner_email: cleanEmail,
+            email: cleanEmail,
           }).catch(() => {});
         }
         if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") {
@@ -188,11 +223,13 @@ export default function SubAccounts() {
         const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
         // Created server-side so the plan's sub-account limit cannot be bypassed.
         const created = await createSubAccountApi({ agencyId: targetAgencyId, account: cleanForm });
+        await _updateDoc("SubAccount", created.id, { owner_email: cleanEmail, email: cleanEmail }).catch(() => {});
         const assignResult = await assignSubAccountOwnerAfterSave(created.id, cleanForm);
         if (assignResult?.uid) {
           await _updateDoc("SubAccount", created.id, {
             owner_uid: assignResult.uid,
             owner_email: cleanEmail,
+            email: cleanEmail,
           }).catch(() => {});
         }
         if (cleanEmail === user?.email?.toLowerCase() && typeof refreshUserProfile === "function") {

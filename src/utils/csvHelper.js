@@ -237,9 +237,10 @@ export function normalizeContactStatus(status) {
  * Converts parsed CSV rows into sanitized Contact objects.
  * @param {string} csvText
  * @param {string} subAccountId
+ * @param {string} fileName - Optional source file name
  * @returns {Array<object>}
  */
-export function parseContactsCsv(csvText, subAccountId = null) {
+export function parseContactsCsv(csvText, subAccountId = null, fileName = "") {
   const rows = parseRFC4180Csv(csvText);
   if (rows.length < 2) return [];
 
@@ -282,7 +283,11 @@ export function parseContactsCsv(csvText, subAccountId = null) {
       company: (rawData.company || "").trim(),
       job_title: (rawData.job_title || "").trim(),
       status: normalizeContactStatus(rawData.status),
-      source: (rawData.source || "website").toLowerCase().replace(/\s+/g, "_"),
+      source: rawData.source ? rawData.source.toLowerCase().replace(/\s+/g, "_") : "import",
+      created_source: "import",
+      created_by_name: "CSV import",
+      created_by_id: null,
+      import_file: fileName || "",
       tags: parseTagsArray(rawData.tags),
       address: (rawData.address || "").trim(),
       city: (rawData.city || "").trim(),
@@ -416,9 +421,10 @@ export function downloadCsvFile(csvContent, filename = "contacts.csv") {
  * @param {Function} onProgress - Optional callback (importedCount, totalCount)
  * @param {Array<object>} existingContacts - Existing sub-account contacts
  * @param {object} deduplicationSettings - Deduplication preferences
+ * @param {object} importMeta - Metadata like fileName
  * @returns {Promise<{ imported: number, errors: number, skippedDuplicates: number, createdIds: string[] }>}
  */
-export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null) {
+export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null, importMeta = {}) {
   const BATCH_SIZE = 15;
   let imported = 0;
   let errors = 0;
@@ -448,7 +454,19 @@ export async function batchImportContacts(contacts, onProgress = null, existingC
     }
 
     const results = await Promise.allSettled(
-      validBatch.map(contactData => _addDoc("Contact", contactData))
+      validBatch.map(contactData => {
+        const enriched = {
+          ...contactData,
+          created_source: "import",
+          created_by_name: "CSV import",
+          created_by_id: null,
+          import_file: contactData.import_file || importMeta?.fileName || "",
+          source: contactData.source || "import",
+          created_date: contactData.created_date || new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        return _addDoc("Contact", enriched);
+      })
     );
 
     for (const res of results) {

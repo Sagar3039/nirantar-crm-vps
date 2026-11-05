@@ -18,7 +18,14 @@ import {
   Calendar,
   Bell,
   Sliders,
-  ShieldCheck
+  ShieldCheck,
+  Link2,
+  Share2,
+  ExternalLink,
+  Plus,
+  Clock,
+  Sparkles,
+  CheckCircle2
 } from "lucide-react";
 import { httpsCallable } from "firebase/functions";
 import { sendPasswordResetEmail } from "firebase/auth";
@@ -140,6 +147,179 @@ export default function SubAccountStaffManager({ accountId }) {
   // Delete / Remove user dialog
   const [deleteConfirmUser, setDeleteConfirmUser] = useState(null);
   const [deletingUser, setDeletingUser] = useState(false);
+  const [subAccountDoc, setSubAccountDoc] = useState(null);
+
+  useEffect(() => {
+    if (!accountId) return;
+    import("firebase/firestore").then(({ doc, getDoc }) => {
+      getDoc(doc(db, "SubAccount", accountId))
+        .then((snap) => {
+          if (snap.exists()) setSubAccountDoc({ id: snap.id, ...snap.data() });
+        })
+        .catch(() => {});
+    });
+  }, [accountId]);
+
+  // Invitation Links state
+  const [topTab, setTopTab] = useState("staff"); // "staff" | "invites"
+  const [invites, setInvites] = useState([]);
+  const [loadingInvites, setLoadingInvites] = useState(false);
+  const [createInviteOpen, setCreateInviteOpen] = useState(false);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [newInviteForm, setNewInviteForm] = useState({
+    role: "staff",
+    permissions: {},
+    expiresInDays: 7,
+    maxUses: 1,
+    restrictEmail: "",
+    label: ""
+  });
+  const [generatedInviteResult, setGeneratedInviteResult] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(null);
+
+  // Load invitation links
+  const loadInvites = useCallback(async () => {
+    if (!accountId) return;
+    setLoadingInvites(true);
+    try {
+      try {
+        const res = await httpsCallable(functions, "listSubAccountInvites")({ accountId });
+        if (res.data?.invites) {
+          setInvites(res.data.invites);
+          setLoadingInvites(false);
+          return;
+        }
+      } catch (fnErr) {
+        console.warn("listSubAccountInvites error, trying direct query:", fnErr);
+      }
+
+      const { collection, query, where, getDocs } = await import("firebase/firestore");
+      const snap = await getDocs(query(collection(db, "SubAccountInvitations"), where("sub_account_id", "==", accountId)));
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+      setInvites(list);
+    } catch (err) {
+      console.error("Error loading invites:", err);
+    } finally {
+      setLoadingInvites(false);
+    }
+  }, [accountId]);
+
+  useEffect(() => {
+    if (topTab === "invites") {
+      loadInvites();
+    }
+  }, [topTab, loadInvites]);
+
+  const handleOpenCreateInvite = () => {
+    // Default all permissions enabled for Staff invite
+    const defaultPerms = {};
+    MODULE_PERMISSIONS_CONFIG.forEach(m => {
+      defaultPerms[m.id] = { enabled: true };
+      m.subPermissions.forEach(sp => {
+        defaultPerms[m.id][sp.id] = true;
+      });
+    });
+
+    setNewInviteForm({
+      role: "staff",
+      permissions: defaultPerms,
+      expiresInDays: 7,
+      maxUses: 1,
+      restrictEmail: "",
+      label: ""
+    });
+    setGeneratedInviteResult(null);
+    setCreateInviteOpen(true);
+  };
+
+  const handleApplyInvitePreset = (presetName) => {
+    const nextPerms = {};
+    if (presetName === "full") {
+      MODULE_PERMISSIONS_CONFIG.forEach(m => {
+        nextPerms[m.id] = { enabled: true };
+        m.subPermissions.forEach(sp => { nextPerms[m.id][sp.id] = true; });
+      });
+    } else if (presetName === "standard") {
+      const allowed = new Set(["contacts", "conversations", "calendars", "opportunities", "tasks"]);
+      MODULE_PERMISSIONS_CONFIG.forEach(m => {
+        const en = allowed.has(m.id);
+        nextPerms[m.id] = { enabled: en };
+        m.subPermissions.forEach(sp => { nextPerms[m.id][sp.id] = en; });
+      });
+    } else if (presetName === "support") {
+      const allowed = new Set(["contacts", "conversations", "calendars"]);
+      MODULE_PERMISSIONS_CONFIG.forEach(m => {
+        const en = allowed.has(m.id);
+        nextPerms[m.id] = { enabled: en };
+        m.subPermissions.forEach(sp => { nextPerms[m.id][sp.id] = en; });
+      });
+    } else if (presetName === "readonly") {
+      MODULE_PERMISSIONS_CONFIG.forEach(m => {
+        nextPerms[m.id] = { enabled: true };
+        m.subPermissions.forEach(sp => {
+          nextPerms[m.id][sp.id] = sp.id.startsWith("view") || sp.id.startsWith("read");
+        });
+      });
+    }
+    setNewInviteForm(p => ({ ...p, permissions: nextPerms }));
+  };
+
+  const handleCreateInviteSubmit = async () => {
+    if (!accountId) return;
+    setCreatingInvite(true);
+    try {
+      const res = await httpsCallable(functions, "createSubAccountInvite")({
+        accountId,
+        role: newInviteForm.role,
+        permissions: newInviteForm.permissions,
+        expiresInDays: Number(newInviteForm.expiresInDays) || 7,
+        maxUses: Number(newInviteForm.maxUses) >= 0 ? Number(newInviteForm.maxUses) : 1,
+        restrictEmail: newInviteForm.restrictEmail?.trim() || null,
+        label: newInviteForm.label?.trim() || ""
+      });
+
+      if (res.data?.success) {
+        const token = res.data.token;
+        const inviteUrl = `${window.location.origin}/join/${token}`;
+        setGeneratedInviteResult({
+          token,
+          inviteUrl,
+          role: newInviteForm.role,
+          expiresInDays: newInviteForm.expiresInDays,
+          maxUses: newInviteForm.maxUses
+        });
+        toast.success("Invitation link generated successfully!");
+        loadInvites();
+      } else {
+        throw new Error(res.data?.message || "Failed to create invite");
+      }
+    } catch (err) {
+      console.error("Create invite error:", err);
+      toast.error(err?.message || "Failed to create invitation link");
+    } finally {
+      setCreatingInvite(false);
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId) => {
+    if (!accountId || !inviteId) return;
+    try {
+      await httpsCallable(functions, "revokeSubAccountInvite")({ accountId, inviteId });
+      toast.success("Invitation link revoked");
+      setInvites(prev => prev.map(inv => inv.id === inviteId ? { ...inv, status: "revoked" } : inv));
+    } catch (err) {
+      console.error("Revoke error:", err);
+      toast.error(err?.message || "Failed to revoke invitation link");
+    }
+  };
+
+  const copyInviteUrl = (url, id) => {
+    navigator.clipboard.writeText(url);
+    setCopiedLink(id);
+    toast.success("Invitation link copied to clipboard!");
+    setTimeout(() => setCopiedLink(null), 2500);
+  };
 
   // Load team members and phone numbers
   const loadData = useCallback(async () => {
@@ -200,7 +380,7 @@ export default function SubAccountStaffManager({ accountId }) {
       const userRole = m.role || "staff";
       const matchesRole = roleFilter === "all" ||
         (roleFilter === "ACCOUNT-ADMIN" && (userRole === "sub_account_admin" || userRole === "sub_account_owner" || userRole === "admin")) ||
-        (roleFilter === "ACCOUNT-USER" && (userRole === "staff" || userRole === "user")) ||
+        (roleFilter === "ACCOUNT-USER" && (userRole === "staff" || userRole === "user" || userRole === "viewer")) ||
         (roleFilter === "AGENCY-ADMIN" && (userRole === "agency_owner" || userRole === "platform_admin"));
 
       return matchesSearch && matchesRole;
@@ -570,51 +750,102 @@ export default function SubAccountStaffManager({ accountId }) {
         {viewMode === "table" && (
           <div className="space-y-4">
             {/* My Staff Page Header & Active Tab Bar */}
-            <div className="border-b border-slate-200">
-              <div className="inline-block border-b-2 border-blue-600 pb-2.5 px-1 font-semibold text-sm text-blue-600 tracking-tight cursor-pointer">
-                My Staff
-              </div>
-            </div>
-
-            {/* Controls Bar (User Role dropdown, Search Input, + Add User Button) */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-              <div className="flex flex-1 items-center gap-3 w-full sm:w-auto">
-                {/* User Role Filter */}
-                <select
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  className="h-10 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 min-w-[160px] cursor-pointer shadow-2xs"
-                >
-                  <option value="all">User Role</option>
-                  <option value="ACCOUNT-ADMIN">ACCOUNT-ADMIN</option>
-                  <option value="ACCOUNT-USER">ACCOUNT-USER</option>
-                  <option value="AGENCY-ADMIN">AGENCY-ADMIN</option>
-                </select>
-
-                {/* Search Input */}
-                <div className="relative flex-1 max-w-md w-full">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="name, email, phone, ids"
-                    className="w-full h-10 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-slate-800 shadow-2xs placeholder:text-slate-400"
-                  />
-                </div>
-              </div>
-
-              {/* + Add User Button */}
+            <div className="border-b border-slate-200 flex items-center gap-6">
               <button
                 type="button"
-                onClick={handleOpenNewUser}
-                className="w-full sm:w-auto h-10 px-5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+                onClick={() => setTopTab("staff")}
+                className={cn(
+                  "pb-2.5 px-1 font-semibold text-sm tracking-tight cursor-pointer transition-colors relative",
+                  topTab === "staff" ? "text-blue-600 border-b-2 border-blue-600" : "text-slate-500 hover:text-slate-800"
+                )}
               >
-                <span>+ Add User</span>
+                <span>My Staff</span>
+                <span className="ml-1.5 px-1.5 py-0.2 bg-slate-100 text-slate-600 text-[10px] rounded-full font-medium">
+                  {staff.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTopTab("invites");
+                  loadInvites();
+                }}
+                className={cn(
+                  "pb-2.5 px-1 font-semibold text-sm tracking-tight cursor-pointer transition-colors flex items-center gap-1.5 relative",
+                  topTab === "invites" ? "text-blue-600 border-b-2 border-blue-600" : "text-slate-500 hover:text-slate-800"
+                )}
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Invitation Links</span>
+                {invites.length > 0 && (
+                  <span className="px-1.5 py-0.2 bg-blue-50 text-blue-600 text-[10px] rounded-full font-medium">
+                    {invites.filter(i => i.status === "active").length} active
+                  </span>
+                )}
               </button>
             </div>
 
+            {/* Controls Bar */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
+              <div className="flex flex-1 items-center gap-3 w-full sm:w-auto">
+                {topTab === "staff" ? (
+                  <>
+                    {/* User Role Filter */}
+                    <select
+                      value={roleFilter}
+                      onChange={(e) => setRoleFilter(e.target.value)}
+                      className="h-10 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 min-w-[160px] cursor-pointer shadow-2xs"
+                    >
+                      <option value="all">User Role</option>
+                      <option value="ACCOUNT-ADMIN">ACCOUNT-ADMIN</option>
+                      <option value="ACCOUNT-USER">ACCOUNT-USER</option>
+                      <option value="AGENCY-ADMIN">AGENCY-ADMIN</option>
+                    </select>
+
+                    {/* Search Input */}
+                    <div className="relative flex-1 max-w-md w-full">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="name, email, phone, ids"
+                        className="w-full h-10 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-slate-800 shadow-2xs placeholder:text-slate-400"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-slate-500 flex items-center gap-2">
+                    <span className="font-medium text-slate-700">Invite Anyone to Join:</span>
+                    <span>Share links with pre-assigned roles &amp; permissions. Users join instantly into this sub-account.</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={handleOpenCreateInvite}
+                  className="w-full sm:w-auto h-10 px-4 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-2xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <Link2 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Invite via Link</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenNewUser}
+                  className="w-full sm:w-auto h-10 px-5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <span>+ Add User</span>
+                </button>
+              </div>
+            </div>
+
             {/* Staff Data Table */}
+            {topTab === "staff" ? (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -647,9 +878,15 @@ export default function SubAccountStaffManager({ accountId }) {
                       filteredStaff.map((member) => {
                         const name = member.full_name || member.display_name || `${member.first_name || ""} ${member.last_name || ""}`.trim() || member.email;
                         const role = member.role || "staff";
-                        const isAgency = role === "agency_owner" || role === "platform_admin";
-                        const isAdmin = role === "sub_account_admin" || role === "admin";
-                        const userTypeBadge = isAgency ? "AGENCY-ADMIN" : isAdmin ? "ACCOUNT-ADMIN" : "ACCOUNT-USER";
+                        // In a sub-account, check if the member is the sub-account owner or admin
+                        const isAccountOwnerOrAdmin =
+                          role === "sub_account_admin" ||
+                          role === "sub_account_owner" ||
+                          role === "admin" ||
+                          member.id === subAccountDoc?.owner_uid ||
+                          (subAccountDoc?.owner_email && member.email && subAccountDoc.owner_email.toLowerCase() === member.email.toLowerCase()) ||
+                          (subAccountDoc?.email && member.email && subAccountDoc.email.toLowerCase() === member.email.toLowerCase());
+                        const userTypeBadge = isAccountOwnerOrAdmin ? "ACCOUNT-ADMIN" : "ACCOUNT-USER";
                         const isCurrent = member.id === currentAuthUser?.uid || member.email === currentAuthUser?.email;
                         const isDisabled = member.status === "disabled";
 
@@ -724,9 +961,15 @@ export default function SubAccountStaffManager({ accountId }) {
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={isCurrent}
                                   onClick={() => setDeleteConfirmUser(member)}
-                                  title="Delete User"
-                                  className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                  title={isCurrent ? "You cannot remove yourself" : `Delete ${name} from this sub-account`}
+                                  className={cn(
+                                    "p-1.5 rounded-lg transition-colors cursor-pointer",
+                                    isCurrent
+                                      ? "text-slate-300 cursor-not-allowed opacity-40"
+                                      : "text-slate-500 hover:text-rose-600 hover:bg-slate-100"
+                                  )}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -779,6 +1022,157 @@ export default function SubAccountStaffManager({ accountId }) {
                 </div>
               </div>
             </div>
+            ) : (
+            /* =========================================================================
+                INVITATION LINKS VIEW
+               ========================================================================= */
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-white text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      <th className="py-3 px-4 font-semibold">Invitation Link / Token</th>
+                      <th className="py-3 px-4 font-semibold">Assigned Role</th>
+                      <th className="py-3 px-4 font-semibold">Uses</th>
+                      <th className="py-3 px-4 font-semibold">Expires</th>
+                      <th className="py-3 px-4 font-semibold">Created By</th>
+                      <th className="py-3 px-4 font-semibold">Status</th>
+                      <th className="py-3 px-4 font-semibold text-center w-28">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {loadingInvites ? (
+                      <tr>
+                        <td colSpan={7} className="text-center py-16 text-slate-400">
+                          <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
+                          <p className="text-xs">Loading invitation links...</p>
+                        </td>
+                      </tr>
+                    ) : invites.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="text-center py-16 text-slate-400">
+                          <Link2 className="w-8 h-8 mx-auto mb-2 opacity-30 text-blue-600" />
+                          <p className="font-semibold text-slate-700">No invitation links yet</p>
+                          <p className="text-xs text-slate-400 mt-0.5">Click &quot;Invite via Link&quot; to generate an invitation for anyone to join.</p>
+                          <button
+                            type="button"
+                            onClick={handleOpenCreateInvite}
+                            className="mt-3 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Create First Invite Link</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ) : (
+                      invites.map((inv) => {
+                        const url = `${window.location.origin}/join/${inv.token}`;
+                        const isExpired = inv.expires_at && new Date() > new Date(inv.expires_at);
+                        const isExhausted = inv.max_uses > 0 && inv.used_count >= inv.max_uses;
+                        const isRevoked = inv.status === "revoked";
+                        const isActive = !isRevoked && !isExpired && !isExhausted && inv.status === "active";
+
+                        const statusBadge = isRevoked ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                            Revoked
+                          </span>
+                        ) : isExhausted ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                            Max Uses Reached
+                          </span>
+                        ) : isExpired ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                            Expired
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Active
+                          </span>
+                        );
+
+                        return (
+                          <tr key={inv.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3.5 px-4">
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono text-slate-800 text-[11px] font-medium max-w-[200px] truncate block">
+                                    /join/{inv.token}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyInviteUrl(url, inv.id)}
+                                    title="Copy Full Link"
+                                    className="hover:text-blue-600 text-slate-400 p-1 rounded cursor-pointer"
+                                  >
+                                    {copiedLink === inv.id ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </div>
+                                {inv.label && <p className="text-[10px] text-slate-400">{inv.label}</p>}
+                                {inv.restrict_email && (
+                                  <p className="text-[10px] text-amber-600 font-mono">Restricted: {inv.restrict_email}</p>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                                <ShieldCheck className="w-3 h-3" />
+                                {inv.role === "sub_account_admin" ? "Sub-Account Admin" : inv.role === "viewer" ? "Viewer" : "Staff"}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-700 font-medium">
+                              {inv.used_count || 0} / {inv.max_uses > 0 ? inv.max_uses : "∞"}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600">
+                              {inv.expires_at ? (
+                                <span className="flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-slate-400" />
+                                  {new Date(inv.expires_at).toLocaleDateString()}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">Never</span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600">
+                              {inv.created_by_name || "Admin"}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              {statusBadge}
+                            </td>
+                            <td className="py-3.5 px-4 text-center">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => copyInviteUrl(url, inv.id)}
+                                  className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-blue-600 rounded-lg transition-colors cursor-pointer"
+                                  title="Copy Invitation Link"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                                {isActive && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRevokeInvite(inv.id)}
+                                    className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
+                                    title="Revoke Link"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            )}
           </div>
         )}
 
@@ -1574,6 +1968,228 @@ export default function SubAccountStaffManager({ accountId }) {
                 {deletingUser && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Remove User</span>
               </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* =========================================================================
+            CREATE INVITATION LINK DIALOG (GoHighLevel Style)
+           ========================================================================= */}
+        <Dialog open={createInviteOpen} onOpenChange={setCreateInviteOpen}>
+          <DialogContent className="max-w-xl rounded-2xl p-6 bg-white border-slate-200 max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Link2 className="w-5 h-5 text-blue-600" />
+                Create Sub-Account Invitation Link
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500 pt-0.5">
+                Generate a secure invitation link that anyone can use to join this sub-account with predefined roles and permissions.
+              </DialogDescription>
+            </DialogHeader>
+
+            {generatedInviteResult ? (
+              <div className="space-y-4 py-2">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-emerald-800 font-semibold text-xs">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Invitation Link Ready!</span>
+                  </div>
+                  <div className="bg-white border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs text-slate-800 break-all select-all">
+                      {generatedInviteResult.inviteUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyInviteUrl(generatedInviteResult.inviteUrl, "generated")}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      {copiedLink === "generated" ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Link</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-emerald-700">
+                    Share this link with anyone you want to join this location. The link grants the pre-configured role ({generatedInviteResult.role}).
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4 py-2">
+                {/* Role Pre-decision */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 block">Pre-decided Role</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: "staff", label: "Staff", desc: "Custom module access" },
+                      { id: "sub_account_admin", label: "Admin", desc: "Full location control" },
+                      { id: "viewer", label: "Viewer", desc: "Read-only access" },
+                    ].map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setNewInviteForm(p => ({ ...p, role: r.id }))}
+                        className={cn(
+                          "p-3 rounded-xl border text-left transition-all cursor-pointer",
+                          newInviteForm.role === r.id
+                            ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-600"
+                            : "border-slate-200 hover:border-slate-300 bg-white"
+                        )}
+                      >
+                        <div className="font-semibold text-xs text-slate-900">{r.label}</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{r.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Permissions presets if role is staff */}
+                {newInviteForm.role === "staff" && (
+                  <div className="space-y-2 pt-1 border-t border-slate-100">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-slate-700">Permissions Preset</label>
+                      <span className="text-[10px] text-slate-400">Quick configure</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { id: "full", label: "Full Operations" },
+                        { id: "standard", label: "Standard Staff" },
+                        { id: "support", label: "Support Only" },
+                        { id: "readonly", label: "Read-Only" },
+                      ].map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => handleApplyInvitePreset(preset.id)}
+                          className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer transition-colors"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Granular module toggles summary */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 max-h-44 overflow-y-auto space-y-2">
+                      <span className="text-[10px] font-semibold uppercase text-slate-400 tracking-wider block">Module Toggles</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {MODULE_PERMISSIONS_CONFIG.map((m) => {
+                          const isChecked = newInviteForm.permissions[m.id]?.enabled !== false;
+                          return (
+                            <label key={m.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={(e) => {
+                                  const val = e.target.checked;
+                                  setNewInviteForm(p => ({
+                                    ...p,
+                                    permissions: {
+                                      ...p.permissions,
+                                      [m.id]: { ...(p.permissions[m.id] || {}), enabled: val }
+                                    }
+                                  }));
+                                }}
+                                className="rounded text-blue-600 focus:ring-blue-500"
+                              />
+                              <span className="truncate">{m.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Expiration & Max Uses */}
+                <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Link Expiration</label>
+                    <select
+                      value={newInviteForm.expiresInDays}
+                      onChange={(e) => setNewInviteForm(p => ({ ...p, expiresInDays: Number(e.target.value) }))}
+                      className="w-full h-9 border border-slate-200 rounded-lg px-2.5 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600"
+                    >
+                      <option value={1}>24 Hours</option>
+                      <option value={7}>7 Days (Recommended)</option>
+                      <option value={30}>30 Days</option>
+                      <option value={0}>Never Expires</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Usage Limit</label>
+                    <select
+                      value={newInviteForm.maxUses}
+                      onChange={(e) => setNewInviteForm(p => ({ ...p, maxUses: Number(e.target.value) }))}
+                      className="w-full h-9 border border-slate-200 rounded-lg px-2.5 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600"
+                    >
+                      <option value={1}>Single-Use (1 Person)</option>
+                      <option value={5}>5 Uses</option>
+                      <option value={10}>10 Uses</option>
+                      <option value={0}>Unlimited Uses</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Optional Email Restriction & Label */}
+                <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Restrict to Email <span className="font-normal text-slate-400">(Optional)</span>
+                    </label>
+                    <input
+                      type="email"
+                      value={newInviteForm.restrictEmail}
+                      onChange={(e) => setNewInviteForm(p => ({ ...p, restrictEmail: e.target.value }))}
+                      placeholder="Only this email can accept"
+                      className="w-full h-9 border border-slate-200 rounded-lg px-3 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600 placeholder:text-slate-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Internal Label <span className="font-normal text-slate-400">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={newInviteForm.label}
+                      onChange={(e) => setNewInviteForm(p => ({ ...p, label: e.target.value }))}
+                      placeholder="e.g. Sales Team Invite"
+                      className="w-full h-9 border border-slate-200 rounded-lg px-3 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600 placeholder:text-slate-400"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateInviteOpen(false);
+                  setGeneratedInviteResult(null);
+                }}
+                className="px-3.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Close
+              </button>
+              {!generatedInviteResult && (
+                <button
+                  type="button"
+                  onClick={handleCreateInviteSubmit}
+                  disabled={creatingInvite}
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {creatingInvite && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Generate Secure Link</span>
+                </button>
+              )}
             </DialogFooter>
           </DialogContent>
         </Dialog>

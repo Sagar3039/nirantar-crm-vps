@@ -48,7 +48,7 @@ export default function ContactsLayout() {
     switch (activeTab) {
       case "Smart Lists": return <SmartListsTab />;
       case "Bulk Actions": return <BulkActionsTab />;
-      case "Custom Fields": return <CustomFieldsTab />;
+      case "Custom Fields": return <div className="p-6"><CustomFieldsTab /></div>;
       case "Tasks": return <TasksTab />;
       case "Companies": return <CompaniesTab />;
       default: return <ContactsTab />;

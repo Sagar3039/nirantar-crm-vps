@@ -66,9 +66,15 @@ export default function Dashboard() {
           dealsList = dealsList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));
           activitiesList = activitiesList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));
         }
-      } else if (user?.agency_id) {
-        // STRICT AGENCY ISOLATION: Agency Owner sees ONLY their agency's sub-accounts & tenant records
-        subAccsList = subAccsList.filter((acc) => acc.agency_id === user.agency_id);
+      } else if (user?.agency_id || (user?.assigned_subaccounts && user.assigned_subaccounts.length > 0)) {
+        const assignedSet = new Set(user?.assigned_subaccounts || []);
+        const cleanUserEmail = user?.email?.toLowerCase().trim();
+        subAccsList = subAccsList.filter((acc) =>
+          (user?.agency_id && acc.agency_id === user.agency_id) ||
+          assignedSet.has(acc.id) ||
+          (user?.uid && acc.owner_uid === user.uid) ||
+          (cleanUserEmail && (acc.owner_email?.toLowerCase() === cleanUserEmail || acc.email?.toLowerCase() === cleanUserEmail))
+        );
         const scopedSubAccountIds = new Set(subAccsList.map((acc) => acc.id));
         contactsList = contactsList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));
         dealsList = dealsList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));

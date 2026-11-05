@@ -8,12 +8,11 @@ import { toast } from "sonner";
 import {
   parseRFC4180Csv,
   normalizeHeaderKey,
-  batchImportContacts,
   downloadCsvFile
 } from "@/utils/csvHelper";
-import { collection, addDoc, query, where, getDocs } from "firebase/firestore";
-import { db, auth, functions } from "@/lib/firebase";
-import { httpsCallable } from "firebase/functions";
+import { collection, query, where, getDocs } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { runBackgroundImport } from "@/lib/backgroundImport";
 
 // Sample CSV for download
 const SAMPLE_CSV = `First Name,Last Name,Email,Phone,Business Name,Job Title,Status,Contact Source,Tags,Street Address,City,State,Postal Code,Country,Website
@@ -1023,10 +1022,6 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const [availableTags, setAvailableTags] = useState([]);
   const [loadingWorkflows, setLoadingWorkflows] = useState(false);
 
-  // Step 4: Progress & State
-  const [isImporting, setIsImporting] = useState(false);
-  const [importProgress, setImportProgress] = useState(0);
-
   // Load workflows and available contact tags for this account
   useEffect(() => {
     if (!accountId) return;
@@ -1115,6 +1110,10 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       const contact = {
         status: "lead",
         source: "import",
+        created_source: "import",
+        created_by_name: "CSV import",
+        created_by_id: null,
+        import_file: file?.name || "contacts-import.csv",
         tags: [],
         created_date: now,
         updated_at: now
@@ -1142,205 +1141,47 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
         if (cellVal) hasValidIdentity = true;
       });
 
+      // Always guarantee import provenance
+      contact.created_source = "import";
+      contact.created_by_name = "CSV import";
+      contact.created_by_id = null;
+      if (!contact.import_file) {
+        contact.import_file = file?.name || "contacts-import.csv";
+      }
+
       if (hasValidIdentity) {
         records.push(contact);
       }
     }
     return records;
-  }, [csvRows, columnMappings, skipEmpty, accountId]);
+  }, [csvRows, columnMappings, skipEmpty, accountId, file]);
 
   // Execute import into Firestore
-  const executeImport = async () => {
-    setIsImporting(true);
-    setImportProgress(0);
-
-    const startedAt = new Date().toISOString();
-    let currentUserName = "User";
-    let currentUserEmail = "";
-
-    try {
-      const u = auth.currentUser;
-      if (u) {
-        currentUserName = u.displayName || u.email?.split("@")[0] || "User";
-        currentUserEmail = u.email || "";
-      }
-    } catch {
-      // ignore
+  // Execute import in the background so user is never blocked
+  const executeImport = () => {
+    const contactsToImport = buildRecords();
+    if (contactsToImport.length === 0) {
+      toast.error("No valid records found to import");
+      return;
     }
 
-    try {
-      const contactsToImport = buildRecords();
-      if (contactsToImport.length === 0) {
-        toast.error("No valid records found to import");
-        setIsImporting(false);
-        return;
-      }
+    runBackgroundImport({
+      contactsToImport,
+      accountId,
+      file,
+      fileName: file?.name,
+      importMode,
+      createSmartList,
+      smartListName,
+      addToWorkflow,
+      selectedWorkflowId,
+      addTags,
+      selectedTags,
+      selectedObjects,
+      onComplete
+    });
 
-      // If "Add tags to imported contacts" is checked:
-      if (addTags && selectedTags.length > 0) {
-        contactsToImport.forEach((c) => {
-          c.tags = Array.from(new Set([...(c.tags || []), ...selectedTags]));
-        });
-      }
-
-      // If "Create a Smartlist for new contacts created by the import" is checked:
-      const smartListImportTag =
-        createSmartList && smartListName.trim()
-          ? `import_${smartListName.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`
-          : null;
-
-      if (smartListImportTag) {
-        contactsToImport.forEach((c) => {
-          c.tags = Array.from(new Set([...(c.tags || []), smartListImportTag]));
-        });
-      }
-
-      toast.loading(`Importing ${contactsToImport.length} contacts...`, { id: "ghl-import-task" });
-
-      // Load existing contacts for deduplication if needed
-      let existing = [];
-      if (importMode !== "create" && accountId) {
-        try {
-          const q = query(collection(db, "Contact"), where("sub_account_id", "==", accountId));
-          const snap = await getDocs(q);
-          existing = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        } catch (e) {
-          console.warn("Could not load existing contacts for dedup:", e);
-        }
-      }
-
-      const { imported, errors, skippedDuplicates, createdIds } = await batchImportContacts(
-        contactsToImport,
-        (done, total) => {
-          setImportProgress(Math.round((done / total) * 100));
-        },
-        existing,
-        {
-          allow_duplicates: importMode === "create",
-          deduplicate_by: "email"
-        }
-      );
-
-      const completedAt = new Date().toISOString();
-      const isSuccess = imported > 0 || (skippedDuplicates > 0 && errors === 0);
-
-      // 1. Create Smartlist if option was enabled
-      let createdSmartListDoc = null;
-      if (createSmartList && smartListName.trim() && accountId) {
-        try {
-          createdSmartListDoc = await addDoc(collection(db, "SmartList"), {
-            name: smartListName.trim(),
-            sub_account_id: accountId,
-            status: "all",
-            tag: smartListImportTag,
-            contact_ids: createdIds || [],
-            import_file: file?.name || "contacts-import.csv",
-            created_at: completedAt,
-            updated_at: completedAt
-          });
-        } catch (sErr) {
-          console.warn("Failed to create SmartList:", sErr);
-        }
-      }
-
-      // 2. Add imported contacts to workflow if option was enabled
-      let workflowEnrolledCount = 0;
-      if (addToWorkflow && selectedWorkflowId && createdIds?.length > 0 && accountId) {
-        try {
-          const enrollBatch = createdIds.slice(0, 50);
-          const enrollPromises = enrollBatch.map(async (cid) => {
-            try {
-              await httpsCallable(functions, "testWorkflow")({
-                accountId,
-                automationId: selectedWorkflowId,
-                contactId: cid
-              });
-              return true;
-            } catch (wErr) {
-              console.warn(`Could not trigger workflow for ${cid}:`, wErr);
-              return false;
-            }
-          });
-          const res = await Promise.allSettled(enrollPromises);
-          workflowEnrolledCount = res.filter((r) => r.status === "fulfilled" && r.value).length;
-        } catch (wErr) {
-          console.warn("Workflow triggering error:", wErr);
-        }
-      }
-
-      // 3. Activity audit logging
-      if (accountId) {
-        try {
-          await addDoc(collection(db, "Activity"), {
-            sub_account_id: accountId,
-            type: "import",
-            action: "contact_import",
-            source: "File",
-            fileName: file?.name || "contacts-import.csv",
-            importedBy: currentUserName,
-            importedByEmail: currentUserEmail,
-            status: isSuccess ? "completed" : "failed",
-            objects: selectedObjects.map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(", "),
-            records: imported,
-            errors: errors,
-            skipped: skippedDuplicates || 0,
-            smartListCreated: Boolean(createdSmartListDoc),
-            smartListName: createSmartList ? smartListName.trim() : null,
-            workflowEnrolled: Boolean(addToWorkflow && selectedWorkflowId),
-            workflowId: addToWorkflow ? selectedWorkflowId : null,
-            workflowEnrolledCount,
-            tagsAdded: addTags ? selectedTags : [],
-            startedAt,
-            completedAt,
-            created_date: completedAt
-          });
-
-          // Also record in BulkAction collection so it shows in the GoHighLevel Bulk Actions log
-          await addDoc(collection(db, "BulkAction"), {
-            sub_account_id: accountId,
-            action_name: file?.name || "Import Contacts",
-            operation: "Import",
-            type: "import",
-            channel: "import",
-            status: isSuccess ? "completed" : "failed",
-            created_by: currentUserName || "User",
-            created_at: startedAt || completedAt,
-            completed_at: completedAt,
-            file_name: file?.name || "contacts-import.csv",
-            stats: {
-              total: contactsToImport.length,
-              eligible: contactsToImport.length,
-              sent: imported,
-              delivered: imported,
-              failed: errors || 0,
-              skipped: skippedDuplicates || 0
-            }
-          });
-        } catch (e) {
-          console.warn("Could not log import activity:", e);
-        }
-      }
-
-      toast.success(
-        `Import complete! ${imported} imported, ${skippedDuplicates} duplicates skipped${errors ? `, ${errors} errors` : ""}`,
-        { id: "ghl-import-task", duration: 5000 }
-      );
-
-      onComplete?.({
-        imported,
-        errors,
-        skippedDuplicates,
-        createdIds,
-        total: contactsToImport.length,
-        fileName: file?.name,
-        smartListName: createSmartList ? smartListName.trim() : null
-      });
-    } catch (err) {
-      console.error("Import execution error:", err);
-      toast.error(`Import failed: ${err.message}`, { id: "ghl-import-task" });
-    } finally {
-      setIsImporting(false);
-    }
+    onClose?.();
   };
 
   const handleNext = () => {
@@ -1446,22 +1287,6 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
         )}
       </div>
 
-      {/* Loading Overlay */}
-      {isImporting && (
-        <div className="absolute inset-0 z-50 bg-white/80 backdrop-blur-xs flex flex-col items-center justify-center">
-          <div className="w-12 h-12 rounded-full border-4 border-blue-200 border-t-blue-600 animate-spin mb-4" />
-          <h3 className="text-sm font-bold text-slate-800">Importing records...</h3>
-          <p className="text-xs text-slate-500 mt-1">Please wait while your contacts are imported.</p>
-          <div className="w-64 bg-slate-200 rounded-full h-2 mt-4 overflow-hidden">
-            <div
-              className="bg-blue-600 h-2 rounded-full transition-all duration-300"
-              style={{ width: `${importProgress}%` }}
-            />
-          </div>
-          <p className="text-[11px] text-slate-400 mt-2 font-mono">{importProgress}% completed</p>
-        </div>
-      )}
-
       {/* Footer Navigation Bar */}
       <div className="bg-white border-t border-slate-200 px-8 py-3.5 flex items-center justify-between flex-shrink-0">
         <div>
@@ -1515,11 +1340,11 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
 
           <button
             type="button"
-            disabled={!canProceed || isImporting}
+            disabled={!canProceed}
             onClick={handleNext}
             className={cn(
               "px-5 py-2 rounded-lg text-xs font-semibold text-white transition-all cursor-pointer shadow-xs",
-              canProceed && !isImporting
+              canProceed
                 ? "bg-[#188bf6] hover:bg-blue-600 active:scale-[0.99]"
                 : "bg-slate-300 cursor-not-allowed opacity-70"
             )}

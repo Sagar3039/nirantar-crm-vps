@@ -97,14 +97,15 @@ function formatDate(str) {
     " " + d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
 }
 
-export default function CustomFieldsManager() {
-  const { accountId } = useParams();
+export default function CustomFieldsManager({ accountId: propAccountId, initialObjectType = "All" } = {}) {
+  const params = useParams();
+  const accountId = propAccountId || params.accountId;
 
   const [fields, setFields] = useState([]);
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const [objectTab, setObjectTab] = useState("All");
+  const [objectTab, setObjectTab] = useState(initialObjectType);
   const [viewMode, setViewMode] = useState("fields");
 
   const [search, setSearch] = useState("");
@@ -151,7 +152,8 @@ export default function CustomFieldsManager() {
               _addDoc("CustomField", {
                 ...f,
                 unique_key: toKey(f.field_name, f.object_type),
-                sub_account_id: accountId
+                sub_account_id: accountId,
+                created_date: new Date().toISOString()
               })
             )
           );
@@ -206,7 +208,7 @@ export default function CustomFieldsManager() {
       if (filterFieldType !== "all" && (f.field_type || "text") !== filterFieldType) return false;
       if (filterFolder !== "all" && (f.folder || "") !== filterFolder) return false;
       if (filterCreated !== "all") {
-        const d = new Date(f.created_date);
+        const d = new Date(f.created_date || f.created_at);
         const now = new Date();
         const diffDays = (now - d) / 86400000;
         if (filterCreated === "today" && diffDays > 1) return false;
@@ -227,7 +229,7 @@ export default function CustomFieldsManager() {
       let va = a[sortField] ?? "";
       let vb = b[sortField] ?? "";
       if (sortField === "field_name") { va = (va || "").toLowerCase(); vb = (vb || "").toLowerCase(); }
-      else if (sortField === "created_date") { va = new Date(va).getTime(); vb = new Date(vb).getTime(); }
+      else if (sortField === "created_date") { va = new Date(a.created_date || a.created_at || 0).getTime(); vb = new Date(b.created_date || b.created_at || 0).getTime(); }
       else if (typeof va === "string") va = va.toLowerCase();
       if (va < vb) return sortDir === "asc" ? -1 : 1;
       if (va > vb) return sortDir === "asc" ? 1 : -1;
@@ -297,7 +299,8 @@ export default function CustomFieldsManager() {
         const created = await _addDoc("CustomField", {
           ...form,
           unique_key: toKey(form.field_name, form.object_type),
-          sub_account_id: accountId
+          sub_account_id: accountId,
+          created_date: new Date().toISOString()
         });
         setFields(p => [created, ...p]);
         toast.success("Field created");
@@ -641,7 +644,7 @@ export default function CustomFieldsManager() {
                         </td>
                       )}
                       {columns.created && (
-                        <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(f.created_date)}</td>
+                        <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(f.created_date || f.created_at)}</td>
                       )}
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
@@ -696,7 +699,7 @@ export default function CustomFieldsManager() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-sm text-foreground font-medium">{count}</td>
-                      <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(f.created_date)}</td>
+                      <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(f.created_date || f.created_at)}</td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
                           <button type="button" onClick={() => openEditFolder(f)} className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted" title="Edit">

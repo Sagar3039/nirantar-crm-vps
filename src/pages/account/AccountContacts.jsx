@@ -27,6 +27,7 @@ import TasksView from "@/components/contacts/tabs/TasksView";
 import CompaniesView from "@/components/contacts/tabs/CompaniesView";
 import CustomFieldsTab from "@/components/contacts/CustomFieldsTab";
 import PhoneInput from "@/components/ui/phone-input";
+import { runBackgroundImport } from "@/lib/backgroundImport";
 import {
   parseContactsCsv,
   batchImportContacts,
@@ -227,6 +228,19 @@ export default function AccountContacts() {
   // Core Data
   const [contacts, setContacts] = useState([]);
   const [customFields, setCustomFields] = useState([]);
+  const contactCustomFields = useMemo(() => {
+    const standard = new Set([
+      "first_name", "last_name", "email", "phone", "date_of_birth",
+      "contact_source", "contact_type", "business_name", "street_address",
+      "city", "country", "state", "postal_code", "website", "time_zone",
+      "designation", "linkedin_url"
+    ]);
+    return customFields.filter(cf => {
+      if (cf.object_type && cf.object_type !== "Contact") return false;
+      const key = (cf.field_name || cf.name || "").toLowerCase().replace(/\s+/g, "_");
+      return !standard.has(key);
+    });
+  }, [customFields]);
   const [subAccountData, setSubAccountData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -239,6 +253,7 @@ export default function AccountContacts() {
   });
   const [customSmartLists, setCustomSmartLists] = useState([]);
   const [showAddSmartListModal, setShowAddSmartListModal] = useState(false);
+  const [editingSmartList, setEditingSmartList] = useState(null);
   const [newSmartListName, setNewSmartListName] = useState("");
   const [newSmartListStatus, setNewSmartListStatus] = useState("all");
 
@@ -327,8 +342,9 @@ export default function AccountContacts() {
   const [activeTab, setActiveTab] = useState(() => {
     const tabParam = new URLSearchParams(window.location.search).get("tab");
     if (tabParam === "Business" || tabParam === "Companies") return "Companies";
+    if (tabParam === "smart-lists" || tabParam === "Smart Lists") return "Smart Lists";
     if (tabParam) return tabParam;
-    return "Smart Lists";
+    return "Contacts";
   });
 
   const fileInputRef = useRef(null);
@@ -419,18 +435,25 @@ export default function AccountContacts() {
     const slParam = params.get("smartList");
     if (slParam) {
       setActiveSmartList(slParam);
-      setActiveTab("Smart Lists");
+      setActiveTab("Contacts");
     }
     const tabParam = params.get("tab");
     if (tabParam) {
       if (tabParam === "Business" || tabParam === "Companies") setActiveTab("Companies");
-      else if (tabParam === "Contacts") setActiveTab("Smart Lists");
+      else if (tabParam === "smart-lists" || tabParam === "Smart Lists") setActiveTab("Smart Lists");
+      else if (tabParam === "Contacts" || tabParam === "contacts") setActiveTab("Contacts");
       else setActiveTab(tabParam);
     }
   }, [location.search]);
 
   useEffect(() => {
     loadData();
+
+    const handleUpdate = () => {
+      loadData();
+      loadSmartLists();
+    };
+    window.addEventListener("crm-contacts-updated", handleUpdate);
 
     _getDoc("SubAccount", accountId)
       .then(res => { if (res) setSubAccountData(res); })
@@ -440,7 +463,9 @@ export default function AccountContacts() {
       const all = res || [];
       setCustomFields(all.filter(f => !f.sub_account_id || f.sub_account_id === accountId));
     });
-  }, [accountId, loadData]);
+
+    return () => window.removeEventListener("crm-contacts-updated", handleUpdate);
+  }, [accountId, loadData, loadSmartLists]);
 
   // Reset page when filter / search / smart list changes
   useEffect(() => {
@@ -463,12 +488,14 @@ export default function AccountContacts() {
         const customSL = customSmartLists.find(sl => sl.name === activeSmartList);
         if (customSL) {
           if (customSL.status && customSL.status !== "all" && c.status !== customSL.status) return false;
+          if (customSL.tag && !(c.tags || []).some(t => t.toLowerCase() === customSL.tag.toLowerCase())) return false;
+          if (customSL.source && customSL.source !== "all" && c.source !== customSL.source) return false;
+          if (customSL.hasPhone && !c.phone) return false;
+          if (customSL.hasEmail && !c.email) return false;
           if (Array.isArray(customSL.contact_ids) && customSL.contact_ids.length > 0) {
             const hasId = customSL.contact_ids.includes(c.id);
             const hasTag = customSL.tag && (c.tags || []).some(t => t.toLowerCase() === customSL.tag.toLowerCase());
             if (!hasId && !hasTag) return false;
-          } else if (customSL.tag) {
-            if (!(c.tags || []).some(t => t.toLowerCase() === customSL.tag.toLowerCase())) return false;
           }
         } else {
           const fallbackTag = `import_${activeSmartList.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`;
@@ -646,7 +673,7 @@ export default function AccountContacts() {
         return;
       }
 
-      const parsed = parseContactsCsv(text, accountId);
+      const parsed = parseContactsCsv(text, accountId, fileName);
       if (parsed.length === 0) {
         toast.error("No valid contact records found in CSV");
         return;
@@ -661,38 +688,19 @@ export default function AccountContacts() {
 
   const confirmCsvImport = async () => {
     if (!csvPreview) return;
-    const { contacts: parsed } = csvPreview;
+    const { contacts: parsed, fileName } = csvPreview;
+    setCsvPreview(null);
 
-    setCsvImporting(true);
-    toast.loading(`Importing ${parsed.length} contacts...`, { id: "import-csv" });
-
-    try {
-      const { imported, errors, skippedDuplicates } = await batchImportContacts(
-        parsed,
-        (done, total) => {
-          toast.loading(`Importing ${done} of ${total} contacts...`, { id: "import-csv" });
-        },
-        contacts,
-        subAccountData?.deduplication_settings
-      );
-
-      await loadData();
-      let msg = `Successfully imported ${imported} contacts!`;
-      if (errors > 0 || (skippedDuplicates && skippedDuplicates > 0)) {
-        const details = [];
-        if (errors > 0) details.push(`${errors} failed`);
-        if (skippedDuplicates > 0) details.push(`${skippedDuplicates} skipped as duplicates`);
-        msg = `Imported ${imported} contacts (${details.join(", ")})`;
+    runBackgroundImport({
+      contactsToImport: parsed,
+      accountId,
+      fileName,
+      deduplicationSettings: subAccountData?.deduplication_settings,
+      onComplete: () => {
+        loadData();
+        loadSmartLists();
       }
-
-      toast.success(msg, { id: "import-csv", duration: 7000 });
-    } catch (err) {
-      console.error("CSV import error:", err);
-      toast.error("Failed to import contacts", { id: "import-csv" });
-    } finally {
-      setCsvImporting(false);
-      setCsvPreview(null);
-    }
+    });
   };
 
   // Add Contact Form Handlers
@@ -744,6 +752,7 @@ export default function AccountContacts() {
     setSavingAdd(true);
     try {
       const nowIso = new Date().toISOString();
+      const currentUser = auth.currentUser;
       const payload = {
         ...addForm,
         first_name: addForm.first_name.trim(),
@@ -754,7 +763,10 @@ export default function AccountContacts() {
         custom_fields: addCustomValues,
         created_date: nowIso,
         last_contacted: nowIso,
-        sub_account_id: accountId
+        sub_account_id: accountId,
+        created_source: "manual",
+        created_by_id: currentUser?.uid || "crm_user",
+        created_by_name: currentUser?.displayName || currentUser?.email || "CRM UI"
       };
 
       const created = await _addDoc("Contact", payload);
@@ -801,21 +813,97 @@ export default function AccountContacts() {
     }
   };
 
-  // Add Smart List Modal
-  const handleSaveSmartList = async () => {
-    if (!newSmartListName.trim()) return toast.error("Smart list name is required");
-    const name = newSmartListName.trim();
-    if (DEFAULT_SMART_LISTS.includes(name) || customSmartLists.some(sl => sl.name === name)) {
-      return toast.error("A smart list with this name already exists");
-    }
+  // Add / Edit Smart List
+  const handleSaveSmartList = async (listData) => {
+    const listName = (listData?.name || newSmartListName || "").trim();
+    if (!listName) return toast.error("Smart list name is required");
 
-    const created = await _addDoc("SmartList", { name, status: newSmartListStatus, sub_account_id: accountId });
-    setCustomSmartLists(prev => [...prev, created]);
-    setActiveSmartList(name);
-    setShowAddSmartListModal(false);
-    setNewSmartListName("");
-    setNewSmartListStatus("all");
-    toast.success(`Smart list '${name}' created`);
+    try {
+      if (listData?.id) {
+        await _updateDoc("SmartList", listData.id, {
+          name: listName,
+          status: listData.status || "all",
+          tag: listData.tag || null,
+          source: listData.source || null,
+          hasPhone: Boolean(listData.hasPhone),
+          hasEmail: Boolean(listData.hasEmail),
+          sortField: listData.sortField || "created_date",
+          sortDirection: listData.sortDirection || "desc",
+          visibleColumns: listData.visibleColumns || null
+        });
+        setCustomSmartLists(prev => prev.map(sl => sl.id === listData.id ? { ...sl, ...listData, name: listName } : sl));
+        setActiveSmartList(listName);
+        setShowAddSmartListModal(false);
+        setEditingSmartList(null);
+        toast.success(`Smart list '${listName}' updated`);
+        return;
+      }
+
+      if (DEFAULT_SMART_LISTS.includes(listName) || customSmartLists.some(sl => sl.name.toLowerCase() === listName.toLowerCase())) {
+        return toast.error("A smart list with this name already exists");
+      }
+
+      const payload = {
+        name: listName,
+        status: listData?.status || newSmartListStatus || "all",
+        tag: listData?.tag || null,
+        source: listData?.source || null,
+        hasPhone: Boolean(listData?.hasPhone),
+        hasEmail: Boolean(listData?.hasEmail),
+        sortField: listData?.sortField || "created_date",
+        sortDirection: listData?.sortDirection || "desc",
+        visibleColumns: listData?.visibleColumns || null,
+        sub_account_id: accountId,
+        created_at: new Date().toISOString()
+      };
+
+      const created = await _addDoc("SmartList", payload);
+      setCustomSmartLists(prev => [...prev, created]);
+      setActiveSmartList(listName);
+      setShowAddSmartListModal(false);
+      setNewSmartListName("");
+      setNewSmartListStatus("all");
+      setEditingSmartList(null);
+      toast.success(`Smart list '${listName}' created`);
+    } catch (e) {
+      console.error(e);
+      toast.error("Failed to save smart list");
+    }
+  };
+
+  const handleDuplicateSmartList = async (sl) => {
+    try {
+      const copyName = `${sl.name} (Copy)`;
+      const payload = {
+        ...sl,
+        name: copyName,
+        sub_account_id: accountId,
+        created_at: new Date().toISOString()
+      };
+      delete payload.id;
+      const created = await _addDoc("SmartList", payload);
+      setCustomSmartLists(prev => [...prev, created]);
+      setActiveSmartList(copyName);
+      setShowAddSmartListModal(false);
+      setEditingSmartList(null);
+      toast.success(`Smart list '${copyName}' created`);
+    } catch (e) {
+      toast.error("Failed to duplicate smart list");
+    }
+  };
+
+  const handleDeleteSmartList = async (sl) => {
+    if (!confirm(`Delete smart list '${sl.name}'?`)) return;
+    try {
+      await _deleteDoc("SmartList", sl.id);
+      setCustomSmartLists(prev => prev.filter(x => x.id !== sl.id));
+      if (activeSmartList === sl.name) setActiveSmartList("All");
+      setShowAddSmartListModal(false);
+      setEditingSmartList(null);
+      toast.success("Smart list deleted");
+    } catch (e) {
+      toast.error("Failed to delete smart list");
+    }
   };
 
   // Bulk Trigger Automation
@@ -1088,13 +1176,14 @@ export default function AccountContacts() {
 
         <div className="flex items-center space-x-6 text-sm font-medium">
           {[
+            { id: "Contacts", label: "Contacts" },
             { id: "Smart Lists", label: "Smart Lists" },
             { id: "Bulk Actions", label: "Bulk Actions" },
             { id: "Custom Fields", label: "Custom Fields" },
             { id: "Tasks", label: "Tasks" },
             { id: "Companies", label: "Companies" }
           ].map(tab => {
-            const isActive = activeTab === tab.id || (tab.id === "Smart Lists" && activeTab === "Contacts");
+            const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -1115,6 +1204,33 @@ export default function AccountContacts() {
       </div>
 
       {/* Render Alternate Tabs when clicked */}
+      {activeTab === "Smart Lists" && (
+        <SmartListsView
+          accountId={accountId}
+          contacts={contacts}
+          lists={customSmartLists}
+          onOpenList={(name) => {
+            setActiveSmartList(name);
+            setActiveTab("Contacts");
+          }}
+          onDeleteList={async (id, name) => {
+            if (!confirm(`Delete smart list '${name}'?`)) return;
+            try {
+              await _deleteDoc("SmartList", id);
+              setCustomSmartLists(p => p.filter(l => l.id !== id));
+              if (activeSmartList === name) setActiveSmartList("All");
+              toast.success("Smart list deleted");
+            } catch (err) {
+              toast.error("Failed to delete smart list");
+            }
+          }}
+          onCreate={() => {
+            setEditingSmartList(null);
+            setShowAddSmartListModal(true);
+          }}
+        />
+      )}
+
       {activeTab === "Bulk Actions" && (
         <div className="flex-1 overflow-auto bg-white">
           <BulkActionsView contacts={contacts} onDone={loadData} />
@@ -1122,8 +1238,8 @@ export default function AccountContacts() {
       )}
 
       {activeTab === "Custom Fields" && (
-        <div className="flex-1 overflow-auto bg-white p-6">
-          <CustomFieldsTab />
+        <div className="flex-1 overflow-auto p-6">
+          <CustomFieldsTab accountId={accountId} />
         </div>
       )}
 
@@ -1138,16 +1254,16 @@ export default function AccountContacts() {
           <CompaniesView
             accountId={accountId}
             contacts={contacts}
-            onOpenCompany={(name) => { setSearch(name); setActiveTab("Smart Lists"); }}
+            onOpenCompany={(name) => { setSearch(name); setActiveTab("Contacts"); }}
             onRefresh={loadData}
           />
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* TIER 2 & 3: Smart Lists Views & THE BOXY GRID CARD CONTAINER */}
+      {/* TIER 2 & 3: Contacts Table Views & THE BOXY GRID CARD CONTAINER */}
       {/* ========================================================================= */}
-      {(activeTab === "Smart Lists" || activeTab === "Contacts") && (
+      {activeTab === "Contacts" && (
         <div className="flex-1 flex flex-col min-h-0 bg-[#f8fafc]">
 
           {/* ----------------------------------------------------------------------- */}
@@ -1171,28 +1287,59 @@ export default function AccountContacts() {
 
               {allSmartListTabs
                 .filter(t => t.name !== "All")
-                .map(tab => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setActiveSmartList(tab.name)}
-                    className={cn(
-                      "py-1.5 text-xs font-semibold whitespace-nowrap transition-colors border-b-2",
-                      activeSmartList === tab.name
-                        ? "border-[#188bf6] text-[#188bf6]"
-                        : "border-transparent text-slate-500 hover:text-slate-800"
-                    )}
-                  >
-                    {tab.name}
-                  </button>
-                ))}
+                .map(tab => {
+                  const isCustom = !DEFAULT_SMART_LISTS.includes(tab.name);
+                  const isCurrent = activeSmartList === tab.name;
+                  return (
+                    <div key={tab.key} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setActiveSmartList(tab.name)}
+                        className={cn(
+                          "py-1.5 text-xs font-semibold whitespace-nowrap transition-colors border-b-2",
+                          isCurrent
+                            ? "border-[#188bf6] text-[#188bf6]"
+                            : "border-transparent text-slate-500 hover:text-slate-800"
+                        )}
+                      >
+                        {tab.name}
+                      </button>
+                      {isCustom && isCurrent && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const sl = customSmartLists.find(s => s.name === tab.name);
+                            setEditingSmartList(sl || { name: tab.name });
+                            setShowAddSmartListModal(true);
+                          }}
+                          className="p-1 text-slate-400 hover:text-[#188bf6] rounded-md transition-colors"
+                          title="Edit smart list"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
 
               <button
                 type="button"
-                onClick={() => setShowAddSmartListModal(true)}
+                onClick={() => {
+                  setEditingSmartList(null);
+                  setShowAddSmartListModal(true);
+                }}
                 className="text-xs text-slate-600 font-medium hover:text-[#188bf6] flex items-center gap-1 whitespace-nowrap py-1.5"
               >
                 <Plus className="w-3.5 h-3.5" /> Add
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("Smart Lists")}
+                className="text-xs text-slate-500 hover:text-[#188bf6] flex items-center gap-1 whitespace-nowrap py-1.5"
+                title="Manage Smart Lists"
+              >
+                <SlidersHorizontal className="w-3 h-3" /> Manage
               </button>
             </div>
 
@@ -1770,13 +1917,32 @@ export default function AccountContacts() {
                 </label>
 
                 {activeFiltersCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false })}
-                    className="text-[#188bf6] hover:underline font-semibold ml-auto text-xs"
-                  >
-                    Reset filters
-                  </button>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSmartList({
+                          name: "",
+                          status: filters.status,
+                          source: filters.source,
+                          tag: filters.tag,
+                          hasPhone: filters.hasPhone,
+                          hasEmail: filters.hasEmail
+                        });
+                        setShowAddSmartListModal(true);
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1 bg-[#188bf6] text-white rounded-md text-xs font-semibold hover:bg-blue-600 transition-colors shadow-2xs"
+                    >
+                      <Plus className="w-3 h-3" /> Save as smart list
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false })}
+                      className="text-[#188bf6] hover:underline font-semibold text-xs ml-1"
+                    >
+                      Reset filters
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -2239,12 +2405,12 @@ export default function AccountContacts() {
                 />
               </div>
 
-              {customFields.length > 0 && (
+              {contactCustomFields.length > 0 && (
                 <div className="pt-3 border-t border-slate-200 space-y-3">
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Custom Fields</p>
-                  {customFields.map(cf => (
+                  {contactCustomFields.map(cf => (
                     <div key={cf.id}>
-                      <label className="text-xs font-medium mb-1 block text-slate-700">{cf.field_name}</label>
+                      <label className="text-xs font-medium mb-1 block text-slate-700">{cf.field_name || cf.name}</label>
                       <input
                         type="text"
                         value={addCustomValues[cf.id] || ""}
@@ -2677,12 +2843,19 @@ export default function AccountContacts() {
       {/* Common Modals */}
       {showAddSmartListModal && (
         <AddSmartListPanel
+          initialData={editingSmartList}
+          contacts={contacts}
           name={newSmartListName}
           setName={setNewSmartListName}
           status={newSmartListStatus}
           setStatus={setNewSmartListStatus}
           onSave={handleSaveSmartList}
-          onClose={() => setShowAddSmartListModal(false)}
+          onClose={() => {
+            setShowAddSmartListModal(false);
+            setEditingSmartList(null);
+          }}
+          onDelete={editingSmartList ? () => handleDeleteSmartList(editingSmartList) : undefined}
+          onDuplicate={editingSmartList ? () => handleDuplicateSmartList(editingSmartList) : undefined}
         />
       )}
 

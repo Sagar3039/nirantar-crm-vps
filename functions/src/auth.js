@@ -363,16 +363,26 @@ const ensureUserProfile = onCall(async (request) => {
 
   // Self-heal sub-account owner assignment: any sub-account where this user is
   // stamped as owner_uid or owner_email must be present in assigned_subaccounts.
-  const syncEmail = (existing.email || (isTokenEmailVerified ? auth.token.email : "") || "").toLowerCase().trim();
+  const syncEmail = (existing.email || auth.token?.email || "").toLowerCase().trim();
   const ownedSubAccountIds = new Set(Array.isArray(existing.assigned_subaccounts) ? existing.assigned_subaccounts : []);
   try {
     const ownerUidSnaps = await db.collection("SubAccount").where("owner_uid", "==", auth.uid).get();
     for (const d of ownerUidSnaps.docs) ownedSubAccountIds.add(d.id);
     if (syncEmail) {
       const ownerEmailSnaps = await db.collection("SubAccount").where("owner_email", "==", syncEmail).get();
-      for (const d of ownerEmailSnaps.docs) ownedSubAccountIds.add(d.id);
+      for (const d of ownerEmailSnaps.docs) {
+        ownedSubAccountIds.add(d.id);
+        if (!d.data().owner_uid) {
+          await d.ref.set({ owner_uid: auth.uid }, { merge: true }).catch(() => {});
+        }
+      }
       const emailSnaps = await db.collection("SubAccount").where("email", "==", syncEmail).get();
-      for (const d of emailSnaps.docs) ownedSubAccountIds.add(d.id);
+      for (const d of emailSnaps.docs) {
+        ownedSubAccountIds.add(d.id);
+        if (!d.data().owner_uid) {
+          await d.ref.set({ owner_uid: auth.uid }, { merge: true }).catch(() => {});
+        }
+      }
     }
   } catch (healErr) {
     console.warn("Could not query owned sub-accounts in ensureUserProfile:", healErr.message);
@@ -427,6 +437,7 @@ function _profileResponse(data) {
     role: data.role || ROLES.AGENCY_OWNER,
     agency_id: data.agency_id || null,
     assigned_subaccounts: Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [],
+    subaccount_access: data.subaccount_access || {},
     permissions: data.permissions || {},
     must_change_password: Boolean(data.must_change_password),
   };
@@ -494,14 +505,9 @@ async function assertSubAccountsInAgency(subAccountIds, agencyId) {
 async function loadManageableStaff(caller, accId, targetUid) {
   const target = await getUserDoc(targetUid);
   if (!target) throw new HttpsError("not-found", "Staff member not found.");
-  if (target.role === ROLES.PLATFORM_ADMIN || target.role === ROLES.AGENCY_OWNER) {
-    throw new HttpsError("permission-denied", "Agency owners and platform admins cannot be changed from here.");
-  }
-  if (!isPlatformAdmin(caller.profile)) {
-    const sub = await loadSubAccount(accId);
-    if (!sub?.agency_id || target.agency_id !== sub.agency_id) {
-      throw new HttpsError("permission-denied", "That user is not part of this agency.");
-    }
+  // Platform admins are global platform superusers
+  if (target.role === ROLES.PLATFORM_ADMIN) {
+    throw new HttpsError("permission-denied", "Platform admins cannot be changed from here.");
   }
   if (!assignedSubaccountsOf(target).includes(accId)) {
     throw new HttpsError("permission-denied", "That user is not assigned to this sub-account.");
@@ -643,40 +649,75 @@ const listSubAccountStaff = onCall(async (request) => {
   if (!subAccount) throw new HttpsError("not-found", "Sub-account not found.");
 
   const agencyId = subAccount.agency_id || null;
-  // Only look at users of this agency (or, for an un-owned legacy sub-account,
-  // users explicitly assigned to it) - never scan every user of every agency.
-  const usersSnap = agencyId
-    ? await db.collection("Users").where("agency_id", "==", agencyId).get()
-    : await db.collection("Users").where("assigned_subaccounts", "array-contains", accountId).get();
-  const staff = [];
+  const userDocsMap = new Map();
 
-  for (const doc of usersSnap.docs) {
-    const data = doc.data() || {};
-    const assigned = Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [];
-    const isAssigned = assigned.includes(accountId);
-    const isOwner = Boolean(agencyId) && data.agency_id === agencyId && data.role === ROLES.AGENCY_OWNER;
-    const isSubOwner = doc.id === subAccount.owner_uid ||
-      (data.email && subAccount.owner_email && data.email.toLowerCase() === subAccount.owner_email.toLowerCase()) ||
-      (data.email && subAccount.email && data.email.toLowerCase() === subAccount.email.toLowerCase());
-
-    if (isAssigned || isOwner || isSubOwner) {
-      staff.push({
-        id: doc.id,
-        uid: doc.id,
-        email: data.email || null,
-        display_name: data.display_name || null,
-        phone_number: data.phone_number || null,
-        first_name: data.first_name || null,
-        last_name: data.last_name || null,
-        photo_url: data.photo_url || null,
-        status: data.status || "active",
-        role: data.role || ROLES.STAFF,
-        assigned_subaccounts: assigned,
-        permissions: data.permissions || {},
-        created_at: data.created_at || null,
-        isAgencyOwner: isOwner,
-      });
+  // 1. All users explicitly assigned to this sub-account (invited staff, admins, etc.)
+  try {
+    const assignedSnap = await db.collection("Users").where("assigned_subaccounts", "array-contains", accountId).get();
+    for (const d of assignedSnap.docs) {
+      userDocsMap.set(d.id, d.data() || {});
     }
+  } catch (err) {
+    console.warn("Could not query assigned_subaccounts:", err.message);
+  }
+
+  // 2. Sub-Account Owner by UID or Email
+  if (subAccount.owner_uid && !userDocsMap.has(subAccount.owner_uid)) {
+    try {
+      const snap = await db.collection("Users").doc(subAccount.owner_uid).get();
+      if (snap.exists) userDocsMap.set(snap.id, snap.data() || {});
+    } catch {}
+  }
+  const cleanOwnerEmail = (subAccount.owner_email || subAccount.email || "").toLowerCase().trim();
+  if (cleanOwnerEmail) {
+    try {
+      const emailSnap = await db.collection("Users").where("email", "==", cleanOwnerEmail).get();
+      for (const d of emailSnap.docs) {
+        if (!userDocsMap.has(d.id)) userDocsMap.set(d.id, d.data() || {});
+      }
+    } catch {}
+  }
+
+  // 3. Agency Owners of this sub-account's agency
+  if (agencyId) {
+    try {
+      const agencyOwnersSnap = await db.collection("Users")
+        .where("agency_id", "==", agencyId)
+        .where("role", "==", ROLES.AGENCY_OWNER)
+        .get();
+      for (const d of agencyOwnersSnap.docs) {
+        if (!userDocsMap.has(d.id)) userDocsMap.set(d.id, d.data() || {});
+      }
+    } catch {}
+  }
+
+  const staff = [];
+  for (const [docId, data] of userDocsMap.entries()) {
+    const assigned = Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [];
+    const isOwner = Boolean(agencyId) && data.agency_id === agencyId && data.role === ROLES.AGENCY_OWNER;
+    const isSubOwner = docId === subAccount.owner_uid ||
+      (data.email && cleanOwnerEmail && data.email.toLowerCase() === cleanOwnerEmail);
+
+    const subRole = data.subaccount_access?.[accountId]?.role || (isSubOwner ? ROLES.SUB_ACCOUNT_ADMIN : (isOwner ? ROLES.AGENCY_OWNER : data.role || ROLES.STAFF));
+    const subPerms = data.subaccount_access?.[accountId]?.permissions || data.permissions || {};
+
+    staff.push({
+      id: docId,
+      uid: docId,
+      email: data.email || null,
+      display_name: data.display_name || (data.first_name ? `${data.first_name} ${data.last_name || ""}`.trim() : null),
+      phone_number: data.phone_number || data.phone || null,
+      first_name: data.first_name || null,
+      last_name: data.last_name || null,
+      photo_url: data.photo_url || null,
+      status: data.status || "active",
+      role: subRole,
+      assigned_subaccounts: assigned,
+      permissions: subPerms,
+      created_at: data.created_at || null,
+      isAgencyOwner: isOwner,
+      isSubAccountOwner: isSubOwner,
+    });
   }
 
   return { staff };
@@ -1010,27 +1051,34 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
     }
     if (targetDoc.role === ROLES.AGENCY_OWNER) {
-      if (targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId) {
-        throw new HttpsError("permission-denied", "This email belongs to another agency. Use a different email for this sub-account's owner.");
-      }
       const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+      const currentAccess = targetDoc.subaccount_access || {};
       await db.collection("Users").doc(targetUid).set({
         assigned_subaccounts: Array.from(new Set([...currentAssigned, accId])),
+        subaccount_access: {
+          ...currentAccess,
+          [accId]: { role: ROLES.SUB_ACCOUNT_ADMIN, assigned_at: now },
+        },
         updated_at: now,
       }, { merge: true });
       await stampOwner(targetUid);
       return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
     }
-    // One person belongs to one agency - never pull another agency's member in.
+    // One person belongs to one agency - never pull another agency's staff/member in.
     if (targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId) {
       throw new HttpsError("permission-denied", "This email is already registered under another agency. Use a different email.");
     }
     const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+    const currentAccess = targetDoc.subaccount_access || {};
     const patch = {
       agency_id: agencyId || targetDoc.agency_id || null,
       role: ROLES.SUB_ACCOUNT_ADMIN,
       status: "active",
       assigned_subaccounts: Array.from(new Set([...currentAssigned, accId])),
+      subaccount_access: {
+        ...currentAccess,
+        [accId]: { role: ROLES.SUB_ACCOUNT_ADMIN, assigned_at: now },
+      },
       onboarding_completed: true,
       updated_at: now,
     };
@@ -1220,7 +1268,7 @@ const updateSubAccountStaff = onCall(async (request) => {
   const accId = requireString(accountId, "accountId");
   const targetUid = requireString(uid, "uid");
   const caller = await requireSubAccountAdmin(request, accId);
-  await loadManageableStaff(caller, accId, targetUid);
+  const targetDoc = await loadManageableStaff(caller, accId, targetUid);
 
   if (role !== undefined && ![ROLES.SUB_ACCOUNT_ADMIN, ROLES.STAFF, ROLES.VIEWER].includes(role)) {
     throw new HttpsError("invalid-argument", "Role must be Sub-Account Admin, Staff, or Viewer.");
@@ -1236,6 +1284,18 @@ const updateSubAccountStaff = onCall(async (request) => {
   if (role !== undefined) patch.role = role;
   if (status !== undefined) patch.status = status;
   if (permissions !== undefined) patch.permissions = permissions;
+
+  const currentSubAccess = targetDoc.subaccount_access || {};
+  const currentAccAccess = currentSubAccess[accId] || {};
+  patch.subaccount_access = {
+    ...currentSubAccess,
+    [accId]: {
+      ...currentAccAccess,
+      ...(role !== undefined ? { role } : {}),
+      ...(permissions !== undefined ? { permissions } : {}),
+      updated_at: new Date().toISOString(),
+    }
+  };
   if (profile && typeof profile === "object") {
     for (const key of PROFILE_FIELDS) {
       if (profile[key] !== undefined) patch[key] = profile[key];
@@ -1287,14 +1347,20 @@ const removeSubAccountStaff = onCall(async (request) => {
   const accId = requireString(accountId, "accountId");
   const targetUid = requireString(uid, "uid");
   const caller = await requireSubAccountAdmin(request, accId);
+  if (targetUid === caller.uid) {
+    throw new HttpsError("failed-precondition", "You cannot remove yourself from the sub-account.");
+  }
   const targetDoc = await loadManageableStaff(caller, accId, targetUid);
 
   const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
   const nextAssigned = currentAssigned.filter((id) => id !== accId);
+  const nextSubAccess = { ...(targetDoc.subaccount_access || {}) };
+  delete nextSubAccess[accId];
 
   await db.collection("Users").doc(targetUid).set(
     {
       assigned_subaccounts: nextAssigned,
+      subaccount_access: nextSubAccess,
       updated_at: new Date().toISOString(),
     },
     { merge: true }
@@ -1690,6 +1756,282 @@ const repairTenantData = onCall(async (request) => {
   return report;
 });
 
+/**
+ * Creates a secure, preconfigured invitation link for a sub-account.
+ * Caller must be platform_admin, agency_owner, or sub_account_admin for accountId.
+ */
+const createSubAccountInvite = onCall(async (request) => {
+  const {
+    accountId,
+    role = ROLES.STAFF,
+    permissions = {},
+    expiresInDays = 7,
+    maxUses = 1,
+    restrictEmail = null,
+    label = ""
+  } = request.data || {};
+
+  const accId = requireString(accountId, "accountId");
+  const caller = await requireSubAccountAdmin(request, accId);
+  const subAccount = await loadSubAccount(accId);
+  if (!subAccount) throw new HttpsError("not-found", "Sub-account not found.");
+
+  const ALLOWED_STAFF_ROLES = [ROLES.SUB_ACCOUNT_ADMIN, ROLES.STAFF, ROLES.VIEWER];
+  if (!ALLOWED_STAFF_ROLES.includes(role)) {
+    throw new HttpsError("invalid-argument", "Can only invite with Sub-Account Admin, Staff, or Viewer roles.");
+  }
+
+  const token = `inv_${crypto.randomBytes(24).toString("base64url")}`;
+  const now = new Date();
+  const expiresAt = expiresInDays && Number(expiresInDays) > 0
+    ? new Date(now.getTime() + Number(expiresInDays) * 86400000).toISOString()
+    : null;
+
+  const inviteDoc = {
+    token,
+    sub_account_id: accId,
+    sub_account_name: subAccount.name || "Sub-Account",
+    agency_id: subAccount.agency_id || caller.profile.agency_id || null,
+    role,
+    permissions: permissions && typeof permissions === "object" ? permissions : {},
+    created_by_uid: caller.uid,
+    created_by_name: caller.profile.display_name || caller.profile.full_name || caller.email || "Admin",
+    created_at: now.toISOString(),
+    expires_at: expiresAt,
+    max_uses: Number(maxUses) >= 0 ? Number(maxUses) : 1,
+    used_count: 0,
+    used_by: [],
+    status: "active",
+    restrict_email: restrictEmail ? String(restrictEmail).trim().toLowerCase() : null,
+    label: label ? String(label).trim() : `${role === ROLES.SUB_ACCOUNT_ADMIN ? "Admin" : "Staff"} Invite`
+  };
+
+  const ref = await db.collection("SubAccountInvitations").add(inviteDoc);
+
+  return {
+    success: true,
+    inviteId: ref.id,
+    token,
+    inviteDoc: { id: ref.id, ...inviteDoc }
+  };
+});
+
+/**
+ * Public preview of an invitation token (safe sanitized metadata).
+ */
+const getSubAccountInvite = onCall(async (request) => {
+  const token = requireString(request.data?.token, "token");
+  const snap = await db.collection("SubAccountInvitations").where("token", "==", token).limit(1).get();
+  if (snap.empty) {
+    return { valid: false, reason: "not-found" };
+  }
+
+  const doc = snap.docs[0];
+  const data = doc.data() || {};
+
+  if (data.status === "revoked") {
+    return { valid: false, reason: "revoked" };
+  }
+  if (data.status === "exhausted" || (data.max_uses > 0 && data.used_count >= data.max_uses)) {
+    return { valid: false, reason: "exhausted" };
+  }
+  if (data.expires_at && new Date() > new Date(data.expires_at)) {
+    return { valid: false, reason: "expired" };
+  }
+
+  return {
+    valid: true,
+    inviteId: doc.id,
+    sub_account_id: data.sub_account_id,
+    sub_account_name: data.sub_account_name,
+    role: data.role,
+    role_label: data.role === ROLES.SUB_ACCOUNT_ADMIN ? "Sub-Account Admin" : data.role === ROLES.VIEWER ? "Viewer" : "Staff",
+    created_by_name: data.created_by_name,
+    expires_at: data.expires_at,
+    restrict_email: data.restrict_email,
+    max_uses: data.max_uses,
+    used_count: data.used_count,
+    label: data.label
+  };
+});
+
+/**
+ * Accepts an invitation and joins the sub-account.
+ * Callable by any authenticated user.
+ */
+const acceptSubAccountInvite = onCall(async (request) => {
+  const caller = await requireAuth(request);
+  const token = requireString(request.data?.token, "token");
+  const uid = caller.uid;
+
+  const result = await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(db.collection("SubAccountInvitations").where("token", "==", token).limit(1));
+    if (snap.empty) {
+      throw new HttpsError("not-found", "Invitation link not found or invalid.");
+    }
+
+    const inviteDocRef = snap.docs[0].ref;
+    const inviteData = snap.docs[0].data() || {};
+
+    if (inviteData.status === "revoked") {
+      throw new HttpsError("failed-precondition", "This invitation link has been revoked by an administrator.");
+    }
+    if (inviteData.status === "exhausted" || (inviteData.max_uses > 0 && inviteData.used_count >= inviteData.max_uses)) {
+      throw new HttpsError("failed-precondition", "This invitation link has reached its maximum number of uses.");
+    }
+    if (inviteData.expires_at && new Date() > new Date(inviteData.expires_at)) {
+      throw new HttpsError("failed-precondition", "This invitation link has expired.");
+    }
+
+    const userDocRef = db.collection("Users").doc(uid);
+    const userSnap = await transaction.get(userDocRef);
+    const now = new Date().toISOString();
+    let userData = {};
+    if (userSnap.exists) {
+      userData = userSnap.data() || {};
+    } else {
+      userData = {
+        email: caller.token?.email || "",
+        display_name: caller.token?.name || caller.token?.email?.split("@")[0] || "Team Member",
+        created_at: now,
+      };
+    }
+
+    if (inviteData.restrict_email) {
+      const userEmail = (userData.email || caller.token?.email || "").toLowerCase().trim();
+      if (userEmail !== inviteData.restrict_email) {
+        throw new HttpsError("permission-denied", `This invitation is restricted to ${inviteData.restrict_email}. You are logged in as ${userEmail || "another account"}.`);
+      }
+    }
+
+    const accId = inviteData.sub_account_id;
+    const currentAssigned = Array.isArray(userData.assigned_subaccounts) ? userData.assigned_subaccounts : [];
+    const nextAssigned = Array.from(new Set([...currentAssigned, accId]));
+
+    const currentSubAccess = userData.subaccount_access || {};
+    const nextSubAccess = {
+      ...currentSubAccess,
+      [accId]: {
+        role: inviteData.role,
+        permissions: inviteData.permissions || {},
+        joined_at: now,
+        via_invite: token
+      }
+    };
+
+    const userPatch = {
+      email: userData.email || caller.token?.email || null,
+      display_name: userData.display_name || caller.token?.name || null,
+      assigned_subaccounts: nextAssigned,
+      subaccount_access: nextSubAccess,
+      status: "active",
+      updated_at: now
+    };
+
+    // If joining a sub-account via invite link:
+    // Update agency_id and role if missing or if the user is a newly joined invitee / non-platform-admin
+    const isPlatformAdmin = userData.role === ROLES.PLATFORM_ADMIN;
+    const isEstablishedAgencyOwner = userData.role === ROLES.AGENCY_OWNER && currentAssigned.length > 0 && userData.onboarding_completed;
+
+    if (!isPlatformAdmin) {
+      if (inviteData.agency_id && (!userData.agency_id || !isEstablishedAgencyOwner)) {
+        userPatch.agency_id = inviteData.agency_id;
+      }
+      if (!isEstablishedAgencyOwner || !userData.role || userData.role === ROLES.VIEWER) {
+        userPatch.role = inviteData.role;
+      }
+      if (!isEstablishedAgencyOwner || !userData.permissions || Object.keys(userData.permissions).length === 0) {
+        userPatch.permissions = inviteData.permissions || {};
+      }
+    }
+
+    transaction.set(userDocRef, userPatch, { merge: true });
+
+    const newUsedCount = (inviteData.used_count || 0) + 1;
+    const nextUsedBy = Array.isArray(inviteData.used_by) ? [...inviteData.used_by] : [];
+    nextUsedBy.push({
+      uid,
+      email: userData.email || caller.token?.email || "Unknown",
+      used_at: now
+    });
+
+    const isExhausted = inviteData.max_uses > 0 && newUsedCount >= inviteData.max_uses;
+    transaction.update(inviteDocRef, {
+      used_count: newUsedCount,
+      used_by: nextUsedBy,
+      status: isExhausted ? "exhausted" : "active",
+      updated_at: now
+    });
+
+    return {
+      subAccountId: accId,
+      subAccountName: inviteData.sub_account_name,
+      role: inviteData.role
+    };
+  });
+
+  try {
+    await db.collection("Activity").add({
+      sub_account_id: result.subAccountId,
+      type: "team",
+      action: "invite_accepted",
+      user_id: uid,
+      email: caller.token?.email || "",
+      role: result.role,
+      created_date: new Date().toISOString()
+    });
+  } catch (e) {
+    console.warn("Could not write Activity record:", e);
+  }
+
+  return { success: true, ...result };
+});
+
+/**
+ * Lists all invitation links for a sub-account.
+ */
+const listSubAccountInvites = onCall(async (request) => {
+  const accountId = requireString(request.data?.accountId, "accountId");
+  await requireSubAccountAdmin(request, accountId);
+
+  const snap = await db.collection("SubAccountInvitations")
+    .where("sub_account_id", "==", accountId)
+    .get();
+
+  const invites = snap.docs.map((d) => ({
+    id: d.id,
+    ...d.data()
+  })).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+
+  return { invites };
+});
+
+/**
+ * Revokes an invitation link immediately.
+ */
+const revokeSubAccountInvite = onCall(async (request) => {
+  const accountId = requireString(request.data?.accountId, "accountId");
+  const inviteId = requireString(request.data?.inviteId, "inviteId");
+  await requireSubAccountAdmin(request, accountId);
+
+  const docRef = db.collection("SubAccountInvitations").doc(inviteId);
+  const snap = await docRef.get();
+  if (!snap.exists) {
+    throw new HttpsError("not-found", "Invitation not found.");
+  }
+  const data = snap.data();
+  if (data.sub_account_id !== accountId) {
+    throw new HttpsError("permission-denied", "Invitation does not belong to this sub-account.");
+  }
+
+  await docRef.update({
+    status: "revoked",
+    revoked_at: new Date().toISOString()
+  });
+
+  return { success: true, inviteId };
+});
+
 module.exports = {
   getUserDoc,
   countActivePlatformAdmins,
@@ -1706,4 +2048,9 @@ module.exports = {
   removeSubAccountStaff,
   addTeamMember,
   repairTenantData,
+  createSubAccountInvite,
+  getSubAccountInvite,
+  acceptSubAccountInvite,
+  listSubAccountInvites,
+  revokeSubAccountInvite,
 };
