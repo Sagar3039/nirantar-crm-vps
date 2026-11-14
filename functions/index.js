@@ -11,7 +11,7 @@
 
 const { setGlobalOptions } = require("firebase-functions/v2");
 setGlobalOptions({
-  maxInstances: 5, // 177 functions x 5 x 0.167 vCPU stays well inside the regional Cloud Run CPU quota; raise per function if traffic needs it
+  maxInstances: 2, // regional Cloud Run CPU quota is shared by ~177 functions; hot paths get more below (HOT_FUNCTIONS)
   memory: "256MiB",
   cpu: "gcf_gen1",
   concurrency: 1,
@@ -198,3 +198,18 @@ for (const name of ["crm", "conversations", "calendars", "payments", "growth", "
     module.exports[k] = v;
   }
 }
+
+// ---- Instance caps: every function reserves CPU for its max instances against the regional quota, so most stay
+// at 2 and only the traffic-facing entry points get 5. (Explicit per-function settings below 5 are kept.)
+const HOT_FUNCTIONS = [
+  "smsInbound", "smsStatusCallback", "voiceInbound", "voiceOutbound", "outboundCallStatus", "recordingStatus",
+  "voicemailRecorded", "trackOpen", "trackClick", "trackLink", "unsubscribe", "submitForm", "sitesPublic", "api",
+  "ensureUserProfile", "access", "sendSms", "sendEmail", "paymentsPublic", "getPublicBookingAvailability",
+  "createPublicBooking", "getPublicBookingCalendar", "automationOnActivityWrite", "automationOnContactWrite",
+  "emailInbound", "sendgridEvents", "authConfig",
+];
+for (const name of HOT_FUNCTIONS) {
+  const ep = module.exports[name] && module.exports[name].__endpoint;
+  if (ep && (ep.maxInstances == null || ep.maxInstances < 5)) ep.maxInstances = 5;
+}
+
