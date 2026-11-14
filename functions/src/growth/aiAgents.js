@@ -16,14 +16,14 @@
 
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
-const { defineSecret } = require("firebase-functions/params");
 const dns = require("node:dns").promises;
 const net = require("node:net");
 const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
 const engine = require("../automation/engine");
 
-const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY");
+// Read from the environment (not a bound secret) so deploys succeed before the key exists; set it in
+// functions/.env.nirantarcrm or as a Cloud Run env var / secret mapped to ANTHROPIC_API_KEY (see DEPLOY.md).
 const MODEL = "claude-opus-5-5";
 const CHANNELS = ["sms", "whatsapp", "email"];
 const HISTORY_LIMIT = 20;
@@ -44,11 +44,7 @@ const deps = {
     return new Ctor({ apiKey });
   },
   apiKey: () => {
-    try {
-      return String(ANTHROPIC_API_KEY.value() || process.env.ANTHROPIC_API_KEY || "").trim();
-    } catch {
-      return String(process.env.ANTHROPIC_API_KEY || "").trim();
-    }
+    return String(process.env.ANTHROPIC_API_KEY || "").trim();
   },
   fetch: (...a) => fetch(...a),
   lookup: (host) => dns.lookup(host, { all: true }),
@@ -394,7 +390,7 @@ async function handleInboundActivity(activityId, activity) {
 }
 
 const aiAgentOnInbound = onDocumentCreated(
-  { document: "Activity/{docId}", secrets: [ANTHROPIC_API_KEY, ...require("../mailbox").MAILBOX_SECRETS], retry: false, timeoutSeconds: 120 },
+  { document: "Activity/{docId}", secrets: [...require("../mailbox").MAILBOX_SECRETS], retry: false, timeoutSeconds: 120 },
   async (event) => {
     const data = event.data?.data?.();
     try {
@@ -408,7 +404,7 @@ const aiAgentOnInbound = onDocumentCreated(
 
 // ---- Callables -------------------------------------------------------------
 
-const aiAgentStatus = onCall({ secrets: [ANTHROPIC_API_KEY] }, async (request) => {
+const aiAgentStatus = onCall({}, async (request) => {
   await requireAccountAccess(request, request.data?.accountId);
   let sdk = true;
   try { require.resolve("@anthropic-ai/sdk"); } catch { sdk = false; }
@@ -468,7 +464,7 @@ const aiAgentRefreshKnowledge = onCall({ timeoutSeconds: 120 }, async (request) 
   return { success: true, results: url_snapshots.map(({ url, chars, error }) => ({ url, chars, error })) };
 });
 
-const aiAgentTest = onCall({ secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 120 }, async (request) => {
+const aiAgentTest = onCall({ timeoutSeconds: 120 }, async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
   const agent = await loadOwnAgent(accountId, request.data?.agentId);
   const message = str(request.data?.message, 4000);
