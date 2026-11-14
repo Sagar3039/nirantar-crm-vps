@@ -2,8 +2,8 @@ import { useState, useEffect } from "react";
 import { getEmailStatus, saveEmailSettings, sendEmail, validateSendGridKey } from "@/lib/emailService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Mail, CheckCircle2, XCircle, Loader2, Send, ShieldCheck, Sparkles, PlugZap } from "lucide-react";
+import { Mail, CheckCircle2, XCircle, Loader2, Send, PlugZap } from "lucide-react";
+import { PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { toast } from "sonner";
 
 const DEFAULT_SUB_ACCOUNT_ID = "agency_default";
@@ -34,12 +34,12 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
       .finally(() => setLoading(false));
   }, [activeSubAccountId]);
 
-  const fromEmailInvalid = form.from_email.trim() && !EMAIL_REGEX.test(form.from_email.trim());
+  const fromEmailInvalid = (form.from_email || "").trim() && !EMAIL_REGEX.test((form.from_email || "").trim());
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
-    if (!status.connected && !form.api_key.trim()) {
-      toast.error("Please enter a SendGrid API Key");
+    if (!status.connected && !(form.api_key || "").trim()) {
+      toast.error("Enter your SendGrid API key.");
       return;
     }
     if (fromEmailInvalid) {
@@ -65,7 +65,7 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
   const handleTestConnection = async () => {
     setTesting(true);
     try {
-      await validateSendGridKey(activeSubAccountId, form.api_key.trim() || undefined);
+      await validateSendGridKey(activeSubAccountId, (form.api_key || "").trim() || undefined);
       toast.success("SendGrid connection verified — your API key works.");
     } catch (err) {
       toast.error(err.message || "Could not verify SendGrid connection");
@@ -77,7 +77,7 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
   const handleSendTest = async (e) => {
     if (e) e.preventDefault();
     if (!testEmail.trim()) {
-      setTestError("Please enter a recipient email address for the test.");
+      setTestError("Enter the email address to send the test to.");
       return;
     }
     if (!EMAIL_REGEX.test(testEmail.trim())) {
@@ -107,180 +107,152 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
   };
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-foreground">Email Services & Integration</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Configure transactional email delivery for your CRM using Twilio SendGrid.
-        </p>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Email Services"
+        description="Send system and transactional emails through your own Twilio SendGrid account."
+      />
 
-      {/* Personal Mailbox Sync Notice */}
-      <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl flex items-start gap-3">
-        <Mail className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-        <div className="text-xs text-blue-900 space-y-1">
-          <p className="font-semibold">Looking for Gmail or Outlook Synchronization?</p>
-          <p className="text-slate-600 leading-relaxed">
-            SendGrid handles system and transactional emails. To connect your personal Gmail or Outlook / Microsoft 365 mailbox so your sent emails show your own synchronized address as the From header, go to <span className="font-semibold text-slate-800">My Profile &rarr; Email Synchronization</span>.
-          </p>
-        </div>
-      </div>
+      <p className="flex items-start gap-2.5 rounded-lg border border-line bg-surface-1 px-3.5 py-3 text-[12.5px] leading-5 text-ink-3">
+        <Mail aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-4" />
+        <span>
+          Want emails to come from your own Gmail or Outlook address? Connect it under <span className="font-medium text-ink-2">My Profile → Email Sync</span>. SendGrid is for system and bulk email.
+        </span>
+      </p>
 
-      {/* Provider Status Card */}
-      <div className="bg-card border border-border rounded-2xl p-6 space-y-6">
-        <div
-          className={`flex items-center justify-between p-4 rounded-xl border ${
-            status.connected ? "bg-emerald-50/80 border-emerald-200" : "bg-muted/40 border-border"
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#1A82E2] flex items-center justify-center text-white font-bold text-sm shadow-sm">
-              SG
-            </div>
+      <Section
+        flush
+        title="Twilio SendGrid"
+        description="100 free emails a day on SendGrid's free plan."
+        actions={loading ? null : status.connected ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill>Not connected</StatusPill>}
+      >
+        <form onSubmit={handleSave}>
+          <div className="space-y-4 border-t border-line px-5 py-5">
             <div>
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-bold text-foreground">Twilio SendGrid</p>
-                {status.connected ? (
-                  <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Active & Connected
-                  </span>
+              <label htmlFor="sg-api-key" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">
+                API key {!status.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
+              </label>
+              <Input
+                id="sg-api-key"
+                type="password"
+                autoComplete="off"
+                value={form.api_key}
+                onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))}
+                placeholder={status.connected ? "Saved. Leave blank to keep it." : "SG.…"}
+                className="font-mono text-[12.5px]"
+                disabled={loading}
+                aria-describedby="sg-api-key-hint"
+              />
+              <p id="sg-api-key-hint" className="mt-1.5 text-[12px] text-ink-3">
+                Create one in your{" "}
+                <a
+                  href="https://app.sendgrid.com/settings/api_keys"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-ink-2 underline underline-offset-2 hover:text-ink"
+                >
+                  SendGrid dashboard
+                </a>{" "}
+                with at least Mail Send permission. It is stored on the server and never shown again.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="sg-sender-name" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">Sender name</label>
+                <Input
+                  id="sg-sender-name"
+                  autoComplete="organization"
+                  value={form.sender_name}
+                  onChange={(e) => setForm((f) => ({ ...f, sender_name: e.target.value }))}
+                  placeholder="Nirantar CRM"
+                  disabled={loading}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="sg-from-email" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">From email</label>
+                <Input
+                  id="sg-from-email"
+                  type="email"
+                  autoComplete="email"
+                  spellCheck={false}
+                  value={form.from_email}
+                  onChange={(e) => setForm((f) => ({ ...f, from_email: e.target.value }))}
+                  placeholder="you@yourdomain.com"
+                  className={fromEmailInvalid ? "border-red-500/60" : undefined}
+                  aria-invalid={fromEmailInvalid ? true : undefined}
+                  aria-describedby="sg-from-email-hint"
+                  disabled={loading}
+                />
+                {fromEmailInvalid ? (
+                  <p id="sg-from-email-hint" className="mt-1.5 text-[12px] text-red-300">Enter a full email address, like you@yourdomain.com.</p>
                 ) : (
-                  <span className="text-[10px] bg-muted text-muted-foreground font-semibold px-2 py-0.5 rounded-full">
-                    Not connected
-                  </span>
+                  <p id="sg-from-email-hint" className="mt-1.5 text-[12px] text-ink-3">
+                    Must be a verified sender or on a verified domain in SendGrid, or emails are rejected.
+                  </p>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">100 free emails / day, forever</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Configuration Form */}
-        <form onSubmit={handleSave} className="space-y-4">
-          <div>
-            <Label className="text-xs font-semibold">
-              SendGrid API Key {!status.connected && <span className="text-red-500">*</span>}
-            </Label>
-            <Input
-              type="password"
-              value={form.api_key}
-              onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))}
-              placeholder={status.connected ? "•••••••••••••••••••• (saved — leave blank to keep)" : "SG...."}
-              className="mt-1 font-mono text-xs rounded-xl"
-              disabled={loading}
-            />
-            <p className="text-[11px] text-muted-foreground mt-1">
-              Your API key from your{" "}
-              <a
-                href="https://app.sendgrid.com/settings/api_keys"
-                target="_blank"
-                rel="noreferrer"
-                className="text-primary underline"
-              >
-                SendGrid Dashboard
-              </a>
-              . Needs at least "Mail Send" permission. Stored server-side only — never shown here after saving.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <Label className="text-xs font-semibold">Sender Name</Label>
-              <Input
-                value={form.sender_name}
-                onChange={(e) => setForm((f) => ({ ...f, sender_name: e.target.value }))}
-                placeholder="Nirantar CRM"
-                className="mt-1 text-xs rounded-xl"
-                disabled={loading}
-              />
-            </div>
-
-            <div>
-              <Label className="text-xs font-semibold">Sender "From" Email</Label>
-              <Input
-                value={form.from_email}
-                onChange={(e) => setForm((f) => ({ ...f, from_email: e.target.value }))}
-                placeholder="you@yourdomain.com"
-                className={`mt-1 font-mono text-xs rounded-xl ${fromEmailInvalid ? "border-red-400 focus-visible:ring-red-400" : ""}`}
-                disabled={loading}
-              />
-              {fromEmailInvalid ? (
-                <p className="text-[10px] text-red-600 mt-1">Not a valid email address.</p>
-              ) : (
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Must be a Verified Sender or on a verified domain in SendGrid — otherwise sends will be rejected.
-                </p>
-              )}
             </div>
           </div>
 
-          <div className="pt-2 flex flex-wrap items-center gap-3">
-            <Button
-              type="submit"
-              disabled={saving || loading || fromEmailInvalid || (!status.connected && !form.api_key.trim())}
-              className="rounded-xl gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium"
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-              {saving ? "Saving..." : "Save Email Settings"}
-            </Button>
-
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
             <Button
               type="button"
               variant="outline"
+              size="sm"
               onClick={handleTestConnection}
-              disabled={testing || loading || (!status.connected && !form.api_key.trim())}
-              className="rounded-xl gap-2"
+              disabled={testing || loading || (!status.connected && !(form.api_key || "").trim())}
             >
-              {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlugZap className="w-4 h-4" />}
-              {testing ? "Testing..." : "Test Connection"}
+              {testing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <PlugZap aria-hidden="true" />}
+              {testing ? "Testing…" : "Test Connection"}
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={saving || loading || fromEmailInvalid || (!status.connected && !(form.api_key || "").trim())}
+            >
+              {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+              {saving ? "Saving…" : "Save Settings"}
             </Button>
           </div>
         </form>
-      </div>
+      </Section>
 
-      {/* Live Test Email Tool */}
-      <div className="bg-card border border-border rounded-2xl p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-primary" />
-          <h2 className="text-sm font-bold text-foreground">Send a Live Test Email</h2>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Verify your SendGrid connection end-to-end by sending an instant test email to your inbox.
-        </p>
-
-        <form onSubmit={handleSendTest} className="flex flex-col sm:flex-row gap-3">
+      <Section title="Send a test email" description="Check delivery end to end by sending a test to your inbox.">
+        <form onSubmit={handleSendTest} className="flex flex-col gap-2 sm:flex-row">
+          <label htmlFor="sg-test-email" className="sr-only">Test recipient email</label>
           <Input
+            id="sg-test-email"
             type="email"
+            autoComplete="email"
+            spellCheck={false}
             value={testEmail}
             onChange={(e) => { setTestEmail(e.target.value); setTestError(""); setTestSuccess(""); }}
-            placeholder="Enter your email address (e.g. you@gmail.com)"
-            className="text-xs rounded-xl flex-1 font-mono"
+            placeholder="you@example.com"
+            className="flex-1"
+            aria-invalid={testError ? true : undefined}
+            aria-describedby={testError ? "sg-test-error" : undefined}
           />
-          <Button
-            type="submit"
-            disabled={sendingTest || !testEmail.trim()}
-            variant="outline"
-            className="rounded-xl gap-1.5 flex-shrink-0"
-          >
-            {sendingTest ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            {sendingTest ? "Sending Test..." : "Send Test Email"}
+          <Button type="submit" variant="outline" disabled={sendingTest || !testEmail.trim()} className="shrink-0">
+            {sendingTest ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
+            {sendingTest ? "Sending…" : "Send Test Email"}
           </Button>
         </form>
 
         {testSuccess && (
-          <div className="flex items-center gap-2 p-3 bg-green-50 border border-green-200 rounded-xl text-green-800 text-xs">
-            <CheckCircle2 className="w-4 h-4 text-green-600 flex-shrink-0" />
-            <p>{testSuccess}</p>
-          </div>
+          <p role="status" className="mt-3 flex items-start gap-2 text-[12.5px] text-emerald-300">
+            <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            {testSuccess}
+          </p>
         )}
-
         {testError && (
-          <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs">
-            <XCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-            <p>{testError}</p>
-          </div>
+          <p id="sg-test-error" role="alert" className="mt-3 flex items-start gap-2 text-[12.5px] text-red-300">
+            <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            {testError}
+          </p>
         )}
-      </div>
+      </Section>
     </div>
   );
 }

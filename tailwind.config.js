@@ -5,14 +5,36 @@ module.exports = {
   theme: {
   	extend: {
 		fontFamily: {
-			inter: ['Inter', 'sans-serif']
+			sans: ['Manrope', 'system-ui', 'sans-serif'],
+			inter: ['Manrope', 'system-ui', 'sans-serif'],
+			mono: ['"JetBrains Mono"', 'ui-monospace', 'Menlo', 'monospace']
 		},
   		borderRadius: {
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
-  			sm: 'calc(var(--radius) - 4px)'
+  			sm: 'calc(var(--radius) - 4px)',
+  			xl: '12px',
+  			'2xl': '12px',
+  			'3xl': '16px'
   		},
   		colors: {
+  			canvas: 'hsl(var(--canvas) / <alpha-value>)',
+  			surface: {
+  				'1': 'hsl(var(--surface-1) / <alpha-value>)',
+  				'2': 'hsl(var(--surface-2) / <alpha-value>)',
+  				'3': 'hsl(var(--surface-3) / <alpha-value>)',
+  				'4': 'hsl(var(--surface-4) / <alpha-value>)'
+  			},
+  			ink: {
+  				DEFAULT: 'hsl(var(--ink) / <alpha-value>)',
+  				'2': 'hsl(var(--ink-2) / <alpha-value>)',
+  				'3': 'hsl(var(--ink-3) / <alpha-value>)',
+  				'4': 'hsl(var(--ink-4) / <alpha-value>)'
+  			},
+  			line: {
+  				DEFAULT: 'hsl(var(--line) / <alpha-value>)',
+  				'2': 'hsl(var(--line-2) / <alpha-value>)'
+  			},
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			card: {

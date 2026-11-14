@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import {
   X, Upload, Send, Trash2, Undo, Redo, Bold, Italic, Underline,
-  Strikethrough, AlignLeft, AlignCenter, AlignRight, AlignJustify,
-  List, ListOrdered, Code, Quote, Link2, Image, RemoveFormatting,
+  Strikethrough, AlignLeft, AlignCenter,
+  List, ListOrdered, Quote, Link2, Image, RemoveFormatting,
   Superscript, Subscript, Code2, Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -197,7 +197,7 @@ export default function CreateEmailSnippetModal({
     if (!bodyHtml.trim()) return toast.error("Snippet body cannot be empty");
 
     setSendingTest(true);
-    toast.loading("Sending test email...", { id: "test-email" });
+    toast.loading("Sending test email…", { id: "test-email" });
 
     const renderedSubj = renderTemplate(`[TEST] ${subject.trim()}`, {
       contact: {
@@ -269,34 +269,34 @@ export default function CreateEmailSnippetModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-in fade-in duration-150">
+      <div className="bg-surface-1 rounded-xl shadow-2xl border border-line w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between shrink-0 bg-white">
+        <div className="px-6 py-4 border-b border-line flex items-start justify-between shrink-0 bg-surface-1">
           <div>
-            <h2 className="text-lg font-bold text-slate-900 leading-tight">
+            <h2 className="text-lg font-semibold text-ink leading-tight">
               {snippet ? "Edit Email Snippet" : "Create Email Snippet"}
             </h2>
-            <p className="text-xs text-slate-500 mt-1 leading-normal max-w-xl">
+            <p className="text-xs text-ink-3 mt-1 leading-normal max-w-xl">
               Create and reuse email snippets for quick access via shortcuts. Save your go-to phrases and speed up your workflow.
             </p>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            className="p-1 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X aria-hidden="true" className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body: 2 Columns */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 grid grid-cols-1 md:grid-cols-12 gap-6 bg-white">
+        <div className="flex-1 overflow-y-auto px-6 py-5 grid grid-cols-1 md:grid-cols-12 gap-6 bg-surface-1">
           {/* Left Column (Inputs & Rich Editor) */}
           <div className="md:col-span-7 space-y-4">
             {/* Name */}
             <div>
-              <label className="block text-xs font-semibold text-slate-800 mb-1">
+              <label className="block text-xs font-semibold text-ink mb-1">
                 Name <span className="text-red-500">*</span>
               </label>
               <input
@@ -304,14 +304,14 @@ export default function CreateEmailSnippetModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Enter snippet name"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 focus-visible:ring-1 focus-visible:ring-blue-600"
                 required
               />
             </div>
 
             {/* Subject */}
             <div>
-              <label className="block text-xs font-semibold text-slate-800 mb-1">
+              <label className="block text-xs font-semibold text-ink mb-1">
                 Subject <span className="text-red-500">*</span>
               </label>
               <input
@@ -319,7 +319,7 @@ export default function CreateEmailSnippetModal({
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Enter email subject"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 focus-visible:ring-1 focus-visible:ring-blue-600"
                 required
               />
             </div>
@@ -327,11 +327,11 @@ export default function CreateEmailSnippetModal({
             {/* Folder Select if folders exist */}
             {folders.length > 0 && (
               <div>
-                <label className="block text-xs font-semibold text-slate-800 mb-1">Folder</label>
+                <label className="block text-xs font-semibold text-ink mb-1">Folder</label>
                 <select
                   value={folder}
                   onChange={(e) => setFolder(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white"
+                  className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 bg-surface-1"
                 >
                   <option value="">No folder (Root)</option>
                   {folders.map((f) => (
@@ -343,75 +343,75 @@ export default function CreateEmailSnippetModal({
 
             {/* Rich Editor Box */}
             <div>
-              <label className="block text-xs font-semibold text-slate-800 mb-1">
+              <label className="block text-xs font-semibold text-ink mb-1">
                 Snippets Body <span className="text-red-500">*</span>
               </label>
 
-              <div className="border border-slate-300 rounded-xl overflow-hidden focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition-all bg-white">
+              <div className="border border-line-2 rounded-xl overflow-hidden focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition bg-surface-1">
                 {/* Toolbar Row 1 */}
-                <div className="flex items-center flex-wrap gap-0.5 p-1.5 border-b border-slate-200 bg-slate-50/60 text-slate-700">
-                  <button
+                <div className="flex items-center flex-wrap gap-0.5 p-1.5 border-b border-line bg-surface-2/60 text-ink-2">
+                  <button aria-label="Undo"
                     type="button"
                     onClick={() => execCmd("undo")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-600"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Undo"
                   >
-                    <Undo className="w-3.5 h-3.5" />
+                    <Undo aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Redo"
                     type="button"
                     onClick={() => execCmd("redo")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-600"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Redo"
                   >
-                    <Redo className="w-3.5 h-3.5" />
+                    <Redo aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
 
-                  <div className="h-4 w-px bg-slate-300 mx-1" />
+                  <div className="h-4 w-px bg-line-2 mx-1" />
 
                   <EmojiPickerDropdown onSelect={insertHtmlAtCursor} />
                   <CustomValuesDropdown onSelect={insertHtmlAtCursor} />
 
-                  <div className="h-4 w-px bg-slate-300 mx-1" />
+                  <div className="h-4 w-px bg-line-2 mx-1" />
 
-                  <button
+                  <button aria-label="Bold"
                     type="button"
                     onClick={() => execCmd("bold")}
-                    className="p-1 rounded hover:bg-slate-200 font-bold text-slate-700 text-xs px-1.5"
+                    className="p-1 rounded hover:bg-surface-4 font-semibold text-ink-2 text-xs px-1.5"
                     title="Bold"
                   >
-                    <Bold className="w-3.5 h-3.5" />
+                    <Bold aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Italic"
                     type="button"
                     onClick={() => execCmd("italic")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700 text-xs px-1.5"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2 text-xs px-1.5"
                     title="Italic"
                   >
-                    <Italic className="w-3.5 h-3.5" />
+                    <Italic aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Underline"
                     type="button"
                     onClick={() => execCmd("underline")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700 text-xs px-1.5"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2 text-xs px-1.5"
                     title="Underline"
                   >
-                    <Underline className="w-3.5 h-3.5" />
+                    <Underline aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Strikethrough"
                     type="button"
                     onClick={() => execCmd("strikeThrough")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Strikethrough"
                   >
-                    <Strikethrough className="w-3.5 h-3.5" />
+                    <Strikethrough aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
 
-                  <div className="h-4 w-px bg-slate-300 mx-1" />
+                  <div className="h-4 w-px bg-line-2 mx-1" />
 
                   {/* Text Color Picker */}
-                  <label className="relative p-1 rounded hover:bg-slate-200 cursor-pointer" title="Text Color">
-                    <span className="text-xs font-bold underline" style={{ color: textColor }}>A</span>
+                  <label className="relative p-1 rounded hover:bg-surface-4 cursor-pointer" title="Text Color">
+                    <span className="text-xs font-semibold underline" style={{ color: textColor }}>A</span>
                     <input
                       type="color"
                       ref={colorPickerRef}
@@ -424,108 +424,108 @@ export default function CreateEmailSnippetModal({
                     />
                   </label>
 
-                  <button
+                  <button aria-label="Bullet List"
                     type="button"
                     onClick={() => execCmd("insertUnorderedList")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Bullet List"
                   >
-                    <List className="w-3.5 h-3.5" />
+                    <List aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Numbered List"
                     type="button"
                     onClick={() => execCmd("insertOrderedList")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Numbered List"
                   >
-                    <ListOrdered className="w-3.5 h-3.5" />
+                    <ListOrdered aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
 
-                  <button
+                  <button aria-label="Align Left"
                     type="button"
                     onClick={() => execCmd("justifyLeft")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Align Left"
                   >
-                    <AlignLeft className="w-3.5 h-3.5" />
+                    <AlignLeft aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Align Center"
                     type="button"
                     onClick={() => execCmd("justifyCenter")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Align Center"
                   >
-                    <AlignCenter className="w-3.5 h-3.5" />
+                    <AlignCenter aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
 
-                  <button
+                  <button aria-label="Superscript"
                     type="button"
                     onClick={() => execCmd("superscript")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Superscript"
                   >
-                    <Superscript className="w-3.5 h-3.5" />
+                    <Superscript aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Subscript"
                     type="button"
                     onClick={() => execCmd("subscript")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Subscript"
                   >
-                    <Subscript className="w-3.5 h-3.5" />
+                    <Subscript aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Blockquote"
                     type="button"
                     onClick={() => execCmd("formatBlock", "<blockquote>")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Blockquote"
                   >
-                    <Quote className="w-3.5 h-3.5" />
+                    <Quote aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Clear Formatting"
                     type="button"
                     onClick={() => execCmd("removeFormat")}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Clear Formatting"
                   >
-                    <RemoveFormatting className="w-3.5 h-3.5" />
+                    <RemoveFormatting aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Insert Link"
                     type="button"
                     onClick={handleLink}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Insert Link"
                   >
-                    <Link2 className="w-3.5 h-3.5" />
+                    <Link2 aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Insert Image"
                     type="button"
                     onClick={handleImage}
-                    className="p-1 rounded hover:bg-slate-200 text-slate-700"
+                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
                     title="Insert Image"
                   >
-                    <Image className="w-3.5 h-3.5" />
+                    <Image aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="HTML Source"
                     type="button"
                     onClick={() => setShowHtmlSource(!showHtmlSource)}
                     className={cn(
-                      "p-1 rounded hover:bg-slate-200 text-slate-700",
-                      showHtmlSource && "bg-blue-100 text-blue-700"
+                      "p-1 rounded hover:bg-surface-4 text-ink-2",
+                      showHtmlSource && "bg-blue-500/15 text-blue-300"
                     )}
                     title="HTML Source"
                   >
-                    <Code2 className="w-3.5 h-3.5" />
+                    <Code2 aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {/* Toolbar Row 2: Selectors */}
-                <div className="flex items-center flex-wrap gap-2 px-2.5 py-1.5 border-b border-slate-200 bg-white text-xs">
+                <div className="flex items-center flex-wrap gap-2 px-2.5 py-1.5 border-b border-line bg-surface-1 text-xs">
                   {/* Paragraph / Heading */}
                   <select
                     value={headingFormat}
                     onChange={(e) => handleHeadingChange(e.target.value)}
-                    className="border border-slate-200 rounded px-2 py-1 bg-white text-slate-700 font-medium outline-none"
+                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <option value="p">Paragraph</option>
                     <option value="h1">Heading 1</option>
@@ -541,7 +541,7 @@ export default function CreateEmailSnippetModal({
                       setFontSize(e.target.value);
                       execCmd("fontSize", e.target.value === "12px" ? "2" : e.target.value === "14px" ? "3" : e.target.value === "18px" ? "4" : "5");
                     }}
-                    className="border border-slate-200 rounded px-2 py-1 bg-white text-slate-700 font-medium outline-none"
+                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <option value="12px">12px</option>
                     <option value="14px">14px</option>
@@ -554,7 +554,7 @@ export default function CreateEmailSnippetModal({
                   <select
                     value={lineHeight}
                     onChange={(e) => setLineHeight(e.target.value)}
-                    className="border border-slate-200 rounded px-2 py-1 bg-white text-slate-700 font-medium outline-none"
+                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <option value="1.0">1.0</option>
                     <option value="1.2">1.2</option>
@@ -569,7 +569,7 @@ export default function CreateEmailSnippetModal({
                       setFontFamily(e.target.value);
                       execCmd("fontName", e.target.value);
                     }}
-                    className="border border-slate-200 rounded px-2 py-1 bg-white text-slate-700 font-medium outline-none"
+                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <option value="Inter">Inter</option>
                     <option value="Arial">Arial</option>
@@ -585,7 +585,7 @@ export default function CreateEmailSnippetModal({
                     value={bodyHtml}
                     onChange={(e) => setBodyHtml(e.target.value)}
                     rows={8}
-                    className="w-full p-3 font-mono text-xs bg-slate-900 text-slate-100 outline-none resize-none"
+                    className="w-full p-3 font-mono text-xs bg-surface-2 text-ink outline-none resize-none"
                   />
                 ) : (
                   <div
@@ -597,12 +597,12 @@ export default function CreateEmailSnippetModal({
                       lineHeight,
                       minHeight: "160px"
                     }}
-                    className="p-3 text-sm outline-none text-slate-800 bg-white overflow-y-auto max-h-56 prose prose-xs max-w-none focus:outline-none"
+                    className="p-3 text-sm outline-none text-ink bg-surface-1 overflow-y-auto max-h-56 prose prose-xs max-w-none focus:outline-none"
                   />
                 )}
 
                 {/* Editor Footer: Character / word count */}
-                <div className="px-3 py-2 bg-white border-t border-slate-100 flex items-center justify-end text-[11px] text-slate-400 font-medium">
+                <div className="px-3 py-2 bg-surface-1 border-t border-line flex items-center justify-end text-[11px] text-ink-3 font-medium">
                   {characters} characters | {words} words
                 </div>
               </div>
@@ -620,9 +620,9 @@ export default function CreateEmailSnippetModal({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-2 px-3.5 py-1.5 border border-blue-600 text-blue-600 rounded-lg text-xs font-semibold hover:bg-blue-50 transition-colors"
+                className="flex items-center gap-2 px-3.5 py-1.5 border border-blue-600 text-blue-400 rounded-lg text-xs font-semibold hover:bg-blue-500/10 transition-colors"
               >
-                <Upload className="w-3.5 h-3.5" />
+                <Upload aria-hidden="true" className="w-3.5 h-3.5" />
                 Add Attachment
               </button>
 
@@ -631,17 +631,17 @@ export default function CreateEmailSnippetModal({
                   {attachments.map((att, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                      className="flex items-center justify-between px-3 py-1.5 bg-surface-2 border border-line rounded-lg text-xs"
                     >
-                      <span className="truncate max-w-[240px] font-medium text-slate-700">
+                      <span className="truncate max-w-[240px] font-medium text-ink-2">
                         📎 {att.name || att.url}
                       </span>
-                      <button
+                      <button aria-label="Remove attachment"
                         type="button"
                         onClick={() => removeAttachment(idx)}
-                        className="text-slate-400 hover:text-red-600 p-0.5 rounded"
+                        className="text-ink-3 hover:text-red-400 p-0.5 rounded"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   ))}
@@ -651,23 +651,23 @@ export default function CreateEmailSnippetModal({
 
             {/* Test Email Snippet */}
             <div>
-              <label className="block text-xs font-semibold text-slate-800 mb-1">
+              <label className="block text-xs font-semibold text-ink mb-1">
                 Test Email Snippet
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
+                <input spellCheck={false}
                   type="email"
                   value={fromEmail}
                   onChange={(e) => setFromEmail(e.target.value)}
                   placeholder="From Email Address"
-                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:border-blue-600"
+                  className="px-3 py-1.5 text-xs border border-line-2 rounded-lg outline-none focus:border-blue-600"
                 />
-                <input
+                <input spellCheck={false}
                   type="email"
                   value={toEmail}
                   onChange={(e) => setToEmail(e.target.value)}
                   placeholder="To Email Address"
-                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:border-blue-600"
+                  className="px-3 py-1.5 text-xs border border-line-2 rounded-lg outline-none focus:border-blue-600"
                 />
               </div>
               <div className="flex justify-end mt-2">
@@ -675,12 +675,12 @@ export default function CreateEmailSnippetModal({
                   type="button"
                   disabled={sendingTest}
                   onClick={handleSendTest}
-                  className="flex items-center gap-1.5 px-4 py-1.5 border border-blue-600 text-blue-600 rounded-lg text-xs font-semibold hover:bg-blue-50 transition-colors disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-4 py-1.5 border border-blue-600 text-blue-400 rounded-lg text-xs font-semibold hover:bg-blue-500/10 transition-colors disabled:opacity-50"
                 >
                   {sendingTest ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Send className="w-3.5 h-3.5" />
+                    <Send aria-hidden="true" className="w-3.5 h-3.5" />
                   )}
                   Send Test
                 </button>
@@ -704,11 +704,11 @@ export default function CreateEmailSnippetModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
+        <div className="px-6 py-3.5 border-t border-line bg-surface-1 flex items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            className="px-4 py-2 border border-line-2 rounded-lg text-xs font-semibold text-ink-2 hover:bg-surface-2 transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -716,9 +716,9 @@ export default function CreateEmailSnippetModal({
             type="button"
             disabled={saving}
             onClick={handleSubmit}
-            className="px-5 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+            className="px-5 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50 cursor-pointer"
           >
-            {saving ? "Saving..." : "Save"}
+            {saving ? "Saving…" : "Save"}
           </button>
         </div>
       </div>

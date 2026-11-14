@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import {
-  Upload, FileText, CheckCircle2, AlertCircle, Clock, Download,
+  Upload, FileText, Clock, Download,
   FileSpreadsheet, ExternalLink, Eye, EyeOff,
   Loader2, ShieldCheck, X
 } from "lucide-react";
@@ -8,13 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { collection, query, where, getDocs, addDoc, onSnapshot } from "firebase/firestore";
-import { db, auth } from "@/lib/firebase";
-import { parseContactsCsv, batchImportContacts } from "@/utils/csvHelper";
+import { collection, query, where, getDocs, onSnapshot } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { parseContactsCsv } from "@/utils/csvHelper";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import ImportConfirmModal from "@/components/contacts/ImportConfirmModal";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import { cn } from "@/lib/utils";
+import { PageHeader, Section, StatusPill } from "@/components/app/kit";
 
 const SAMPLE_CSV_CONTENT = `first_name,last_name,email,phone,company,job_title,status,tags,address,city,state,postal_code,country
 John,Doe,john.doe@example.com,+15551234567,Acme Inc,CEO,lead,"vip, q4-lead",123 Main St,Austin,TX,78701,USA
@@ -122,8 +123,8 @@ export default function ImportDataSection({ accountId }) {
                 completedAt: b.completed_at || b.executed_at,
               }));
             logs = bLogs;
-          } catch {
-            // ignore
+          } catch (err) {
+            console.warn("ImportDataSection: failed to load fallback BulkAction logs:", err);
           }
         }
         logs.sort((a, b) => new Date(b.created_date || b.startedAt || 0) - new Date(a.created_date || a.startedAt || 0));
@@ -235,7 +236,7 @@ export default function ImportDataSection({ accountId }) {
   }, [history, sourceFilter, statusFilter]);
 
   return (
-    <div className="max-w-6xl space-y-8">
+    <div className="flex flex-col gap-6">
       {/* Hidden native file input */}
       <input
         ref={fileInputRef}
@@ -245,103 +246,79 @@ export default function ImportDataSection({ accountId }) {
         onChange={handleFileInputChange}
       />
 
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-5">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-bold text-foreground">Import Data</h1>
-            <Badge variant="outline" className="text-xs font-semibold text-blue-600 bg-blue-50/60 border-blue-200">
-              CSV &amp; CRM Migration
-            </Badge>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-            Bulk upload contacts, leads, and customer data into this sub-account. Map CSV columns to custom fields and view full import audit logs.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={downloadSampleCsv}
-            className="text-xs font-medium flex items-center gap-1.5 cursor-pointer shadow-xs"
-          >
-            <Download className="w-3.5 h-3.5 text-blue-600" />
-            Download Sample CSV
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setShowWizard(true)}
-            className="text-xs font-semibold bg-[#188bf6] hover:bg-blue-600 text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Start Import Wizard
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Import Data"
+        description="Bring contacts into this sub-account from a CSV file or HubSpot. Every import is logged below."
+        actions={
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={downloadSampleCsv}>
+              <Download aria-hidden="true" className="w-4 h-4" />
+              Download Sample CSV
+            </Button>
+            <Button type="button" size="sm" onClick={() => setShowWizard(true)}>
+              <Upload aria-hidden="true" className="w-4 h-4" />
+              Start Import
+            </Button>
+          </>
+        }
+      />
 
       {/* Import Methods Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {/* Method 1: CSV File Upload Dropzone */}
-        <div className="bg-card border border-border rounded-2xl p-6 shadow-xs flex flex-col justify-between space-y-4">
+        <div className="panel p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-2xs">
-                <FileSpreadsheet className="w-5 h-5" />
+              <div className="w-9 h-9 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-ink-3">
+                <FileSpreadsheet aria-hidden="true" className="w-[18px] h-[18px]" />
               </div>
-              <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-[10px] font-semibold">
-                RFC-4180
-              </Badge>
             </div>
 
             <div>
-              <h2 className="text-base font-bold text-foreground">Upload CSV File</h2>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Import contacts from spreadsheets. Headers like <span className="font-mono text-slate-700">First Name</span>, <span className="font-mono text-slate-700">Email</span>, and <span className="font-mono text-slate-700">Phone</span> are automatically mapped.
+              <h2 className="text-[14px] font-semibold text-ink">Upload a CSV File</h2>
+              <p className="text-[13px] text-ink-3 mt-0.5 leading-relaxed">
+                Import contacts from a spreadsheet. Columns such as <span className="font-mono text-ink-2">First Name</span>, <span className="font-mono text-ink-2">Email</span>, and <span className="font-mono text-ink-2">Phone</span> are automatically mapped.
               </p>
             </div>
 
             {/* Dropzone */}
-            <div
+            <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
               onDragEnter={handleDrag}
               onDragLeave={handleDrag}
               onDragOver={handleDrag}
               onDrop={handleDrop}
               onClick={() => setShowWizard(true)}
               className={cn(
-                "border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2",
+                "border border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors flex flex-col items-center justify-center gap-2",
                 dragActive
-                  ? "border-blue-500 bg-blue-50/50 scale-[1.01]"
-                  : "border-slate-200 bg-slate-50/50 hover:bg-slate-50 hover:border-slate-300"
+                  ? "border-primary bg-primary/5"
+                  : "border-line-2 bg-surface-2/50 hover:bg-surface-2 hover:border-ink-4"
               )}
             >
-              <div className="w-11 h-11 rounded-full bg-white border border-slate-200 flex items-center justify-center shadow-xs">
-                <Upload className="w-5 h-5 text-blue-600" />
+              <div className="w-10 h-10 rounded-lg bg-surface-1 border border-line flex items-center justify-center">
+                <Upload aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" />
               </div>
               <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-slate-800">
-                  Click to open GoHighLevel Import Wizard
+                <p className="text-[13px] font-medium text-ink">
+                  Drop a CSV here or click to open the import wizard
                 </p>
-                <p className="text-[11px] text-muted-foreground">
-                  4-Step wizard: Select objects, upload CSV, map columns &amp; verify
+                <p className="text-[12px] text-ink-3">
+                  4 steps: choose objects, upload, map columns, review
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="pt-2 flex items-center justify-between border-t border-border/60">
-            <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+          <div className="-mx-5 -mb-5 px-5 py-3 flex items-center justify-between border-t border-line">
+            <span className="text-[12px] text-ink-3 flex items-center gap-1">
+              <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />
               Automatic deduplication
             </span>
             <Button
               type="button"
               size="sm"
               onClick={() => setShowWizard(true)}
-              className="text-xs font-semibold bg-[#188bf6] hover:bg-blue-600 text-white cursor-pointer h-8 rounded-lg"
+              className="h-8"
             >
               Start CSV Import
             </Button>
@@ -349,41 +326,35 @@ export default function ImportDataSection({ accountId }) {
         </div>
 
         {/* Method 2: External CRM Migration (HubSpot) */}
-        <div className="bg-card border border-border rounded-2xl p-6 shadow-xs flex flex-col justify-between space-y-4">
+        <div className="panel p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center text-orange-600 shadow-2xs font-bold text-sm">
+              <div className="w-9 h-9 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-ink-3 font-semibold text-[12px]">
                 HS
               </div>
-              <Badge variant="outline" className="text-orange-700 bg-orange-50 border-orange-200 text-[10px] font-semibold">
-                Direct Sync
-              </Badge>
             </div>
 
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-foreground">Import from HubSpot</h2>
-                <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[10px] font-semibold">
-                  API
-                </Badge>
+                <h2 className="text-[14px] font-semibold text-ink">Import from HubSpot</h2>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Connect via HubSpot Private App Access Token to pull your contacts, companies, and lifecycle stages directly.
+              <p className="text-[13px] text-ink-3 mt-0.5 leading-relaxed">
+                Paste a HubSpot private app token to pull contacts, companies and lifecycle stages.
               </p>
             </div>
 
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-semibold text-slate-700">
+                <label htmlFor="hubspot_api_token" className="text-[12.5px] font-medium text-ink-2">
                   HubSpot Access Token
                 </label>
                 <a
                   href="https://app.hubspot.com/l/private-apps"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-[11px] text-blue-600 hover:underline flex items-center gap-1"
+                  className="text-[12px] text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1"
                 >
-                  Generate token <ExternalLink className="w-3 h-3" />
+                  Create a Token <ExternalLink aria-hidden="true" className="w-3 h-3" />
                 </a>
               </div>
               <div className="relative">
@@ -399,44 +370,44 @@ export default function ImportDataSection({ accountId }) {
                   data-1p-ignore="true"
                   data-form-type="other"
                   spellCheck={false}
-                  className="font-mono text-xs rounded-xl pr-9"
+                  className="font-mono text-[12.5px] pr-10"
                 />
                 <button
                   type="button"
-                  tabIndex={-1}
+                  aria-label={showHubspotToken ? "Hide token" : "Show token"}
                   onClick={() => setShowHubspotToken(!showHubspotToken)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer p-0.5"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2 cursor-pointer"
                   title={showHubspotToken ? "Hide token" : "Show token"}
                 >
-                  {showHubspotToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4 text-slate-400" />}
+                  {showHubspotToken ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4 text-ink-3" />}
                 </button>
               </div>
-              <p className="text-[10px] text-muted-foreground">
-                Requires <span className="font-mono text-slate-700">crm.objects.contacts.read</span> scope.
+              <p className="text-[12px] text-ink-3">
+                Requires <span className="font-mono text-ink-2">crm.objects.contacts.read</span> scope.
               </p>
             </div>
           </div>
 
-          <div className="pt-2 flex items-center justify-between border-t border-border/60">
-            <span className="text-[11px] text-muted-foreground">Up to 500 contacts per batch</span>
+          <div className="-mx-5 -mb-5 px-5 py-3 flex items-center justify-between border-t border-line">
+            <span className="text-[12px] text-ink-3">Up to 500 contacts per batch</span>
             <Button
               type="button"
               size="sm"
               disabled={!hubspotToken.trim() || hubspotLoading}
               onClick={() => {
-                toast.info("Connecting to HubSpot API...");
+                toast.info("Connecting to HubSpot API…");
                 setHubspotLoading(true);
                 setTimeout(() => {
                   setHubspotLoading(false);
                   toast.success("HubSpot integration ready for migration");
                 }, 1200);
               }}
-              className="text-xs font-semibold bg-orange-600 hover:bg-orange-700 text-white cursor-pointer h-8 rounded-lg disabled:opacity-50"
+              variant="outline" className="h-8"
             >
               {hubspotLoading ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                  Connecting...
+                  <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                  Connecting…
                 </>
               ) : (
                 "Migrate Contacts"
@@ -446,141 +417,131 @@ export default function ImportDataSection({ accountId }) {
         </div>
       </div>
 
-      {/* Import History Table */}
-      <div className="bg-card border border-border rounded-2xl p-6 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border/60 pb-3">
-          <div>
-            <h2 className="text-base font-bold text-foreground">Import History &amp; Audit Log</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Review past data migrations, records created, skipped duplicates, and error reports.
-            </p>
-          </div>
-
-          {/* Filters */}
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+      <Section
+        flush
+        title="Import History"
+        description="Every import with the records added, duplicates skipped and errors."
+        actions={
+          <>
             <select
+              aria-label="Filter by source"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
-              className="border border-border bg-white rounded-lg px-2.5 py-1 text-xs outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+              className="h-8 border border-line bg-surface-1 rounded-lg px-2.5 text-[12.5px] text-ink-2 font-medium transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
-              <option value="all">All Sources</option>
+              <option value="all">All sources</option>
               <option value="File">CSV File</option>
               <option value="HubSpot">HubSpot</option>
             </select>
 
             <select
+              aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="border border-border bg-white rounded-lg px-2.5 py-1 text-xs outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+              className="h-8 border border-line bg-surface-1 rounded-lg px-2.5 text-[12.5px] text-ink-2 font-medium transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
-              <option value="all">All Statuses</option>
+              <option value="all">All statuses</option>
               <option value="completed">Completed</option>
               <option value="failed">Failed</option>
             </select>
-          </div>
-        </div>
-
+          </>
+        }
+      >
         {/* Table Content */}
-        <div className="border border-border rounded-xl overflow-hidden bg-white">
+        <div className="border-t border-line">
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 text-[11px] font-bold text-muted-foreground border-b border-border">
+            <table className="w-full text-[13px]">
+              <thead className="text-[12px] font-medium text-ink-3 border-b border-line">
                 <tr>
-                  <th className="text-left px-4 py-3 whitespace-nowrap">Source</th>
-                  <th className="text-left px-4 py-3 whitespace-nowrap">File / Job</th>
-                  <th className="text-left px-4 py-3 whitespace-nowrap">Imported By</th>
-                  <th className="text-left px-4 py-3 whitespace-nowrap">Status</th>
-                  <th className="text-right px-4 py-3 whitespace-nowrap">Records Added</th>
-                  <th className="text-right px-4 py-3 whitespace-nowrap">Skipped / Errors</th>
-                  <th className="text-left px-4 py-3 whitespace-nowrap">Date &amp; Time</th>
-                  <th className="text-center px-4 py-3 whitespace-nowrap">Actions</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Source</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">File / Job</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Imported By</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Status</th>
+                  <th className="text-right px-4 h-10 font-medium whitespace-nowrap">Records Added</th>
+                  <th className="text-right px-4 h-10 font-medium whitespace-nowrap">Skipped / Errors</th>
+                  <th className="text-left px-4 h-10 font-medium whitespace-nowrap">Date &amp; Time</th>
+                  <th className="text-center px-4 h-10 font-medium whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60">
+              <tbody className="divide-y divide-line">
                 {loadingHistory ? (
                   <tr>
                     <td colSpan={8} className="py-12 text-center">
-                      <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                        <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-                        <p className="text-xs">Loading import history...</p>
+                      <div className="flex flex-col items-center justify-center gap-2 text-ink-3">
+                        <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
+                        <p className="text-xs">Loading import history…</p>
                       </div>
                     </td>
                   </tr>
                 ) : filteredHistory.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-14 text-center">
-                      <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                        <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center">
-                          <Clock className="w-6 h-6 text-slate-400" />
+                      <div className="flex flex-col items-center justify-center gap-2 text-ink-3">
+                        <div className="w-10 h-10 rounded-lg border border-line bg-surface-2 flex items-center justify-center">
+                          <Clock aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" />
                         </div>
-                        <p className="text-sm font-semibold text-slate-800">No import records found</p>
-                        <p className="text-xs max-w-sm">
-                          When you import records from a CSV file or external CRM, the job details will be audited and logged here.
+                        <p className="text-[14px] font-semibold text-ink">No imports yet</p>
+                        <p className="text-[13px] text-ink-3 max-w-sm">
+                          Import a CSV file or connect HubSpot. Each job will be listed here with its results.
                         </p>
                       </div>
                     </td>
                   </tr>
                 ) : (
                   filteredHistory.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="px-4 py-3 whitespace-nowrap font-medium text-foreground">
+                    <tr key={log.id} className="hover:bg-surface-2 transition-colors">
+                      <td className="px-4 py-3 whitespace-nowrap font-medium text-ink">
                         <div className="flex items-center gap-1.5">
                           {log.source === "HubSpot" ? (
-                            <span className="w-2 h-2 rounded-full bg-orange-500" />
+                            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-ink-3" />
                           ) : (
-                            <span className="w-2 h-2 rounded-full bg-blue-500" />
+                            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-ink-3" />
                           )}
                           {log.source || "CSV File"}
                         </div>
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
+                      <td className="px-4 py-3 whitespace-nowrap font-mono text-[11px] text-ink-2">
                         {log.fileName || log.jobName || "contacts-import.csv"}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-slate-800 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
+                          <div className="w-6 h-6 rounded-full bg-surface-3 border border-line-2 text-ink-2 font-semibold text-[10px] flex items-center justify-center shrink-0">
                             {initials(log.importedBy || "User")}
                           </div>
-                          <span className="text-foreground truncate max-w-[120px]" title={log.importedBy}>
+                          <span className="text-ink truncate max-w-[120px]" title={log.importedBy}>
                             {log.importedBy || "Team Member"}
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {log.status === "completed" ? (
-                          <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] font-semibold flex items-center gap-1 w-fit">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            Completed
-                          </Badge>
+                          <StatusPill tone="green">Completed</StatusPill>
                         ) : log.status === "failed" ? (
-                          <Badge variant="destructive" className="text-[10px] font-semibold flex items-center gap-1 w-fit">
-                            <AlertCircle className="w-3 h-3" />
-                            Failed
-                          </Badge>
+                          <StatusPill tone="red">Failed</StatusPill>
                         ) : (
                           <Badge variant="outline" className="text-[10px] font-semibold flex items-center gap-1 w-fit">
-                            <Clock className="w-3 h-3 text-amber-500" />
+                            <Clock aria-hidden="true" className="w-3 h-3 text-amber-500" />
                             In Progress
                           </Badge>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap font-bold text-foreground">
+                      <td className="px-4 py-3 text-right whitespace-nowrap font-semibold text-ink">
                         {log.records || 0}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap text-muted-foreground">
+                      <td className="px-4 py-3 text-right whitespace-nowrap text-ink-3">
                         {log.skipped || log.errors || 0}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                      <td className="px-4 py-3 whitespace-nowrap text-ink-3">
                         {fmtDate(log.created_date || log.completedAt || log.startedAt)}
                       </td>
                       <td className="px-4 py-3 text-center whitespace-nowrap">
-                        <button
+                        <button aria-label="View job details"
                           type="button"
                           onClick={() => setSelectedLog(log)}
-                          className="p-1.5 text-muted-foreground hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                          className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
                           title="View job details"
                         >
-                          <Eye className="w-3.5 h-3.5" />
+                          <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                         </button>
                       </td>
                     </tr>
@@ -590,7 +551,7 @@ export default function ImportDataSection({ accountId }) {
             </table>
           </div>
         </div>
-      </div>
+      </Section>
 
       {/* Full GoHighLevel 4-Step Import Wizard */}
       {showWizard && (
@@ -619,61 +580,61 @@ export default function ImportDataSection({ accountId }) {
 
       {/* Log Details Modal */}
       {selectedLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-border flex flex-col animate-in zoom-in-95 duration-150 p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="import-log-title" className="bg-surface-1 rounded-xl w-full max-w-lg border border-line-2 flex flex-col animate-in zoom-in-95 duration-150 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-bold text-foreground">Import Job Details</h3>
+                <FileText aria-hidden="true" className="w-4 h-4 text-ink-3" />
+                <h3 id="import-log-title" className="text-[14px] font-semibold text-ink">Import Job Details</h3>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setSelectedLog(null)}
-                className="p-1 text-muted-foreground hover:text-foreground rounded-lg"
+                className="p-1 text-ink-3 hover:text-ink rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl">
+              <div className="grid grid-cols-2 gap-3 p-3 bg-surface-2 rounded-xl">
                 <div>
-                  <p className="text-[10px] text-muted-foreground uppercase font-semibold">Source</p>
-                  <p className="font-bold text-foreground mt-0.5">{selectedLog.source || "CSV File"}</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Source</p>
+                  <p className="font-semibold text-ink mt-0.5">{selectedLog.source || "CSV File"}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-muted-foreground uppercase font-semibold">Status</p>
-                  <p className="font-bold text-foreground mt-0.5 capitalize">{selectedLog.status}</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Status</p>
+                  <p className="font-semibold text-ink mt-0.5 capitalize">{selectedLog.status}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-muted-foreground uppercase font-semibold">Records Added</p>
-                  <p className="font-bold text-emerald-600 mt-0.5">{selectedLog.records || 0}</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Records Added</p>
+                  <p className="font-semibold text-emerald-400 mt-0.5">{selectedLog.records || 0}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-muted-foreground uppercase font-semibold">Skipped / Duplicates</p>
-                  <p className="font-bold text-amber-600 mt-0.5">{selectedLog.skipped || selectedLog.errors || 0}</p>
+                  <p className="text-[10px] text-ink-3 uppercase font-semibold">Skipped / Duplicates</p>
+                  <p className="font-semibold text-amber-400 mt-0.5">{selectedLog.skipped || selectedLog.errors || 0}</p>
                 </div>
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-muted-foreground">File Name / Reference</p>
-                <p className="font-mono text-slate-800 mt-0.5">{selectedLog.fileName || "contacts-import.csv"}</p>
+                <p className="text-[11px] font-semibold text-ink-3">File Name / Reference</p>
+                <p className="font-mono text-ink mt-0.5">{selectedLog.fileName || "contacts-import.csv"}</p>
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-muted-foreground">Executed By</p>
-                <p className="text-slate-800 mt-0.5">
+                <p className="text-[11px] font-semibold text-ink-3">Executed By</p>
+                <p className="text-ink mt-0.5">
                   {selectedLog.importedBy || "User"} {selectedLog.importedByEmail ? `(${selectedLog.importedByEmail})` : ""}
                 </p>
               </div>
 
               <div>
-                <p className="text-[11px] font-semibold text-muted-foreground">Completed At</p>
-                <p className="text-slate-800 mt-0.5">{fmtDate(selectedLog.completedAt || selectedLog.created_date)}</p>
+                <p className="text-[11px] font-semibold text-ink-3">Completed At</p>
+                <p className="text-ink mt-0.5">{fmtDate(selectedLog.completedAt || selectedLog.created_date)}</p>
               </div>
 
               {selectedLog.error_message && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700">
+                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-300">
                   <p className="font-semibold text-[11px]">Error Log:</p>
                   <p className="mt-0.5 font-mono text-[11px]">{selectedLog.error_message}</p>
                 </div>

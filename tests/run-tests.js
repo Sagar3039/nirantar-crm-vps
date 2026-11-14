@@ -17,13 +17,20 @@ const otpFile = path.join(__dirname, 'otp-authentication.test.js');
 const marketingFile = path.join(__dirname, 'ghl-marketing-hub.test.js');
 const workflowFile = path.join(__dirname, 'workflow-builder.test.js');
 const bulkFile = path.join(__dirname, 'bulk-messaging.test.js');
+const convBulkFile = path.join(__dirname, 'conversation-bulk.test.js');
+const hooksFile = path.join(__dirname, 'hooks-order.test.js');
+const readFile_ = path.join(__dirname, 'conversation-read.test.js');
+const iconsFile = path.join(__dirname, 'step-icons.test.js');
+const statsFile = path.join(__dirname, 'campaign-stats.test.js');
+const pricingFile = path.join(__dirname, 'landing-pricing.test.js');
+const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
 
 console.log('================================================================');
 console.log('🚀 Running GoHighLevel CRM, Pipeline & Marketing Hub Test Track');
 console.log('================================================================\n');
 
 const testStream = run({
-  files: [testFile, adversarialFile, challenger1File, permissionsFile, otpFile, marketingFile, workflowFile, bulkFile],
+  files: [testFile, adversarialFile, challenger1File, permissionsFile, otpFile, marketingFile, workflowFile, bulkFile, convBulkFile, hooksFile, readFile_, iconsFile, statsFile, pricingFile, rulesFile],
 });
 
 testStream

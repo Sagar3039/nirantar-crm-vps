@@ -33,7 +33,9 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
             (c.phone || "").includes(lower)
           ).slice(0, 20)
         );
-      } catch { /* ignore */ }
+      } catch (err) {
+        console.warn("AsyncContactPicker: search query failed:", err);
+      }
       setLoading(false);
     }, 300);
     return () => clearTimeout(debounceRef.current);
@@ -47,25 +49,25 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
         type="text"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search contacts by name, email, or phone..."
-        className="w-full border border-border rounded-lg px-3 py-1.5 text-xs bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50 text-foreground"
+        placeholder="Search contacts by name, email, or phone…"
+        className="w-full border border-line rounded-lg px-3 py-1.5 text-xs bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
       />
       {show && (
-        <div className="border border-border rounded-lg max-h-40 overflow-y-auto bg-white">
+        <div className="border border-line rounded-lg max-h-40 overflow-y-auto bg-surface-1">
           {loading ? (
-            <p className="text-xs text-muted-foreground p-2">Searching...</p>
+            <p className="text-xs text-ink-3 p-2">Searching…</p>
           ) : matches.length === 0 ? (
-            <p className="text-xs text-muted-foreground p-2">No contacts found</p>
+            <p className="text-xs text-ink-3 p-2">No contacts found</p>
           ) : (
             matches.map((c) => {
               const isSel = sel.find((x) => x.id === c.id);
               return (
-                <label key={c.id} className="flex items-center gap-2 px-3 py-1.5 hover:bg-slate-50 cursor-pointer text-xs">
+                <label key={c.id} className="flex items-center gap-2 px-3 py-1.5 hover:bg-surface-2 cursor-pointer text-xs">
                   <input type="checkbox" checked={!!isSel} onChange={() => toggle(c)} className="rounded text-primary h-3.5 w-3.5" />
-                  <span className="text-foreground">{c.first_name} {c.last_name}</span>
-                  <span className="text-muted-foreground">{c.email || c.phone}</span>
+                  <span className="text-ink">{c.first_name} {c.last_name}</span>
+                  <span className="text-ink-3">{c.email || c.phone}</span>
                   {c.tags?.length > 0 && (
-                    <span className="text-muted-foreground bg-muted px-1 rounded">{c.tags[0]}</span>
+                    <span className="text-ink-3 bg-surface-3 px-1 rounded">{c.tags[0]}</span>
                   )}
                 </label>
               );
@@ -74,7 +76,7 @@ export default function AsyncContactPicker({ accountId, onChange, selected }) {
         </div>
       )}
       {sel.length > 0 && (
-        <p className="text-xs text-muted-foreground">{sel.length} contact{sel.length > 1 ? "s" : ""} selected</p>
+        <p className="text-xs text-ink-3">{sel.length} contact{sel.length > 1 ? "s" : ""} selected</p>
       )}
     </div>
   );

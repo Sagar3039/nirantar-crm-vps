@@ -1,13 +1,6 @@
 import { useMemo } from "react";
-
-function Stat({ label, value }) {
-  return (
-    <div className="border border-border rounded-xl bg-white p-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-2xl font-bold text-foreground mt-1">{value}</p>
-    </div>
-  );
-}
+import { MessagesSquare } from "lucide-react";
+import { Page, PageHeader, StatCard, Section, EmptyState } from "@/components/app/kit";
 
 export default function ConversationsAnalyticsView({ contacts = [], messages = {} }) {
   const stats = useMemo(() => {
@@ -30,33 +23,32 @@ export default function ConversationsAnalyticsView({ contacts = [], messages = {
   );
 
   return (
-    <div className="flex-1 overflow-auto p-6 space-y-4">
-      <h2 className="text-base font-bold text-foreground">Conversation Analytics</h2>
+    <Page>
+      <PageHeader as="h2" title="Conversation Analytics" description="Message volume and response load across all your conversations." />
 
-      <div className="grid gap-3 sm:grid-cols-3 max-w-4xl">
-        <Stat label="Messages sent" value={stats.sent} />
-        <Stat label="Messages received" value={stats.received} />
-        <Stat label="Active conversations" value={stats.active} />
-        <Stat label="Awaiting your reply" value={stats.awaiting} />
-        <Stat label="Messages last 7 days" value={stats.last7} />
-        <Stat label="Total contacts" value={stats.contacts} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <StatCard label="Messages Sent" value={stats.sent} />
+        <StatCard label="Messages Received" value={stats.received} />
+        <StatCard label="Active Conversations" value={stats.active} />
+        <StatCard label="Awaiting Your Reply" value={stats.awaiting} />
+        <StatCard label="Messages, Last 7 Days" value={stats.last7} />
+        <StatCard label="Total Contacts" value={stats.contacts} />
       </div>
 
-      <div className="border border-border rounded-xl bg-white p-4 max-w-2xl">
-        <p className="text-sm font-semibold text-foreground mb-2">Most active contacts</p>
+      <Section title="Most Active Contacts" description="Contacts with the most messages in either direction." flush>
         {top.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No message activity yet.</p>
+          <EmptyState compact icon={MessagesSquare} title="No Message Activity Yet" body="Once you and your contacts exchange messages, the busiest threads show up here." />
         ) : (
-          <div className="divide-y divide-border/60">
+          <ul className="divide-y divide-line border-t border-line">
             {top.map((r, idx) => (
-              <div key={r.name + '-' + idx} className="flex items-center justify-between py-2 text-sm">
-                <span className="text-foreground">{r.name || "Unnamed"}</span>
-                <span className="text-xs font-semibold text-muted-foreground">{r.count} messages</span>
-              </div>
+              <li key={r.name + "-" + idx} className="flex h-11 items-center justify-between px-5 text-[13px]">
+                <span className="text-ink">{r.name || "Unnamed Contact"}</span>
+                <span className="text-ink-3 tabular-nums">{r.count} messages</span>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
-    </div>
+      </Section>
+    </Page>
   );
 }

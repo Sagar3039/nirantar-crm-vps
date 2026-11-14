@@ -17,13 +17,13 @@ const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** Left-hand rail of the builder (Issues, Search, Version history, Shortcuts). */
 export function LeftRail({ active, onSelect, issueCount }) {
   const items = [
-    { id: "issues", label: "Issues", icon: <AlertTriangle className="h-5 w-5" />, badge: issueCount },
-    { id: "search", label: "Search steps", icon: <Search className="h-5 w-5" /> },
-    { id: "history", label: "Version history", icon: <History className="h-5 w-5" /> },
-    { id: "shortcuts", label: "Keyboard shortcuts", icon: <Keyboard className="h-5 w-5" /> },
+    { id: "issues", label: "Issues", icon: <AlertTriangle aria-hidden="true" className="h-5 w-5" />, badge: issueCount },
+    { id: "search", label: "Search steps", icon: <Search aria-hidden="true" className="h-5 w-5" /> },
+    { id: "history", label: "Version history", icon: <History aria-hidden="true" className="h-5 w-5" /> },
+    { id: "shortcuts", label: "Keyboard shortcuts", icon: <Keyboard aria-hidden="true" className="h-5 w-5" /> },
   ];
   return (
-    <nav aria-label="Builder tools" className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-slate-200 bg-white py-3">
+    <nav aria-label="Builder tools" className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface-1 py-3">
       {items.map((i) => (
         <button
           key={i.id}
@@ -32,7 +32,7 @@ export function LeftRail({ active, onSelect, issueCount }) {
           aria-label={i.label}
           aria-pressed={active === i.id}
           onClick={() => onSelect(active === i.id ? null : i.id)}
-          className={cn("relative rounded-lg p-2.5 text-slate-500 hover:bg-slate-100", active === i.id && "bg-blue-50 text-blue-600", i.id === "issues" && i.badge > 0 && active !== i.id && "text-amber-600")}
+          className={cn("relative rounded-lg p-2.5 text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink", active === i.id && "bg-surface-3 text-ink", i.id === "issues" && i.badge > 0 && active !== i.id && "text-amber-400")}
         >
           {i.icon}
           {i.badge > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">{i.badge}</span>}
@@ -46,13 +46,13 @@ export function IssuesPanel({ issues, onClose, onPick }) {
   return (
     <PanelShell title="Issues" subtitle={issues.length ? "Fix these before publishing." : undefined} onClose={onClose}>
       {issues.length === 0 ? (
-        <p className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">No issues found. This workflow is ready to publish.</p>
+        <p className="rounded-lg bg-emerald-500/10 p-4 text-sm text-emerald-300">No issues found. This workflow is ready to publish.</p>
       ) : (
         <ul className="space-y-2">
           {issues.map((i, n) => (
             <li key={n}>
-              <button type="button" disabled={!i.id} onClick={() => i.id && onPick(i)} className="flex w-full items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-left text-sm text-amber-900 enabled:hover:bg-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{i.message}</span>
+              <button type="button" disabled={!i.id} onClick={() => i.id && onPick(i)} className="flex w-full items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-left text-sm text-amber-300 enabled:hover:bg-amber-500/15">
+                <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" /> <span>{i.message}</span>
               </button>
             </li>
           ))}
@@ -76,13 +76,13 @@ export function SearchPanel({ workflow, lookups, onClose, onPick, onHighlight })
   return (
     <PanelShell title="Search steps" subtitle="Find a trigger or action in this workflow." onClose={onClose}>
       <TextInput autoFocus placeholder="Search by name, tag, template…" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4" />
-      {rows.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">{needle ? `Nothing matches “${q}”.` : "This workflow is empty."}</p> : (
-        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+      {rows.length === 0 ? <p className="py-6 text-center text-sm text-ink-3">{needle ? `Nothing matches “${q}”.` : "This workflow is empty."}</p> : (
+        <ul className="divide-y divide-line rounded-lg border border-line">
           {rows.map((r) => (
             <li key={r.id}>
-              <button type="button" onClick={() => onPick({ kind: r.kind, id: r.id })} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-blue-50/60">
-                <StepIcon name={r.icon} className="h-4 w-4 shrink-0 text-slate-500" />
-                <span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-900">{r.title}</span><span className="block truncate text-xs text-slate-500">{r.sub}</span></span>
+              <button type="button" onClick={() => onPick({ kind: r.kind, id: r.id })} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-surface-2">
+                <StepIcon name={r.icon} className="h-4 w-4 shrink-0 text-ink-3" />
+                <span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{r.title}</span><span className="block truncate text-xs text-ink-3">{r.sub}</span></span>
               </button>
             </li>
           ))}
@@ -129,17 +129,17 @@ export function VersionPanel({ accountId, workflow, onClose, onRestore, refreshK
     <PanelShell title="Version history" subtitle="Snapshots of triggers, steps and settings." onClose={onClose}>
       <div className="mb-5 flex gap-2">
         <TextInput placeholder="Version name (optional)" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} />
-        <button type="button" disabled={busy} onClick={saveNow} className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"><Save className="h-4 w-4" /> Save</button>
+        <button type="button" disabled={busy} onClick={saveNow} className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-[13px] font-medium text-white hover:bg-[#3b76f6] transition-colors disabled:opacity-50"><Save aria-hidden="true" className="h-4 w-4" /> Save</button>
       </div>
-      {!versions ? <div className="py-8 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400" /></div> : versions.length === 0 ? <p className="text-sm text-slate-500">No versions yet. One is saved automatically every time you publish.</p> : (
+      {!versions ? <div className="py-8 text-center"><Loader2 aria-hidden="true" className="mx-auto h-5 w-5 animate-spin text-ink-3" /></div> : versions.length === 0 ? <p className="text-sm text-ink-3">No versions yet. One is saved automatically every time you publish.</p> : (
         <ul className="space-y-2">
           {versions.map((v) => (
-            <li key={v.id} className="rounded-lg border border-slate-200 p-3">
-              <p className="text-sm font-medium text-slate-900">{v.label}</p>
-              <p className="text-xs text-slate-500">{formatDateTime(v.created_at)}{v.created_by ? ` · ${v.created_by}` : ""} · {(v.steps || []).length} top-level step{(v.steps || []).length === 1 ? "" : "s"}</p>
+            <li key={v.id} className="rounded-lg border border-line p-3">
+              <p className="text-sm font-medium text-ink">{v.label}</p>
+              <p className="text-xs text-ink-3">{formatDateTime(v.created_at)}{v.created_by ? ` · ${v.created_by}` : ""} · {(v.steps || []).length} top-level step{(v.steps || []).length === 1 ? "" : "s"}</p>
               <div className="mt-2 flex gap-3 text-sm font-medium">
-                <button type="button" onClick={() => { if (window.confirm("Replace the current workflow with this version? You can undo it with Ctrl+Z.")) onRestore(v); }} className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700"><RotateCcw className="h-3.5 w-3.5" /> Restore</button>
-                <button type="button" onClick={() => remove(v)} className="inline-flex items-center gap-1 text-slate-500 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
+                <button type="button" onClick={() => { if (window.confirm("Replace the current workflow with this version? You can undo it with Ctrl+Z.")) onRestore(v); }} className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300"><RotateCcw aria-hidden="true" className="h-3.5 w-3.5" /> Restore</button>
+                <button type="button" onClick={() => remove(v)} className="inline-flex items-center gap-1 text-ink-3 hover:text-red-400"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Delete</button>
               </div>
             </li>
           ))}
@@ -174,11 +174,11 @@ export function ShortcutsDialog({ onClose }) {
   ];
   useEffect(() => { const esc = (e) => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
-        <h2 className="mb-3 text-lg font-semibold text-slate-900">Keyboard shortcuts</h2>
-        <dl className="divide-y divide-slate-100 text-sm">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4 py-2"><dt className="font-mono text-xs text-slate-700">{k}</dt><dd className="text-slate-600">{v}</dd></div>)}</dl>
-        <div className="mt-4 text-right"><button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Close</button></div>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-surface-2/40 p-4" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="w-full max-w-md rounded-xl bg-surface-1 p-5">
+        <h2 className="mb-3 text-[15px] font-semibold text-ink">Keyboard Shortcuts</h2>
+        <dl className="divide-y divide-line text-sm">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4 py-2"><dt className="font-mono text-xs text-ink-2">{k}</dt><dd className="text-ink-2">{v}</dd></div>)}</dl>
+        <div className="mt-4 text-right"><button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm font-medium text-ink-2 hover:bg-surface-3">Close</button></div>
       </div>
     </div>
   );
@@ -194,23 +194,23 @@ export function TimeWindowSettings({ settings, onChange }) {
     <div>
       <div className="flex items-start justify-between gap-6">
         <div>
-          <p className="text-sm font-medium text-slate-900">Time window</p>
-          <p className="mt-0.5 text-sm text-slate-500">Only run actions during business hours. A contact who reaches an action outside the window waits there until it opens - no messages at 3 a.m.</p>
+          <p className="text-sm font-medium text-ink">Time window</p>
+          <p className="mt-0.5 text-sm text-ink-3">Only run actions during business hours. A contact who reaches an action outside the window waits there until it opens - no messages at 3 a.m.</p>
         </div>
         <label className="relative inline-flex cursor-pointer items-center">
           <input type="checkbox" className="peer sr-only" checked={Boolean(tw.enabled)} onChange={(e) => set({ enabled: e.target.checked })} aria-label="Enable time window" />
-          <span className="h-6 w-11 rounded-full bg-slate-300 transition peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/40" />
-          <span className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" />
+          <span className="h-6 w-11 rounded-full bg-line-2 transition peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50" />
+          <span className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-surface-1 shadow transition peer-checked:translate-x-5" />
         </label>
       </div>
       {tw.enabled && (
-        <div className="mt-4 space-y-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+        <div className="mt-4 space-y-4 rounded-lg border border-line bg-surface-2/60 p-4">
           <div>
-            <span className="mb-1.5 block text-[13px] font-medium text-slate-700">Days</span>
+            <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Days</span>
             <div className="flex flex-wrap gap-2">
               {DAY_LABELS.map((d, i) => {
                 const on = (tw.days || []).includes(i);
-                return <button key={d} type="button" aria-pressed={on} onClick={() => set({ days: on ? tw.days.filter((x) => x !== i) : [...(tw.days || []), i].sort() })} className={cn("rounded-md border px-3 py-1.5 text-sm font-medium", on ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50")}>{d}</button>;
+                return <button key={d} type="button" aria-pressed={on} onClick={() => set({ days: on ? tw.days.filter((x) => x !== i) : [...(tw.days || []), i].sort() })} className={cn("rounded-md border px-3 py-1.5 text-sm font-medium", on ? "border-line-2 bg-surface-4 text-ink" : "border-line-2 bg-surface-1 text-ink-2 hover:bg-surface-2")}>{d}</button>;
               })}
             </div>
           </div>
@@ -221,7 +221,7 @@ export function TimeWindowSettings({ settings, onChange }) {
           <Field label="Time zone">
             <NativeSelect value={tw.timezone} onChange={(e) => set({ timezone: e.target.value })}>{zones.map((z) => <option key={z} value={z}>{z}</option>)}</NativeSelect>
           </Field>
-          {bad && <p className="text-sm text-amber-700">Choose at least one day, and make the start time earlier than the end time.</p>}
+          {bad && <p className="text-sm text-amber-300">Choose at least one day, and make the start time earlier than the end time.</p>}
         </div>
       )}
     </div>

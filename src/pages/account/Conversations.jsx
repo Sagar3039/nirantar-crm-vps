@@ -7,23 +7,30 @@ import {
   Link2,
   BarChart3,
   Settings,
-  Tag,
   X,
-  UserCheck,
+  Plus,
   Building2
 } from "lucide-react";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
-import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
   TooltipProvider,
 } from "@/components/ui/tooltip";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
+import { Button } from "@/components/ui/button";
+import { PageTabs } from "@/components/app/kit";
 import InboxList from "@/components/conversations/InboxList";
 import ChatThread from "@/components/conversations/ChatThread";
 import ConversationRail from "@/components/conversations/ConversationRail";
 import ConversationContextPanel from "@/components/conversations/ConversationContextPanel";
 import NewConversationModal from "@/components/conversations/NewConversationModal";
+import BulkWorkflowModal from "@/components/conversations/BulkWorkflowModal";
+import SimilarMessagesModal from "@/components/conversations/SimilarMessagesModal";
+import BulkSmsModal from "@/components/contacts/BulkSmsModal";
+import BulkEmailModal from "@/components/contacts/BulkEmailModal";
+import { selectionToContacts, planMarkUnread, groupSimilarMessages } from "@/lib/conversationBulkModel";
+import { conversationReadState, shouldAutoMarkRead, buildMarkReadWrites, countUnreadConversations, hasRepliedSince, receiptAfterReading, manualFlagSeen, withKeys, withoutKeys } from "@/lib/conversationReadModel";
+import usePageAttention from "@/lib/usePageAttention";
 import { formatCallDuration } from "@/lib/callUtils";
 import ManualActionsView from "@/components/conversations/ManualActionsView";
 import SnippetsView from "@/components/conversations/SnippetsView";
@@ -36,6 +43,7 @@ import { requestDialer } from "@/lib/dialerStore";
 import { sendEmail } from "@/lib/emailService";
 import { sendSmsMessage } from "@/lib/smsService";
 import { renderTemplate } from "@/lib/templateRender";
+import BulkTagModal from "@/components/contacts/BulkTagModal";
 import {
   collection,
   query,
@@ -121,6 +129,8 @@ function activityToMessage(a) {
     isIncoming,
     from: a.type === "note" ? "team" : isIncoming ? "contact" : "me",
     read: Boolean(a.read === true || a.status === "read"),
+    manual_unread_at: Number(a.manual_unread_at) || 0,
+    automated: a.automated === true,
     contact_name: a.contact_name || "",
     contact_email: a.contact_email || a.to_email || a.email || "",
     owner_email: a.owner_email || "",
@@ -251,7 +261,9 @@ function loadStarred(accountId) {
 function saveStarred(accountId, starred) {
   try {
     localStorage.setItem(`nirantar_starred_${accountId}`, JSON.stringify(starred));
-  } catch { /* ignore */ }
+  } catch (err) {
+    console.warn("Conversations: failed to save starred to localStorage:", err);
+  }
 }
 
 /* ── READ RECEIPTS persistence helpers ─────────── */
@@ -266,7 +278,47 @@ function loadReadReceipts(accountId) {
 function saveReadReceipts(accountId, receipts) {
   try {
     localStorage.setItem(`nirantar_read_receipts_${accountId}`, JSON.stringify(receipts));
-  } catch { /* ignore */ }
+  } catch (err) {
+    console.warn("Conversations: failed to save read receipts to localStorage:", err);
+  }
+}
+
+/* Manual "mark unread" kept on this device - the fallback for people who cannot write the shared flag. */
+function loadManualUnread(accountId) {
+  try {
+    const raw = localStorage.getItem(`nirantar_manual_unread_${accountId}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+
+function saveManualUnread(accountId, map) {
+  try {
+    localStorage.setItem(`nirantar_manual_unread_${accountId}`, JSON.stringify(map));
+  } catch (err) {
+    console.warn("Conversations: failed to save manual unread to localStorage:", err);
+  }
+}
+
+/* The exact manual-unread flag value this person has already dismissed, per conversation. */
+function loadManualSeen(accountId) {
+  try {
+    const raw = localStorage.getItem(`nirantar_manual_seen_${accountId}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+
+function saveManualSeen(accountId, map) {
+  try {
+    localStorage.setItem(`nirantar_manual_seen_${accountId}`, JSON.stringify(map));
+  } catch (err) {
+    console.warn("Conversations: failed to save manual seen to localStorage:", err);
+  }
+}
+
+/** Writes Activity patches ({ id, patch }[]); resolves to the writes that FAILED (permission / offline). */
+async function writeActivityPatches(writes) {
+  const results = await Promise.allSettled(writes.map((w) => _updateDoc("Activity", w.id, w.patch)));
+  return writes.filter((_, i) => results[i].status === "rejected");
 }
 
 /* ── CONTEXT PANEL persistence ─────────────────── */
@@ -317,6 +369,16 @@ export default function Conversations() {
   const [checked, setChecked] = useState([]);
   const [starred, setStarred] = useState(() => loadStarred(accountId));
   const [readReceipts, setReadReceipts] = useState(() => loadReadReceipts(accountId));
+  const [manualUnreadLocal, setManualUnreadLocal] = useState(() => loadManualUnread(accountId));
+  const [manualSeen, setManualSeen] = useState(() => loadManualSeen(accountId));
+  // The open conversation the person deliberately marked unread: it stays unread until they open it again.
+  const [heldUnreadId, setHeldUnreadId] = useState(null);
+  // True while the open conversation was opened BY THE PAGE (page load), not by the person. It is shown with its real
+  // read state and is not marked read until the person clicks it, presses "Mark as read" or replies.
+  const [autoOpened, setAutoOpened] = useState(false);
+  const autoOpenBaseline = useRef(0); // newest message time when the page auto-opened it
+  // true only while someone can really be looking: tab visible AND window focused (see usePageAttention)
+  const pageVisible = usePageAttention();
   const [railFilter, setRailFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [showNew, setShowNew] = useState(false);
@@ -330,7 +392,10 @@ export default function Conversations() {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [showTagModal, setShowTagModal] = useState(false);
   const [selectedStaffEmail, setSelectedStaffEmail] = useState("");
-  const [newBulkTag, setNewBulkTag] = useState("");
+  const [showBulkSms, setShowBulkSms] = useState(false);
+  const [showBulkEmail, setShowBulkEmail] = useState(false);
+  const [showBulkWorkflow, setShowBulkWorkflow] = useState(false);
+  const [showGroups, setShowGroups] = useState(false);
 
   const location = useLocation();
 
@@ -526,6 +591,7 @@ export default function Conversations() {
       const canonId = aliasToCanonicalMap.get(targetCid) || targetCid;
       const match = canonicalContacts.find((c) => c.id === canonId || (Array.isArray(c._allIds) && c._allIds.includes(targetCid)));
       if (match) {
+        setAutoOpened(false);
         setSelected(match);
       }
     }
@@ -538,6 +604,21 @@ export default function Conversations() {
 
   useEffect(() => {
     setReadReceipts(loadReadReceipts(accountId));
+    setManualUnreadLocal(loadManualUnread(accountId));
+    setManualSeen(loadManualSeen(accountId));
+    setHeldUnreadId(null);
+    setAutoOpened(false);
+  }, [accountId]);
+
+  // Two tabs / windows of the same browser stay in step: read here -> read there, straight away.
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === `nirantar_read_receipts_${accountId}`) setReadReceipts(loadReadReceipts(accountId));
+      else if (e.key === `nirantar_manual_unread_${accountId}`) setManualUnreadLocal(loadManualUnread(accountId));
+      else if (e.key === `nirantar_manual_seen_${accountId}`) setManualSeen(loadManualSeen(accountId));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [accountId]);
 
   // Persist context panel preference
@@ -890,79 +971,142 @@ export default function Conversations() {
     toast.success("Conversation deleted");
   };
 
-  /* ── Mark as Read Handlers ───────────────────── */
+  /* ── Read / Unread ───────────────────────────── */
+  // Rules live in lib/conversationReadModel.js. Shared state is saved on the Activity docs (read, manual_unread_at);
+  // this browser also keeps receipts / a manual-unread fallback for instant feedback and for read-only users.
 
-  const markConversationAsRead = useCallback(async (contactId) => {
-    if (!contactId) return;
+  // Every id one conversation is known by (merged contact docs, phone aliases).
+  const idsForConversation = useCallback((contactId) => {
     const canonId = aliasToCanonicalMap.get(contactId) || contactId;
-    const now = Date.now();
+    const c = canonicalContacts.find((x) => x.id === canonId);
+    return { canonId, ids: Array.from(new Set([canonId, contactId, ...(c?._allIds || [])])) };
+  }, [aliasToCanonicalMap, canonicalContacts]);
 
-    setReadReceipts((prev) => {
-      const next = { ...prev, [canonId]: now, [contactId]: now };
-      saveReadReceipts(accountId, next);
+  /** Marks one conversation read for the team. Resolves to the number of shared updates that could not be saved. */
+  const markConversationAsRead = useCallback(async (contactId) => {
+    if (!contactId) return 0;
+    const { canonId, ids } = idsForConversation(contactId);
+    const now = Date.now();
+    const thread = canonicalMessages[canonId];
+
+    // "I have seen everything up to this message" - a message time, so a wrong computer clock cannot matter.
+    const seenUpTo = receiptAfterReading(thread, 0);
+    if (seenUpTo > 0) {
+      setReadReceipts((prev) => {
+        const next = withKeys(prev, ids, seenUpTo);
+        saveReadReceipts(accountId, next);
+        return next;
+      });
+    }
+    // Remember which manual-unread flag was dismissed, so it stays dismissed here even if the shared clear fails.
+    const dismissed = manualFlagSeen(thread, manualUnreadLocal[canonId]);
+    if (dismissed > 0) {
+      setManualSeen((prev) => {
+        const next = withKeys(prev, ids, dismissed);
+        saveManualSeen(accountId, next);
+        return next;
+      });
+    }
+    setManualUnreadLocal((prev) => {
+      const next = withoutKeys(prev, ids);
+      if (next !== prev) saveManualUnread(accountId, next);
       return next;
     });
+    setHeldUnreadId((cur) => (cur === canonId ? null : cur));
 
-    const thread = canonicalMessages[canonId] || [];
-    const unreadActs = thread.filter(
-      (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read && typeof m.id === "string"
-    );
-    if (unreadActs.length > 0) {
-      try {
-        await Promise.all(
-          unreadActs.map((m) => _updateDoc("Activity", m.id, { read: true, read_at: new Date().toISOString() }))
-        );
-      } catch (err) {
-        console.warn("Failed to mark activities as read in Firestore:", err);
-      }
+    const failed = await writeActivityPatches(buildMarkReadWrites(thread, new Date(now).toISOString()));
+    if (failed.length) console.warn("Some read updates could not be saved for the team:", failed.length);
+    return failed.length;
+  }, [accountId, idsForConversation, canonicalMessages, manualUnreadLocal]);
+
+  /** Applies a planMarkUnread() plan: this device first, then the shared flag. Resolves to failed shared writes. */
+  const applyMarkUnread = async (plan, nowMs) => {
+    // 1. this device, instantly: forget "opened at" receipts so older receipts cannot hide the flag
+    setReadReceipts((prev) => {
+      const next = withoutKeys(prev, plan.receiptIds);
+      if (next !== prev) saveReadReceipts(accountId, next);
+      return next;
+    });
+    // 2. an open conversation is held unread, otherwise it would be marked read again straight away
+    if (activeSelected && plan.done.includes(activeSelected.id)) setHeldUnreadId(activeSelected.id);
+    // 3. the shared flag, so teammates and other devices see it
+    const failed = await writeActivityPatches(plan.writes);
+    // 4. anyone who could not save it (read-only access, offline) still gets "unread" on this device
+    const failedIds = failed.map((w) => w.conversationId);
+    setManualUnreadLocal((prev) => {
+      const next = withKeys(withoutKeys(prev, plan.done), failedIds, nowMs);
+      saveManualUnread(accountId, next);
+      return next;
+    });
+    return failed.length;
+  };
+
+  /** Marks one conversation unread, whoever sent the last message. */
+  const markConversationAsUnread = async (contactId) => {
+    const { canonId } = idsForConversation(contactId);
+    const nowMs = Date.now();
+    const plan = planMarkUnread([canonId], canonicalContacts, canonicalMessages, nowMs);
+    if (!plan.done.length) {
+      toast.info("This conversation has no messages to mark as unread.");
+      return;
     }
-  }, [accountId, aliasToCanonicalMap, canonicalMessages]);
+    const failed = await applyMarkUnread(plan, nowMs);
+    if (failed) toast.warning("Marked as unread on this device only - you don't have permission to share it with the team.");
+    else toast.success("Marked as unread");
+  };
 
-  // Automatically mark active conversation as read when viewed
+  // Automatically mark the open conversation as read - but only while someone can actually be reading it: not while
+  // the tab is in the background, and not when the person deliberately marked it unread.
   useEffect(() => {
-    if (activeSelected?.id) {
-      const thread = canonicalMessages[activeSelected.id] || [];
-      const hasUnread = thread.some(
-        (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read
-      );
-      if (hasUnread) {
-        markConversationAsRead(activeSelected.id);
-      }
+    if (!activeSelected?.id) return;
+    if (shouldAutoMarkRead({
+      activeId: activeSelected.id,
+      held: heldUnreadId === activeSelected.id || autoOpened,
+      visible: pageVisible,
+      thread: canonicalMessages[activeSelected.id],
+      localManualAt: manualUnreadLocal[activeSelected.id],
+    })) {
+      markConversationAsRead(activeSelected.id);
     }
-  }, [activeSelected?.id, canonicalMessages, markConversationAsRead]);
+  }, [activeSelected?.id, canonicalMessages, markConversationAsRead, heldUnreadId, autoOpened, pageVisible, manualUnreadLocal]);
+
+  // Replying to an auto-opened conversation counts as engaging with it.
+  useEffect(() => {
+    if (autoOpened && activeSelected && hasRepliedSince(canonicalMessages[activeSelected.id], autoOpenBaseline.current)) {
+      setAutoOpened(false);
+    }
+  }, [autoOpened, activeSelected, canonicalMessages]);
+
+  // Leaving a held conversation releases the hold: opening it again will mark it read.
+  useEffect(() => {
+    setHeldUnreadId((cur) => (cur && cur !== activeSelected?.id ? null : cur));
+  }, [activeSelected?.id]);
 
   /* ── BULK HANDLERS ───────────────────────────── */
 
   const handleBulkMarkRead = async () => {
     if (checked.length === 0) return;
-    const now = Date.now();
-    try {
-      setReadReceipts((prev) => {
-        const next = { ...prev };
-        checked.forEach((cid) => {
-          next[cid] = now;
-          const c = canonicalContacts.find((item) => item.id === cid);
-          (c?._allIds || []).forEach((id) => { next[id] = now; });
-        });
-        saveReadReceipts(accountId, next);
-        return next;
-      });
+    const ids = [...checked];
+    if (activeSelected && ids.includes(activeSelected.id)) setAutoOpened(false);
+    const failed = (await Promise.all(ids.map((cid) => markConversationAsRead(cid)))).reduce((a, n) => a + n, 0);
+    const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
+    if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
+    else toast.success(`Marked ${label} as read`);
+    setChecked([]);
+  };
 
-      const updates = [];
-      checked.forEach((cid) => {
-        const thread = canonicalMessages[cid] || [];
-        const inbounds = thread.filter(
-          (m) => (m.isIncoming || m.from === "contact" || m.direction === "inbound") && !m.read && typeof m.id === "string"
-        );
-        inbounds.forEach((m) => {
-          updates.push(_updateDoc("Activity", m.id, { read: true, read_at: new Date().toISOString() }));
-        });
-      });
-      await Promise.all(updates);
-      toast.success(`Marked ${checked.length} conversation${checked.length === 1 ? "" : "s"} as read`);
-    } catch {
-      toast.success(`Marked ${checked.length} conversation${checked.length === 1 ? "" : "s"} as read`);
+  const handleBulkMarkUnread = async () => {
+    if (checked.length === 0) return;
+    const nowMs = Date.now();
+    const plan = planMarkUnread(checked, canonicalContacts, canonicalMessages, nowMs);
+    if (plan.done.length === 0) {
+      toast.info("None of the selected conversations have a message to mark as unread.");
+      return;
     }
+    const failed = await applyMarkUnread(plan, nowMs);
+    const label = `${plan.done.length} conversation${plan.done.length === 1 ? "" : "s"}`;
+    if (failed) toast.warning(`Marked ${label} as unread on this device only - you don't have permission to share it with the team.`);
+    else toast.success(`Marked ${label} as unread` + (plan.skipped.length ? ` (${plan.skipped.length} had no messages)` : ""));
     setChecked([]);
   };
 
@@ -1063,56 +1207,27 @@ export default function Conversations() {
     }
   };
 
-  const executeBulkAddTag = async () => {
-    const tag = newBulkTag.trim();
-    if (!tag || checked.length === 0) {
-      toast.error("Please enter a tag name");
-      return;
-    }
-    try {
-      const allTargetDocIds = [];
-      checked.forEach((cid) => {
-        const c = canonicalContacts.find((item) => item.id === cid);
-        if (c?._allIds?.length) allTargetDocIds.push(...c._allIds);
-        else allTargetDocIds.push(cid);
-      });
+  // Every Firestore doc behind the ticked conversations (one person can have several duplicate contact docs).
+  const bulkTagContacts = () => {
+    const ids = new Set();
+    checked.forEach((cid) => {
+      const c = canonicalContacts.find((item) => item.id === cid);
+      (c?._allIds?.length ? c._allIds : [cid]).forEach((id) => ids.add(id));
+    });
+    return [...ids].map((id) => contacts.find((c) => c.id === id)).filter(Boolean);
+  };
 
-      await Promise.all(
-        allTargetDocIds.map(async (cid) => {
-          const contact = contacts.find((c) => c.id === cid);
-          const currentTags = Array.isArray(contact?.tags) ? contact.tags : [];
-          if (!currentTags.includes(tag)) {
-            const nextTags = [...currentTags, tag];
-            await _updateDoc("Contact", cid, {
-              tags: nextTags,
-              updated_at: new Date().toISOString()
-            });
-          }
-        })
-      );
-
-      setContacts((prev) =>
-        prev.map((c) => {
-          if (allTargetDocIds.includes(c.id)) {
-            const cur = Array.isArray(c.tags) ? c.tags : [];
-            return cur.includes(tag) ? c : { ...c, tags: [...cur, tag] };
-          }
-          return c;
-        })
-      );
-
-      toast.success(`Added tag "${tag}" to ${checked.length} contacts`);
-      setShowTagModal(false);
-      setNewBulkTag("");
-      setChecked([]);
-    } catch (err) {
-      toast.error("Failed to add tag");
-    }
+  // BulkTagModal writes to Firestore itself; this keeps the open page's copy of the contacts in step.
+  const updateContactAndLocal = async (coll, id, data) => {
+    const res = await _updateDoc(coll, id, data);
+    setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...data } : c)));
+    return res;
   };
 
   /* ── Derived data ────────────────────────────── */
 
-  const items = useMemo(() => {
+  // Every conversation with its read state - NOT filtered by tab / search, so the unread badge is always the real total.
+  const allRows = useMemo(() => {
     const seenKeys = new Set();
     const rows = [];
 
@@ -1128,16 +1243,20 @@ export default function Conversations() {
       const thread = (canonicalMessages[c.id] || []).filter((m) => m.type !== "note");
       const lastMsg = thread[thread.length - 1] || null;
 
-      const lastReadTs = readReceipts[c.id] || 0;
-      const isInbound = lastMsg && (lastMsg.isIncoming || lastMsg.from === "contact" || lastMsg.direction === "inbound");
-      const isRead = !isInbound || lastMsg.read === true || (lastReadTs && lastReadTs >= (lastMsg.timestamp || 0)) || (activeSelected?.id === c.id);
-      const isUnread = Boolean(isInbound && !isRead);
+      const { unread: isUnread, unreadMessages } = conversationReadState(canonicalMessages[c.id], {
+        receipt: readReceipts[c.id],
+        localManualAt: manualUnreadLocal[c.id],
+        dismissedManualAt: manualSeen[c.id],
+        isOpen: pageVisible && activeSelected?.id === c.id, // nobody is reading it while the tab is hidden
+        held: heldUnreadId === c.id || autoOpened,
+      });
 
       rows.push({
         contact: c,
         last: lastMsg,
         count: thread.length,
         isUnread,
+        unreadMessages,
       });
     });
 
@@ -1181,20 +1300,28 @@ export default function Conversations() {
         _allIds: [cid],
       });
 
-      const lastReadTs = readReceipts[cid] || 0;
-      const isInbound = lastMsg.isIncoming || lastMsg.from === "contact" || lastMsg.direction === "inbound";
-      const isRead = !isInbound || lastMsg.read === true || (lastReadTs && lastReadTs >= (lastMsg.timestamp || 0)) || (activeSelected?.id === cid);
-      const isUnread = Boolean(isInbound && !isRead);
+      const { unread: isUnread, unreadMessages } = conversationReadState(canonicalMessages[cid], {
+        receipt: readReceipts[cid],
+        localManualAt: manualUnreadLocal[cid],
+        dismissedManualAt: manualSeen[cid],
+        isOpen: pageVisible && activeSelected?.id === cid, // nobody is reading it while the tab is hidden
+        held: heldUnreadId === cid || autoOpened,
+      });
 
       rows.push({
         contact: syntheticContact,
         last: lastMsg,
         count: thread.length,
         isUnread,
+        unreadMessages,
       });
     });
 
-    const filtered = rows.filter((r) => {
+    return rows;
+  }, [canonicalContacts, canonicalMessages, accountId, readReceipts, manualUnreadLocal, manualSeen, heldUnreadId, autoOpened, activeSelected?.id, pageVisible]);
+
+  const items = useMemo(() => {
+    const filtered = allRows.filter((r) => {
       if (railFilter === "mine" && r.contact.assigned_to !== user?.email) return false;
       if (railFilter === "unassigned" && r.contact.assigned_to) return false;
       if (railFilter === "unanswered" && r.last?.from !== "contact") return false;
@@ -1209,26 +1336,83 @@ export default function Conversations() {
         if (!corpus.includes(q)) return false;
       }
 
-      if (inboxTab === "Unread") return r.isUnread;
+      // The conversation you are looking at stays in the Unread list until you leave it (it would otherwise vanish the
+      // moment it is read, taking the open chat out of the list). It drops out the next time the list is built.
+      if (inboxTab === "Unread") return r.isUnread || r.contact.id === activeSelected?.id;
       if (inboxTab === "Recent") return r.count > 0;
       if (inboxTab === "Starred") return starred.includes(r.contact.id);
       return true;
     });
 
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [canonicalContacts, canonicalMessages, inboxTab, starred, railFilter, search, user, accountId, readReceipts, activeSelected?.id]);
+  }, [allRows, inboxTab, starred, railFilter, search, user, canonicalMessages, activeSelected?.id]);
 
-  const unreadCount = useMemo(() => {
-    let count = 0;
-    const seen = new Set();
-    items.forEach((item) => {
-      if (item.isUnread && !seen.has(item.contact.id)) {
-        seen.add(item.contact.id);
-        count++;
-      }
-    });
-    return count;
-  }, [items]);
+  const unreadCount = useMemo(() => countUnreadConversations(allRows), [allRows]);
+
+  // The unread total in the browser tab title, like GoHighLevel: "(3) Conversations".
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+    const base = document.title.replace(/^\(\d+\+?\)\s*/, "");
+    document.title = unreadCount > 0 ? `(${unreadCount > 99 ? "99+" : unreadCount}) ${base}` : base;
+    return () => { document.title = base; };
+  }, [unreadCount]);
+
+  /** Marks every unread conversation read (the Unread tab's "Mark all as read"). */
+  const handleMarkAllRead = async () => {
+    const ids = allRows.filter((r) => r.isUnread).map((r) => r.contact.id);
+    if (ids.length === 0) return;
+    if (activeSelected && ids.includes(activeSelected.id)) setAutoOpened(false);
+    const failed = (await Promise.all(ids.map((cid) => markConversationAsRead(cid)))).reduce((a, n) => a + n, 0);
+    const label = `${ids.length} conversation${ids.length === 1 ? "" : "s"}`;
+    if (failed) toast.warning(`Marked ${label} as read on this device. ${failed} update${failed === 1 ? "" : "s"} could not be shared with the team.`);
+    else toast.success(`Marked ${label} as read`);
+  };
+
+  // Is the conversation open right now unread (it can be: the person marked it unread on purpose)?
+  const activeIsUnread = Boolean(activeSelected && allRows.find((r) => r.contact.id === activeSelected.id)?.isUnread);
+
+  /** The manual choice: read -> unread or unread -> read, for one conversation. */
+  const toggleConversationRead = async (contactId) => {
+    const { canonId } = idsForConversation(contactId);
+    const row = allRows.find((r) => r.contact.id === canonId);
+    if (row?.isUnread) {
+      if (activeSelected?.id === canonId) setAutoOpened(false);
+      const failed = await markConversationAsRead(canonId);
+      if (failed) toast.warning("Marked as read on this device. The update could not be shared with the team.");
+      else toast.success("Marked as read");
+    } else {
+      await markConversationAsUnread(canonId);
+    }
+  };
+
+  // Real Contact records behind the ticked rows (a number that texted in but was never saved has no record).
+  const bulkSelection = useMemo(
+    () => selectionToContacts(checked, canonicalContacts, contacts),
+    [checked, canonicalContacts, contacts]
+  );
+
+  // Conversations whose latest customer message asks the same thing, e.g. "What is the franchise?"
+  const questionGroups = useMemo(
+    () => (inboxTab === "Starred" ? [] : groupSimilarMessages(items, canonicalMessages)),
+    [items, canonicalMessages, inboxTab]
+  );
+
+  const openBulkChannel = (setter, what) => {
+    if (bulkSelection.contacts.length === 0) {
+      toast.error(`None of the selected conversations is a saved contact, so ${what} is not possible.`);
+      return;
+    }
+    if (bulkSelection.unsaved.length > 0) {
+      toast.info(`${bulkSelection.unsaved.length} selected conversation${bulkSelection.unsaved.length === 1 ? " is" : "s are"} not a saved contact and will be left out.`);
+    }
+    setter(true);
+  };
+
+  const selectQuestionGroup = (group) => {
+    setChecked(group.contactIds);
+    setShowGroups(false);
+    toast.success(`Selected ${group.size} conversations about "${group.label}". Pick an action from the bar.`);
+  };
 
   const toggleStar = (id) =>
     setStarred((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -1247,6 +1431,8 @@ export default function Conversations() {
   useEffect(() => {
     if (!hasAutoSelected.current && !selected && items.length > 0) {
       hasAutoSelected.current = true;
+      autoOpenBaseline.current = items[0].last?.timestamp || 0;
+      setAutoOpened(true);
       setSelected(items[0].contact);
     }
   }, [items, selected]);
@@ -1272,34 +1458,30 @@ export default function Conversations() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="flex flex-col h-full min-h-0 bg-background overflow-hidden">
-        {/* Sleek Horizontal Header with View Navigation Pills */}
-        <div className="h-11 px-4 border-b border-border bg-card flex items-center justify-between flex-shrink-0 select-none">
-          <div className="flex items-center gap-1 bg-muted/60 p-0.5 rounded-xl">
-            {horizontalNavItems.map(({ key, label, icon: Icon }) => {
-              const isActive = currentView === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setCurrentView(key)}
-                  className={cn(
-                    "px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer",
-                    isActive
-                      ? "bg-card text-foreground shadow-xs font-bold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/80"
-                  )}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{key}</span>
-                  {key === "Conversations" && unreadCount > 0 && (
-                    <span className="ml-0.5 text-[9px] font-bold bg-red-500 text-white rounded-full px-1.5 min-w-[16px] text-center">{unreadCount}</span>
-                  )}
-                </button>
-              );
-            })}
+      <div className="flex flex-col h-full min-h-0 bg-canvas overflow-hidden">
+        {/* Page header: title, section tabs, primary action */}
+        <header className="flex flex-shrink-0 items-end justify-between gap-4 border-b border-line bg-canvas px-5 pt-3 select-none">
+          <div className="flex min-w-0 items-end gap-5">
+            <h1 className="flex h-9 items-center text-[15px] font-semibold tracking-[-0.01em] text-ink">Conversations</h1>
+            <PageTabs
+              size="sm"
+              className="border-b-0"
+              value={currentView}
+              onChange={setCurrentView}
+              items={horizontalNavItems.map(({ key }) => ({
+                key,
+                label: key === "Conversations" ? "Inbox" : key,
+                count: key === "Conversations" && unreadCount > 0 ? unreadCount : null,
+              }))}
+            />
           </div>
-        </div>
+          {currentView === "Conversations" && (
+            <Button size="sm" className="mb-1 shrink-0" onClick={() => setShowNew(true)}>
+              <Plus aria-hidden="true" />
+              New Conversation
+            </Button>
+          )}
+        </header>
 
         {/* Main Body View */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -1333,6 +1515,7 @@ export default function Conversations() {
                     items={items}
                     selectedId={activeSelected?.id}
                     onSelect={(c) => {
+                      setAutoOpened(false);
                       setSelected(c);
                       markConversationAsRead(c.id);
                     }}
@@ -1348,7 +1531,15 @@ export default function Conversations() {
                     starred={starred}
                     onToggleStar={toggleStar}
                     unreadCount={unreadCount}
+                    onToggleRead={toggleConversationRead}
                     onBulkMarkRead={handleBulkMarkRead}
+                    onBulkMarkUnread={handleBulkMarkUnread}
+                    onMarkAllRead={handleMarkAllRead}
+                    onBulkSms={() => openBulkChannel(setShowBulkSms, "texting them")}
+                    onBulkEmail={() => openBulkChannel(setShowBulkEmail, "emailing them")}
+                    onBulkWorkflow={() => openBulkChannel(setShowBulkWorkflow, "adding them to a workflow")}
+                    onOpenGroups={() => setShowGroups(true)}
+                    groupCount={questionGroups.length}
                     onBulkStar={handleBulkStar}
                     onBulkDelete={handleBulkDelete}
                     onBulkExport={handleBulkExport}
@@ -1372,6 +1563,8 @@ export default function Conversations() {
                     error={msgError}
                     starred={activeSelected ? starred.includes(activeSelected.id) : false}
                     onToggleStar={() => activeSelected && toggleStar(activeSelected.id)}
+                    isUnread={activeIsUnread}
+                    onToggleRead={() => activeSelected && toggleConversationRead(activeSelected.id)}
                     onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
                     onCall={() => {
                       if (activeSelected?.phone) {
@@ -1423,7 +1616,7 @@ export default function Conversations() {
                         currentUser={user || auth.currentUser}
                         onDelete={deleteConversation}
                         onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
-                        onSelectContact={(c) => setSelected(c)}
+                        onSelectContact={(c) => { setAutoOpened(false); setSelected(c); }}
                         activeTab={contextPanelTab}
                         onTabChange={setContextPanelTab}
                         onCall={() => {
@@ -1445,12 +1638,13 @@ export default function Conversations() {
               </ResizablePanelGroup>
             </>
           ) : currentView === "Business" ? (
-            <div className="flex-1 overflow-y-auto min-h-0 bg-background">
+            <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
               <ConversationsBusinessView
                 accountId={accountId}
                 contacts={canonicalContacts}
                 messages={canonicalMessages}
                 onSelectContact={(c) => {
+                  setAutoOpened(false);
                   setSelected(c);
                   setCurrentView("Conversations");
                 }}
@@ -1459,23 +1653,23 @@ export default function Conversations() {
               />
             </div>
           ) : currentView === "Manual Actions" ? (
-            <div className="flex-1 overflow-y-auto min-h-0 bg-background">
+            <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
               <ManualActionsView accountId={accountId} />
             </div>
           ) : currentView === "Snippets" ? (
-            <div className="flex-1 overflow-y-auto min-h-0 bg-background">
+            <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
               <SnippetsView accountId={accountId} />
             </div>
           ) : currentView === "Trigger Links" ? (
-            <div className="flex-1 overflow-y-auto min-h-0 bg-background">
+            <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
               <TriggerLinksView accountId={accountId} />
             </div>
           ) : currentView === "Analytics" ? (
-            <div className="flex-1 overflow-y-auto min-h-0 bg-background">
+            <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
               <ConversationsAnalyticsView contacts={canonicalContacts} messages={canonicalMessages} />
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto min-h-0 bg-background">
+            <div className="flex-1 overflow-y-auto min-h-0 bg-canvas">
               <ConversationSettingsView accountId={accountId} numbers={phoneNumbers} />
             </div>
           )}
@@ -1485,38 +1679,68 @@ export default function Conversations() {
         {showNew && (
           <NewConversationModal
             contacts={canonicalContacts}
-            onPick={setSelected}
+            onPick={(c) => { setAutoOpened(false); setSelected(c); }}
             onClose={() => setShowNew(false)}
           />
         )}
 
+        {/* Bulk SMS / Email / Workflow / question groups (reuse the Contacts bulk dialogs) */}
+        <BulkSmsModal
+          open={showBulkSms}
+          onClose={() => setShowBulkSms(false)}
+          selectedContacts={bulkSelection.contacts}
+          accountId={accountId}
+          onViewActions={() => navigate(`/account/${accountId}/contacts?tab=Bulk Actions`)}
+          onComplete={() => setChecked([])}
+        />
+        <BulkEmailModal
+          open={showBulkEmail}
+          onClose={() => setShowBulkEmail(false)}
+          selectedContacts={bulkSelection.contacts}
+          accountId={accountId}
+          onViewActions={() => navigate(`/account/${accountId}/contacts?tab=Bulk Actions`)}
+          onComplete={() => setChecked([])}
+        />
+        <BulkWorkflowModal
+          open={showBulkWorkflow}
+          onClose={() => setShowBulkWorkflow(false)}
+          accountId={accountId}
+          contacts={bulkSelection.contacts}
+          unsavedCount={bulkSelection.unsaved.length}
+          onComplete={() => setChecked([])}
+        />
+        <SimilarMessagesModal
+          open={showGroups}
+          onClose={() => setShowGroups(false)}
+          groups={questionGroups}
+          onSelectGroup={selectQuestionGroup}
+        />
+
         {/* MODAL 2: Bulk Assign Staff */}
         {showAssignModal && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setShowAssignModal(false)}>
-            <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-4 animate-in zoom-in-95 duration-150" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between pb-2 border-b border-border">
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-primary" />
-                  <h3 className="text-sm font-bold text-foreground">Assign Staff</h3>
-                </div>
-                <button
+          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowAssignModal(false)}>
+            <div role="dialog" aria-modal="true" aria-labelledby="assign-staff-title" className="bg-surface-1 border border-line-2 rounded-xl p-5 w-full max-w-sm shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between">
+                <h3 id="assign-staff-title" className="text-[15px] font-semibold text-ink">Assign Conversations</h3>
+                <button aria-label="Close"
                   onClick={() => setShowAssignModal(false)}
-                  className="text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
                 >
-                  <X className="w-4 h-4" />
+                  <X aria-hidden="true" className="w-4 h-4" />
                 </button>
               </div>
 
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Assign {checked.length} selected contact(s) to a team member:
-              </p>
+              <label htmlFor="assign-staff-select" className="block text-[13px] text-ink-3">
+                Assign {checked.length} selected {checked.length === 1 ? "contact" : "contacts"} to a team member.
+              </label>
 
               <select
+                id="assign-staff-select"
                 value={selectedStaffEmail}
                 onChange={(e) => setSelectedStaffEmail(e.target.value)}
-                className="w-full bg-background border border-input rounded-xl px-3 py-2 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary"
+                className="h-9 w-full bg-surface-2 border border-line-2 rounded-lg px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                <option value="">Select a team member...</option>
+                <option value="">Select a team member…</option>
                 {staffList.map((s) => (
                   <option key={s.id} value={s.email}>
                     {s.name || s.email} ({s.role || "Staff"})
@@ -1525,74 +1749,28 @@ export default function Conversations() {
                 {user?.email && <option value={user.email}>Myself ({user.email})</option>}
               </select>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setShowAssignModal(false)}
-                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-border hover:bg-muted cursor-pointer"
-                >
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <Button type="button" size="sm" variant="outline" onClick={() => setShowAssignModal(false)}>
                   Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={executeBulkAssign}
-                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
-                >
-                  Assign
-                </button>
+                </Button>
+                <Button type="button" size="sm" onClick={executeBulkAssign}>
+                  Assign Staff
+                </Button>
               </div>
             </div>
           </div>
         )}
 
-        {/* MODAL 3: Bulk Add Tag */}
-        {showTagModal && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setShowTagModal(false)}>
-            <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-4 animate-in zoom-in-95 duration-150" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between pb-2 border-b border-border">
-                <div className="flex items-center gap-2">
-                  <Tag className="w-4 h-4 text-primary" />
-                  <h3 className="text-sm font-bold text-foreground">Add Tag to Selected</h3>
-                </div>
-                <button
-                  onClick={() => setShowTagModal(false)}
-                  className="text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Add a tag to {checked.length} selected contact(s):
-              </p>
-
-              <input
-                type="text"
-                placeholder="e.g. VIP Lead, Inbound Campaign..."
-                value={newBulkTag}
-                onChange={(e) => setNewBulkTag(e.target.value)}
-                className="w-full bg-background border border-input rounded-xl px-3 py-2 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary"
-              />
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setShowTagModal(false)}
-                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-border hover:bg-muted cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={executeBulkAddTag}
-                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
-                >
-                  Apply Tag
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Bulk Add Tag: the same tag picker the Contacts page uses (existing tags with colours, case-insensitive, version snapshot) */}
+        <BulkTagModal
+          open={showTagModal}
+          onClose={() => setShowTagModal(false)}
+          selectedCount={checked.length}
+          selectedContacts={showTagModal ? bulkTagContacts() : []}
+          accountId={accountId}
+          updateContactDoc={updateContactAndLocal}
+          onComplete={() => setChecked([])}
+        />
       </div>
     </TooltipProvider>
   );

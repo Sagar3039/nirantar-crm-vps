@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,6 +18,8 @@ const SOCIALS = [
 ];
 
 export default function SubAccountForm({ form, setForm, agencies = [] }) {
+  const uid = useId();
+  const fid = (k) => `${uid}-${k}`;
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
   const setSocial = (key) => (e) =>
     setForm(f => ({ ...f, social_links: { ...(f.social_links || {}), [key]: e.target.value } }));
@@ -27,135 +30,173 @@ export default function SubAccountForm({ form, setForm, agencies = [] }) {
     setForm(f => ({ ...f, country: countryName, phone_country_code: dialCode }));
   };
 
+  const lbl = (k, text) => (
+    <Label htmlFor={fid(k)} className="mb-1.5 block text-[12.5px] font-medium text-ink-3">{text}</Label>
+  );
+
   return (
-    <div className="space-y-4">
-      {agencies && agencies.length > 0 && (
-        <div>
-          <Label className="text-xs font-medium text-purple-700 dark:text-purple-300">Target Agency *</Label>
-          <Select
-            value={form.agency_id || ""}
-            onValueChange={(v) => setForm((f) => ({ ...f, agency_id: v }))}
-          >
-            <SelectTrigger className="mt-1 rounded-xl border-purple-300 dark:border-purple-800">
-              <SelectValue placeholder="Select target agency" />
-            </SelectTrigger>
-            <SelectContent className="max-h-72">
-              {agencies.map((a) => (
-                <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      <div>
-        <Label className="text-xs font-medium">Account Name *</Label>
-        <Input value={form.name} onChange={set("name")} className="mt-1 rounded-xl" />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label className="text-xs font-medium">Business Type</Label>
-          <Select
-            value={form.business_type || ""}
-            onValueChange={(v) => setForm((f) => ({ ...f, business_type: v }))}
-          >
-            <SelectTrigger className="mt-1 rounded-xl"><SelectValue placeholder="Select business type" /></SelectTrigger>
-            <SelectContent className="max-h-72">
-              {BUSINESS_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div><Label className="text-xs font-medium">Website</Label><Input value={form.website || ""} onChange={set("website")} className="mt-1 rounded-xl" /></div>
-        <div><Label className="text-xs font-medium">First Name</Label><Input value={form.first_name || ""} onChange={set("first_name")} className="mt-1 rounded-xl" /></div>
-        <div><Label className="text-xs font-medium">Last Name</Label><Input value={form.last_name || ""} onChange={set("last_name")} className="mt-1 rounded-xl" /></div>
-        <div className="col-span-2">
-          <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-            Owner Email *
-          </Label>
-          <Input
-            type="email"
-            value={form.email || ""}
-            onChange={set("email")}
-            placeholder="client.owner@example.com"
-            className="mt-1 rounded-xl"
-            required
-          />
-          <p className="text-[11px] text-slate-500 mt-1">
-            A sub-account owner login will be automatically created in the database for this email.
-          </p>
-        </div>
-        <div className="col-span-2">
-          <Label className="text-xs font-medium">Owner Phone</Label>
-          <PhoneInput
-            value={form.phone || ""}
-            onChange={(e) => {
-              const val = e?.target ? e.target.value : e;
-              setForm(f => ({ ...f, phone: val }));
-            }}
-            className="mt-1"
-          />
-        </div>
-
-        <div className="col-span-2"><Label className="text-xs font-medium">Street Address</Label><Input value={form.address || ""} onChange={set("address")} className="mt-1 rounded-xl" /></div>
-        <div><Label className="text-xs font-medium">City</Label><Input value={form.city || ""} onChange={set("city")} className="mt-1 rounded-xl" /></div>
-        <div><Label className="text-xs font-medium">State / Prov / Region</Label><Input value={form.state || ""} onChange={set("state")} className="mt-1 rounded-xl" /></div>
-        <div>
-          <Label className="text-xs font-medium">Country</Label>
-          <Select value={form.country || ""} onValueChange={handleCountryChange}>
-            <SelectTrigger className="mt-1 rounded-xl"><SelectValue placeholder="Select country" /></SelectTrigger>
-            <SelectContent className="max-h-72">
-              {COUNTRIES.map(c => <SelectItem key={c.code} value={c.name}>{c.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div><Label className="text-xs font-medium">Zip / Postal Code</Label><Input value={form.postal_code || ""} onChange={set("postal_code")} className="mt-1 rounded-xl" /></div>
+    <div className="space-y-6">
+      <section className="space-y-3">
+        <p className="eyebrow">Account</p>
+        {agencies && agencies.length > 0 && (
+          <div>
+            {lbl("agency", "Agency *")}
+            <Select
+              value={form.agency_id || ""}
+              onValueChange={(v) => setForm((f) => ({ ...f, agency_id: v }))}
+            >
+              <SelectTrigger id={fid("agency")}>
+                <SelectValue placeholder="Select an agency" />
+              </SelectTrigger>
+              <SelectContent className="max-h-72">
+                {agencies.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <div>
-          <Label className="text-xs font-medium">Timezone</Label>
-          <Select value={form.timezone || ""} onValueChange={v => setForm(f => ({ ...f, timezone: v }))}>
-            <SelectTrigger className="mt-1 rounded-xl"><SelectValue placeholder="Select timezone" /></SelectTrigger>
-            <SelectContent className="max-h-72">
-              {TIMEZONES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          {lbl("name", "Account name *")}
+          <Input id={fid("name")} value={form.name} onChange={set("name")} autoComplete="organization" />
         </div>
 
-        <div>
-          <Label className="text-xs font-medium">Status</Label>
-          <Select value={form.status} onValueChange={v => setForm(f => ({ ...f, status: v }))}>
-            <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="trial">Trial</SelectItem>
-              <SelectItem value="suspended">Suspended</SelectItem>
-            </SelectContent>
-          </Select>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            {lbl("type", "Business type")}
+            <Select
+              value={form.business_type || ""}
+              onValueChange={(v) => setForm((f) => ({ ...f, business_type: v }))}
+            >
+              <SelectTrigger id={fid("type")}><SelectValue placeholder="Select business type" /></SelectTrigger>
+              <SelectContent className="max-h-72">
+                {BUSINESS_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            {lbl("website", "Website")}
+            <Input id={fid("website")} value={form.website || ""} onChange={set("website")} placeholder="https://" />
+          </div>
+          <div>
+            {lbl("status", "Status")}
+            <Select value={form.status} onValueChange={v => setForm(f => ({ ...f, status: v }))}>
+              <SelectTrigger id={fid("status")}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="trial">Trial</SelectItem>
+                <SelectItem value="suspended">Suspended</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            {lbl("plan", "Plan")}
+            <Select value={form.plan} onValueChange={v => setForm(f => ({ ...f, plan: v }))}>
+              <SelectTrigger id={fid("plan")}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="starter">Starter</SelectItem>
+                <SelectItem value="pro">Pro</SelectItem>
+                <SelectItem value="enterprise">Enterprise</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
-        <div>
-          <Label className="text-xs font-medium">Plan</Label>
-          <Select value={form.plan} onValueChange={v => setForm(f => ({ ...f, plan: v }))}>
-            <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="starter">Starter</SelectItem>
-              <SelectItem value="pro">Pro</SelectItem>
-              <SelectItem value="enterprise">Enterprise</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
+      </section>
 
-      <div>
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Social Links</p>
-        <div className="grid grid-cols-2 gap-3">
+      <section className="space-y-3 border-t border-line pt-5">
+        <p className="eyebrow">Owner</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            {lbl("first", "First name")}
+            <Input id={fid("first")} value={form.first_name || ""} onChange={set("first_name")} autoComplete="off" />
+          </div>
+          <div>
+            {lbl("last", "Last name")}
+            <Input id={fid("last")} value={form.last_name || ""} onChange={set("last_name")} autoComplete="off" />
+          </div>
+          <div className="sm:col-span-2">
+            {lbl("email", "Owner email *")}
+            <Input
+              id={fid("email")}
+              spellCheck={false}
+              type="email"
+              value={form.email || ""}
+              onChange={set("email")}
+              placeholder="client.owner@example.com"
+              autoComplete="off"
+              aria-describedby={fid("email-hint")}
+              required
+            />
+            <p id={fid("email-hint")} className="mt-1 text-[12px] text-ink-3">
+              We create a sign-in for this email and send the owner their login details.
+            </p>
+          </div>
+          <div className="sm:col-span-2">
+            {lbl("phone", "Owner phone")}
+            <PhoneInput
+              id={fid("phone")}
+              value={form.phone || ""}
+              onChange={(e) => {
+                const val = e?.target ? e.target.value : e;
+                setForm(f => ({ ...f, phone: val }));
+              }}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-3 border-t border-line pt-5">
+        <p className="eyebrow">Address</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            {lbl("address", "Street address")}
+            <Input id={fid("address")} value={form.address || ""} onChange={set("address")} autoComplete="off" />
+          </div>
+          <div>
+            {lbl("city", "City")}
+            <Input id={fid("city")} value={form.city || ""} onChange={set("city")} autoComplete="off" />
+          </div>
+          <div>
+            {lbl("state", "State / region")}
+            <Input id={fid("state")} value={form.state || ""} onChange={set("state")} autoComplete="off" />
+          </div>
+          <div>
+            {lbl("country", "Country")}
+            <Select value={form.country || ""} onValueChange={handleCountryChange}>
+              <SelectTrigger id={fid("country")}><SelectValue placeholder="Select country" /></SelectTrigger>
+              <SelectContent className="max-h-72">
+                {COUNTRIES.map(c => <SelectItem key={c.code} value={c.name}>{c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            {lbl("zip", "Postal code")}
+            <Input id={fid("zip")} value={form.postal_code || ""} onChange={set("postal_code")} autoComplete="off" />
+          </div>
+          <div className="sm:col-span-2">
+            {lbl("tz", "Timezone")}
+            <Select value={form.timezone || ""} onValueChange={v => setForm(f => ({ ...f, timezone: v }))}>
+              <SelectTrigger id={fid("tz")}><SelectValue placeholder="Select timezone" /></SelectTrigger>
+              <SelectContent className="max-h-72">
+                {TIMEZONES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-3 border-t border-line pt-5">
+        <p className="eyebrow">Social Links</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {SOCIALS.map(s => (
             <div key={s.key}>
-              <Label className="text-xs font-medium">{s.label}</Label>
-              <Input value={form.social_links?.[s.key] || ""} onChange={setSocial(s.key)} className="mt-1 rounded-xl" />
+              {lbl(`social-${s.key}`, s.label)}
+              <Input id={fid(`social-${s.key}`)} value={form.social_links?.[s.key] || ""} onChange={setSocial(s.key)} placeholder="https://" />
             </div>
           ))}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

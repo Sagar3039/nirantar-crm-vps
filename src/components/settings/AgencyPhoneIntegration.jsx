@@ -3,10 +3,10 @@ import { db } from "@/lib/firebase";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { Search, RefreshCw, Filter, MoreVertical, CheckCircle2, XCircle, Loader2, Plus, Phone, AlertCircle } from "lucide-react";
+import { Search, RefreshCw, Filter, MoreVertical, CheckCircle2, XCircle, Loader2, Phone, AlertCircle } from "lucide-react";
+import { PageHeader, PageTabs, Section, StatusPill, EmptyState, Toolbar } from "@/components/app/kit";
 import { collection, getDocs, getDoc, doc, updateDoc, query, where } from "firebase/firestore";
 import { useAuth } from "@/lib/AuthContext";
 import {
@@ -68,7 +68,7 @@ async function listSubAccounts(user, activeAgencyId) {
         const snapOwner = await getDocs(qOwner);
         snapOwner.docs.forEach((d) => resultsMap.set(d.id, { id: d.id, ...d.data() }));
       } catch (e) {
-        // Query might require index or fail under rules; ignore safely
+        console.warn("AgencyPhoneIntegration: query by owner_uid failed:", e?.message);
       }
     }
 
@@ -77,7 +77,9 @@ async function listSubAccounts(user, activeAgencyId) {
       for (const [id, acc] of resultsMap.entries()) {
         if (!acc.agency_id) {
           acc.agency_id = targetAgencyId;
-          updateDoc(doc(db, "SubAccount", id), { agency_id: targetAgencyId }).catch(() => {});
+          updateDoc(doc(db, "SubAccount", id), { agency_id: targetAgencyId }).catch((err) => {
+            console.warn(`AgencyPhoneIntegration: failed to link agency_id on SubAccount ${id}:`, err);
+          });
         }
       }
     }
@@ -129,32 +131,23 @@ export default function AgencyPhoneIntegration() {
 
   useEffect(reload, [user?.agency_id, user?.assigned_subaccounts?.length, activeAgencyId]);
 
-  return (
-    <div>
-      <h1 className="text-2xl font-bold text-foreground mb-1">Phone Integration</h1>
-      <p className="text-sm text-muted-foreground">Configure Twilio credentials, manage phone numbers, and control telephony settings for your agency and sub-accounts.</p>
+  const tabItems = TABS.map((t) => ({ key: t, label: t === "Sub Account Settings" ? "Sub-Accounts" : t === "Agency Settings" ? "Agency" : t }));
 
-      <div className="flex gap-0 border-b border-border mb-6 mt-4">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={cn(
-              "px-4 pb-3 text-sm font-medium border-b-2 transition-colors -mb-px",
-              tab === t ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Phone Integration"
+        description="Connect Twilio, choose your numbers and control calling for your agency and sub-accounts."
+      >
+        <PageTabs items={tabItems} value={tab} onChange={setTab} />
+      </PageHeader>
 
       {loadError && (
-        <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-100 rounded-xl mb-4">
-          <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
-          <p className="text-xs text-red-700 flex-1">{loadError}</p>
-          <Button variant="outline" size="sm" onClick={reload} className="rounded-lg text-xs gap-1.5 flex-shrink-0">
-            <RefreshCw className="w-3 h-3" /> Retry
+        <div role="alert" className="flex items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/[0.06] px-4 py-3">
+          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-red-400" />
+          <p className="flex-1 text-[13px] text-ink-2">{loadError}</p>
+          <Button variant="outline" size="sm" onClick={reload} className="shrink-0">
+            <RefreshCw aria-hidden="true" /> Retry
           </Button>
         </div>
       )}
@@ -186,41 +179,43 @@ function AgencySettingsTab({ statusByAccount, loading, reload }) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-      </div>
+      <Section>
+        <p className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading phone settings…
+        </p>
+      </Section>
     );
   }
 
   return (
-    <div>
+    <div className="flex max-w-[760px] flex-col gap-6">
       {agencyStatus?.connected && (
-        <div className="flex items-center gap-3 p-4 bg-green-50 border border-green-100 rounded-2xl mb-6">
-          <CheckCircle2 className="w-5 h-5 text-green-500 flex-shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-foreground">Twilio Connected</p>
-            <p className="text-xs text-muted-foreground font-mono">{agencyStatus.account_sid_masked}</p>
-          </div>
-          {agencyStatus.default_number && (
-            <div className="text-right">
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">Default Number</p>
-              <p className="text-xs font-mono font-semibold text-foreground">{agencyStatus.default_number}</p>
+        <Section>
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <p className="text-[13.5px] font-medium text-ink">Twilio</p>
+                <StatusPill tone="green">Connected</StatusPill>
+                {agencyStatus.voice_configured && <StatusPill tone="blue" dot={false}>Browser calling on</StatusPill>}
+              </div>
+              <p className="mt-0.5 font-mono text-[12px] text-ink-3">{agencyStatus.account_sid_masked}</p>
             </div>
-          )}
-          {agencyStatus.voice_configured && (
-            <span className="text-[10px] bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-full font-medium">
-              WebRTC Enabled
-            </span>
-          )}
-        </div>
+            {agencyStatus.default_number && (
+              <div>
+                <p className="text-[12px] text-ink-3">Default number</p>
+                <p className="font-mono text-[13px] tabular-nums text-ink">{agencyStatus.default_number}</p>
+              </div>
+            )}
+          </div>
+        </Section>
       )}
 
       <CredentialsForm
         key={AGENCY_ACCOUNT_ID}
         accountId={AGENCY_ACCOUNT_ID}
         accountName="Agency Default"
-        heading="Agency Default Twilio Settings"
-        description="Configure default Twilio credentials for your agency. All sub-accounts will automatically inherit these numbers for calls and SMS."
+        heading="Agency Twilio account"
+        description="Sub-accounts use these credentials and numbers for calls and SMS unless they have their own."
         initialStatus={agencyStatus}
         reload={reload}
       />
@@ -234,61 +229,73 @@ function SubAccountSettingsTab({ accounts, statusByAccount, loading, reload }) {
   const filtered = accounts.filter((a) => !search || a.name?.toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h2 className="text-base font-semibold text-foreground">Phone Setting For Sub-Accounts</h2>
-            <span className="text-xs bg-primary/10 text-primary px-2.5 py-1 rounded-full font-medium">
-              {accounts.length} Sub-accounts
-            </span>
-          </div>
-          <p className="text-sm text-muted-foreground mt-0.5">Manage sub-account phone settings and keep track of their features.</p>
+    <Section
+      flush
+      title="Sub-account phone settings"
+      description={`${accounts.length} ${accounts.length === 1 ? "sub-account" : "sub-accounts"}`}
+      actions={
+        <>
+          <Button variant="outline" size="sm">Export</Button>
+          <Button size="sm">Move Numbers</Button>
+        </>
+      }
+    >
+      <Toolbar className="border-y border-line px-5 py-3">
+        <div className="relative w-full max-w-[280px]">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-ink-4" />
+          <Input
+            type="search"
+            aria-label="Search sub-accounts"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search sub-accounts…"
+            className="h-8 pl-8 text-[13px]"
+          />
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" className="rounded-xl gap-1.5 text-xs">Export</Button>
-          <Button size="sm" className="rounded-xl gap-1.5 text-xs">Move Numbers</Button>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" size="sm"><Filter aria-hidden="true" />Filter</Button>
+          <Button aria-label="Refresh" variant="ghost" size="icon" className="h-8 w-8" onClick={reload}><RefreshCw aria-hidden="true" /></Button>
         </div>
-      </div>
+      </Toolbar>
 
-      <div className="bg-card border border-border rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-1.5 w-60">
-            <Search className="w-3.5 h-3.5 text-muted-foreground" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search sub-accounts by n..." className="bg-transparent text-xs outline-none flex-1" />
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="gap-1.5 text-xs rounded-lg h-8"><Filter className="w-3 h-3" />Filter</Button>
-            <Button variant="outline" size="icon" className="rounded-lg h-8 w-8" onClick={reload}><RefreshCw className="w-3.5 h-3.5" /></Button>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-border">
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Sub-Account Name</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Number Intelligence</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Rebilling</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Managed By</th>
-                <th className="px-4 py-3 w-10"></th>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead>
+            <tr className="border-b border-line">
+              <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">Sub-account</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Number intelligence</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Rebilling</th>
+              <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Provider</th>
+              <th scope="col" className="w-12 px-5 py-2.5"><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              [0, 1, 2].map((i) => (
+                <tr key={i} className="h-12 border-b border-line last:border-0">
+                  <td colSpan={5} className="px-5"><div className="h-3 w-48 animate-pulse rounded bg-surface-3" /></td>
+                </tr>
+              ))
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan={5}>
+                  <EmptyState
+                    compact
+                    icon={Phone}
+                    title={search ? "No sub-accounts match your search" : "No sub-accounts yet"}
+                    body={search ? "Try a different name." : "Sub-accounts you create will be listed here."}
+                  />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr><td colSpan={5} className="text-center py-12 text-muted-foreground text-sm">Loading...</td></tr>
-              ) : filtered.length === 0 ? (
-                <tr><td colSpan={5} className="text-center py-12 text-muted-foreground text-sm">No sub-accounts found</td></tr>
-              ) : (
-                filtered.map((acc) => (
-                  <SubAccountRow key={acc.id} account={acc} status={statusByAccount[acc.id]} />
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+            ) : (
+              filtered.map((acc) => (
+                <SubAccountRow key={acc.id} account={acc} status={statusByAccount[acc.id]} />
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
-    </div>
+    </Section>
   );
 }
 
@@ -301,34 +308,30 @@ function SubAccountRow({ account, status }) {
   const [rebilling, setRebilling] = useState(status?.rebilling || false);
 
   return (
-    <tr className="border-b border-border/50 hover:bg-muted/20 transition-colors">
-      <td className="px-4 py-4">
-        <p className="text-sm font-medium text-foreground">{account.name}</p>
+    <tr className="h-12 border-b border-line transition-colors last:border-0 hover:bg-surface-2">
+      <td className="px-5 py-2">
+        <p className="text-[13px] font-medium text-ink">{account.name}</p>
         {status?.account_sid_masked && (
-          <p className="text-xs text-muted-foreground font-mono mt-0.5">{status.account_sid_masked}</p>
+          <p className="font-mono text-[11.5px] text-ink-3">{status.account_sid_masked}</p>
         )}
       </td>
-      <td className="px-4 py-4">
+      <td className="px-3 py-2">
         <div className="flex items-center gap-2">
-          <Switch checked={numIntelligence} onCheckedChange={setNumIntelligence} disabled={!status?.connected} />
-          <span className="text-xs text-muted-foreground">{numIntelligence ? "Enabled" : "Disabled"}</span>
+          <Switch aria-label={`Number intelligence for ${account.name}`} checked={numIntelligence} onCheckedChange={setNumIntelligence} disabled={!status?.connected} />
+          <span className="text-[12.5px] text-ink-3">{numIntelligence ? "On" : "Off"}</span>
         </div>
       </td>
-      <td className="px-4 py-4">
+      <td className="px-3 py-2">
         <div className="flex items-center gap-2">
-          <Switch checked={rebilling} onCheckedChange={setRebilling} disabled={!status?.connected} />
-          <span className="text-xs text-muted-foreground">{rebilling ? "Enabled" : "Disabled"}</span>
+          <Switch aria-label={`Rebilling for ${account.name}`} checked={rebilling} onCheckedChange={setRebilling} disabled={!status?.connected} />
+          <span className="text-[12.5px] text-ink-3">{rebilling ? "On" : "Off"}</span>
         </div>
       </td>
-      <td className="px-4 py-4">
-        {status?.connected ? (
-          <span className="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 rounded font-medium">Twilio</span>
-        ) : (
-          <span className="text-xs text-muted-foreground">—</span>
-        )}
+      <td className="px-3 py-2">
+        {status?.connected ? <StatusPill tone="green">Twilio</StatusPill> : <span className="text-[12.5px] text-ink-4">Not set</span>}
       </td>
-      <td className="px-4 py-4 text-right">
-        <Button variant="ghost" size="icon" className="w-7 h-7 rounded-lg"><MoreVertical className="w-3.5 h-3.5" /></Button>
+      <td className="px-5 py-2 text-right">
+        <Button aria-label={`More actions for ${account.name}`} variant="ghost" size="icon" className="h-7 w-7"><MoreVertical aria-hidden="true" /></Button>
       </td>
     </tr>
   );
@@ -338,71 +341,59 @@ function NumberSelectorCard({ numbers, selectedNumber, onSelect, manualNumber, o
   const [useCustom, setUseCustom] = useState(false);
 
   return (
-    <div className="space-y-3 pt-1">
-      <div className="flex items-center justify-between">
-        <Label className="text-xs font-semibold text-foreground uppercase tracking-wide flex items-center gap-2">
-          <Phone className="w-3.5 h-3.5 text-primary" /> Select Active Caller ID / Primary Number
-        </Label>
-        <button type="button" onClick={() => setUseCustom(!useCustom)} className="text-xs text-primary hover:underline font-medium">
-          {useCustom ? "Select from list" : "+ Enter custom number"}
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <p id="caller-id-label" className="text-[12.5px] font-medium text-ink-2">Default caller ID</p>
+        <button type="button" onClick={() => setUseCustom(!useCustom)} className="text-[12px] font-medium text-ink-3 underline-offset-4 transition-colors hover:text-ink hover:underline">
+          {useCustom ? "Choose From List" : "Enter a Number"}
         </button>
       </div>
 
       {useCustom ? (
         <div>
           <Input
+            aria-labelledby="caller-id-label"
+            type="tel"
             value={manualNumber}
             onChange={(e) => { onManualChange(e.target.value); onSelect(e.target.value); }}
             placeholder="+15551234567"
-            className="rounded-xl font-mono text-xs"
+            className="font-mono text-[12.5px]"
           />
-          <p className="text-[11px] text-muted-foreground mt-1">
-            Enter any active or verified Twilio number with country code (+1..., +44..., +91...).
+          <p className="mt-1.5 text-[12px] text-ink-3">
+            Any active or verified Twilio number, with country code (+1, +44, +91…).
           </p>
         </div>
       ) : numbers.length === 0 ? (
-        <div className="p-4 rounded-xl border border-dashed border-border bg-muted/20 text-center">
-          <p className="text-xs text-muted-foreground">
-            No phone numbers loaded yet. Click <strong>"Fetch Numbers"</strong> above to retrieve all numbers from your Twilio account, or enter one manually.
-          </p>
-        </div>
+        <p className="rounded-lg border border-dashed border-line-2 px-4 py-4 text-center text-[12.5px] text-ink-3">
+          No numbers yet. Use Fetch Numbers to load them from Twilio, or enter one yourself.
+        </p>
       ) : (
-        <div className="space-y-2">
-          <p className="text-[11px] text-muted-foreground">Click on any number below to set it as your primary outgoing & incoming number:</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto p-1">
-            {numbers.map((n, idx) => {
-              const numStr = typeof n === "string" ? n : n.phone_number || n.phoneNumber || "";
-              const friendly = typeof n === "object" ? n.friendly_name || n.friendlyName || "" : "";
-              const isSelected = selectedNumber === numStr || (!selectedNumber && idx === 0);
+        <div role="radiogroup" aria-labelledby="caller-id-label" className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
+          {numbers.map((n, idx) => {
+            const numStr = typeof n === "string" ? n : n.phone_number || n.phoneNumber || "";
+            const friendly = typeof n === "object" ? n.friendly_name || n.friendlyName || "" : "";
+            const isSelected = selectedNumber === numStr || (!selectedNumber && idx === 0);
 
-              return (
-                <button
-                  type="button"
-                  key={numStr || idx}
-                  onClick={() => onSelect(numStr)}
-                  className={cn(
-                    "flex items-center justify-between p-3 rounded-xl border text-left transition-all",
-                    isSelected ? "border-primary bg-primary/10 ring-2 ring-primary/20 shadow-sm" : "border-border bg-background hover:bg-muted/40 hover:border-border/80"
-                  )}
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="flex items-center gap-1.5">
-                      <Phone className={cn("w-3.5 h-3.5 flex-shrink-0", isSelected ? "text-primary font-bold" : "text-muted-foreground")} />
-                      <span className={cn("text-xs font-mono font-semibold truncate", isSelected ? "text-primary" : "text-foreground")}>{numStr}</span>
-                    </div>
-                    {friendly && friendly !== numStr && <p className="text-[10px] text-muted-foreground truncate mt-0.5 ml-5">{friendly}</p>}
-                  </div>
-                  {isSelected ? (
-                    <span className="flex-shrink-0 text-[10px] bg-primary text-white font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> Selected
-                    </span>
-                  ) : (
-                    <span className="flex-shrink-0 text-[10px] text-muted-foreground border border-border px-2 py-0.5 rounded-full">Select</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+            return (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                key={numStr || idx}
+                onClick={() => onSelect(numStr)}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                  isSelected ? "border-line-2 bg-surface-3" : "border-line bg-surface-1 hover:bg-surface-2"
+                )}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-mono text-[12.5px] tabular-nums text-ink">{numStr}</span>
+                  {friendly && friendly !== numStr && <span className="block truncate text-[11.5px] text-ink-3">{friendly}</span>}
+                </span>
+                {isSelected && <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-400" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -585,197 +576,209 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
     }
   };
 
+  const fieldLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
+  const fid = (name) => `${accountId}-${name}`;
+
   return (
-    <div className="max-w-2xl">
-      {heading && (
-        <div className="mb-6">
-          <h2 className="text-lg font-bold text-foreground">{heading}</h2>
-          {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
-        </div>
-      )}
+    <Section flush title={heading} description={description}>
+      <form onSubmit={save}>
+        <div className="space-y-4 border-t border-line px-5 py-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor={fid("sid")} className={fieldLabel}>
+                Account SID {!status?.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
+              </label>
+              <Input
+                id={fid("sid")}
+                autoComplete="off"
+                spellCheck={false}
+                value={form.account_sid}
+                onChange={(e) => setForm((f) => ({ ...f, account_sid: e.target.value }))}
+                placeholder={status?.connected ? `Saved (${status.account_sid_masked})` : "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+                className="font-mono text-[12.5px]"
+              />
+            </div>
+            <div>
+              <label htmlFor={fid("token")} className={fieldLabel}>
+                Auth token {!status?.connected && <span aria-hidden="true" className="text-ink-4">*</span>}
+              </label>
+              <Input
+                id={fid("token")}
+                type="password"
+                autoComplete="off"
+                value={form.auth_token}
+                onChange={(e) => setForm((f) => ({ ...f, auth_token: e.target.value }))}
+                placeholder={status?.connected ? "Saved" : "••••••••••••••••••••••••••••••••"}
+                className="font-mono text-[12.5px]"
+              />
+            </div>
+          </div>
+          {status?.connected && (
+            <p className="-mt-2 text-[12px] text-ink-3">Leave both blank to keep the saved credentials.</p>
+          )}
 
-      <form onSubmit={save} className="bg-card border border-border rounded-2xl p-6 space-y-4">
-        <div>
-          <Label className="text-xs font-medium">
-            Twilio Account SID {!status?.connected && <span className="text-red-500">*</span>}
-          </Label>
-          <Input
-            value={form.account_sid}
-            onChange={(e) => setForm((f) => ({ ...f, account_sid: e.target.value }))}
-            placeholder={status?.connected ? `Saved (${status.account_sid_masked}) — leave blank to keep` : "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
-            className="mt-1 rounded-xl font-mono text-xs"
-          />
-        </div>
-        <div>
-          <Label className="text-xs font-medium">
-            Auth Token {!status?.connected && <span className="text-red-500">*</span>}
-          </Label>
-          <Input
-            type="password"
-            value={form.auth_token}
-            onChange={(e) => setForm((f) => ({ ...f, auth_token: e.target.value }))}
-            placeholder={status?.connected ? "•••••••••••••••••••• (saved — leave blank to keep)" : "••••••••••••••••••••••••••••••••"}
-            className="mt-1 rounded-xl font-mono text-xs"
-          />
-        </div>
-
-        <div className="space-y-3 pt-1">
           {status?.voice_configured ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-muted/40 border border-border rounded-xl">
-              <div className="flex-1 min-w-[200px]">
-                <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
-                  Browser WebRTC Calling Active
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3.5 py-3">
+              <div className="min-w-[200px] flex-1">
+                <p className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                  Browser calling <StatusPill tone="green">On</StatusPill>
                 </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  TwiML App & API Key configured. If you see Twilio Error 20101, click regenerate to refresh your Twilio keys.
+                <p className="mt-0.5 text-[12px] text-ink-3">
+                  If calls fail with Twilio error 20101, regenerate the keys.
                 </p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleReprovisionVoice}
-                disabled={reprovisioning || saving}
-                className="rounded-lg text-xs gap-1.5 h-8 font-medium shrink-0"
-              >
-                {reprovisioning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                {reprovisioning ? "Regenerating..." : "Regenerate WebRTC Keys"}
+              <Button type="button" variant="outline" size="sm" onClick={handleReprovisionVoice} disabled={reprovisioning || saving} className="shrink-0">
+                {reprovisioning ? <Loader2 aria-hidden="true" className="animate-spin" /> : <RefreshCw aria-hidden="true" />}
+                {reprovisioning ? "Regenerating…" : "Regenerate Keys"}
               </Button>
             </div>
           ) : (
-            <p className="text-[11px] text-muted-foreground">
-              Browser calling will be set up automatically from your Account SID and Auth Token — no extra fields needed.
+            <p className="text-[12px] text-ink-3">
+              Browser calling is set up automatically from your Account SID and Auth Token.
             </p>
           )}
 
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
+              aria-expanded={showAdvancedVoice}
               onClick={() => setShowAdvancedVoice((v) => !v)}
-              className="text-[11px] font-medium text-primary hover:underline"
+              className="text-[12px] font-medium text-ink-3 underline-offset-4 transition-colors hover:text-ink hover:underline"
             >
-              {showAdvancedVoice ? "Hide advanced options" : "Advanced: use my own API Key / TwiML App instead"}
+              {showAdvancedVoice ? "Hide Advanced Options" : "Use My Own API Key and TwiML App"}
             </button>
             {status?.connected && (
-              <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-muted-foreground select-none">
+              <label className="flex cursor-pointer select-none items-center gap-1.5 text-[12px] text-ink-3">
                 <input
                   type="checkbox"
                   checked={forceReprovisionVoice}
                   onChange={(e) => setForceReprovisionVoice(e.target.checked)}
-                  className="rounded border-border text-primary focus:ring-primary w-3.5 h-3.5"
+                  className="h-3.5 w-3.5 rounded border-line-2 accent-[#2563eb]"
                 />
-                Force re-provision voice keys on save
+                Regenerate voice keys when saving
               </label>
             )}
           </div>
           {showAdvancedVoice && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 rounded-lg border border-line p-3.5 sm:grid-cols-3">
               <div>
-                <Label className="text-xs font-medium">TwiML App SID <span className="text-muted-foreground font-normal">(optional override)</span></Label>
+                <label htmlFor={fid("twiml")} className={fieldLabel}>TwiML App SID</label>
                 <Input
+                  id={fid("twiml")}
+                  autoComplete="off"
+                  spellCheck={false}
                   value={form.twiml_app_sid}
                   onChange={(e) => setForm((f) => ({ ...f, twiml_app_sid: e.target.value }))}
-                  placeholder={status?.voice_configured ? "Saved — leave blank to keep" : "APxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
-                  className="mt-1 rounded-xl font-mono text-xs"
+                  placeholder={status?.voice_configured ? "Saved" : "APxxxxxxxx…"}
+                  className="font-mono text-[12.5px]"
                 />
-                <p className="text-[10px] text-muted-foreground mt-0.5">Console → Voice → TwiML Apps</p>
+                <p className="mt-1 text-[11.5px] text-ink-4">Console → Voice → TwiML Apps</p>
               </div>
               <div>
-                <Label className="text-xs font-medium">API Key SID <span className="text-muted-foreground font-normal">(optional override)</span></Label>
+                <label htmlFor={fid("keysid")} className={fieldLabel}>API Key SID</label>
                 <Input
+                  id={fid("keysid")}
+                  autoComplete="off"
+                  spellCheck={false}
                   value={form.api_key_sid}
                   onChange={(e) => setForm((f) => ({ ...f, api_key_sid: e.target.value }))}
-                  placeholder={status?.voice_configured ? "Saved — leave blank to keep" : "SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
-                  className="mt-1 rounded-xl font-mono text-xs"
+                  placeholder={status?.voice_configured ? "Saved" : "SKxxxxxxxx…"}
+                  className="font-mono text-[12.5px]"
                 />
-                <p className="text-[10px] text-muted-foreground mt-0.5">Console → Account → API Keys</p>
+                <p className="mt-1 text-[11.5px] text-ink-4">Console → Account → API Keys</p>
               </div>
               <div>
-                <Label className="text-xs font-medium">API Secret <span className="text-muted-foreground font-normal">(optional override)</span></Label>
+                <label htmlFor={fid("secret")} className={fieldLabel}>API secret</label>
                 <Input
+                  id={fid("secret")}
                   type="password"
+                  autoComplete="off"
                   value={form.api_secret}
                   onChange={(e) => setForm((f) => ({ ...f, api_secret: e.target.value }))}
-                  placeholder={status?.voice_configured ? "•••••••••••••••••••• (saved)" : "••••••••••••••••••••••••••••••••"}
-                  className="mt-1 rounded-xl font-mono text-xs"
+                  placeholder={status?.voice_configured ? "Saved" : "••••••••••••"}
+                  className="font-mono text-[12.5px]"
                 />
-                <p className="text-[10px] text-muted-foreground mt-0.5">Shown once when creating API Key</p>
+                <p className="mt-1 text-[11.5px] text-ink-4">Shown once when you create the key</p>
               </div>
             </div>
           )}
         </div>
 
-        <div className="flex items-center justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={fetchNumbers}
-            disabled={fetchingNumbers || !form.account_sid.trim() || !form.auth_token.trim()}
-            className="rounded-xl text-xs gap-1.5"
-          >
-            {fetchingNumbers ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-            {fetchingNumbers ? "Fetching numbers..." : "Fetch Numbers from Twilio"}
-          </Button>
-        </div>
-        {status?.connected && !form.account_sid.trim() && (
-          <p className="text-[11px] text-muted-foreground -mt-2">
-            To fetch numbers for the already-saved account, re-enter its Account SID and Auth Token above first.
-          </p>
-        )}
+        <div className="space-y-4 border-t border-line px-5 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] text-ink-3">
+              {status?.connected && !form.account_sid.trim()
+                ? "To load numbers for the saved account, enter its Account SID and Auth Token again."
+                : "Load the numbers on this Twilio account to pick a caller ID."}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={fetchNumbers}
+              disabled={fetchingNumbers || !form.account_sid.trim() || !form.auth_token.trim()}
+            >
+              {fetchingNumbers ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Search aria-hidden="true" />}
+              {fetchingNumbers ? "Fetching…" : "Fetch Numbers"}
+            </Button>
+          </div>
 
-        <NumberSelectorCard
-          numbers={phoneNumbers}
-          selectedNumber={form.default_number}
-          onSelect={(num) => setForm((f) => ({ ...f, default_number: num }))}
-          manualNumber={form.default_number}
-          onManualChange={(num) => setForm((f) => ({ ...f, default_number: num }))}
-        />
-
-        <div className="pt-1">
-          <Label className="text-xs font-medium">
-            WhatsApp Sender Number <span className="text-muted-foreground font-normal">(optional)</span>
-          </Label>
-          <Input
-            value={form.whatsapp_number}
-            onChange={(e) => setForm((f) => ({ ...f, whatsapp_number: e.target.value }))}
-            placeholder={status?.whatsapp_configured ? "Saved — leave blank to keep" : "+14155238886"}
-            className="mt-1 rounded-xl font-mono text-xs"
+          <NumberSelectorCard
+            numbers={phoneNumbers}
+            selectedNumber={form.default_number}
+            onSelect={(num) => setForm((f) => ({ ...f, default_number: num }))}
+            manualNumber={form.default_number}
+            onManualChange={(num) => setForm((f) => ({ ...f, default_number: num }))}
           />
-          <p className="text-[10px] text-muted-foreground mt-0.5">
-            A Twilio number enabled for WhatsApp — the Sandbox number for testing, or your approved WhatsApp Business sender for production. Required to send/receive WhatsApp messages.
-          </p>
+
+          <div>
+            <label htmlFor={fid("wa")} className={fieldLabel}>
+              WhatsApp sender <span className="font-normal text-ink-4">(optional)</span>
+            </label>
+            <Input
+              id={fid("wa")}
+              type="tel"
+              value={form.whatsapp_number}
+              onChange={(e) => setForm((f) => ({ ...f, whatsapp_number: e.target.value }))}
+              placeholder={status?.whatsapp_configured ? "Saved" : "+14155238886"}
+              className="font-mono text-[12.5px]"
+              aria-describedby={fid("wa-hint")}
+            />
+            <p id={fid("wa-hint")} className="mt-1.5 text-[12px] text-ink-3">
+              A WhatsApp-enabled Twilio number: the Sandbox number for testing, or your approved WhatsApp Business sender.
+            </p>
+          </div>
+
+          {error && (
+            <p role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5 text-[12.5px] text-amber-200">
+              <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              {error}
+            </p>
+          )}
+          {success && (
+            <p role="status" className="flex items-start gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2.5 text-[12.5px] text-emerald-200">
+              <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              {success}
+            </p>
+          )}
         </div>
 
-        {error && (
-          <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-100 rounded-xl">
-            <XCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-            <p className="text-xs text-amber-800">{error}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
+          <div>
+            {status?.connected && (
+              <Button type="button" variant="ghost" size="sm" onClick={remove} disabled={removing} className="text-red-300 hover:bg-red-500/10 hover:text-red-200">
+                {removing && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {removing ? "Removing…" : "Remove Twilio"}
+              </Button>
+            )}
           </div>
-        )}
-        {success && (
-          <div className="flex items-center gap-2 p-3 bg-green-50 border border-green-100 rounded-xl">
-            <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
-            <p className="text-xs text-green-700">{success}</p>
-          </div>
-        )}
-
-        <div className="flex gap-2 pt-2">
-          <Button type="submit" disabled={saving} className="rounded-xl flex-1 gap-1.5 bg-blue-600 hover:bg-blue-700 text-white">
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-            {saving ? "Saving..." : status?.connected ? "Update Credentials" : "Save Credentials"}
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+            {saving ? "Saving…" : status?.connected ? "Update Credentials" : "Save Credentials"}
           </Button>
         </div>
-
-        {status?.connected && (
-          <Button type="button" variant="outline" onClick={remove} disabled={removing} className="w-full rounded-xl text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/5 text-xs gap-1.5">
-            {removing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            {removing ? "Removing..." : "Remove Twilio Integration"}
-          </Button>
-        )}
       </form>
-    </div>
+    </Section>
   );
 }
 
@@ -793,61 +796,59 @@ function AccountCreationTab({ accounts, statusByAccount, reload }) {
   }, [accounts]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div>
-        <h2 className="text-base font-semibold mb-3">Select Sub-Account</h2>
-        <div className="bg-card border border-border rounded-2xl overflow-hidden divide-y divide-border">
-          {accounts.length === 0 ? (
-            <p className="text-center py-8 text-sm text-muted-foreground">No sub-accounts found</p>
-          ) : (
-            accounts.map((acc) => {
-              const connected = statusByAccount[acc.id]?.connected;
-              return (
-                <button
-                  key={acc.id}
-                  onClick={() => setSelected(acc)}
-                  className={cn(
-                    "w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-muted/40 transition-colors",
-                    selected?.id === acc.id && "bg-primary/5 border-l-2 border-primary"
-                  )}
-                >
-                  <div className="w-8 h-8 bg-primary/10 rounded-lg flex items-center justify-center text-primary font-bold text-xs flex-shrink-0">
-                    {acc.name?.[0]?.toUpperCase()}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{acc.name}</p>
-                    <p className="text-xs text-muted-foreground">{acc.business_type || acc.plan || "Sub Account"}</p>
-                  </div>
-                  {connected ? (
-                    <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Connected</span>
-                  ) : (
-                    <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">Not set</span>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      <div>
-        <h2 className="text-base font-semibold mb-3">{selected ? `Twilio Credentials — ${selected.name}` : "Twilio Credentials"}</h2>
-        {!selected ? (
-          <div className="bg-card border border-border rounded-2xl p-8 text-center text-muted-foreground">
-            <p className="text-sm">Select a sub-account to configure its Twilio credentials.</p>
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <Section flush title="Sub-accounts" description="Choose one to set its own Twilio account.">
+        {accounts.length === 0 ? (
+          <div className="border-t border-line">
+            <EmptyState compact icon={Phone} title="No sub-accounts yet" body="Create a sub-account first, then give it its own Twilio credentials." />
           </div>
         ) : (
-          <CredentialsForm
-            key={selected.id}
-            accountId={selected.id}
-            accountName={selected.name}
-            heading={`Configure Twilio — ${selected.name}`}
-            description="Enter Twilio credentials for this sub-account. Leave fields blank to inherit from the agency default."
-            initialStatus={statusByAccount[selected.id] || null}
-            reload={reload}
-          />
+          <ul className="divide-y divide-line border-t border-line">
+            {accounts.map((acc) => {
+              const connected = statusByAccount[acc.id]?.connected;
+              const isSel = selected?.id === acc.id;
+              return (
+                <li key={acc.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(acc)}
+                    aria-current={isSel ? "true" : undefined}
+                    className={cn(
+                      "flex h-12 w-full items-center gap-3 px-5 text-left transition-colors",
+                      isSel ? "bg-surface-3" : "hover:bg-surface-2"
+                    )}
+                  >
+                    <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-line bg-surface-2 text-[11.5px] font-semibold text-ink-2">
+                      {acc.name?.[0]?.toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink">{acc.name}</span>
+                      <span className="block truncate text-[11.5px] text-ink-3">{acc.business_type || acc.plan || "Sub-account"}</span>
+                    </span>
+                    {connected ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill>Not set</StatusPill>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
-      </div>
+      </Section>
+
+      {!selected ? (
+        <Section>
+          <EmptyState compact icon={Phone} title="No sub-account selected" body="Choose a sub-account on the left to set its Twilio credentials." />
+        </Section>
+      ) : (
+        <CredentialsForm
+          key={selected.id}
+          accountId={selected.id}
+          accountName={selected.name}
+          heading={`Twilio for ${selected.name}`}
+          description="Leave blank to use the agency's Twilio account."
+          initialStatus={statusByAccount[selected.id] || null}
+          reload={reload}
+        />
+      )}
     </div>
   );
 }

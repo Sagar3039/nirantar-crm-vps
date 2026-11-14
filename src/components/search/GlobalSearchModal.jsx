@@ -24,12 +24,8 @@ import {
   Mail,
   MessageCircle,
   Hash,
-  Lock,
   Tag,
-  FlaskConical,
   ClipboardList,
-  Palette,
-  Activity,
   Link2,
   Camera,
   PuzzleIcon,
@@ -40,11 +36,8 @@ import {
   ShieldCheck,
   X,
   CornerDownLeft,
-  ArrowRight,
-  ExternalLink,
   Loader2,
-  Compass,
-  Briefcase
+  Compass
 } from "lucide-react";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
@@ -988,61 +981,24 @@ export default function GlobalSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 sm:px-6 bg-slate-950/45 backdrop-blur-[3px] transition-all animate-in fade-in-0 duration-150"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[10vh] animate-in fade-in-0 duration-150 sm:px-6"
       onClick={onClose}
       onKeyDown={handleKeyDown}
     >
       <div
-        className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden flex flex-col max-h-[75vh] animate-in zoom-in-95 duration-150"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search"
+        className="relative flex max-h-[75vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_16px_48px_rgb(0_0_0/0.5)] animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Header / Scope Banner */}
-        <div className="flex items-center justify-between px-4 py-3 bg-slate-50/80 border-b border-slate-200/70">
-          <div className="flex items-center gap-2">
-            {scope === "subaccount" ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200/80 shadow-2xs">
-                <Building2 className="w-3.5 h-3.5 text-blue-600" />
-                <span className="truncate max-w-[200px] sm:max-w-[280px]">
-                  {accountName ? `Sub-Account: ${accountName}` : "Sub-Account Workspace"}
-                </span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200/80 shadow-2xs">
-                <Shield className="w-3.5 h-3.5 text-indigo-600" />
-                <span className="truncate max-w-[200px] sm:max-w-[280px]">
-                  {agencyName ? `Agency: ${agencyName}` : "Agency Hub"}
-                </span>
-              </span>
-            )}
-            <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
-              {scope === "subaccount" ? "Scoped to this location" : "Agency-wide search"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {loading && (
-              <span className="flex items-center gap-1 text-[11px] text-slate-400 font-medium">
-                <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
-                <span className="hidden sm:inline">Syncing...</span>
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1 rounded-lg hover:bg-slate-200/70 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-              title="Close (Esc)"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Search Input Box */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200/80 bg-white">
-          <Search className="w-5 h-5 text-slate-400 flex-shrink-0" />
+        {/* Search Input */}
+        <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+          <Search aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
           <input
             ref={inputRef}
             type="text"
+            aria-label="Search"
             value={queryText}
             onChange={(e) => {
               setQueryText(e.target.value);
@@ -1050,82 +1006,99 @@ export default function GlobalSearchModal({
             }}
             placeholder={
               scope === "subaccount"
-                ? "Search contacts, opportunities, appointments, settings..."
-                : "Search sub-accounts, team members, pipelines, settings..."
+                ? "Search contacts, opportunities, appointments, settings…"
+                : "Search sub-accounts, team members, pipelines, settings…"
             }
-            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none font-medium"
+            className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-4"
           />
+          {loading && <Loader2 aria-label="Loading…" className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-ink-3" />}
           {queryText && (
             <button
+              aria-label="Clear input"
               type="button"
               onClick={() => {
                 setQueryText("");
                 setSelectedIndex(0);
                 inputRef.current?.focus();
               }}
-              className="p-1 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+              className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
               title="Clear input"
             >
-              <X className="w-4 h-4" />
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           )}
+          <button
+            aria-label="Close (Esc)"
+            type="button"
+            onClick={onClose}
+            className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
+            title="Close (Esc)"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
         </div>
 
-        {/* Category Filter Tabs */}
-        <div className="flex items-center gap-1 px-4 py-2 bg-slate-50/50 border-b border-slate-200/60 overflow-x-auto no-scrollbar">
-          {filterCategories.map((cat) => (
-            <button
-              key={cat.key}
-              type="button"
-              onClick={() => {
-                setActiveCategory(cat.key);
-                setSelectedIndex(0);
-                inputRef.current?.focus();
-              }}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer",
-                activeCategory === cat.key
-                  ? "bg-slate-900 text-white shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
-              )}
-            >
-              {cat.label}
-            </button>
-          ))}
+        {/* Scope + category filters */}
+        <div className="flex items-center gap-2 border-b border-line px-3 py-1.5">
+          <span className="flex min-w-0 flex-shrink-0 items-center gap-1.5 pr-2 text-[12px] text-ink-3">
+            {scope === "subaccount" ? (
+              <Building2 aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+            ) : (
+              <Shield aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+            )}
+            <span className="max-w-[180px] truncate font-medium text-ink-2">
+              {scope === "subaccount" ? (accountName || "This sub-account") : (agencyName || "Agency workspace")}
+            </span>
+          </span>
+          <span aria-hidden="true" className="h-4 w-px flex-shrink-0 bg-line" />
+          <div className="no-scrollbar flex items-center gap-0.5 overflow-x-auto">
+            {filterCategories.map((cat) => (
+              <button
+                key={cat.key}
+                type="button"
+                aria-pressed={activeCategory === cat.key}
+                onClick={() => {
+                  setActiveCategory(cat.key);
+                  setSelectedIndex(0);
+                  inputRef.current?.focus();
+                }}
+                className={cn(
+                  "h-6 whitespace-nowrap rounded-md px-2 text-[12px] font-medium transition-colors",
+                  activeCategory === cat.key
+                    ? "bg-surface-4 text-ink"
+                    : "text-ink-3 hover:bg-surface-3 hover:text-ink"
+                )}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Search Results Area */}
-        <div
-          ref={resultsContainerRef}
-          className="flex-1 overflow-y-auto p-2 sm:p-3 space-y-4 max-h-[50vh] divide-y divide-slate-100"
-        >
+        {/* Results */}
+        <div ref={resultsContainerRef} className="max-h-[50vh] flex-1 overflow-y-auto p-1.5">
           {filteredResults.length === 0 ? (
-            <div className="py-12 px-4 text-center">
-              <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
-                <Search className="w-6 h-6" />
-              </div>
-              <p className="text-sm font-semibold text-slate-800">
-                {queryText ? `No results found for "${queryText}"` : "No items available"}
+            <div className="px-4 py-12 text-center">
+              <p className="text-[13.5px] font-medium text-ink-2">
+                {queryText ? `No results for "${queryText}"` : "Nothing to show yet"}
               </p>
-              <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+              <p className="mx-auto mt-1 max-w-sm text-[12.5px] text-ink-3">
                 {scope === "subaccount"
-                  ? "Try searching for a contact name, phone number, opportunity title, or setting page."
-                  : "Try searching for a sub-account name, team member, pipeline, or agency setting."}
+                  ? "Try a contact name, phone number, opportunity title or settings page."
+                  : "Try a sub-account name, team member, pipeline or agency setting."}
               </p>
             </div>
           ) : (
             (() => {
               let runningIndex = 0;
               return Object.entries(groupedResults).map(([groupTitle, items]) => (
-                <div key={groupTitle} className="pt-2 first:pt-0">
-                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                    <span>{groupTitle}</span>
-                    <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 font-mono">
-                      {items.length}
-                    </span>
+                <div key={groupTitle} className="pt-2 first:pt-1">
+                  <div className="flex items-center justify-between px-2.5 pb-1">
+                    <span className="eyebrow">{groupTitle}</span>
+                    <span className="text-[11px] tabular-nums text-ink-4">{items.length}</span>
                   </div>
 
-                  <div className="mt-1 space-y-1">
+                  <div className="space-y-px">
                     {items.map((item) => {
                       const itemIdx = runningIndex++;
                       const isSelected = itemIdx === selectedIndex;
@@ -1134,69 +1107,33 @@ export default function GlobalSearchModal({
                       return (
                         <div
                           key={item.id}
+                          role="option"
+                          aria-selected={isSelected}
                           data-selected={isSelected}
                           onClick={() => handleSelect(item)}
                           onMouseEnter={() => setSelectedIndex(itemIdx)}
                           className={cn(
-                            "group flex items-center gap-3 px-3 py-2 rounded-xl text-left cursor-pointer transition-all",
-                            isSelected
-                              ? "bg-blue-50/90 text-blue-900 border border-blue-200/80 shadow-2xs"
-                              : "hover:bg-slate-100/80 text-slate-700 border border-transparent"
+                            "flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 text-left transition-colors",
+                            isSelected ? "bg-surface-3" : "hover:bg-surface-2"
                           )}
                         >
-                          {/* Icon Container */}
-                          <div
-                            className={cn(
-                              "w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors",
-                              isSelected
-                                ? "bg-blue-600 text-white shadow-2xs"
-                                : "bg-slate-100 text-slate-500 group-hover:bg-slate-200 group-hover:text-slate-700"
-                            )}
-                          >
-                            <IconComp className="w-4 h-4" />
-                          </div>
+                          <IconComp aria-hidden="true" className={cn("h-4 w-4 flex-shrink-0", isSelected ? "text-ink-2" : "text-ink-4")} />
 
-                          {/* Text Info */}
-                          <div className="flex-1 min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <span className={cn(
-                                "text-xs font-bold truncate",
-                                isSelected ? "text-blue-950" : "text-slate-900"
-                              )}>
-                                {item.title}
-                              </span>
+                              <span className="truncate text-[13.5px] font-medium text-ink">{item.title}</span>
                               {item.type && (
-                                <span className={cn(
-                                  "text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded",
-                                  item.type === "contact" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" :
-                                  item.type === "subaccount" ? "bg-indigo-50 text-indigo-700 border border-indigo-200" :
-                                  item.type === "opportunity" ? "bg-purple-50 text-purple-700 border border-purple-200" :
-                                  item.type === "setting" ? "bg-amber-50 text-amber-700 border border-amber-200" :
-                                  "bg-slate-100 text-slate-600"
-                                )}>
-                                  {item.type}
-                                </span>
+                                <span className="flex-shrink-0 text-[11px] capitalize text-ink-4">{item.type}</span>
                               )}
                             </div>
                             {item.subtitle && (
-                              <p className={cn(
-                                "text-[11px] truncate mt-0.5",
-                                isSelected ? "text-blue-700/80" : "text-slate-400"
-                              )}>
-                                {item.subtitle}
-                              </p>
+                              <p className="truncate text-[12px] text-ink-3">{item.subtitle}</p>
                             )}
                           </div>
 
-                          {/* Action indicator */}
-                          <div className="flex items-center gap-1.5 flex-shrink-0">
-                            {isSelected && (
-                              <span className="flex items-center gap-1 text-[10px] text-blue-600 font-bold bg-blue-100/70 px-2 py-0.5 rounded-md">
-                                <span>Go</span>
-                                <CornerDownLeft className="w-3 h-3" />
-                              </span>
-                            )}
-                          </div>
+                          {isSelected && (
+                            <CornerDownLeft aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-3" />
+                          )}
                         </div>
                       );
                     })}
@@ -1207,25 +1144,17 @@ export default function GlobalSearchModal({
           )}
         </div>
 
-        {/* Footer Shortcut Bar */}
-        <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 border-t border-slate-200/80 text-[11px] text-slate-500 font-medium">
+        {/* Footer */}
+        <div className="flex items-center justify-between border-t border-line px-4 py-2 text-[11.5px] text-ink-3">
           <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono shadow-2xs">↑</kbd>
-              <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono shadow-2xs">↓</kbd>
-              <span>Navigate</span>
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono shadow-2xs">↵</kbd>
-              <span>Select</span>
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono shadow-2xs">ESC</kbd>
-              <span>Dismiss</span>
-            </span>
+            {[["↑↓", "Navigate"], ["↵", "Open"], ["Esc", "Close"]].map(([k, l]) => (
+              <span key={l} className="flex items-center gap-1.5">
+                <kbd className="rounded border border-line-2 px-1 font-mono text-[10.5px] leading-4 text-ink-2">{k}</kbd>
+                {l}
+              </span>
+            ))}
           </div>
-
-          <span className="text-slate-400 font-semibold">
+          <span className="tabular-nums">
             {filteredResults.length} {filteredResults.length === 1 ? "result" : "results"}
           </span>
         </div>

@@ -115,7 +115,7 @@ export default function PhoneOtpForm() {
   return (
     <div className="space-y-4">
       {error && (
-        <div className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-xs text-red-600 border border-red-200 animate-in fade-in">
+        <div className="flex items-start gap-2 rounded-lg bg-red-500/10 p-3 text-xs text-red-400 border border-red-500/30 animate-in fade-in">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
@@ -124,7 +124,7 @@ export default function PhoneOtpForm() {
       {step === 'phone' ? (
         <form onSubmit={handleSendOtp} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="phoneNumber" className="text-xs font-medium text-slate-700">
+            <Label htmlFor="phoneNumber" className="text-xs font-medium text-ink-2">
               Phone Number
             </Label>
             <div className="flex items-center gap-2">
@@ -133,7 +133,7 @@ export default function PhoneOtpForm() {
                 onChange={(e) => setCountryCode(e.target.value)}
                 disabled={loading}
                 aria-label="Country Code"
-                className="h-9 w-32 rounded-md border border-input bg-white px-2 py-1 text-xs font-medium text-slate-800 shadow-xs focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
+                className="h-9 w-32 rounded-md border border-input bg-surface-1 px-2 py-1 text-xs font-medium text-ink shadow-xs focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
               >
                 {COUNTRY_CODES.map((item) => (
                   <option key={item.country} value={item.code}>
@@ -155,10 +155,10 @@ export default function PhoneOtpForm() {
                   className="h-9 text-xs pl-8"
                   autoFocus
                 />
-                <Phone className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
+                <Phone className="absolute left-2.5 top-2.5 h-4 w-4 text-ink-3 pointer-events-none" />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-ink-3">
               We'll send a 6-digit SMS verification code to this number.
             </p>
           </div>
@@ -180,25 +180,25 @@ export default function PhoneOtpForm() {
         </form>
       ) : (
         <form onSubmit={handleVerifyOtp} className="space-y-4">
-          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 flex items-center justify-between">
+          <div className="rounded-lg bg-surface-2 border border-line p-3 text-xs text-ink-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-blue-600" />
+              <ShieldCheck className="h-4 w-4 text-blue-400" />
               <span>
-                Code sent to <strong className="text-slate-900">{formattedPhone}</strong>
+                Code sent to <strong className="text-ink">{formattedPhone}</strong>
               </span>
             </div>
             <button
               type="button"
               onClick={handleChangeNumber}
               disabled={loading}
-              className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 underline disabled:opacity-50"
+              className="text-[11px] font-semibold text-blue-400 hover:text-blue-300 underline disabled:opacity-50"
             >
               Change
             </button>
           </div>
 
           <div className="space-y-2 text-center">
-            <Label htmlFor="otp-input" className="text-xs font-medium text-slate-700 block">
+            <Label htmlFor="otp-input" className="text-xs font-medium text-ink-2 block">
               Enter 6-digit verification code
             </Label>
             <div className="flex justify-center pt-1 pb-2">
@@ -241,19 +241,19 @@ export default function PhoneOtpForm() {
           </Button>
 
           {/* Resend and back navigation */}
-          <div className="flex flex-col items-center gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-col items-center gap-2 pt-2 border-t border-line">
             {countdown > 0 ? (
-              <p className="text-xs text-slate-500">
-                Resend OTP in <span className="font-semibold text-slate-700">{countdown}s</span>
+              <p className="text-xs text-ink-3">
+                Resend OTP in <span className="font-semibold text-ink-2">{countdown}s</span>
               </p>
             ) : (
-              <div className="flex items-center gap-1.5 text-xs text-slate-600">
+              <div className="flex items-center gap-1.5 text-xs text-ink-2">
                 <span>Didn't receive it?</span>
                 <button
                   type="button"
                   onClick={handleResendOtp}
                   disabled={loading}
-                  className="font-semibold text-blue-600 hover:text-blue-700 underline flex items-center gap-1 disabled:opacity-50"
+                  className="font-semibold text-blue-400 hover:text-blue-300 underline flex items-center gap-1 disabled:opacity-50"
                 >
                   <RotateCw className="h-3 w-3" />
                   Resend OTP
@@ -265,7 +265,7 @@ export default function PhoneOtpForm() {
               type="button"
               onClick={handleChangeNumber}
               disabled={loading}
-              className="text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1 mt-1 disabled:opacity-50"
+              className="text-xs text-ink-3 hover:text-ink-2 flex items-center gap-1 mt-1 disabled:opacity-50"
             >
               <ArrowLeft className="h-3 w-3" />
               Use a different phone number

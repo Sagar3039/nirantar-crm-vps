@@ -9,7 +9,12 @@
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node tests/run-tests.js",
+    "test:pages": "node tests/integration/sidebar-everywhere.integration.mjs && node tests/integration/conversations-read.integration.mjs && node tests/integration/error-boundaries.integration.mjs",
+    "test:functions": "npm --prefix functions test",
+    "test:all": "npm run lint && npm test && npm run test:pages && npm run test:functions && npm run test:rules && npm run build",
+    "test:rules": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-nirantar-rules \"node --test tests/rules/firestore.rules.test.mjs\""
   },
   "dependencies": {
     "@hello-pangea/dnd": "^17.0.0",
@@ -80,6 +85,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/node": "^22.13.5",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
@@ -92,6 +98,7 @@
     "eslint-plugin-react-refresh": "^0.4.18",
     "eslint-plugin-unused-imports": "^4.3.0",
     "globals": "^15.14.0",
+    "jsdom": "^31.0.0",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.2",

@@ -16,6 +16,7 @@ import AffiliateManagerView from "@/components/marketing/AffiliateManagerView";
 import BrandBoardsView from "@/components/marketing/BrandBoardsView";
 import AdManagerView from "@/components/marketing/AdManagerView";
 import MarketingProspectingView from "@/components/marketing/MarketingProspectingView";
+import { Page, PageHeader, PageTabs, Segmented } from "@/components/app/kit";
 
 export default function AccountMarketing() {
   const { accountId } = useParams();
@@ -77,59 +78,32 @@ export default function AccountMarketing() {
     [setSearchParams]
   );
 
-  return (
-    <div className="flex flex-col min-h-screen bg-slate-50">
-      {/* 9 GoHighLevel Navigation Tabs */}
-      <div className="border-b border-slate-200 bg-white px-6 pt-3 flex items-center gap-6 overflow-x-auto scrollbar-none sticky top-0 z-20">
-        <span className="text-sm font-bold text-slate-900 shrink-0 pb-2.5">Marketing</span>
-        <div className="flex items-center gap-1 -mb-px">
-          {MARKETING_TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleTabChange(tab.id)}
-                className={`px-3.5 py-2 text-xs sm:text-[13px] font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
-                  isActive
-                    ? "border-blue-600 text-blue-600"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+  const currentTab = MARKETING_TABS.find((t) => t.id === activeTab);
 
-      {/* Sub-Pills Bar (Rendered when Emails tab is active) */}
+  return (
+    <Page>
+      <PageHeader
+        title="Marketing"
+        description={currentTab?.description ? `${currentTab.description}.` : undefined}
+      >
+        <PageTabs
+          items={MARKETING_TABS.map((t) => ({ key: t.id, label: t.label }))}
+          value={activeTab}
+          onChange={handleTabChange}
+        />
+      </PageHeader>
+
       {activeTab === "emails" && (
-        <div className="flex items-center gap-1.5 p-1 bg-muted/80 rounded-xl border border-border w-fit">
-          {EMAIL_SUB_PILLS.map((pill) => {
-            const PillIcon = pill.icon;
-            const isPillActive = activeView === pill.id;
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => handleEmailViewChange(pill.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                  isPillActive
-                    ? "bg-card text-foreground shadow-xs border border-border/50 font-semibold"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                }`}
-              >
-                <PillIcon className="w-3.5 h-3.5" />
-                <span>{pill.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <Segmented
+          className="self-start"
+          items={EMAIL_SUB_PILLS.map((pill) => ({ key: pill.id, label: pill.label }))}
+          value={activeView}
+          onChange={handleEmailViewChange}
+        />
       )}
 
       {/* Main View Router */}
-      <div className="flex-1 flex flex-col min-h-0">
+      <div className="flex min-w-0 flex-col gap-6">
         {/* TAB 1: EMAILS */}
         {activeTab === "emails" && (
           <>
@@ -190,6 +164,6 @@ export default function AccountMarketing() {
           <MarketingProspectingView accountId={accountId} />
         )}
       </div>
-    </div>
+    </Page>
   );
 }

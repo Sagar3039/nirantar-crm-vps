@@ -10,18 +10,11 @@ import {
   CheckCircle2,
   ArrowRight,
   ArrowLeft,
-  Sparkles,
   Zap,
-  Kanban,
   Bot,
-  Layers,
-  Check,
   Shield,
   Loader2,
   X,
-  Clock,
-  DollarSign,
-  SlidersHorizontal,
 } from "lucide-react";
 import {
   doc,
@@ -35,6 +28,7 @@ import { useAuth } from "@/lib/AuthContext";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 const INDUSTRY_OPTIONS = [
   { id: "marketing_agency", label: "Digital Marketing Agency", icon: "🚀" },
@@ -53,8 +47,8 @@ const PIPELINE_PRESETS = [
     desc: "Best for consultative sales, agencies, and enterprise deals",
     stages: [
       { id: "stage_1", name: "New Lead", color: "#3b82f6", order: 0 },
-      { id: "stage_2", name: "Contacted / Qualified", color: "#6366f1", order: 1 },
-      { id: "stage_3", name: "Meeting / Demo Booked", color: "#8b5cf6", order: 2 },
+      { id: "stage_2", name: "Contacted / Qualified", color: "#3b82f6", order: 1 },
+      { id: "stage_3", name: "Meeting / Demo Booked", color: "#3b82f6", order: 2 },
       { id: "stage_4", name: "Proposal Sent", color: "#f59e0b", order: 3 },
       { id: "stage_5", name: "Closed Won", color: "#10b981", order: 4 },
     ],
@@ -65,7 +59,7 @@ const PIPELINE_PRESETS = [
     desc: "Tailored for property showings, consultations, and client follow-ups",
     stages: [
       { id: "stage_1", name: "New Inquiry", color: "#3b82f6", order: 0 },
-      { id: "stage_2", name: "Showing Scheduled", color: "#8b5cf6", order: 1 },
+      { id: "stage_2", name: "Showing Scheduled", color: "#3b82f6", order: 1 },
       { id: "stage_3", name: "Offer Submitted", color: "#f59e0b", order: 2 },
       { id: "stage_4", name: "Under Contract", color: "#ec4899", order: 3 },
       { id: "stage_5", name: "Closed / Won", color: "#10b981", order: 4 },
@@ -78,8 +72,8 @@ const PIPELINE_PRESETS = [
     stages: [
       { id: "stage_1", name: "Incoming Lead", color: "#3b82f6", order: 0 },
       { id: "stage_2", name: "Attempted Call / SMS", color: "#f59e0b", order: 1 },
-      { id: "stage_3", name: "Warm Prospect", color: "#8b5cf6", order: 2 },
-      { id: "stage_4", name: "Payment Link Sent", color: "#6366f1", order: 3 },
+      { id: "stage_3", name: "Warm Prospect", color: "#3b82f6", order: 2 },
+      { id: "stage_4", name: "Payment Link Sent", color: "#3b82f6", order: 3 },
       { id: "stage_5", name: "Converted Customer", color: "#10b981", order: 4 },
     ],
   },
@@ -125,10 +119,10 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         particleCount: 120,
         spread: 70,
         origin: { y: 0.6 },
-        colors: ["#2563eb", "#4f46e5", "#10b981", "#f59e0b", "#8b5cf6"],
+        colors: ["#2563eb", "#3b82f6", "#10b981", "#f59e0b", "#3b82f6"],
       });
-    } catch {
-      // safe fallback
+    } catch (err) {
+      console.warn("OnboardingWizard: confetti trigger failed:", err);
     }
   };
 
@@ -316,117 +310,100 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
   };
 
   const stepTitles = [
-    "Agency Setup",
-    "First Sub-Account",
-    "Omnichannel Suite",
-    "Pipeline & Arsenal",
-    "Launch Ready",
+    "Agency",
+    "First sub-account",
+    "Calls and messaging",
+    "Pipeline",
+    "Done",
   ];
 
+  const LBL = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
+  const FIELD =
+    "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+  const StepHeading = ({ eyebrow, title, body }) => (
+    <div>
+      <p className="eyebrow">{eyebrow}</p>
+      <h2 id="onboarding-step-title" className="mt-1.5 text-[18px] font-semibold leading-6 tracking-[-0.01em] text-ink">{title}</h2>
+      {body && <p className="mt-1 max-w-[60ch] text-[13px] leading-5 text-ink-3">{body}</p>}
+    </div>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 sm:p-6 overflow-y-auto animate-in fade-in-0 duration-200">
-      <div className="relative flex w-full max-w-2xl sm:max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200/90 dark:border-border bg-card text-foreground shadow-2xl transition-all my-auto">
-        
-        {/* Top Progress Header */}
-        <div className="relative border-b border-border/80 bg-muted/40 px-6 sm:px-8 py-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 sm:p-6 animate-in fade-in-0 duration-200">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="onboarding-step-title"
+        className="relative my-auto flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 text-ink"
+      >
+        {/* Header + progress */}
+        <div className="border-b border-line px-6 py-4 sm:px-8">
           <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white shadow-xs">
-                <Rocket className="h-4 w-4" />
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-extrabold text-foreground tracking-tight">
-                  Nirantar CRM Quick-Start Setup
-                </h3>
-                <p className="text-xs text-muted-foreground font-medium">
-                  Step {currentStep} of {totalSteps} — {stepTitles[currentStep - 1]}
-                </p>
-              </div>
+            <div>
+              <p className="text-[14px] font-semibold text-ink">Set up Nirantar</p>
+              <p className="text-[12.5px] text-ink-3">
+                Step {currentStep} of {totalSteps} · {stepTitles[currentStep - 1]}
+              </p>
             </div>
-
-            <button
-              type="button"
-              onClick={handleSkip}
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5 px-3 py-1.5 rounded-xl hover:bg-background/80 font-medium cursor-pointer"
-            >
-              <span>Skip Setup</span>
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <Button type="button" variant="ghost" size="sm" onClick={handleSkip}>
+              Skip Setup
+              <X aria-hidden="true" />
+            </Button>
           </div>
-
-          {/* Stepper Progress Bar */}
-          <div className="mt-4 flex gap-2">
+          <div
+            className="mt-4 flex gap-1.5"
+            role="progressbar"
+            aria-label="Setup progress"
+            aria-valuemin={1}
+            aria-valuemax={totalSteps}
+            aria-valuenow={currentStep}
+          >
             {[1, 2, 3, 4, 5].map((s) => (
-              <div
+              <span
                 key={s}
-                className={cn(
-                  "h-1.5 flex-1 rounded-full transition-all duration-300",
-                  s < currentStep
-                    ? "bg-gradient-to-r from-blue-600 to-indigo-600"
-                    : s === currentStep
-                    ? "bg-blue-600 ring-2 ring-blue-500/20"
-                    : "bg-muted"
-                )}
+                className={cn("h-1 flex-1 rounded-full transition-colors duration-300", s <= currentStep ? "bg-primary" : "bg-surface-4")}
               />
             ))}
           </div>
         </div>
 
-        {/* Wizard Step Body */}
-        <div className="p-6 sm:p-8 min-h-[420px] flex flex-col justify-between">
-          
-          {/* STEP 1: Agency Workspace */}
+        {/* Body */}
+        <div className="flex min-h-[420px] flex-col justify-between p-6 sm:p-8">
           {currentStep === 1 && (
             <div className="space-y-6 animate-in fade-in-50 duration-200">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200/60 px-3 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300">
-                  <Building2 className="h-3.5 w-3.5" /> Tier 1: Agency Workspace
-                </span>
-                <h2 className="mt-2.5 text-xl sm:text-2xl font-black text-foreground tracking-tight">
-                  Welcome! Let’s name your Agency Workspace
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  Your Agency account serves as the central command center to manage clients, white-label credentials, and isolated sub-accounts.
-                </p>
-              </div>
+              <StepHeading
+                eyebrow="Agency"
+                title="Name your agency workspace"
+                body="The agency workspace is where you manage clients, branding and each client's sub-account."
+              />
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground">
-                    Agency / Organization Name *
-                  </label>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="onb-agency" className={LBL}>Agency name</label>
                   <input
+                    id="onb-agency"
                     type="text"
+                    autoComplete="organization"
                     value={agencyName}
                     onChange={(e) => setAgencyName(e.target.value)}
-                    placeholder="e.g. Apex Growth Agency"
+                    placeholder="Apex Growth Agency"
                     required
-                    className="w-full h-11 rounded-2xl border border-input bg-background px-3.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                    className={FIELD}
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground">
-                    Agency Contact Phone
-                  </label>
+                <div>
+                  <span className={LBL}>Contact phone</span>
                   <PhoneInput
                     value={agencyPhone}
                     onChange={(e) => setAgencyPhone(e.target.value)}
                     placeholder="98765 43210"
-                    size="lg"
-                    className="rounded-2xl"
+                    size="md"
+                    className="h-9 rounded-lg"
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5 text-muted-foreground" /> Primary Timezone
-                  </label>
-                  <select
-                    value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                    className="w-full h-11 rounded-2xl border border-input bg-background px-3.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                  >
+                <div>
+                  <label htmlFor="onb-tz" className={LBL}>Timezone</label>
+                  <select id="onb-tz" value={timezone} onChange={(e) => setTimezone(e.target.value)} className={FIELD}>
                     <option value="Asia/Kolkata">Asia/Kolkata (IST +5:30)</option>
                     <option value="America/New_York">America/New York (EST -5:00)</option>
                     <option value="America/Los_Angeles">America/Los Angeles (PST -8:00)</option>
@@ -435,16 +412,9 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                     <option value="Asia/Singapore">Asia/Singapore (SGT +8:00)</option>
                   </select>
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground flex items-center gap-1">
-                    <DollarSign className="h-3.5 w-3.5 text-muted-foreground" /> Default Currency
-                  </label>
-                  <select
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value)}
-                    className="w-full h-11 rounded-2xl border border-input bg-background px-3.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                  >
+                <div>
+                  <label htmlFor="onb-cur" className={LBL}>Currency</label>
+                  <select id="onb-cur" value={currency} onChange={(e) => setCurrency(e.target.value)} className={FIELD}>
                     <option value="USD">USD ($ - US Dollar)</option>
                     <option value="INR">INR (₹ - Indian Rupee)</option>
                     <option value="EUR">EUR (€ - Euro)</option>
@@ -454,95 +424,87 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/50 dark:border-blue-900/40 dark:bg-blue-950/20 p-4 text-xs text-muted-foreground flex items-start gap-3">
-                <Shield className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-3 rounded-lg border border-line bg-surface-2 p-4">
+                <Shield aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
                 <div>
-                  <p className="font-bold text-foreground">Strict Multi-Tenant Isolation</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                    Every client or brand you onboard will have 100% isolated contacts, deals, calendars, dialer numbers, and automation rules with zero crosstalk.
+                  <p className="text-[13px] font-medium text-ink">Each client is kept separate</p>
+                  <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">
+                    Every sub-account has its own contacts, deals, calendars, phone numbers and automations. Nothing is shared between them.
                   </p>
                 </div>
               </div>
             </div>
           )}
 
-          {/* STEP 2: First Sub-Account */}
           {currentStep === 2 && (
             <div className="space-y-5 animate-in fade-in-50 duration-200">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200/60 px-3 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-300">
-                  <Layers className="h-3.5 w-3.5" /> Tier 2: Client Sub-Account
-                </span>
-                <h2 className="mt-2.5 text-xl sm:text-2xl font-black text-foreground tracking-tight">
-                  Create Your First Client Sub-Account
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  A sub-account is a dedicated, self-contained CRM space for a specific business branch, brand, or client.
-                </p>
-              </div>
+              <StepHeading
+                eyebrow="Sub-account"
+                title="Create your first sub-account"
+                body="A sub-account is a separate CRM space for one client, brand or branch."
+              />
 
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground">
-                    Sub-Account / Business Name *
-                  </label>
+                <div>
+                  <label htmlFor="onb-sub" className={LBL}>Business name</label>
                   <input
+                    id="onb-sub"
                     type="text"
+                    autoComplete="off"
                     value={subAccountName}
                     onChange={(e) => setSubAccountName(e.target.value)}
-                    placeholder="e.g. Downtown Dental, Horizon Realty, or Acme Corp"
+                    placeholder="Downtown Dental"
                     required
-                    className="w-full h-11 rounded-2xl border border-input bg-background px-3.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                    className={FIELD}
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground">
-                    Select Industry / Business Model
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                    {INDUSTRY_OPTIONS.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setIndustry(item.id)}
-                        className={cn(
-                          "flex items-center gap-2 rounded-2xl border p-3 text-left text-xs transition-all cursor-pointer",
-                          industry === item.id
-                            ? "border-blue-600 bg-blue-50/70 text-blue-900 font-bold dark:bg-blue-950/40 dark:text-blue-200 dark:border-blue-500 shadow-xs ring-1 ring-blue-500/40"
-                            : "border-border bg-background hover:bg-muted/50 text-foreground"
-                        )}
-                      >
-                        <span className="text-base">{item.icon}</span>
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    ))}
+                <fieldset>
+                  <legend className={LBL}>Industry</legend>
+                  <div role="radiogroup" className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                    {INDUSTRY_OPTIONS.map((item) => {
+                      const active = industry === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setIndustry(item.id)}
+                          className={cn(
+                            "flex min-h-[40px] items-center rounded-lg border px-3 py-2 text-left text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                            active ? "border-primary/60 bg-primary/10 font-medium text-ink" : "border-line bg-surface-1 text-ink-2 hover:border-line-2 hover:bg-surface-2"
+                          )}
+                        >
+                          <span className="line-clamp-2">{item.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
+                </fieldset>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">
-                      Sub-Account Contact Email
-                    </label>
+                <div className="grid grid-cols-1 gap-3 pt-1 md:grid-cols-2">
+                  <div>
+                    <label htmlFor="onb-sub-email" className={LBL}>Contact email</label>
                     <input
+                      id="onb-sub-email"
+                      spellCheck={false}
                       type="email"
+                      autoComplete="off"
                       value={subAccountEmail}
                       onChange={(e) => setSubAccountEmail(e.target.value)}
                       placeholder="client@business.com"
-                      className="w-full h-10 rounded-2xl border border-input bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      className={FIELD}
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">
-                      Sub-Account Contact Phone
-                    </label>
+                  <div>
+                    <span className={LBL}>Contact phone</span>
                     <PhoneInput
                       value={subAccountPhone}
                       onChange={(e) => setSubAccountPhone(e.target.value)}
                       placeholder="98765 43210"
                       size="md"
-                      className="rounded-2xl"
+                      className="h-9 rounded-lg"
                     />
                   </div>
                 </div>
@@ -550,272 +512,192 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
             </div>
           )}
 
-          {/* STEP 3: Omnichannel Communication */}
           {currentStep === 3 && (
             <div className="space-y-5 animate-in fade-in-50 duration-200">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 border border-purple-200/60 px-3 py-0.5 text-xs font-semibold text-purple-700 dark:bg-purple-950/60 dark:border-purple-800 dark:text-purple-300">
-                  <PhoneCall className="h-3.5 w-3.5" /> Omnichannel Communication
-                </span>
-                <h2 className="mt-2.5 text-xl sm:text-2xl font-black text-foreground tracking-tight">
-                  Twilio Telephony & 2-Way Messaging
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  Power your sub-account with verified WebRTC in-browser calling, SMS delivery, and call analytics.
-                </p>
-              </div>
+              <StepHeading
+                eyebrow="Calls and messaging"
+                title="Calls, SMS and email"
+                body="Each sub-account can call from the browser and message leads through Twilio."
+              />
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="rounded-2xl border border-border bg-muted/20 p-4 flex flex-col justify-between space-y-3">
-                  <div>
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400 mb-2.5">
-                      <PhoneCall className="h-4 w-4" />
+              <ul className="divide-y divide-line rounded-lg border border-line">
+                {[
+                  { icon: PhoneCall, title: "Browser dialer", body: "Make and take calls in the browser, with recording and call notes.", tag: "In the top bar" },
+                  { icon: Mail, title: "SMS and email inbox", body: "Reply to leads across SMS, email and WhatsApp from one inbox.", tag: "Included" },
+                  { icon: Zap, title: "Missed-call text back", body: "Send a text automatically when you miss a customer's call.", tag: "Optional" },
+                ].map((f) => (
+                  <li key={f.title} className="flex items-start gap-3 px-4 py-3">
+                    <f.icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-4" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium text-ink">{f.title}</p>
+                      <p className="text-[12.5px] text-ink-3">{f.body}</p>
                     </div>
-                    <h4 className="text-xs font-bold text-foreground">Browser WebRTC Dialer</h4>
-                    <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                      Make and receive calls directly inside the browser with live recording and call notes.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                    <Check className="h-3.5 w-3.5" /> Active in Navbar
-                  </div>
-                </div>
+                    <span className="shrink-0 text-[12px] text-ink-3">{f.tag}</span>
+                  </li>
+                ))}
+              </ul>
 
-                <div className="rounded-2xl border border-border bg-muted/20 p-4 flex flex-col justify-between space-y-3">
-                  <div>
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400 mb-2.5">
-                      <Mail className="h-4 w-4" />
-                    </div>
-                    <h4 className="text-xs font-bold text-foreground">2-Way SMS & Email</h4>
-                    <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                      Unified conversations inbox to chat with leads across SMS, email, and WhatsApp.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                    <Check className="h-3.5 w-3.5" /> Integrated
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-border bg-muted/20 p-4 flex flex-col justify-between space-y-3">
-                  <div>
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-400 mb-2.5">
-                      <Zap className="h-4 w-4" />
-                    </div>
-                    <h4 className="text-xs font-bold text-foreground">Missed Call Text-Back</h4>
-                    <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                      Automatically fire an instant text response when an incoming customer call is missed.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                    <Check className="h-3.5 w-3.5" /> Automated
-                  </div>
-                </div>
-              </div>
-
-              {/* Preferences Toggles */}
-              <div className="rounded-2xl border border-border bg-background p-4 space-y-3">
-                <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-blue-600" /> Default Telephony Preferences
-                </h4>
-                
-                <label className="flex items-center justify-between gap-3 text-xs text-foreground cursor-pointer">
-                  <div className="space-y-0.5">
-                    <span className="font-semibold block">Auto Missed-Call Text-Back</span>
-                    <span className="text-[11px] text-muted-foreground block">
-                      Send automated SMS to prospects when their call isn't answered.
-                    </span>
-                  </div>
+              <fieldset className="space-y-3 rounded-lg border border-line p-4">
+                <legend className="px-1 text-[12.5px] font-medium text-ink-2">Default settings</legend>
+                <label htmlFor="onb-mctb" className="flex cursor-pointer items-center justify-between gap-3">
+                  <span>
+                    <span className="block text-[13px] font-medium text-ink">Missed-call text back</span>
+                    <span className="block text-[12.5px] text-ink-3">Text callers automatically when nobody answers.</span>
+                  </span>
                   <input
+                    id="onb-mctb"
                     type="checkbox"
                     checked={autoMissedCallText}
                     onChange={(e) => setAutoMissedCallText(e.target.checked)}
-                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    className="h-4 w-4 cursor-pointer rounded accent-[#2563eb]"
                   />
                 </label>
-
-                <div className="border-t border-border pt-2.5">
-                  <label className="flex items-center justify-between gap-3 text-xs text-foreground cursor-pointer">
-                    <div className="space-y-0.5">
-                      <span className="font-semibold block">Enable Inbound Call Recording Notice</span>
-                      <span className="text-[11px] text-muted-foreground block">
-                        Compliant voice message informing callers that the conversation is recorded.
-                      </span>
-                    </div>
+                <div className="border-t border-line pt-3">
+                  <label htmlFor="onb-recnotice" className="flex cursor-pointer items-center justify-between gap-3">
+                    <span>
+                      <span className="block text-[13px] font-medium text-ink">Recording notice on inbound calls</span>
+                      <span className="block text-[12.5px] text-ink-3">Tell callers that the call is recorded.</span>
+                    </span>
                     <input
+                      id="onb-recnotice"
                       type="checkbox"
                       checked={callRecordingEnabled}
                       onChange={(e) => setCallRecordingEnabled(e.target.checked)}
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      className="h-4 w-4 cursor-pointer rounded accent-[#2563eb]"
                     />
                   </label>
                 </div>
-              </div>
+              </fieldset>
             </div>
           )}
 
-          {/* STEP 4: Core Capabilities & Pipeline Preset */}
           {currentStep === 4 && (
             <div className="space-y-5 animate-in fade-in-50 duration-200">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200/60 px-3 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-300">
-                  <Sparkles className="h-3.5 w-3.5" /> Pipeline & Capabilities
-                </span>
-                <h2 className="mt-2.5 text-xl sm:text-2xl font-black text-foreground tracking-tight">
-                  Choose Your Sales Pipeline Preset
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  Your sales pipeline comes pre-configured with industry-standard stages and drag-and-drop opportunity cards.
-                </p>
-              </div>
+              <StepHeading
+                eyebrow="Pipeline"
+                title="Pick a pipeline to start with"
+                body="You can rename, add or remove stages later."
+              />
 
-              <div className="space-y-2.5">
-                {PIPELINE_PRESETS.map((preset) => (
-                  <div
-                    key={preset.id}
-                    onClick={() => setSelectedPipelinePreset(preset.id)}
-                    className={cn(
-                      "p-4 rounded-2xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3",
-                      selectedPipelinePreset === preset.id
-                        ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/30 dark:border-blue-500 shadow-xs ring-1 ring-blue-500/30"
-                        : "border-border bg-background hover:bg-muted/40"
-                    )}
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Kanban className="h-4 w-4 text-blue-600" />
-                        <h4 className="text-xs font-bold text-foreground">{preset.name}</h4>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">{preset.desc}</p>
-                    </div>
-
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {preset.stages.map((st) => (
+              <div role="radiogroup" className="space-y-2">
+                {PIPELINE_PRESETS.map((preset) => {
+                  const active = selectedPipelinePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setSelectedPipelinePreset(preset.id)}
+                      className={cn(
+                        "flex w-full flex-col gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                        active ? "border-primary/60 bg-primary/10" : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
+                      )}
+                    >
+                      <span className="flex items-start gap-3">
                         <span
-                          key={st.id}
-                          className="px-2 py-0.5 rounded-md text-[10px] font-bold"
-                          style={{
-                            backgroundColor: `${st.color}15`,
-                            color: st.color,
-                            border: `1px solid ${st.color}30`,
-                          }}
+                          aria-hidden="true"
+                          className={cn("mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border", active ? "border-primary" : "border-line-2")}
                         >
-                          {st.name}
+                          {active && <span className="h-2 w-2 rounded-full bg-primary" />}
                         </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                        <span>
+                          <span className="block text-[13.5px] font-medium text-ink">{preset.name}</span>
+                          <span className="block text-[12.5px] text-ink-3">{preset.desc}</span>
+                        </span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1 pl-7">
+                        {preset.stages.map((st, i) => (
+                          <span key={st.id} className="flex items-center gap-1 text-[12px] text-ink-3">
+                            {i > 0 && <ArrowRight aria-hidden="true" className="h-3 w-3 text-ink-4" />}
+                            <span className="rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-ink-2">{st.name}</span>
+                          </span>
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div className="p-3 rounded-2xl border border-border bg-muted/20 flex items-center gap-2.5">
-                  <Users className="h-4 w-4 text-indigo-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-foreground truncate">CSV Contact Import</p>
-                    <p className="text-[10px] text-muted-foreground">Custom tags & fields</p>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-2xl border border-border bg-muted/20 flex items-center gap-2.5">
-                  <Bot className="h-4 w-4 text-purple-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-foreground truncate">AI Agents & Triggers</p>
-                    <p className="text-[10px] text-muted-foreground">Automated follow-ups</p>
-                  </div>
-                </div>
-              </div>
+              <p className="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-ink-3">
+                <span className="flex items-center gap-1.5"><Users aria-hidden="true" className="h-3.5 w-3.5" /> Import contacts from CSV later</span>
+                <span className="flex items-center gap-1.5"><Bot aria-hidden="true" className="h-3.5 w-3.5" /> Add AI agents and follow-ups later</span>
+              </p>
             </div>
           )}
 
-          {/* STEP 5: Success & Launch */}
           {currentStep === 5 && (
-            <div className="space-y-6 text-center py-4 animate-in zoom-in-95 duration-300">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-400 shadow-lg shadow-emerald-500/10">
-                <CheckCircle2 className="h-8 w-8" />
+            <div className="space-y-6 py-4 text-center animate-in fade-in-50 duration-200">
+              <div className="mx-auto grid h-12 w-12 place-items-center rounded-xl border border-emerald-500/25 bg-emerald-500/10">
+                <CheckCircle2 aria-hidden="true" className="h-6 w-6 text-emerald-400" />
               </div>
-
-              <div className="space-y-2">
-                <h2 className="text-2xl sm:text-3xl font-black text-foreground tracking-tight">
-                  You're Ready to Launch! 🚀
-                </h2>
-                <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
-                  Agency Workspace <strong>"{agencyName}"</strong> and your first Sub-Account <strong>"{subAccountName || 'Default Sub-Account'}"</strong> are active and configured.
+              <div className="space-y-1.5">
+                <h2 id="onboarding-step-title" className="text-[20px] font-semibold tracking-[-0.01em] text-ink">You're set up</h2>
+                <p className="mx-auto max-w-md text-[13px] leading-5 text-ink-3">
+                  The agency workspace <span className="text-ink-2">“{agencyName}”</span> and the sub-account{" "}
+                  <span className="text-ink-2">“{subAccountName || "Default Sub-Account"}”</span> are ready.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md mx-auto pt-2">
+              <div className="mx-auto grid max-w-md grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
                 {createdSubAccountId && (
                   <button
                     type="button"
                     onClick={() => handleCompleteOnboarding("subaccount")}
                     disabled={saving}
-                    className="flex flex-col items-center justify-center p-4 rounded-2xl border border-blue-600 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white transition-all shadow-md group cursor-pointer"
+                    className="panel panel-hover flex flex-col items-start p-4 text-left disabled:opacity-50"
                   >
-                    <Rocket className="h-5 w-5 mb-2 group-hover:scale-110 transition-transform" />
-                    <span className="text-xs font-bold">Open Sub-Account Launchpad</span>
-                    <span className="text-[10px] text-blue-100/90 mt-0.5">Setup checklist & contacts</span>
+                    <Rocket aria-hidden="true" className="mb-2 h-4 w-4 text-ink-3" />
+                    <span className="text-[13px] font-medium text-ink">Open Launchpad</span>
+                    <span className="mt-0.5 text-[12px] text-ink-3">Setup checklist for the sub-account</span>
                   </button>
                 )}
-
                 <button
                   type="button"
                   onClick={() => handleCompleteOnboarding("dashboard")}
                   disabled={saving}
-                  className="flex flex-col items-center justify-center p-4 rounded-2xl border border-border bg-background hover:bg-muted text-foreground transition-all shadow-xs group cursor-pointer"
+                  className="panel panel-hover flex flex-col items-start p-4 text-left disabled:opacity-50"
                 >
-                  <Building2 className="h-5 w-5 text-muted-foreground mb-2 group-hover:scale-110 transition-transform" />
-                  <span className="text-xs font-bold">Go to Agency Dashboard</span>
-                  <span className="text-[10px] text-muted-foreground mt-0.5">Manage all sub-accounts & team</span>
+                  <Building2 aria-hidden="true" className="mb-2 h-4 w-4 text-ink-3" />
+                  <span className="text-[13px] font-medium text-ink">Agency Dashboard</span>
+                  <span className="mt-0.5 text-[12px] text-ink-3">Manage sub-accounts and your team</span>
                 </button>
               </div>
             </div>
           )}
 
-          {/* Bottom Actions Bar */}
-          <div className="mt-8 flex items-center justify-between border-t border-border/80 pt-4">
+          {/* Footer */}
+          <div className="mt-8 flex items-center justify-between border-t border-line pt-4">
             {currentStep > 1 && currentStep < 5 ? (
-              <button
-                type="button"
-                onClick={() => setCurrentStep((prev) => prev - 1)}
-                disabled={saving}
-                className="flex items-center gap-1.5 rounded-2xl border border-border bg-background hover:bg-muted px-4 py-2.5 text-xs font-bold text-foreground transition-all disabled:opacity-50 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" /> Back
-              </button>
+              <Button type="button" variant="ghost" onClick={() => setCurrentStep((prev) => prev - 1)} disabled={saving}>
+                <ArrowLeft aria-hidden="true" />
+                Back
+              </Button>
             ) : (
               <div />
             )}
 
             {currentStep < 5 ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                disabled={saving}
-                className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-6 py-2.5 text-xs font-bold text-white transition-all shadow-xs active:scale-95 disabled:opacity-50 cursor-pointer"
-              >
+              <Button type="button" onClick={handleNext} disabled={saving}>
                 {saving ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Saving...
+                    <Loader2 aria-hidden="true" className="animate-spin" />
+                    Saving…
                   </>
                 ) : (
                   <>
-                    Continue <ArrowRight className="h-3.5 w-3.5" />
+                    Continue
+                    <ArrowRight aria-hidden="true" />
                   </>
                 )}
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
-                onClick={() => handleCompleteOnboarding("dashboard")}
-                disabled={saving}
-                className="flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 px-6 py-2.5 text-xs font-bold text-white transition-all shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer"
-              >
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Finish & Launch CRM"}
-              </button>
+              <Button type="button" onClick={() => handleCompleteOnboarding("dashboard")} disabled={saving}>
+                {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {saving ? "Finishing…" : "Finish Setup"}
+              </Button>
             )}
           </div>
-
         </div>
       </div>
     </div>

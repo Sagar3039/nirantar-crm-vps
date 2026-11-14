@@ -1,9 +1,11 @@
 import React, { useState, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  MoreVertical,
+  MoreHorizontal,
+  GripVertical,
+  Check,
+  User,
   Calendar,
-  Building2,
   Trophy,
   XCircle,
   Archive,
@@ -13,10 +15,7 @@ import {
   ArrowRightCircle,
   Phone,
   MessageSquare,
-  Tag,
-  FileText,
-  CheckSquare,
-  ExternalLink
+  Tag
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -39,6 +38,7 @@ import {
   migrateOldCardFields
 } from "./pipelineConstants";
 import { cn } from "@/lib/utils";
+import { StatusPill } from "@/components/app/kit";
 import TagBadge from "@/components/common/TagBadge";
 import { requestDialer } from "@/lib/dialerStore";
 import { toast } from "sonner";
@@ -79,14 +79,6 @@ export default function OpportunityCard({
   const statusInfo = STATUS_CONFIG[status] || STATUS_CONFIG.open;
   const probability = typeof deal.probability === "number" ? deal.probability : status === "won" ? 100 : 50;
   const formattedValue = formatCurrency(deal.value);
-
-  const getProbabilityBadge = (prob) => {
-    if (status === "won") return "bg-emerald-50 text-emerald-700 border-emerald-200";
-    if (status === "lost" || status === "abandoned") return "bg-slate-100 text-slate-600 border-slate-200";
-    if (prob >= 75) return "bg-emerald-50 text-emerald-700 border-emerald-200";
-    if (prob >= 40) return "bg-amber-50 text-amber-700 border-amber-200";
-    return "bg-blue-50 text-blue-700 border-blue-200";
-  };
 
   const handleCardClick = (e) => {
     if (e.target.closest("[data-no-card-click]")) return;
@@ -204,126 +196,105 @@ export default function OpportunityCard({
 
   const ownerName = deal.owner_name || deal.owner || deal.contact_name || "Unassigned";
 
+  const hasTags = Array.isArray(deal.tags) && deal.tags.length > 0;
+  const phone = deal.contact_phone || deal.phone;
+  const iconBtn =
+    "relative grid h-6 w-6 place-items-center rounded-md text-ink-4 hover:bg-surface-4 hover:text-ink transition-colors";
+
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${deal.title || "Unnamed Opportunity"}, ${formattedValue}, ${statusInfo.label}. Press Enter to open, drag to move.`}
+      onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
       draggable
       onDragStart={(e) => onDragStart?.(e, deal)}
       onDragEnd={onDragEnd}
       onClick={handleCardClick}
       className={cn(
-        "group relative bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs select-none",
-        "hover:shadow-md hover:border-[#155eef]/50 transition-all duration-150 cursor-grab active:cursor-grabbing",
-        isBeingDragged ? "opacity-35 scale-[0.98] ring-2 ring-[#155eef]/40 shadow-2xl" : "opacity-100",
-        status === "won" ? "border-l-4 border-l-emerald-500" :
-        status === "lost" ? "border-l-4 border-l-rose-500" :
-        status === "abandoned" ? "border-l-4 border-l-slate-400" : ""
+        "group relative rounded-lg border border-line bg-surface-2 px-3 py-2.5 select-none",
+        "cursor-grab active:cursor-grabbing transition-[border-color,background-color,opacity,transform] duration-150",
+        "hover:border-line-2 hover:bg-surface-3",
+        isBeingDragged ? "opacity-40 scale-[0.98] border-primary/50" : "opacity-100"
       )}
     >
-      {/* Header: Opportunity Name, Owner Avatar & Actions Menu */}
+      {/* Drag affordance */}
+      <GripVertical
+        aria-hidden="true"
+        className="absolute left-0 top-3 h-3.5 w-3.5 text-ink-4 opacity-0 group-hover:opacity-100 transition-opacity"
+      />
+
+      {/* Title row */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h4
-            className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-1 group-hover:text-[#155eef] transition-colors"
-            title={deal.title}
-          >
+          <h4 className="text-[13px] font-medium leading-5 text-ink truncate" title={deal.title}>
             {deal.title || "Unnamed Opportunity"}
           </h4>
-
-          {/* Smart Tags / Tags Row */}
-          {enabledFields.includes("smart_tags") && (
-            <div className="flex flex-wrap items-center gap-1 mt-1">
-              {Array.isArray(deal.tags) && deal.tags.length > 0 ? (
-                deal.tags.slice(0, 3).map((tag, idx) => (
-                  <TagBadge key={idx} tag={tag} showParent={true} size="xs" />
-                ))
-              ) : (
-                <span className="inline-flex items-center text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-md">
-                  Stale
-                </span>
-              )}
-            </div>
+          {deal.contact_name && (
+            <p className="text-[12px] leading-4 text-ink-3 truncate">
+              {deal.contact_name}
+              {deal.contact_company ? ` · ${deal.contact_company}` : ""}
+            </p>
           )}
         </div>
 
-        {/* Right side: Owner Avatar & Three Dots Menu */}
-        <div data-no-card-click className="flex items-center gap-1.5 shrink-0 -mr-1 -mt-1">
-          {enabledFields.includes("opportunity_owner") && (
-            <div
-              className={cn(
-                "w-6 h-6 rounded-full text-white flex items-center justify-center text-[10px] font-bold shrink-0 shadow-2xs",
-                getAvatarBgColor(ownerName)
-              )}
-              title={`Assigned to ${ownerName}`}
-            >
-              {getInitials(ownerName)}
-            </div>
-          )}
-
+        <div data-no-card-click className="-mr-1 -mt-0.5 shrink-0">
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="p-1 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100 opacity-60 group-hover:opacity-100 transition-opacity focus:outline-none cursor-pointer"
+                className="grid h-6 w-6 place-items-center rounded-md text-ink-4 hover:text-ink hover:bg-surface-4 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity"
                 aria-label="Opportunity actions"
               >
-                <MoreVertical className="w-3.5 h-3.5" />
+                <MoreHorizontal aria-hidden="true" className="w-4 h-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48 z-50 rounded-lg shadow-lg border-slate-200 bg-white">
-              <DropdownMenuItem onClick={() => onEdit?.(deal)} className="gap-2 cursor-pointer text-xs font-medium">
-                <Pencil className="w-3.5 h-3.5" />
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onClick={() => onEdit?.(deal)} className="gap-2">
+                <Pencil aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>Edit Opportunity</span>
               </DropdownMenuItem>
+              {deal.contact_id && accountId && (
+                <DropdownMenuItem onClick={handleViewContact} className="gap-2">
+                  <User aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
+                  <span>View Contact</span>
+                </DropdownMenuItem>
+              )}
 
               <DropdownMenuSeparator />
 
               {status !== "won" && (
-                <DropdownMenuItem
-                  onClick={() => onStatusChange?.(deal, "won")}
-                  className="gap-2 text-emerald-600 focus:text-emerald-700 focus:bg-emerald-50 cursor-pointer text-xs font-bold"
-                >
-                  <Trophy className="w-3.5 h-3.5" />
+                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "won")} className="gap-2">
+                  <Trophy aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Mark as Won</span>
                 </DropdownMenuItem>
               )}
-
               {status !== "lost" && (
-                <DropdownMenuItem
-                  onClick={() => onStatusChange?.(deal, "lost")}
-                  className="gap-2 text-rose-600 focus:text-rose-700 focus:bg-rose-50 cursor-pointer text-xs font-bold"
-                >
-                  <XCircle className="w-3.5 h-3.5" />
+                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "lost")} className="gap-2">
+                  <XCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />
                   <span>Mark as Lost</span>
                 </DropdownMenuItem>
               )}
-
               {status !== "abandoned" && (
-                <DropdownMenuItem
-                  onClick={() => onStatusChange?.(deal, "abandoned")}
-                  className="gap-2 text-slate-600 cursor-pointer text-xs"
-                >
-                  <Archive className="w-3.5 h-3.5" />
+                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "abandoned")} className="gap-2">
+                  <Archive aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   <span>Mark as Abandoned</span>
                 </DropdownMenuItem>
               )}
-
               {status !== "open" && (
-                <DropdownMenuItem
-                  onClick={() => onStatusChange?.(deal, "open")}
-                  className="gap-2 text-[#155eef] cursor-pointer text-xs font-bold"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "open")} className="gap-2">
+                  <RotateCcw aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   <span>Reopen Opportunity</span>
                 </DropdownMenuItem>
               )}
 
               {stages.length > 1 && (
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger className="gap-2 cursor-pointer text-xs">
-                    <ArrowRightCircle className="w-3.5 h-3.5" />
+                  <DropdownMenuSubTrigger className="gap-2">
+                    <ArrowRightCircle aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                     <span>Move to Stage</span>
                   </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-48 rounded-lg shadow-lg">
+                  <DropdownMenuSubContent className="w-52">
                     {stages.map((stage) => {
                       const stageName = typeof stage === "string" ? stage : stage.name;
                       const isCurrent = stageName === deal.stage;
@@ -332,14 +303,10 @@ export default function OpportunityCard({
                           key={stageName}
                           disabled={isCurrent}
                           onClick={() => onMoveToStage?.(deal, stageName)}
-                          className={cn("gap-2 cursor-pointer text-xs", isCurrent && "font-semibold text-[#155eef]")}
+                          className="gap-2"
                         >
-                          <span
-                            className="w-2 h-2 rounded-full flex-shrink-0"
-                            style={{ backgroundColor: stage.color || "#3b82f6" }}
-                          />
                           <span className="truncate">{stageName}</span>
-                          {isCurrent && <span className="ml-auto text-[10px] text-slate-400">Current</span>}
+                          {isCurrent && <Check aria-hidden="true" className="ml-auto w-3.5 h-3.5 text-blue-400" />}
                         </DropdownMenuItem>
                       );
                     })}
@@ -351,9 +318,9 @@ export default function OpportunityCard({
 
               <DropdownMenuItem
                 onClick={() => onDelete?.(deal)}
-                className="gap-2 text-rose-600 focus:text-rose-700 focus:bg-rose-50 cursor-pointer text-xs font-semibold"
+                className="gap-2 text-red-300 focus:text-red-300 focus:bg-red-500/10"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                 <span>Delete Opportunity</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -361,16 +328,29 @@ export default function OpportunityCard({
         </div>
       </div>
 
-      {/* Dynamic Key-Value Fields Body based on Layout (Matches Screenshot 1) */}
+      {/* Tags */}
+      {enabledFields.includes("smart_tags") && hasTags && (
+        <div className="mt-2 flex flex-wrap items-center gap-1">
+          {deal.tags.slice(0, 3).map((tag, idx) => (
+            <TagBadge key={idx} tag={tag} showParent={true} size="xs" />
+          ))}
+          {deal.tags.length > 3 && (
+            <span className="text-[11px] text-ink-4 tabular-nums">+{deal.tags.length - 3}</span>
+          )}
+        </div>
+      )}
+
+      {/* Configurable fields (value, contact and status already have a fixed place on the card) */}
       {bodyFields.length > 0 && (
-        <div
+        <dl
           className={cn(
-            "mt-2 space-y-1 text-xs",
-            layout === "compact" && "space-y-0.5 text-[11px]",
-            layout === "unlabeled" && "space-y-0.5 text-xs text-slate-700"
+            "mt-2 grid gap-y-0.5 text-[12px] leading-[18px]",
+            layout === "unlabeled" ? "grid-cols-1" : "grid-cols-[auto_minmax(0,1fr)] gap-x-2",
+            layout === "compact" && "text-[11.5px] leading-4"
           )}
         >
           {bodyFields.map((fieldKey) => {
+            if (fieldKey === "value" || fieldKey === "contact" || fieldKey === "status") return null;
             const val = getFieldValue(fieldKey);
             if (!val && val !== 0) return null;
             const def = FIELD_DEFINITIONS[fieldKey];
@@ -378,114 +358,78 @@ export default function OpportunityCard({
 
             if (layout === "unlabeled") {
               return (
-                <div key={fieldKey} className="text-slate-800 font-medium truncate">
+                <dd key={fieldKey} className="text-ink-2 truncate">
                   {val}
-                </div>
+                </dd>
               );
             }
-
             return (
-              <div
-                key={fieldKey}
-                className={cn(
-                  "flex items-baseline gap-1.5 leading-snug",
-                  layout === "compact" ? "text-[11px]" : "text-xs"
-                )}
-              >
-                <span className="font-semibold text-slate-600 shrink-0">
-                  {label}:
-                </span>
-                <span className="text-slate-800 font-normal truncate">
-                  {val}
-                </span>
-              </div>
+              <React.Fragment key={fieldKey}>
+                <dt className="text-ink-4 truncate max-w-[110px]">{label}</dt>
+                <dd className="text-ink-2 truncate tabular-nums">{val}</dd>
+              </React.Fragment>
             );
           })}
-        </div>
+        </dl>
       )}
 
-      {/* Bottom Quick Actions Bar (Matches Screenshot 1) */}
-      <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100">
-        <div className="flex items-center gap-2">
-          {/* Phone call icon */}
+      {/* Footer: value, status, quick actions, owner */}
+      <div className="mt-2.5 flex items-center gap-2">
+        {enabledFields.includes("value") && (
+          <span className="text-[13px] font-medium text-ink tabular-nums">{formattedValue}</span>
+        )}
+        <StatusPill tone={statusInfo.tone} className="py-0 text-[11px]">
+          {statusInfo.label}
+        </StatusPill>
+
+        <div data-no-card-click className="ml-auto flex items-center gap-0.5">
           {quickActions.call && (
             <button
               type="button"
-              data-no-card-click
+              aria-label={phone ? `Call ${phone}` : "No phone number available"}
+              title={phone ? `Call ${phone}` : "No phone number available"}
               onClick={handleCallContact}
-              title={deal.contact_phone ? `Call ${deal.contact_phone}` : "No phone number available"}
-              className="text-slate-500 hover:text-emerald-600 transition-colors cursor-pointer"
+              className={iconBtn}
             >
-              <Phone className="w-3.5 h-3.5" />
+              <Phone aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
-
-          {/* Chat icon with badge */}
           {quickActions.chat && (
             <button
               type="button"
-              data-no-card-click
-              onClick={handleChatContact}
+              aria-label="Open Conversations"
               title="Open Conversations"
-              className="relative text-slate-500 hover:text-[#155eef] transition-colors cursor-pointer"
+              onClick={handleChatContact}
+              className={iconBtn}
             >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span className="absolute -top-1.5 -right-2 w-3.5 h-3.5 bg-[#155eef] text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                1
-              </span>
+              <MessageSquare aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
-
-          {/* Smart tags icon with badge */}
-          {quickActions.tags && (
-            <div
-              className="relative text-slate-500 hover:text-[#155eef] transition-colors cursor-pointer"
-              title="Tags"
-            >
-              <Tag className="w-3.5 h-3.5" />
-              <span className="absolute -top-1.5 -right-2 w-3.5 h-3.5 bg-[#155eef] text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                {Array.isArray(deal.tags) && deal.tags.length > 0 ? deal.tags.length : 2}
-              </span>
-            </div>
+          {quickActions.tags && hasTags && (
+            <span className="inline-flex h-6 items-center gap-1 px-1 text-[11px] text-ink-4 tabular-nums" title="Tags">
+              <Tag aria-hidden="true" className="w-3.5 h-3.5" />
+              {deal.tags.length}
+            </span>
           )}
-
-          {/* Notes icon with badge */}
-          {quickActions.notes && (
-            <div
-              className="relative text-slate-500 hover:text-[#155eef] transition-colors cursor-pointer"
-              title="Notes"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span className="absolute -top-1.5 -right-2 w-3.5 h-3.5 bg-[#155eef] text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                1
-              </span>
-            </div>
+          {quickActions.appointment && formattedCloseDate && (
+            <span className="inline-flex h-6 items-center gap-1 px-1 text-[11px] text-ink-3 tabular-nums" title="Expected close date">
+              <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
+              {formattedCloseDate}
+            </span>
           )}
-
-          {/* Tasks icon with badge */}
-          {quickActions.tasks && (
-            <div
-              className="relative text-slate-500 hover:text-[#155eef] transition-colors cursor-pointer"
-              title="Tasks"
+          {enabledFields.includes("opportunity_owner") && (
+            <span
+              className={cn(
+                "ml-1 grid h-5 w-5 place-items-center rounded-full border border-line-2 text-[9.5px] font-semibold text-ink-2",
+                getAvatarBgColor(ownerName)
+              )}
+              title={`Owner: ${ownerName}`}
+              aria-label={`Owner: ${ownerName}`}
             >
-              <CheckSquare className="w-3.5 h-3.5" />
-              <span className="absolute -top-1.5 -right-2 w-3.5 h-3.5 bg-[#155eef] text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                1
-              </span>
-            </div>
+              {getInitials(ownerName)}
+            </span>
           )}
         </div>
-
-        {/* Appointment date pill */}
-        {quickActions.appointment && (
-          <div
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50/70 text-[#155eef] text-[10px] font-medium shrink-0 cursor-default"
-            title="Scheduled appointment"
-          >
-            <Calendar className="w-3 h-3 text-[#155eef]" />
-            <span>{formattedCloseDate || "Sep 5th, 3:00 pm"}</span>
-          </div>
-        )}
       </div>
     </div>
   );

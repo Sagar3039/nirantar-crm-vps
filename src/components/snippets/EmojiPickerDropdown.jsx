@@ -36,21 +36,21 @@ export default function EmojiPickerDropdown({ onSelect, className }) {
 
   return (
     <div className={cn("relative inline-block", className)} ref={dropdownRef}>
-      <button
+      <button aria-label="Insert Emoji"
         type="button"
         onClick={() => setOpen(!open)}
         title="Insert Emoji"
         className={cn(
-          "p-1.5 rounded hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer",
-          open && "bg-slate-100 text-blue-600"
+          "p-1.5 rounded hover:bg-surface-3 text-ink-2 transition-colors cursor-pointer",
+          open && "bg-surface-3 text-blue-400"
         )}
       >
-        <Smile className="w-4 h-4" />
+        <Smile aria-hidden="true" className="w-4 h-4" />
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-slate-200 z-50 overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-100">
-          <div className="flex border-b border-slate-100 bg-slate-50/50 px-2 py-1 gap-1">
+        <div className="absolute left-0 top-full mt-1.5 w-64 bg-surface-1 rounded-xl shadow-xl border border-line z-50 overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-100">
+          <div className="flex border-b border-line bg-surface-2/50 px-2 py-1 gap-1">
             {EMOJI_GROUPS.map((g, idx) => (
               <button
                 key={g.name}
@@ -59,8 +59,8 @@ export default function EmojiPickerDropdown({ onSelect, className }) {
                 className={cn(
                   "px-2 py-1 text-[11px] font-medium rounded transition-colors",
                   activeGroup === idx
-                    ? "bg-white text-blue-600 font-semibold shadow-2xs"
-                    : "text-slate-500 hover:text-slate-700"
+                    ? "bg-surface-1 text-blue-400 font-semibold"
+                    : "text-ink-3 hover:text-ink-2"
                 )}
               >
                 {g.name}
@@ -77,7 +77,7 @@ export default function EmojiPickerDropdown({ onSelect, className }) {
                   onSelect(emoji);
                   setOpen(false);
                 }}
-                className="w-7 h-7 flex items-center justify-center text-lg hover:bg-slate-100 rounded transition-transform active:scale-90"
+                className="w-7 h-7 flex items-center justify-center text-lg hover:bg-surface-3 rounded transition-transform active:scale-90"
               >
                 {emoji}
               </button>

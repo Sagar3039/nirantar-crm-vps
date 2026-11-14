@@ -44,7 +44,9 @@ export async function captureSnapshot({ subAccountId, scope, payload, summary = 
   try {
     const u = await auth.currentUser;
     if (u?.full_name) createdByName = u.full_name;
-  } catch (e) { /* ignore */ }
+  } catch (e) {
+    console.debug("captureSnapshot auth.currentUser lookup failed:", e);
+  }
   try {
     return await _addDoc("VersionSnapshot", {
       sub_account_id: subAccountId,

@@ -1,18 +1,15 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import {
-  Mail, CheckCircle2, AlertCircle, RefreshCw, Unplug,
-  ExternalLink, Star, ShieldCheck, ArrowRight, Info
-} from "lucide-react";
+import { CheckCircle2, RefreshCw, Unplug, ShieldCheck, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Section, StatusPill } from "@/components/app/kit";
 import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { connectMailbox, disconnectMailbox, setDefaultMailbox } from "@/lib/mailboxService";
 
 // Clean Google & Microsoft SVG icons
 function GoogleIcon({ className = "w-5 h-5" }) {
   return (
-    <svg className={className} viewBox="0 0 24 24">
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24">
       <path
         fill="#4285F4"
         d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -35,7 +32,7 @@ function GoogleIcon({ className = "w-5 h-5" }) {
 
 function MicrosoftIcon({ className = "w-5 h-5" }) {
   return (
-    <svg className={className} viewBox="0 0 24 24">
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24">
       <path fill="#F25022" d="M1 1h10v10H1z" />
       <path fill="#7FBA00" d="M13 1h10v10H13z" />
       <path fill="#00A4EF" d="M1 13h10v10H1z" />
@@ -131,299 +128,142 @@ export default function EmailSynchronizationSection({ currentUserEmail = "" }) {
 
   const totalConnected = (googleConn ? 1 : 0) + (msConn ? 1 : 0);
 
+  const providers = [
+    {
+      key: "google",
+      name: "Gmail",
+      icon: GoogleIcon,
+      conn: googleConn,
+      connectLabel: "Connect Gmail",
+      connectingLabel: "Connecting to Google…",
+      hint: "Sign in with Google to send as your Gmail address. No password is stored.",
+    },
+    {
+      key: "microsoft",
+      name: "Outlook / Microsoft 365",
+      icon: MicrosoftIcon,
+      conn: msConn,
+      connectLabel: "Connect Outlook",
+      connectingLabel: "Connecting to Microsoft…",
+      hint: "Sign in with a personal, work or school Microsoft account to send as that address.",
+    },
+  ];
+
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6">
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-slate-900">Email Synchronization</h2>
-            <Badge variant="outline" className="text-[10px] font-semibold text-blue-600 bg-blue-50/60 border-blue-200">
-              OAuth 2.0
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-            Synchronize your personal or work email account. When connected, all emails you send from Nirantar using the email feature will be sent directly from your synchronized mailbox—using that mailbox address as the <span className="font-semibold text-slate-700">From</span> address instead of your Nirantar login email.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={reload}
-          disabled={loading}
-          className="text-xs text-slate-500 hover:text-slate-800 self-start sm:self-auto cursor-pointer"
-          title="Refresh connection status"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin text-blue-600" : ""}`} />
+    <Section
+      flush
+      title="Email Sync"
+      description="Connect a mailbox so emails you send from Nirantar go out from that address instead of your login email."
+      actions={
+        <Button type="button" variant="ghost" size="sm" onClick={reload} disabled={loading} title="Refresh connection status">
+          <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} />
           Refresh
         </Button>
-      </div>
-
-      {/* Info Callout: Login vs Sending Email */}
+      }
+    >
       {currentUserEmail && (
-        <div className="flex items-start gap-2.5 p-3 rounded-lg bg-blue-50/60 border border-blue-100 text-xs text-blue-900">
-          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <p className="font-semibold">Nirantar Login Account: <span className="font-mono text-blue-800">{currentUserEmail}</span></p>
-            <p className="text-slate-600 text-[11px] leading-relaxed">
-              Your login email is used solely for CRM authentication. Connecting a Gmail or Outlook mailbox allows you to send outbound emails as that mailbox address.
-            </p>
-          </div>
+        <div className="mx-5 mb-3 flex items-start gap-2.5 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
+          <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-4" />
+          <p>
+            You sign in as <span className="font-mono text-ink-2">{currentUserEmail}</span>. That address is only used for sign-in; a connected mailbox is used for sending.
+          </p>
         </div>
       )}
 
-      {/* Provider Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* ================= 1. GMAIL ================= */}
-        <div className={`p-5 rounded-xl border transition-all ${
-          googleConn
-            ? "border-emerald-200 bg-emerald-50/20"
-            : "border-slate-200 bg-slate-50/30"
-        }`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs shrink-0">
-                <GoogleIcon className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">Gmail</h3>
-                  {googleConn?.is_default && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
-                      <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
-                      Default
-                    </span>
+      <ul className="divide-y divide-line border-t border-line">
+        {providers.map((p) => {
+          const Icon = p.icon;
+          const conn = p.conn;
+          return (
+            <li key={p.key} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-surface-2">
+                  <Icon className="h-[18px] w-[18px]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[13.5px] font-medium text-ink">{p.name}</h3>
+                    {conn ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill>Not connected</StatusPill>}
+                    {conn?.is_default && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
+                  </div>
+                  {conn ? (
+                    <p className="mt-0.5 truncate text-[12.5px] text-ink-3">
+                      Sending from <span className="font-mono text-ink-2">{conn.email}</span>
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[12.5px] text-ink-3">{p.hint}</p>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">Google OAuth 2.0 &bull; Gmail API</p>
               </div>
-            </div>
-
-            {googleConn ? (
-              <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-[10px] font-semibold shrink-0">
-                Connected
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="text-slate-500 border-slate-300 text-[10px] font-medium shrink-0">
-                Not connected
-              </Badge>
-            )}
-          </div>
-
-          {/* Details / Action */}
-          <div className="mt-4 pt-3 border-t border-slate-200/60 space-y-3">
-            {googleConn ? (
-              <>
-                <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Connected Mailbox</p>
-                  <p className="text-xs font-mono font-semibold text-slate-800 break-all mt-0.5">
-                    {googleConn.email}
-                  </p>
-                  <p className="text-[11px] text-emerald-700 mt-1 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                    All Nirantar emails will send From: <span className="font-mono font-semibold">{googleConn.email}</span>
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  {totalConnected > 1 && !googleConn.is_default ? (
+              <div className="flex shrink-0 items-center gap-2 sm:pl-4">
+                {conn ? (
+                  <>
+                    {totalConnected > 1 && !conn.is_default && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => handleSetDefault(p.key)} disabled={settingDefault === p.key}>
+                        {settingDefault === p.key ? "Updating…" : "Make Default"}
+                      </Button>
+                    )}
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
-                      onClick={() => handleSetDefault("google")}
-                      disabled={settingDefault === "google"}
-                      className="text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 p-0 h-auto cursor-pointer"
+                      onClick={() => handleDisconnect(p.key)}
+                      disabled={disconnectingProvider === p.key}
+                      className="text-red-300 hover:text-red-200"
                     >
-                      {settingDefault === "google" ? "Updating..." : "Set as default sending account"}
+                      <Unplug aria-hidden="true" />
+                      {disconnectingProvider === p.key ? "Disconnecting…" : "Disconnect"}
                     </Button>
-                  ) : <div />}
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleDisconnect("google")}
-                    disabled={disconnectingProvider === "google"}
-                    className="text-xs text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer h-8"
-                  >
-                    <Unplug className="w-3 h-3 mr-1 text-red-500" />
-                    {disconnectingProvider === "google" ? "Disconnecting..." : "Disconnect"}
+                  </>
+                ) : (
+                  <Button type="button" variant="outline" size="sm" onClick={() => handleConnect(p.key)} disabled={connectingProvider === p.key}>
+                    <Icon className="h-4 w-4" />
+                    {connectingProvider === p.key ? p.connectingLabel : p.connectLabel}
                   </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Sign in with your Google Account to authorize Nirantar to send emails on your behalf via Gmail API. No password is stored.
-                </p>
-                <div className="pt-1">
-                  <Button
-                    type="button"
-                    onClick={() => handleConnect("google")}
-                    disabled={connectingProvider === "google"}
-                    className="w-full bg-[#1e66f5] hover:bg-[#1554cd] text-white text-xs font-semibold h-9 rounded-lg shadow-xs cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <GoogleIcon className="w-4 h-4 bg-white rounded-full p-0.5" />
-                    {connectingProvider === "google" ? "Connecting to Google..." : "Connect Gmail"}
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* ================= 2. OUTLOOK ================= */}
-        <div className={`p-5 rounded-xl border transition-all ${
-          msConn
-            ? "border-emerald-200 bg-emerald-50/20"
-            : "border-slate-200 bg-slate-50/30"
-        }`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-xs shrink-0">
-                <MicrosoftIcon className="w-5 h-5" />
+                )}
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">Outlook / Microsoft 365</h3>
-                  {msConn?.is_default && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
-                      <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
-                      Default
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500">Microsoft identity platform &bull; Graph API</p>
-              </div>
-            </div>
+            </li>
+          );
+        })}
+      </ul>
 
-            {msConn ? (
-              <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-[10px] font-semibold shrink-0">
-                Connected
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="text-slate-500 border-slate-300 text-[10px] font-medium shrink-0">
-                Not connected
-              </Badge>
-            )}
-          </div>
-
-          {/* Details / Action */}
-          <div className="mt-4 pt-3 border-t border-slate-200/60 space-y-3">
-            {msConn ? (
-              <>
-                <div className="p-2.5 bg-white border border-slate-200 rounded-lg">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Connected Mailbox</p>
-                  <p className="text-xs font-mono font-semibold text-slate-800 break-all mt-0.5">
-                    {msConn.email}
-                  </p>
-                  <p className="text-[11px] text-emerald-700 mt-1 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                    All Nirantar emails will send From: <span className="font-mono font-semibold">{msConn.email}</span>
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  {totalConnected > 1 && !msConn.is_default ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleSetDefault("microsoft")}
-                      disabled={settingDefault === "microsoft"}
-                      className="text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 p-0 h-auto cursor-pointer"
-                    >
-                      {settingDefault === "microsoft" ? "Updating..." : "Set as default sending account"}
-                    </Button>
-                  ) : <div />}
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleDisconnect("microsoft")}
-                    disabled={disconnectingProvider === "microsoft"}
-                    className="text-xs text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer h-8"
-                  >
-                    <Unplug className="w-3 h-3 mr-1 text-red-500" />
-                    {disconnectingProvider === "microsoft" ? "Disconnecting..." : "Disconnect"}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Sign in with your Microsoft account (personal, work, or school) to authorize sending via Microsoft Graph API.
-                </p>
-                <div className="pt-1">
-                  <Button
-                    type="button"
-                    onClick={() => handleConnect("microsoft")}
-                    disabled={connectingProvider === "microsoft"}
-                    className="w-full bg-[#1e66f5] hover:bg-[#1554cd] text-white text-xs font-semibold h-9 rounded-lg shadow-xs cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <MicrosoftIcon className="w-4 h-4 bg-white rounded-xs p-0.5" />
-                    {connectingProvider === "microsoft" ? "Connecting to Microsoft..." : "Connect Outlook"}
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Multiple Connected Providers Selector */}
       {totalConnected > 1 && (
-        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
-              Default Outgoing Mailbox
-            </span>
-            <span className="text-[11px] text-slate-500">
-              Pre-selected in email composers
-            </span>
+        <fieldset className="border-t border-line px-5 py-4">
+          <legend className="sr-only">Default outgoing mailbox</legend>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <p className="text-[12.5px] font-medium text-ink-2">Default outgoing mailbox</p>
+            <p className="text-[12px] text-ink-3">Pre-selected when you compose an email</p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {connections.map((c) => (
               <button
                 key={c.provider}
                 type="button"
+                aria-pressed={Boolean(c.is_default)}
                 onClick={() => handleSetDefault(c.provider)}
                 disabled={settingDefault === c.provider}
-                className={`p-3 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
-                  c.is_default
-                    ? "bg-white border-blue-500 ring-2 ring-blue-500/20 shadow-xs"
-                    : "bg-white/60 border-slate-200 hover:border-slate-300"
+                className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                  c.is_default ? "border-line-2 bg-surface-3" : "border-line bg-surface-1 hover:bg-surface-2"
                 }`}
               >
-                <div className="flex items-center gap-2.5 truncate">
-                  {c.provider === "google" ? <GoogleIcon className="w-4 h-4 shrink-0" /> : <MicrosoftIcon className="w-4 h-4 shrink-0" />}
-                  <div className="truncate">
-                    <p className="text-xs font-semibold text-slate-900 leading-none">{c.label}</p>
-                    <p className="text-[11px] font-mono text-slate-600 truncate mt-1">{c.email}</p>
-                  </div>
-                </div>
-                {c.is_default && (
-                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">
-                    Active
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {c.provider === "google" ? <GoogleIcon className="h-4 w-4 shrink-0" /> : <MicrosoftIcon className="h-4 w-4 shrink-0" />}
+                  <span className="min-w-0">
+                    <span className="block text-[12.5px] font-medium text-ink">{c.label}</span>
+                    <span className="block truncate font-mono text-[11.5px] text-ink-3">{c.email}</span>
                   </span>
-                )}
+                </span>
+                {c.is_default && <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-400" />}
               </button>
             ))}
           </div>
-        </div>
+        </fieldset>
       )}
 
-      {/* Security Note Footer */}
-      <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500">
-        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-        <span>
-          Tokens are encrypted with AES-256-GCM and stored securely on the backend. Passwords are never requested or stored.
-        </span>
-      </div>
-    </div>
+      <p className="flex items-center gap-2 border-t border-line px-5 py-3 text-[12px] text-ink-3">
+        <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+        Tokens are encrypted (AES-256-GCM) on the server. Nirantar never asks for your mailbox password.
+      </p>
+    </Section>
   );
 }

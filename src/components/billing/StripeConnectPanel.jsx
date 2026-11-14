@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Link2Off, ShieldCheck } from "lucide-react";
+import { Loader2, CheckCircle2, Link2Off, ShieldCheck, CreditCard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, bill } from "@/lib/billingApi";
-import { PageHeader, Panel, Loading, ErrorBox, useAsync, fmtDate } from "./shared";
+import { Panel, Loading, ErrorBox, useAsync, fmtDate } from "./shared";
+import { Page, PageHeader as KitPageHeader, EmptyState, StatusPill } from "@/components/app/kit";
 
 /**
  * Settings -> Stripe (agency). Mock of "Connect with Stripe" (Stripe Connect OAuth).
@@ -23,42 +24,60 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
   };
 
   return (
-    <Panel title="Stripe connection" desc={`Lets ${who} accept payments from customers. Money goes straight to your own Stripe account.`}>
+    <Panel
+      title="Stripe Connection"
+      desc={`Lets ${who} accept payments from customers. Money goes straight to your own Stripe account.`}
+      actions={connected ? <StatusPill tone="green">Connected</StatusPill> : <StatusPill tone="neutral">Not connected</StatusPill>}
+    >
       {connected ? (
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <CheckCircle2 className="w-8 h-8 text-emerald-600" />
-            <div>
-              <p className="text-sm font-bold text-slate-900">Connected{status.business_name ? ` · ${status.business_name}` : ""}</p>
-              <p className="text-xs text-slate-500 font-mono">{status.account_id}</p>
+          <div className="flex items-center gap-3 border-t border-line pt-4">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-surface-2">
+              <CheckCircle2 aria-hidden="true" className="w-[18px] h-[18px] text-emerald-400" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-medium text-ink">{status.business_name || "Stripe account"}</p>
+              <p className="truncate font-mono text-[12px] text-ink-3">{status.account_id}</p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3 text-xs">
-            <div className="bg-slate-50 rounded-lg p-3"><p className="text-slate-500">Charges</p><p className="font-bold text-emerald-700">{status.charges_enabled ? "Enabled" : "Disabled"}</p></div>
-            <div className="bg-slate-50 rounded-lg p-3"><p className="text-slate-500">Payouts</p><p className="font-bold text-emerald-700">{status.payouts_enabled ? "Enabled" : "Disabled"}</p></div>
-            <div className="bg-slate-50 rounded-lg p-3"><p className="text-slate-500">Mode</p><p className="font-bold text-amber-700">Test (mock)</p></div>
+          <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-[12.5px]">
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Charges</dt><dd className="mt-0.5 font-medium text-ink">{status.charges_enabled ? "Enabled" : "Disabled"}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Payouts</dt><dd className="mt-0.5 font-medium text-ink">{status.payouts_enabled ? "Enabled" : "Disabled"}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Mode</dt><dd className="mt-0.5 font-medium text-amber-300">Test (mock)</dd></div>
+          </dl>
+          <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+            <p className="text-[12px] text-ink-3">Connected {fmtDate(status.connected_at)}</p>
+            <Button variant="outline" size="sm" className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200" onClick={() => run("stripe_disconnect", "Stripe disconnected")} disabled={busy}>
+              {busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Link2Off aria-hidden="true" className="w-3.5 h-3.5" />} Disconnect Stripe
+            </Button>
           </div>
-          <p className="text-[11px] text-slate-500">Connected {fmtDate(status.connected_at)}</p>
-          <Button variant="outline" size="sm" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => run("stripe_disconnect", "Stripe disconnected")} disabled={busy}>
-            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2Off className="w-3.5 h-3.5" />} Disconnect
-          </Button>
         </div>
       ) : (
-        <div className="text-center py-8">
-          <div className="w-12 h-12 mx-auto rounded-xl bg-[#635BFF] text-white flex items-center justify-center font-black text-xl mb-3">S</div>
-          <p className="text-sm font-bold text-slate-900">Connect your Stripe account</p>
-          <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Required to sell SaaS plans, send invoices and take payments. Takes about a minute.</p>
-          <Button className="mt-4 bg-[#635BFF] hover:bg-[#5249e0]" onClick={() => setOpen(true)}>Connect with Stripe</Button>
+        <div className="border-t border-line">
+          <EmptyState
+            compact
+            icon={CreditCard}
+            title="Stripe is not connected"
+            body="Connect Stripe to sell SaaS plans, send invoices and take payments. It takes about a minute."
+            action={<Button onClick={() => setOpen(true)}>Connect Stripe</Button>}
+          />
         </div>
       )}
       <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Connect with Stripe (test mode)</DialogTitle>
-            <DialogDescription>This simulates the Stripe Connect authorization screen. In production you are redirected to Stripe to sign in and approve access.</DialogDescription>
+            <DialogTitle>Connect Stripe (Test Mode)</DialogTitle>
+            <DialogDescription>This simulates the Stripe Connect authorization screen. In production you are sent to Stripe to sign in and approve access.</DialogDescription>
           </DialogHeader>
-          <div className="text-xs text-slate-600 space-y-1.5"><p className="flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600" /> Read account details</p><p className="flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600" /> Create charges and subscriptions</p><p className="flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600" /> Issue refunds</p></div>
-          <DialogFooter><Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button><Button onClick={() => run("stripe_connect", "Stripe connected")} disabled={busy} className="bg-[#635BFF] hover:bg-[#5249e0]">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Authorize</Button></DialogFooter>
+          <ul className="space-y-2 text-[12.5px] text-ink-2">
+            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> Read account details</li>
+            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> Create charges and subscriptions</li>
+            <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> Issue refunds</li>
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+            <Button onClick={() => run("stripe_connect", "Stripe connected")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Authorize Stripe</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </Panel>
@@ -69,13 +88,14 @@ export default function StripeConnectPanel() {
   const { user } = useAuth();
   const target = agencyTarget(user);
   const { data, loading, error, reload } = useAsync(() => bill(target, "summary"), [target.agencyId]);
-  if (!target.agencyId) return <ErrorBox message="No agency selected." />;
-  if (loading && !data) return <Loading />;
-  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  const header = <KitPageHeader title="Stripe" description="Connect your Stripe account to resell plans (SaaS mode) and charge your own customers." />;
+  if (!target.agencyId) return <Page width="narrow">{header}<ErrorBox message="No agency selected. Pick an agency to connect Stripe." /></Page>;
+  if (loading && !data) return <Page width="narrow">{header}<Loading /></Page>;
+  if (error) return <Page width="narrow">{header}<ErrorBox message={error} onRetry={reload} /></Page>;
   return (
-    <div className="max-w-2xl">
-      <PageHeader title="Stripe" desc="Connect your Stripe account to resell plans (SaaS mode) and charge your own customers." />
+    <Page width="narrow">
+      {header}
       <ConnectCard target={target} status={data.account.stripe_connect} onChanged={reload} />
-    </div>
+    </Page>
   );
 }

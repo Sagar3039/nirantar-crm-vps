@@ -28,7 +28,7 @@ export default function FaqSection() {
     },
     {
       q: "How does the 14-day free trial work?",
-      a: "You get full, unrestricted access to the entire Nirantar platform for 14 days. No credit card is required to sign up. If you decide Nirantar is right for your team, you can activate your subscription anytime."
+      a: "You get full access to the plan you choose for 14 days. Add a card when you sign up - you are not charged until the trial ends, and you can cancel anytime before then."
     }
   ];
 

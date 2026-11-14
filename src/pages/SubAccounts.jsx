@@ -1,20 +1,22 @@
 import { createSubAccountApi } from "@/lib/billingApi";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Plus, Building2, Phone, Mail, MoreHorizontal, Edit, Trash2,
-  ExternalLink, Search, RefreshCw, LayoutGrid, List, Sparkles, MapPin,
-  CheckCircle2, Shield, ChevronRight, Copy, Check
+  ExternalLink, Search, RefreshCw, LayoutGrid, List, MapPin, Clock, X,
+  CheckCircle2, Shield, Copy, Check, PauseCircle, PlayCircle, Undo2, SlidersHorizontal
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { collection, query, where, getDocs, doc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { db, functions } from "@/lib/firebase";
+import { httpsCallable } from "firebase/functions";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -31,12 +33,17 @@ const _listDocs = async (coll, sortField, limitNum, user) => {
           try {
             const snap = await getDocs(query(collection(db, coll), where("agency_id", "==", user.agency_id)));
             snap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch {}
+          } catch (err) {
+            console.warn("Failed to fetch subaccounts by agency_id:", err);
+          }
         }
         const assigned = Array.isArray(user?.assigned_subaccounts) ? user.assigned_subaccounts : [];
         if (assigned.length > 0) {
           const snaps = await Promise.all(
-            assigned.map((id) => getDoc(doc(db, coll, id)).catch(() => null))
+            assigned.map((id) => getDoc(doc(db, coll, id)).catch((err) => {
+              console.warn(`Failed to fetch assigned subaccount ${id}:`, err);
+              return null;
+            }))
           );
           snaps.filter((s) => s && s.exists()).forEach((s) => fetchedMap.set(s.id, { id: s.id, ...s.data() }));
         }
@@ -44,18 +51,24 @@ const _listDocs = async (coll, sortField, limitNum, user) => {
           try {
             const ownSnap = await getDocs(query(collection(db, coll), where("owner_uid", "==", user.uid)));
             ownSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch {}
+          } catch (err) {
+            console.warn("Failed to fetch subaccounts by owner_uid:", err);
+          }
         }
         if (user?.email) {
           const cleanEmail = user.email.toLowerCase().trim();
           try {
             const emailSnap = await getDocs(query(collection(db, coll), where("owner_email", "==", cleanEmail)));
             emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch {}
+          } catch (err) {
+            console.warn("Failed to fetch subaccounts by owner_email:", err);
+          }
           try {
             const emailSnap2 = await getDocs(query(collection(db, coll), where("email", "==", cleanEmail)));
             emailSnap2.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-          } catch {}
+          } catch (err) {
+            console.warn("Failed to fetch subaccounts by email:", err);
+          }
         }
       }
     } else {
@@ -98,21 +111,27 @@ const _updateDoc = async (coll, id, data) => {
   return { id, ...data };
 };
 
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
 
 const STATUS_CONFIG = {
-  active: { label: "Active", style: "bg-emerald-50 text-emerald-700 border-emerald-200", dot: "bg-emerald-500" },
-  trial: { label: "Trialing", style: "bg-blue-50 text-blue-700 border-blue-200", dot: "bg-blue-500" },
-  suspended: { label: "Suspended", style: "bg-red-50 text-red-700 border-red-200", dot: "bg-red-500" },
+  active: { label: "Active", tone: "green" },
+  trial: { label: "Trialing", tone: "blue" },
+  suspended: { label: "Suspended", tone: "red" },
+  paused: { label: "Paused", tone: "neutral" },
 };
 
+/** Agency pause / deletion state wins over the informational status field. */
+const statusKey = (a) => (a.lifecycle_status === "paused" ? "paused" : a.status);
+
+/** GHL Manage Client actions: pause / resume / delete (24h undo) / undo. */
+const lifecycleAction = (accountId, action, extra = {}) =>
+  httpsCallable(functions, "subAccountLifecycle")({ accountId, action, ...extra }).then((r) => r.data);
+
+const hoursLeft = (iso) => Math.max(Math.ceil((Date.parse(iso) - Date.now()) / 3600000), 0);
+
 const PLAN_CONFIG = {
-  starter: { label: "Starter", style: "bg-slate-100 text-slate-700 border-slate-200" },
-  pro: { label: "Pro Tier", style: "bg-purple-50 text-purple-700 border-purple-200 font-bold" },
-  enterprise: { label: "Enterprise", style: "bg-amber-50 text-amber-800 border-amber-200 font-extrabold" },
+  starter: { label: "Starter" },
+  pro: { label: "Pro" },
+  enterprise: { label: "Enterprise" },
 };
 
 const emptyForm = {
@@ -256,23 +275,51 @@ export default function SubAccounts() {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete "${name || 'this account'}"?`)) return;
+    if (!window.confirm(`Delete "${name || 'this account'}"?\n\nIts users are locked out right away. You can undo this for 24 hours; after that the sub-account and ALL its data (contacts, conversations, workflows, sites…) are permanently deleted.`)) return;
     try {
-      await _deleteDoc("SubAccount", id);
-      toast.success("Sub-account deleted");
+      await lifecycleAction(id, "delete");
+      toast.success("Sub-account scheduled for deletion", {
+        description: "You have 24 hours to undo this.",
+        action: { label: "Undo", onClick: () => handleUndoDelete(id) },
+        duration: 10000,
+      });
       load();
     } catch (err) {
-      toast.error("Failed to delete sub-account");
+      toast.error(err?.message || "Failed to delete sub-account");
+    }
+  };
+
+  const handleUndoDelete = async (id) => {
+    try {
+      await lifecycleAction(id, "undo_delete");
+      toast.success("Deletion undone");
+      load();
+    } catch (err) {
+      toast.error(err?.message || "Could not undo the deletion");
+    }
+  };
+
+  const handlePauseToggle = async (a) => {
+    const pausing = a.lifecycle_status !== "paused";
+    if (pausing && !window.confirm(`Pause "${a.name || 'this account'}"?\n\nIts users will not be able to log in and all its published workflows move to draft (they are not republished automatically when you resume). You can still open it as an agency admin.`)) return;
+    try {
+      const r = await lifecycleAction(a.id, pausing ? "pause" : "resume");
+      toast.success(pausing ? `Sub-account paused${r?.workflows_drafted ? ` · ${r.workflows_drafted} workflow(s) moved to draft` : ""}` : "Sub-account resumed");
+      load();
+    } catch (err) {
+      toast.error(err?.message || "Action failed");
     }
   };
 
   // Filter accounts
+  const pendingDeletion = accounts.filter((a) => a.lifecycle_status === "pending_deletion");
   const filteredAccounts = accounts.filter((a) => {
+    if (a.lifecycle_status === "pending_deletion") return false;
     const matchesStatus =
       statusFilter === "all" ||
-      (statusFilter === "active" && a.status === "active") ||
-      (statusFilter === "trial" && a.status === "trial") ||
-      (statusFilter === "suspended" && a.status === "suspended");
+      (statusFilter === "active" && statusKey(a) === "active") ||
+      (statusFilter === "trial" && statusKey(a) === "trial") ||
+      (statusFilter === "suspended" && ["suspended", "paused"].includes(statusKey(a)));
 
     const matchesPlan =
       planFilter === "all" ||
@@ -296,152 +343,124 @@ export default function SubAccounts() {
     return matchesStatus && matchesPlan && matchesSearch && matchesAgency;
   });
 
-  const activeCount = accounts.filter(a => a.status === "active").length;
+  const activeCount = accounts.filter(a => statusKey(a) === "active" && a.lifecycle_status !== "pending_deletion").length;
   const trialCount = accounts.filter(a => a.status === "trial").length;
   const enterpriseCount = accounts.filter(a => a.plan === "enterprise" || a.plan === "pro").length;
 
+  const accountMenu = (a) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+        <Button aria-label={`Actions for ${a.name || "sub-account"}`} variant="ghost" size="icon" className="relative z-10 h-7 w-7 text-ink-4 hover:text-ink">
+          <MoreHorizontal aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} className="w-52 p-1">
+        <DropdownMenuItem onClick={() => navigate(`/account/${a.id}/launchpad`)} className="cursor-pointer gap-2 text-[13px]">
+          <ExternalLink className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" /> Open Account
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => openEdit(a)} className="cursor-pointer gap-2 text-[13px]">
+          <Edit className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" /> Edit Details
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate(`/sub-accounts/${a.id}/config`)} className="cursor-pointer gap-2 text-[13px]">
+          <SlidersHorizontal className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" /> Configure Account
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => handlePauseToggle(a)} className="cursor-pointer gap-2 text-[13px]">
+          {a.lifecycle_status === "paused"
+            ? <><PlayCircle className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" /> Resume Account</>
+            : <><PauseCircle className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" /> Pause Account</>}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => handleDelete(a.id, a.name)} className="cursor-pointer gap-2 text-[13px] text-red-300 focus:text-red-300">
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Account
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const agencyName = (a) => agencies.find((ag) => ag.id === a.agency_id)?.name || a.agency_id;
+
+  const avatar = (a, size = "h-8 w-8") => (
+    <span className={cn("grid flex-shrink-0 place-items-center overflow-hidden rounded-lg bg-surface-3 text-[12px] font-semibold text-ink-2 ring-1 ring-line-2", size)}>
+      {a.logo_url ? <img src={a.logo_url} alt="" className="h-full w-full object-cover" /> : (a.name?.[0]?.toUpperCase() || "A")}
+    </span>
+  );
+
+  const usageLabel = `${subUsed} of ${subLimit} used`;
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 leading-tight">
-            Sub-Accounts & Locations
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
-            Launch and manage client CRM instances and telephony across your agency workspace.
-          </p>
-        </div>
+    <Page>
+      <PageHeader
+        title="Sub-Accounts"
+        description="Each client gets its own CRM workspace with contacts, pipelines, inbox and phone."
+        actions={
+          <>
+            {subLimit !== -1 && !user?.isPlatformAdmin && (
+              <StatusPill tone={atLimit ? "red" : "neutral"} dot={atLimit}>{usageLabel}</StatusPill>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={load}
+              disabled={loading}
+              aria-label="Refresh sub-accounts"
+              title="Refresh"
+              className="h-8 w-8 text-ink-3"
+            >
+              <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
+            </Button>
+            <Button
+              size="sm"
+              disabled={atLimit}
+              title={atLimit ? "Your plan's sub-account limit is reached. Upgrade in Settings → Billing." : undefined}
+              onClick={openNew}
+            >
+              <Plus aria-hidden="true" />
+              Add Sub-Account
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2.5">
-          {subLimit !== -1 && !user?.isPlatformAdmin && (
-            <span className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${atLimit ? "bg-red-50 text-red-700 border-red-200" : "bg-slate-50 text-slate-600 border-slate-200"}`}>{subUsed} of {subLimit} sub-account{subLimit === 1 ? "" : "s"}</span>
-          )}
-          <Button
-            size="sm"
-            disabled={atLimit}
-            title={atLimit ? "Your plan's sub-account limit is reached. Upgrade in Settings → Billing." : undefined}
-            onClick={openNew}
-            className="rounded-2xl text-xs gap-2 h-11 px-5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs font-bold transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Sub-Account</span>
-          </Button>
+      <StatGrid>
+        <StatCard label="Total Accounts" value={accounts.length} hint="Across your agency" icon={Building2} />
+        <StatCard
+          label="Active"
+          value={activeCount}
+          hint={`${accounts.length ? Math.round((activeCount / accounts.length) * 100) : 0}% of all accounts`}
+          icon={CheckCircle2}
+        />
+        <StatCard label="Trialing" value={trialCount} hint="Still onboarding" icon={Clock} />
+        <StatCard label="Pro & Enterprise" value={enterpriseCount} hint="Accounts on paid tiers" icon={Shield} />
+      </StatGrid>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={load}
-            disabled={loading}
-            className="rounded-2xl text-xs gap-1.5 h-11 px-4 bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-2xs font-bold transition-all cursor-pointer"
-          >
-            <RefreshCw className={cn("w-3.5 h-3.5 text-slate-400", loading && "animate-spin")} />
-            <span>Refresh</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Donezo Top 4 Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="bg-slate-900 border border-slate-800 text-white rounded-3xl p-6 shadow-sm flex flex-col justify-between group">
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-blue-200/90 tracking-wide">Total Sub-Accounts</span>
-            <div className="w-8 h-8 rounded-full border border-white/20 bg-white/10 flex items-center justify-center text-white">
-              <Building2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-white">{accounts.length}</div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-blue-500/20 text-blue-300 border border-blue-400/30 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              Multi-Tenant Hierarchy
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs flex flex-col justify-between group hover:border-slate-300 transition-all">
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-slate-700 tracking-wide">Active Locations</span>
-            <div className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-blue-600">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">{activeCount}</div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 border border-blue-200/60 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              {accounts.length ? Math.round((activeCount / accounts.length) * 100) : 0}% Active Rate
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs flex flex-col justify-between group hover:border-slate-300 transition-all">
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-slate-700 tracking-wide">Trial Locations</span>
-            <div className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-indigo-500">
-              <Sparkles className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">{trialCount}</div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-indigo-50 text-indigo-700 border border-indigo-200/60 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              In Onboarding
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs flex flex-col justify-between group hover:border-slate-300 transition-all">
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-slate-700 tracking-wide">Pro & Enterprise</span>
-            <div className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-purple-600">
-              <Shield className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">{enterpriseCount}</div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200/60 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              High Value Accounts
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Panel */}
-      <div className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden">
-        {/* Controls & Filter Bar */}
-        <div className="p-4 border-b border-slate-200 bg-slate-50/60 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+      <Section flush>
+        <Toolbar className="border-b border-line px-4 py-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" aria-hidden="true" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by name, city, email, or type..."
-              className="pl-10 text-xs h-10 rounded-xl bg-white border-slate-200 focus:bg-white"
+              placeholder="Search name, city, email or type…"
+              aria-label="Search sub-accounts"
+              className="h-8 pl-8 pr-8 text-[13px]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-3 text-xs text-slate-400 hover:text-slate-600"
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-ink-4 hover:text-ink-2"
               >
-                Clear
+                <X className="h-3 w-3" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          {/* Filter & View Mode Controls */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Platform Admin Agency Filter */}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             {user?.isPlatformAdmin && agencies.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 px-2.5 py-1 rounded-xl text-xs">
-                <Shield className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
+              <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-2">
+                <Shield className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
+                <span className="sr-only">Filter by agency</span>
                 <select
                   value={selectedAgencyFilter}
                   onChange={(e) => {
@@ -450,279 +469,198 @@ export default function SubAccounts() {
                     if (val !== "all") setActiveAgencyId(val);
                     else setActiveAgencyId(null);
                   }}
-                  className="bg-transparent text-xs font-semibold text-purple-900 dark:text-purple-200 outline-none cursor-pointer"
+                  className="h-full cursor-pointer bg-transparent pr-1 text-[12.5px] font-medium text-ink-2 outline-none"
                 >
                   <option value="all">All Agencies ({accounts.length})</option>
                   {agencies.map((ag) => (
-                    <option key={ag.id} value={ag.id}>
-                      🏢 {ag.name}
-                    </option>
+                    <option key={ag.id} value={ag.id}>{ag.name}</option>
                   ))}
                 </select>
-              </div>
+              </label>
             )}
 
-            {/* Status filters */}
-            <div className="flex items-center bg-slate-200/60 p-1 rounded-xl">
+            <Segmented
+              items={[
+                { key: "all", label: "All" },
+                { key: "active", label: "Active" },
+                { key: "trial", label: "Trial" },
+                { key: "suspended", label: "Suspended" },
+              ]}
+              value={statusFilter}
+              onChange={setStatusFilter}
+            />
+
+            <div role="radiogroup" aria-label="View" className="inline-flex h-8 items-center gap-0.5 rounded-lg border border-line bg-surface-1 p-0.5">
               {[
-                { id: "all", label: "All Status" },
-                { id: "active", label: "Active" },
-                { id: "trial", label: "Trial" },
-                { id: "suspended", label: "Suspended" },
-              ].map((st) => (
+                { key: "grid", label: "Grid view", icon: LayoutGrid },
+                { key: "table", label: "Table view", icon: List },
+              ].map((v) => (
                 <button
-                  key={st.id}
+                  key={v.key}
                   type="button"
-                  onClick={() => setStatusFilter(st.id)}
+                  role="radio"
+                  aria-checked={viewMode === v.key}
+                  aria-label={v.label}
+                  title={v.label}
+                  onClick={() => setViewMode(v.key)}
                   className={cn(
-                    "px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
-                    statusFilter === st.id
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-800"
+                    "grid h-full w-7 place-items-center rounded-md transition-colors",
+                    viewMode === v.key ? "bg-surface-4 text-ink" : "text-ink-4 hover:text-ink"
                   )}
                 >
-                  {st.label}
+                  <v.icon className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               ))}
             </div>
-
-            {/* View switcher (Grid vs Table) */}
-            <div className="flex items-center bg-slate-200/60 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setViewMode("grid")}
-                className={cn(
-                  "p-1.5 rounded-lg text-xs transition-all",
-                  viewMode === "grid" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-800"
-                )}
-                title="Grid View"
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                className={cn(
-                  "p-1.5 rounded-lg text-xs transition-all",
-                  viewMode === "table" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-800"
-                )}
-                title="Table View"
-              >
-                <List className="w-4 h-4" />
-              </button>
-            </div>
           </div>
-        </div>
+        </Toolbar>
 
-        {/* Content View */}
+        {pendingDeletion.length > 0 && (
+          <ul className="divide-y divide-red-500/20 border-b border-line bg-red-500/[0.06]">
+            {pendingDeletion.map((a) => (
+              <li key={a.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px] text-red-300">
+                <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1">
+                  <span className="font-medium">{a.name || "Sub-account"}</span> will be permanently deleted in {hoursLeft(a.purge_at)} hour{hoursLeft(a.purge_at) === 1 ? "" : "s"}.
+                </span>
+                <Button size="sm" variant="outline" className="h-7" onClick={() => handleUndoDelete(a.id)}>
+                  <Undo2 aria-hidden="true" /> Undo Delete
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+
         {loading ? (
-          <div className="py-24 text-center text-xs text-slate-400 flex flex-col items-center gap-3">
-            <RefreshCw className="w-8 h-8 animate-spin text-blue-600" />
-            <p className="font-semibold text-slate-600">Loading sub-accounts...</p>
+          <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading sub-accounts…">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-[148px] animate-pulse rounded-xl border border-line bg-surface-2" />
+            ))}
           </div>
         ) : filteredAccounts.length === 0 ? (
-          <div className="py-20 text-center text-xs text-slate-500 space-y-2">
-            <Building2 className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="font-bold text-slate-700 text-sm">No sub-accounts found</p>
-            <p className="text-slate-400 max-w-sm mx-auto">
-              {searchQuery ? `No sub-accounts match "${searchQuery}"` : "Click 'Add Sub-Account' to create your first client location."}
-            </p>
-          </div>
+          searchQuery || statusFilter !== "all" ? (
+            <EmptyState
+              icon={Search}
+              title="No sub-accounts match"
+              body={searchQuery ? `Nothing matches "${searchQuery}". Try another name, city or email.` : "No accounts have this status."}
+              action={
+                <Button variant="outline" size="sm" onClick={() => { setSearchQuery(""); setStatusFilter("all"); }}>
+                  Clear Filters
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={Building2}
+              title="No sub-accounts yet"
+              body="Create a sub-account for each client. They get their own contacts, pipelines and inbox."
+              action={
+                <Button size="sm" onClick={openNew} disabled={atLimit}>
+                  <Plus aria-hidden="true" /> Add Sub-Account
+                </Button>
+              }
+            />
+          )
         ) : viewMode === "grid" ? (
-          /* GRID VIEW */
-          <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
             {filteredAccounts.map((a) => {
-              const statusCfg = STATUS_CONFIG[a.status] || STATUS_CONFIG.active;
+              const statusCfg = STATUS_CONFIG[statusKey(a)] || STATUS_CONFIG.active;
               const planCfg = PLAN_CONFIG[a.plan] || PLAN_CONFIG.starter;
-              const initials = a.name?.[0]?.toUpperCase() || "A";
-
+              const location = [a.city, a.state].filter(Boolean).join(", ");
               return (
-                <div
+                <article
                   key={a.id}
-                  onClick={() => navigate(`/account/${a.id}/launchpad`)}
-                  className="group bg-white border border-slate-200 rounded-3xl p-5 hover:shadow-xl hover:border-blue-300 transition-all cursor-pointer flex flex-col justify-between relative overflow-hidden"
+                  className="group relative flex flex-col rounded-xl border border-line bg-surface-1 p-4 transition-colors hover:border-line-2 hover:bg-surface-2"
                 >
-                  <div className="space-y-4">
-                    {/* Header line */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white font-bold text-sm flex items-center justify-center shadow-xs flex-shrink-0">
-                          {a.logo_url ? (
-                            <img src={a.logo_url} alt="" className="w-full h-full rounded-2xl object-cover" />
-                          ) : (
-                            initials
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="font-bold text-slate-900 text-sm truncate group-hover:text-blue-600 transition-colors">
-                            {a.name}
-                          </h3>
-                          <p className="text-xs text-slate-400 truncate mt-0.5">
-                            {a.business_type || "Client Location"}
-                          </p>
-                        </div>
+                  <div className="flex items-start gap-3">
+                    {avatar(a, "h-9 w-9")}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-[14px] font-semibold text-ink">
+                        <Link
+                          to={`/account/${a.id}/launchpad`}
+                          className="rounded-sm after:absolute after:inset-0 after:rounded-xl after:content-['']"
+                        >
+                          {a.name}
+                        </Link>
+                      </h3>
+                      <p className="truncate text-[12.5px] text-ink-3">{a.business_type || "Client account"}</p>
+                    </div>
+                    {accountMenu(a)}
+                  </div>
+
+                  <dl className="mt-4 space-y-1.5 text-[12.5px] text-ink-3">
+                    {[
+                      { icon: Mail, value: a.email, label: "Email" },
+                      { icon: Phone, value: a.phone, label: "Phone" },
+                      { icon: MapPin, value: location, label: "Location" },
+                    ].filter((m) => m.value).map((m) => (
+                      <div key={m.label} className="flex items-center gap-2">
+                        <dt className="sr-only">{m.label}</dt>
+                        <m.icon className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
+                        <dd className="truncate">{m.value}</dd>
                       </div>
+                    ))}
+                  </dl>
 
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                          <Button variant="ghost" size="sm" className="h-8 w-8 p-0 rounded-xl hover:bg-slate-100 flex-shrink-0">
-                            <MoreHorizontal className="w-4 h-4 text-slate-400" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} className="w-52 p-1.5 rounded-2xl text-xs shadow-xl border-slate-200">
-                          <DropdownMenuLabel className="font-bold text-[10px] text-slate-400 uppercase tracking-wider px-2 py-1">
-                            Location Menu
-                          </DropdownMenuLabel>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => navigate(`/account/${a.id}/launchpad`)} className="cursor-pointer font-bold text-blue-600 focus:bg-blue-50 rounded-xl py-2">
-                            <ExternalLink className="w-4 h-4 mr-2" /> Launch Account
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => openEdit(a)} className="cursor-pointer font-medium focus:bg-slate-100 rounded-xl py-2">
-                            <Edit className="w-4 h-4 mr-2 text-slate-500" /> Edit Details
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => navigate(`/sub-accounts/${a.id}/config`)} className="cursor-pointer font-medium focus:bg-slate-100 rounded-xl py-2">
-                            <Shield className="w-4 h-4 mr-2 text-slate-500" /> Configurations
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => handleDelete(a.id, a.name)} className="cursor-pointer text-red-600 font-medium focus:bg-red-50 rounded-xl py-2">
-                            <Trash2 className="w-4 h-4 mr-2" /> Delete Account
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-
-                    {/* Metadata contact lines */}
-                    <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs text-slate-500">
-                      {a.email && (
-                        <div className="flex items-center gap-2 truncate">
-                          <Mail className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                          <span className="truncate">{a.email}</span>
-                        </div>
-                      )}
-                      {a.phone && (
-                        <div className="flex items-center gap-2 truncate">
-                          <Phone className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                          <span className="truncate">{a.phone}</span>
-                        </div>
-                      )}
-                      {a.city && (
-                        <div className="flex items-center gap-2 truncate">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                          <span className="truncate">{[a.city, a.state].filter(Boolean).join(", ")}</span>
-                        </div>
-                      )}
-                    </div>
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
+                    <StatusPill tone={statusCfg.tone}>{statusCfg.label}</StatusPill>
+                    <StatusPill tone="neutral" dot={false}>{planCfg.label}</StatusPill>
+                    {user?.isPlatformAdmin && a.agency_id && (
+                      <span className="max-w-[140px] truncate text-[12px] text-ink-3">{agencyName(a)}</span>
+                    )}
                   </div>
-
-                  {/* Footer Badges & Quick Action */}
-                  <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {user?.isPlatformAdmin && a.agency_id && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 truncate max-w-[130px]">
-                          🏢 {agencies.find((ag) => ag.id === a.agency_id)?.name || a.agency_id}
-                        </span>
-                      )}
-                      <span className={cn("text-[11px] font-semibold px-2.5 py-0.5 rounded-full border flex items-center gap-1", statusCfg.style)}>
-                        <span className={cn("w-1.5 h-1.5 rounded-full", statusCfg.dot)}></span>
-                        {statusCfg.label}
-                      </span>
-                      <span className={cn("text-[11px] font-semibold px-2.5 py-0.5 rounded-full border", planCfg.style)}>
-                        {planCfg.label}
-                      </span>
-                    </div>
-
-                    <span className="text-xs font-bold text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                      Open <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </div>
+                </article>
               );
             })}
           </div>
         ) : (
-          /* TABLE VIEW */
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-100/50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3.5 px-4">Account Name</th>
-                  {user?.isPlatformAdmin && <th className="py-3.5 px-4">Agency</th>}
-                  <th className="py-3.5 px-4">Business Type</th>
-                  <th className="py-3.5 px-4">Contact Info</th>
-                  <th className="py-3.5 px-4">Location</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4">Plan</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
+                <tr className="h-9 border-b border-line text-[12px] font-medium text-ink-3">
+                  <th className="px-5 font-medium">Name</th>
+                  {user?.isPlatformAdmin && <th className="px-3 font-medium">Agency</th>}
+                  <th className="px-3 font-medium">Business Type</th>
+                  <th className="px-3 font-medium">Contact</th>
+                  <th className="px-3 font-medium">Location</th>
+                  <th className="px-3 font-medium">Status</th>
+                  <th className="px-3 font-medium">Plan</th>
+                  <th className="w-12 px-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="divide-y divide-line text-[13px]">
                 {filteredAccounts.map((a) => {
-                  const statusCfg = STATUS_CONFIG[a.status] || STATUS_CONFIG.active;
+                  const statusCfg = STATUS_CONFIG[statusKey(a)] || STATUS_CONFIG.active;
                   const planCfg = PLAN_CONFIG[a.plan] || PLAN_CONFIG.starter;
-                  const initials = a.name?.[0]?.toUpperCase() || "A";
-
                   return (
                     <tr
                       key={a.id}
                       onClick={() => navigate(`/account/${a.id}/launchpad`)}
-                      className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
+                      className="h-12 cursor-pointer transition-colors hover:bg-surface-2"
                     >
-                      <td className="py-4 px-4 font-bold text-slate-900">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-xs flex-shrink-0">
-                            {initials}
-                          </div>
-                          <span className="group-hover:text-blue-600 transition-colors truncate">{a.name}</span>
+                      <td className="px-5">
+                        <div className="flex items-center gap-2.5">
+                          {avatar(a, "h-7 w-7")}
+                          <Link
+                            to={`/account/${a.id}/launchpad`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="truncate font-medium text-ink hover:underline"
+                          >
+                            {a.name}
+                          </Link>
                         </div>
                       </td>
-                      {user?.isPlatformAdmin && (
-                        <td className="py-4 px-4">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                            🏢 {agencies.find((ag) => ag.id === a.agency_id)?.name || a.agency_id || "—"}
-                          </span>
-                        </td>
-                      )}
-                      <td className="py-4 px-4 text-slate-600 font-medium">{a.business_type || "Client Location"}</td>
-                      <td className="py-4 px-4 text-slate-500">
-                        <div>{a.email || "—"}</div>
-                        <div className="text-[11px] text-slate-400">{a.phone || ""}</div>
+                      {user?.isPlatformAdmin && <td className="px-3 text-ink-2">{agencyName(a) || "—"}</td>}
+                      <td className="px-3 text-ink-2">{a.business_type || "Client account"}</td>
+                      <td className="px-3 text-ink-3">
+                        <div className="truncate">{a.email || "—"}</div>
+                        {a.phone && <div className="text-[12px] text-ink-4">{a.phone}</div>}
                       </td>
-                      <td className="py-4 px-4 text-slate-500">{[a.city, a.state].filter(Boolean).join(", ") || "—"}</td>
-                      <td className="py-4 px-4">
-                        <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1", statusCfg.style)}>
-                          <span className={cn("w-1.5 h-1.5 rounded-full", statusCfg.dot)}></span>
-                          {statusCfg.label}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4">
-                        <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full border", planCfg.style)}>
-                          {planCfg.label}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="h-8 w-8 p-0 rounded-xl hover:bg-slate-200/60">
-                              <MoreHorizontal className="w-4 h-4 text-slate-500" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-52 p-1.5 rounded-2xl text-xs shadow-xl border-slate-200">
-                            <DropdownMenuLabel className="font-bold text-[10px] text-slate-400 uppercase tracking-wider px-2 py-1">
-                              Location Menu
-                            </DropdownMenuLabel>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => navigate(`/account/${a.id}/launchpad`)} className="cursor-pointer font-bold text-blue-600 focus:bg-blue-50 rounded-xl py-2">
-                              <ExternalLink className="w-4 h-4 mr-2" /> Launch Account
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => openEdit(a)} className="cursor-pointer font-medium focus:bg-slate-100 rounded-xl py-2">
-                              <Edit className="w-4 h-4 mr-2 text-slate-500" /> Edit Details
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => handleDelete(a.id, a.name)} className="cursor-pointer text-red-600 font-medium focus:bg-red-50 rounded-xl py-2">
-                              <Trash2 className="w-4 h-4 mr-2" /> Delete Account
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                      <td className="px-3 text-ink-3">{[a.city, a.state].filter(Boolean).join(", ") || "—"}</td>
+                      <td className="px-3"><StatusPill tone={statusCfg.tone}>{statusCfg.label}</StatusPill></td>
+                      <td className="px-3 text-ink-2">{planCfg.label}</td>
+                      <td className="px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        {accountMenu(a)}
                       </td>
                     </tr>
                   );
@@ -731,35 +669,26 @@ export default function SubAccounts() {
             </table>
           </div>
         )}
-      </div>
+      </Section>
 
       {/* Add / Edit Sub-Account Modal */}
       <Dialog open={showForm} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-2xl rounded-3xl max-h-[90vh] overflow-y-auto shadow-2xl p-6">
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-blue-600" />
-              {editing ? "Edit Sub-Account" : "Add New Sub-Account"}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
-              {editing ? "Update details for this client location." : "Create a new sub-account instance for your client."}
+            <DialogTitle>{editing ? "Edit Sub-Account" : "Add Sub-Account"}</DialogTitle>
+            <DialogDescription>
+              {editing ? "Update this client's details." : "Create a workspace for a client. The owner gets a login by email."}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="py-3">
+          <div className="py-2">
             <SubAccountForm form={form} setForm={setForm} agencies={user?.isPlatformAdmin ? agencies : []} />
           </div>
 
-          <DialogFooter className="pt-3 border-t border-slate-100">
-            <Button variant="outline" onClick={() => setShowForm(false)} className="rounded-xl text-xs">
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSave}
-              disabled={saving || !form.name}
-              className="rounded-xl text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
-            >
-              {saving ? "Saving..." : editing ? "Save Changes" : "Create Sub-Account"}
+          <DialogFooter className="border-t border-line pt-4">
+            <Button variant="ghost" onClick={() => setShowForm(false)}>Cancel</Button>
+            <Button onClick={handleSave} disabled={saving || !form.name}>
+              {saving ? "Saving…" : editing ? "Save Changes" : "Create Sub-Account"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -767,29 +696,24 @@ export default function SubAccounts() {
 
       {/* Newly Created Owner Credentials Modal */}
       <Dialog open={Boolean(createdCredentials)} onOpenChange={(open) => !open && setCreatedCredentials(null)}>
-        <DialogContent className="max-w-md rounded-3xl shadow-2xl p-6 bg-white border-slate-200">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <DialogTitle className="text-lg font-bold text-slate-900">
-              Sub-Account Owner Login Created
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              The owner account for <strong className="text-slate-800">{createdCredentials?.accountName}</strong> has been created in the database.
+            <DialogTitle>Owner Login Created</DialogTitle>
+            <DialogDescription>
+              The owner of <span className="font-medium text-ink">{createdCredentials?.accountName}</span> can now sign in with these details.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-3">
-            <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2.5">
+          <div className="space-y-3 py-2">
+            <div className="space-y-3 rounded-lg border border-line bg-surface-2 p-3.5">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Owner Email</span>
-                <p className="text-xs font-semibold text-slate-900 mt-0.5">{createdCredentials?.email}</p>
+                <p className="text-[12px] font-medium text-ink-3">Owner email</p>
+                <p className="mt-0.5 text-[13px] text-ink">{createdCredentials?.email}</p>
               </div>
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Temporary Password</span>
-                <div className="flex items-center justify-between mt-1 gap-2">
-                  <code className="text-xs font-mono font-bold bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-slate-800 flex-1 truncate">
+                <p className="text-[12px] font-medium text-ink-3">Temporary password</p>
+                <div className="mt-1 flex items-center gap-2">
+                  <code className="flex-1 truncate rounded-md border border-line bg-surface-1 px-2.5 py-1.5 font-mono text-[12.5px] text-ink">
                     {createdCredentials?.tempPassword}
                   </code>
                   <Button
@@ -801,36 +725,31 @@ export default function SubAccounts() {
                       setTimeout(() => setCopiedPassword(false), 2000);
                       toast.success("Credentials copied to clipboard");
                     }}
-                    className="h-9 text-xs rounded-xl gap-1.5 px-3 shrink-0"
+                    className="shrink-0"
                   >
-                    {copiedPassword ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
-                    <span>{copiedPassword ? "Copied" : "Copy"}</span>
+                    {copiedPassword ? <Check className="text-emerald-400" aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                    {copiedPassword ? "Copied" : "Copy"}
                   </Button>
                 </div>
               </div>
             </div>
 
             {createdCredentials?.emailSent ? (
-              <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5" /> Welcome & sign-in details have been emailed to {createdCredentials?.email}.
+              <p className="flex items-center gap-1.5 text-[12.5px] text-emerald-300">
+                <Check className="h-3.5 w-3.5" aria-hidden="true" /> Sign-in details were emailed to {createdCredentials?.email}.
               </p>
             ) : (
-              <p className="text-[11px] text-amber-600 font-medium">
-                Note: Invite email couldn&apos;t be sent automatically. Please copy and share these credentials with the client.
+              <p className="text-[12.5px] text-amber-300">
+                The invite email could not be sent. Copy these details and share them with your client.
               </p>
             )}
           </div>
 
           <DialogFooter>
-            <Button
-              onClick={() => setCreatedCredentials(null)}
-              className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-10"
-            >
-              Done
-            </Button>
+            <Button onClick={() => setCreatedCredentials(null)} className="w-full">Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

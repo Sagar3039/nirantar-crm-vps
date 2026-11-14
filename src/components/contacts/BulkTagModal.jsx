@@ -118,7 +118,7 @@ export default function BulkTagModal({
     }
 
     setSaving(true);
-    toast.loading(`Adding tags to ${selectedContacts.length} contacts...`, {
+    toast.loading(`Adding tags to ${selectedContacts.length} contacts…`, {
       id: "bulk-tag",
     });
 
@@ -191,40 +191,40 @@ export default function BulkTagModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-slate-200 p-6 animate-in zoom-in-95 duration-150 space-y-4 max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="bg-surface-1 rounded-xl w-full max-w-lg shadow-2xl border border-line p-6 animate-in zoom-in-95 duration-150 space-y-4 max-h-[90vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+        <div className="flex items-center justify-between pb-2 border-b border-line">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Tag className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-xl border border-line bg-surface-2 text-ink-3 flex items-center justify-center">
+              <Tag aria-hidden="true" className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">Add Tags to Contacts</h3>
-              <p className="text-xs text-slate-500">
-                Applying to <span className="font-semibold text-slate-800">{selectedCount}</span> contact{selectedCount !== 1 ? "s" : ""}
+              <h3 className="text-base font-semibold text-ink">Add Tags to Contacts</h3>
+              <p className="text-xs text-ink-3">
+                Applying to <span className="font-semibold text-ink">{selectedCount}</span> contact{selectedCount !== 1 ? "s" : ""}
               </p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+            className="p-1 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3"
           >
-            <X className="w-4 h-4" />
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
 
         {/* Selected Tags Preview */}
         <div>
-          <Label className="text-xs font-semibold text-slate-700 block mb-1.5">
+          <Label className="text-xs font-semibold text-ink-2 block mb-1.5">
             Tags to Apply ({selectedTagsToAdd.length})
           </Label>
-          <div className="min-h-[44px] p-2 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center gap-1.5">
+          <div className="min-h-[44px] p-2 bg-surface-2 border border-line rounded-xl flex flex-wrap items-center gap-1.5">
             {selectedTagsToAdd.length === 0 ? (
-              <span className="text-xs text-slate-400 italic px-1">
-                Select from below or type custom tags...
+              <span className="text-xs text-ink-3 italic px-1">
+                Select from below or type custom tags…
               </span>
             ) : (
               selectedTagsToAdd.map((tagName) => (
@@ -243,7 +243,7 @@ export default function BulkTagModal({
 
         {/* Custom Tag Input */}
         <div>
-          <Label className="text-xs font-semibold text-slate-700">Add New / Custom Tag</Label>
+          <Label className="text-xs font-semibold text-ink-2">Add New / Custom Tag</Label>
           <div className="flex items-center gap-2 mt-1">
             <Input
               value={customTagInput}
@@ -265,7 +265,7 @@ export default function BulkTagModal({
               disabled={!customTagInput.trim()}
               className="h-9 px-3 text-xs rounded-xl font-medium shrink-0"
             >
-              <Plus className="w-3.5 h-3.5 mr-1" />
+              <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" />
               Add
             </Button>
           </div>
@@ -274,31 +274,31 @@ export default function BulkTagModal({
         {/* Existing Colored Tags with Hierarchy */}
         <div className="flex-1 overflow-hidden flex flex-col pt-1">
           <div className="flex items-center justify-between mb-2">
-            <Label className="text-xs font-semibold text-slate-700">
+            <Label className="text-xs font-semibold text-ink-2">
               Pick from Existing Tags ({availableTags.length})
             </Label>
             {availableTags.length > 5 && (
               <div className="relative w-40">
-                <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search aria-hidden="true" className="w-3 h-3 text-ink-3 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchTag}
                   onChange={(e) => setSearchTag(e.target.value)}
-                  placeholder="Filter tags..."
-                  className="w-full pl-7 pr-2 py-1 text-[11px] border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white"
+                  placeholder="Filter tags…"
+                  className="w-full pl-7 pr-2 py-1 text-[11px] border border-line rounded-lg focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 bg-surface-1"
                 />
               </div>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto max-h-[160px] p-2 bg-slate-50/50 rounded-xl border border-slate-200">
+          <div className="flex-1 overflow-y-auto max-h-[160px] p-2 bg-surface-2/50 rounded-xl border border-line">
             {loadingTags ? (
-              <div className="flex items-center justify-center py-6 gap-2 text-xs text-slate-400">
-                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                Loading tags...
+              <div className="flex items-center justify-center py-6 gap-2 text-xs text-ink-3">
+                <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-blue-400" />
+                Loading tags…
               </div>
             ) : filteredAvailableTags.length === 0 ? (
-              <div className="text-center py-4 text-xs text-slate-400">
+              <div className="text-center py-4 text-xs text-ink-3">
                 {searchTag ? "No matching tags" : "No existing tags found. Type above to add new tags."}
               </div>
             ) : (
@@ -335,12 +335,12 @@ export default function BulkTagModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-line">
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="px-4 py-2 text-xs font-medium border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
+            className="px-4 py-2 text-xs font-medium border border-line-2 rounded-xl hover:bg-surface-2 transition-colors"
           >
             Cancel
           </button>
@@ -348,10 +348,10 @@ export default function BulkTagModal({
             type="button"
             onClick={handleSave}
             disabled={saving || (selectedTagsToAdd.length === 0 && !customTagInput.trim())}
-            className="rounded-xl text-xs gap-1.5 bg-[#1877F2] hover:bg-blue-600 text-white font-semibold h-9 px-4"
+            className="rounded-xl text-xs gap-1.5 bg-[#1877F2] hover:bg-[#3b76f6] text-white font-semibold h-9 px-4"
           >
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-            {saving ? "Adding..." : "Add Tags"}
+            {saving ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Plus aria-hidden="true" className="w-3.5 h-3.5" />}
+            {saving ? "Adding…" : "Add Tags"}
           </Button>
         </div>
       </div>

@@ -278,11 +278,11 @@ export default function ConversationsBusinessView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
-                <Building2 className="w-4 h-4" />
+              <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center">
+                <Building2 aria-hidden="true" className="w-4 h-4" />
               </div>
-              <h1 className="text-lg font-extrabold text-foreground tracking-tight">Business Accounts</h1>
-              <span className="text-xs font-bold bg-primary/10 text-primary border border-primary/20 px-2.5 py-0.5 rounded-full">
+              <h1 className="text-lg font-semibold text-foreground tracking-tight">Business Accounts</h1>
+              <span className="text-xs font-semibold bg-primary/10 text-primary border border-primary/20 px-2.5 py-0.5 rounded-full">
                 {businessList.length} Businesses
               </span>
             </div>
@@ -294,20 +294,20 @@ export default function ConversationsBusinessView({
           <div className="flex items-center gap-2.5">
             {/* Search Input */}
             <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search businesses, contacts..."
-                className="w-full bg-muted/60 border border-input rounded-xl pl-8 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary focus:bg-background transition-all"
+                placeholder="Search businesses, contacts…"
+                className="w-full bg-muted/60 border border-input rounded-xl pl-8 pr-8 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-primary focus:bg-background transition"
               />
               {search && (
-                <button
+                <button aria-label="Clear search"
                   type="button"
                   onClick={() => setSearch("")}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 >
-                  <X className="w-3 h-3" />
+                  <X aria-hidden="true" className="w-3 h-3" />
                 </button>
               )}
             </div>
@@ -316,9 +316,9 @@ export default function ConversationsBusinessView({
             <button
               type="button"
               onClick={handleOpenAddModal}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 transition-all shadow-xs cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground rounded-xl text-xs font-semibold hover:bg-primary/90 transition cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
               <span>Add Business</span>
             </button>
           </div>
@@ -328,19 +328,19 @@ export default function ConversationsBusinessView({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
           <div className="p-3 rounded-xl border border-border bg-background/50">
             <p className="text-[11px] font-semibold text-muted-foreground">Total Businesses</p>
-            <p className="text-lg font-extrabold text-foreground mt-0.5">{metrics.totalBiz}</p>
+            <p className="text-lg font-semibold text-foreground mt-0.5">{metrics.totalBiz}</p>
           </div>
           <div className="p-3 rounded-xl border border-border bg-background/50">
             <p className="text-[11px] font-semibold text-muted-foreground">Contacts in Businesses</p>
-            <p className="text-lg font-extrabold text-blue-600 dark:text-blue-400 mt-0.5">{metrics.totalContactsLinked}</p>
+            <p className="text-lg font-semibold text-blue-400 dark:text-blue-400 mt-0.5">{metrics.totalContactsLinked}</p>
           </div>
           <div className="p-3 rounded-xl border border-border bg-background/50">
             <p className="text-[11px] font-semibold text-muted-foreground">Active Conversations</p>
-            <p className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">{metrics.activeBizConversations}</p>
+            <p className="text-lg font-semibold text-emerald-400 dark:text-emerald-400 mt-0.5">{metrics.activeBizConversations}</p>
           </div>
           <div className="p-3 rounded-xl border border-border bg-background/50">
             <p className="text-[11px] font-semibold text-muted-foreground">Unread Incoming</p>
-            <p className="text-lg font-extrabold text-rose-600 dark:text-rose-400 mt-0.5">{metrics.totalUnread}</p>
+            <p className="text-lg font-semibold text-red-400 dark:text-red-400 mt-0.5">{metrics.totalUnread}</p>
           </div>
         </div>
       </div>
@@ -348,11 +348,11 @@ export default function ConversationsBusinessView({
       {/* Main Businesses Content */}
       <div className="flex-1 overflow-y-auto p-5">
         {filteredBusinesses.length === 0 ? (
-          <div className="border border-dashed border-border rounded-2xl p-12 text-center max-w-md mx-auto my-8 space-y-3 bg-card">
-            <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-              <Building2 className="w-6 h-6" />
+          <div className="border border-dashed border-border rounded-xl p-12 text-center max-w-md mx-auto my-8 space-y-3 bg-card">
+            <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
+              <Building2 aria-hidden="true" className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-foreground">No Businesses Found</h3>
+            <h3 className="text-sm font-semibold text-foreground">No Businesses Found</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
               {search
                 ? `No businesses matching "${search}". Try another keyword.`
@@ -361,9 +361,9 @@ export default function ConversationsBusinessView({
             <button
               type="button"
               onClick={handleOpenAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-semibold hover:bg-primary/90 transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
               Add Business
             </button>
           </div>
@@ -376,17 +376,17 @@ export default function ConversationsBusinessView({
               return (
                 <div
                   key={b.name}
-                  className="rounded-2xl border border-border bg-card p-4 hover:border-primary/40 hover:shadow-md transition-all flex flex-col justify-between space-y-3 group"
+                  className="rounded-xl border border-border bg-card p-4 hover:border-primary/40 hover:shadow-md transition flex flex-col justify-between space-y-3 group"
                 >
                   {/* Business Header */}
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 font-extrabold text-sm flex items-center justify-center flex-shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-400 dark:text-blue-400 font-semibold text-sm flex items-center justify-center flex-shrink-0">
                           {initials}
                         </div>
                         <div className="min-w-0">
-                          <h3 className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                          <h3 className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                             {b.name}
                           </h3>
                           <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
@@ -397,7 +397,7 @@ export default function ConversationsBusinessView({
                             ) : null}
                             {(b.city || b.state) && (
                               <span className="flex items-center gap-0.5 truncate">
-                                <MapPin className="w-2.5 h-2.5 flex-shrink-0" />
+                                <MapPin aria-hidden="true" className="w-2.5 h-2.5 flex-shrink-0" />
                                 {[b.city, b.state].filter(Boolean).join(", ")}
                               </span>
                             )}
@@ -406,13 +406,13 @@ export default function ConversationsBusinessView({
                       </div>
 
                       {/* Edit Button */}
-                      <button
+                      <button aria-label="Edit Business"
                         type="button"
                         onClick={() => handleOpenEditModal(b)}
                         className="p-1 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
                         title="Edit Business"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
@@ -425,7 +425,7 @@ export default function ConversationsBusinessView({
                           rel="noreferrer"
                           className="flex items-center gap-1 hover:text-primary truncate"
                         >
-                          <Globe className="w-3 h-3" />
+                          <Globe aria-hidden="true" className="w-3 h-3" />
                           <span>{b.website.replace(/^https?:\/\//, "")}</span>
                         </a>
                       )}
@@ -433,9 +433,9 @@ export default function ConversationsBusinessView({
                         <button
                           type="button"
                           onClick={() => requestDialer(b.phone, true)}
-                          className="flex items-center gap-1 hover:text-emerald-600"
+                          className="flex items-center gap-1 hover:text-emerald-400"
                         >
-                          <Phone className="w-3 h-3 text-emerald-600" />
+                          <Phone aria-hidden="true" className="w-3 h-3 text-emerald-400" />
                           <span>{b.phone}</span>
                         </button>
                       )}
@@ -445,12 +445,12 @@ export default function ConversationsBusinessView({
                     <div className="mt-3 space-y-1.5">
                       <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
                         <span className="flex items-center gap-1">
-                          <Users className="w-3 h-3" /> Contacts ({b.contacts.length})
+                          <Users aria-hidden="true" className="w-3 h-3" /> Contacts ({b.contacts.length})
                         </span>
                         <button
                           type="button"
                           onClick={() => setShowAddContactModal(b.name)}
-                          className="text-[10px] text-primary hover:underline font-bold"
+                          className="text-[10px] text-primary hover:underline font-semibold"
                         >
                           + Add Contact
                         </button>
@@ -461,13 +461,13 @@ export default function ConversationsBusinessView({
                           const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
                           const cInitials = cName.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
                           return (
-                            <div
+                            <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                               key={c.id}
                               onClick={() => onSelectContact?.(c)}
                               className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/70 cursor-pointer transition-colors group/c"
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                <div className="w-6 h-6 rounded-full bg-muted text-foreground text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                                <div className="w-6 h-6 rounded-full bg-muted text-foreground text-[10px] font-semibold flex items-center justify-center flex-shrink-0">
                                   {cInitials}
                                 </div>
                                 <div className="min-w-0">
@@ -479,7 +479,7 @@ export default function ConversationsBusinessView({
                                   )}
                                 </div>
                               </div>
-                              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground group-hover/c:text-primary group-hover/c:translate-x-0.5 transition-all" />
+                              <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground group-hover/c:text-primary group-hover/c:translate-x-0.5 transition" />
                             </div>
                           );
                         })}
@@ -491,7 +491,7 @@ export default function ConversationsBusinessView({
                       <div className="mt-3 p-2 rounded-xl bg-muted/40 border border-border/50 text-[11px] text-muted-foreground">
                         <div className="flex items-center justify-between font-semibold mb-0.5 text-[10px]">
                           <span className="flex items-center gap-1 text-foreground">
-                            <MessageSquare className="w-3 h-3 text-primary" /> Latest Activity
+                            <MessageSquare aria-hidden="true" className="w-3 h-3 text-primary" /> Latest Activity
                           </span>
                           <span>{new Date(b.lastMessage.timestamp).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
                         </div>
@@ -505,19 +505,19 @@ export default function ConversationsBusinessView({
                     <button
                       type="button"
                       onClick={() => primaryContact && onSelectContact?.(primaryContact)}
-                      className="flex-1 py-1.5 px-3 bg-primary/10 hover:bg-primary/20 text-primary rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="flex-1 py-1.5 px-3 bg-primary/10 hover:bg-primary/20 text-primary rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <MessageSquare className="w-3.5 h-3.5" />
+                      <MessageSquare aria-hidden="true" className="w-3.5 h-3.5" />
                       <span>View Conversations</span>
                     </button>
                     {b.phone && (
-                      <button
+                      <button aria-label="Call Business"
                         type="button"
                         onClick={() => requestDialer(b.phone, true)}
-                        className="p-1.5 border border-border rounded-xl text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors"
+                        className="p-1.5 border border-border rounded-xl text-emerald-400 hover:bg-emerald-500/10 dark:hover:bg-emerald-950 transition-colors"
                         title="Call Business"
                       >
-                        <Phone className="w-3.5 h-3.5" />
+                        <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
@@ -530,31 +530,31 @@ export default function ConversationsBusinessView({
 
       {/* ── MODAL 1: Add / Edit Business Modal ── */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-card rounded-2xl w-[520px] max-h-[85vh] flex flex-col shadow-2xl border border-border animate-in zoom-in-95 duration-150 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40]">
+          <div className="bg-card rounded-xl w-[520px] max-h-[85vh] flex flex-col shadow-2xl border border-border animate-in zoom-in-95 duration-150 overflow-hidden">
             {/* Modal Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-card">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-                  <Building2 className="w-4 h-4" />
+                  <Building2 aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-bold text-foreground">
+                <h3 className="text-sm font-semibold text-foreground">
                   {editingBusiness ? `Edit Business: ${editingBusiness.name}` : "Add New Business Account"}
                 </h3>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setShowAddModal(false)}
                 className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
             {/* Modal Body */}
             <form onSubmit={handleSaveBusiness} className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
-                <label className="text-xs font-bold text-foreground mb-1 block">
+                <label className="text-xs font-semibold text-foreground mb-1 block">
                   Business / Company Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -562,7 +562,7 @@ export default function ConversationsBusinessView({
                   value={bForm.name}
                   onChange={(e) => setBForm((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="e.g. Apex Global Solutions"
-                  className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                  className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                 />
               </div>
 
@@ -573,7 +573,7 @@ export default function ConversationsBusinessView({
                     value={bForm.industry}
                     onChange={(e) => setBForm((prev) => ({ ...prev, industry: e.target.value }))}
                     placeholder="e.g. SaaS, Real Estate, Health"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                   />
                 </div>
                 <div>
@@ -582,7 +582,7 @@ export default function ConversationsBusinessView({
                     value={bForm.website}
                     onChange={(e) => setBForm((prev) => ({ ...prev, website: e.target.value }))}
                     placeholder="https://example.com"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                   />
                 </div>
               </div>
@@ -599,12 +599,12 @@ export default function ConversationsBusinessView({
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-foreground mb-1 block">Business Email</label>
-                  <input
+                  <input spellCheck={false}
                     type="email"
                     value={bForm.email}
                     onChange={(e) => setBForm((prev) => ({ ...prev, email: e.target.value }))}
                     placeholder="info@business.com"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                   />
                 </div>
               </div>
@@ -615,7 +615,7 @@ export default function ConversationsBusinessView({
                   value={bForm.address}
                   onChange={(e) => setBForm((prev) => ({ ...prev, address: e.target.value }))}
                   placeholder="123 Business St, Suite 400"
-                  className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                  className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                 />
               </div>
 
@@ -626,7 +626,7 @@ export default function ConversationsBusinessView({
                     value={bForm.city}
                     onChange={(e) => setBForm((prev) => ({ ...prev, city: e.target.value }))}
                     placeholder="San Francisco"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                   />
                 </div>
                 <div>
@@ -635,7 +635,7 @@ export default function ConversationsBusinessView({
                     value={bForm.state}
                     onChange={(e) => setBForm((prev) => ({ ...prev, state: e.target.value }))}
                     placeholder="CA"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                   />
                 </div>
                 <div>
@@ -644,14 +644,14 @@ export default function ConversationsBusinessView({
                     value={bForm.postal_code}
                     onChange={(e) => setBForm((prev) => ({ ...prev, postal_code: e.target.value }))}
                     placeholder="94103"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-background text-foreground"
                   />
                 </div>
               </div>
 
               {/* Link Existing Contacts Selection */}
               <div>
-                <label className="text-xs font-bold text-foreground mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-semibold text-foreground mb-1.5 flex items-center justify-between">
                   <span>Assign Contacts to this Business</span>
                   <span className="text-[10px] text-muted-foreground font-normal">
                     {bForm.selectedContactIds.length} selected
@@ -707,9 +707,9 @@ export default function ConversationsBusinessView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 disabled:opacity-60 flex items-center gap-1.5"
+                  className="px-5 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-semibold hover:bg-primary/90 disabled:opacity-60 flex items-center gap-1.5"
                 >
-                  {saving ? "Saving..." : <><Check className="w-3.5 h-3.5" /> Save Business</>}
+                  {saving ? "Saving…" : <><Check aria-hidden="true" className="w-3.5 h-3.5" /> Save Business</>}
                 </button>
               </div>
             </form>
@@ -719,19 +719,19 @@ export default function ConversationsBusinessView({
 
       {/* ── MODAL 2: Add Contact to Specific Business Modal ── */}
       {showAddContactModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-card rounded-2xl w-[440px] max-h-[80vh] flex flex-col shadow-2xl border border-border animate-in zoom-in-95 duration-150 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40]">
+          <div className="bg-card rounded-xl w-[440px] max-h-[80vh] flex flex-col shadow-2xl border border-border animate-in zoom-in-95 duration-150 overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-card">
               <div>
-                <h3 className="text-sm font-bold text-foreground">Add Contact to {showAddContactModal}</h3>
+                <h3 className="text-sm font-semibold text-foreground">Add Contact to {showAddContactModal}</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">Select an existing contact to link to this business</p>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setShowAddContactModal(null)}
                 className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
@@ -755,7 +755,7 @@ export default function ConversationsBusinessView({
                       <button
                         type="button"
                         onClick={() => handleLinkContactToBusiness(c.id, showAddContactModal)}
-                        className="px-3 py-1 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold rounded-lg transition-colors"
+                        className="px-3 py-1 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold rounded-lg transition-colors"
                       >
                         Link
                       </button>

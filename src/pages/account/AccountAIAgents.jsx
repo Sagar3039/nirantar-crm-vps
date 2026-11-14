@@ -1,8 +1,14 @@
 import { useState, useEffect } from "react";
-import { Bot, Plus, X } from "lucide-react";
+import { Bot, Plus } from "lucide-react";
+
 import { useParams } from "react-router-dom";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
 
 
 const _getDocs = async (coll, filters) => {
@@ -62,67 +68,91 @@ export default function AccountAIAgents() {
     loadAgents();
   };
 
+  const list = agents || [];
+  const fieldLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
+  const selectCls =
+    "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+
   return (
-    <div className="p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold">AI Agents</h1>
-        <button onClick={() => setIsModalOpen(true)} className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors">
-          <Plus className="w-4 h-4" /> New Agent
-        </button>
-      </div>
+    <Page>
+      <PageHeader
+        title="AI Agents"
+        description="Agents that qualify leads, book appointments and answer support questions."
+        actions={
+          <Button size="sm" onClick={() => setIsModalOpen(true)}>
+            <Plus aria-hidden="true" />
+            New Agent
+          </Button>
+        }
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {(agents || []).map((agent) => (
-          <div key={agent.id} className="bg-card border border-border rounded-xl p-5 hover:shadow-sm transition-shadow">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                <Bot className="w-5 h-5 text-primary" />
-              </div>
-              <div className="flex-1">
-                <p className="font-semibold text-sm">{agent.name}</p>
-                <p className="text-xs text-muted-foreground mt-1 capitalize">{agent.type.replace('_', ' ')}</p>
-              </div>
-              <span className={`text-xs px-2 py-1 rounded-full font-medium ${agent.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'}`}>
-                {agent.status}
-              </span>
-            </div>
-            <div className="mt-4 flex gap-2">
-              <button className="flex-1 px-3 py-2 bg-muted text-sm rounded-lg hover:bg-muted/80 transition-colors font-medium">Configure</button>
-              <button onClick={() => toggleStatus(agent)} className={`flex-1 px-3 py-2 text-white text-sm rounded-lg transition-colors font-medium ${agent.status === 'active' ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primary/90'}`}>
-                {agent.status === 'active' ? 'Deactivate' : 'Activate'}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+      <Section flush title="All Agents" description={`${list.length} agent${list.length === 1 ? "" : "s"} · ${list.filter((a) => a.status === "active").length} active`}>
+        {list.length === 0 ? (
+          <EmptyState
+            className="border-t border-line"
+            icon={Bot}
+            title="No agents yet"
+            body="Create an agent and choose what it should handle. Agents start inactive until you turn them on."
+            action={
+              <Button variant="outline" size="sm" onClick={() => setIsModalOpen(true)}>
+                <Plus aria-hidden="true" />
+                New Agent
+              </Button>
+            }
+          />
+        ) : (
+          <ul className="divide-y divide-line border-t border-line">
+            {list.map((agent) => (
+              <li key={agent.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 transition-colors hover:bg-surface-2">
+                <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13.5px] font-medium text-ink">{agent.name}</p>
+                  <p className="text-[12px] capitalize text-ink-3">{(agent.type || "").replace("_", " ")}</p>
+                </div>
+                <StatusPill tone={agent.status === "active" ? "green" : "neutral"} className="capitalize">{agent.status}</StatusPill>
+                <div className="flex gap-1.5">
+                  <Button variant="ghost" size="sm">Configure</Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={cn("w-[96px]", agent.status === "active" && "hover:text-red-300")}
+                    onClick={() => toggleStatus(agent)}
+                  >
+                    {agent.status === "active" ? "Deactivate" : "Activate"}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-card w-full max-w-md rounded-2xl p-6 relative">
-            <button onClick={() => setIsModalOpen(false)} className="absolute top-4 right-4 text-muted-foreground hover:text-foreground">
-              <X className="w-5 h-5" />
-            </button>
-            <h2 className="text-lg font-bold mb-4">New AI Agent</h2>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Name</label>
-                <input required type="text" className="w-full px-3 py-2 border border-border rounded-xl bg-background" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Type</label>
-                <select className="w-full px-3 py-2 border border-border rounded-xl bg-background" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                  <option value="lead_qualifier">Lead Qualifier</option>
-                  <option value="appointment_setter">Appointment Setter</option>
-                  <option value="support">Support</option>
-                </select>
-              </div>
-              <button type="submit" className="w-full py-2 bg-primary text-white rounded-xl font-medium hover:bg-primary/90">
-                Create Agent
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>New Agent</DialogTitle>
+            <DialogDescription>The agent is created inactive. Turn it on when it is ready.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div>
+              <label htmlFor="ai-name" className={fieldLabel}>Name</label>
+              <Input id="ai-name" required type="text" autoComplete="off" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Front desk assistant" />
+            </div>
+            <div>
+              <label htmlFor="ai-type" className={fieldLabel}>Type</label>
+              <select id="ai-type" className={selectCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                <option value="lead_qualifier">Lead Qualifier</option>
+                <option value="appointment_setter">Appointment Setter</option>
+                <option value="support">Support</option>
+              </select>
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setIsModalOpen(false)}>Cancel</Button>
+              <Button type="submit">Create Agent</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </Page>
   );
 }

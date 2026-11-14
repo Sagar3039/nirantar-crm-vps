@@ -1,10 +1,11 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Search, Plus, Pencil, Trash2, X, ChevronDown, ChevronRight, ArrowDown, ArrowUp,
   Loader2, FolderPlus, Tag as TagIcon, Palette, GitFork, CornerDownRight,
-  ListTree, List, Download, Layers, ShieldAlert, Check
+  ListTree, List, Download, ShieldAlert
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageHeader, PageTabs, Segmented, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 import {
   collection, query, where, getDocs, doc,
@@ -31,7 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import TagBadge from "@/components/common/TagBadge";
 import TagColorPicker from "@/components/common/TagColorPicker";
-import { TAG_COLOR_PALETTES, DEFAULT_TAG_COLOR, getTagColorStyle } from "@/utils/tagColors";
+import { DEFAULT_TAG_COLOR } from "@/utils/tagColors";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -1186,155 +1187,71 @@ export default function TagsManager({ accountId }) {
   }, [tagToEdit, tags, rootTags]);
 
   return (
-    <div className="flex flex-col h-full space-y-4">
-      {/* Top Header matching GoHighLevel */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Tags</h1>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-              GHL Advanced
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Organize contacts with customizable colors and nested sub-tags just like GoHighLevel
-          </p>
-        </div>
+    <div className="flex flex-col h-full gap-6">
+      <PageHeader
+        title="Tags"
+        description="Label contacts with colour-coded tags. Nest sub-tags under a parent and group tags into categories."
+        actions={
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={handleExportCsv}>
+              <Download aria-hidden="true" className="w-4 h-4" /> Export CSV
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory}>
+              <FolderPlus aria-hidden="true" className="w-4 h-4" /> Create Category
+            </Button>
+            <Button type="button" size="sm" onClick={() => handleOpenCreateTag()}>
+              <Plus aria-hidden="true" className="w-4 h-4" /> Create Tag
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleExportCsv}
-            className="border-slate-200 text-slate-700 hover:bg-slate-50 font-medium text-xs sm:text-sm h-9 px-3 rounded-lg shadow-xs bg-white"
-            title="Export tags to CSV"
-          >
-            <Download className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
-            Export CSV
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleOpenCreateCategory}
-            className="border-slate-300 text-slate-700 hover:bg-slate-50 font-medium text-xs sm:text-sm h-9 px-3.5 rounded-lg shadow-xs bg-white"
-          >
-            <FolderPlus className="w-4 h-4 mr-1.5 text-slate-500" />
-            Create category
-          </Button>
-          <Button
-            type="button"
-            onClick={() => handleOpenCreateTag()}
-            className="bg-[#1877F2] hover:bg-blue-600 text-white font-medium text-xs sm:text-sm h-9 px-4 rounded-lg shadow-sm"
-          >
-            <Plus className="w-4 h-4 mr-1 text-white" />
-            Create tag
-          </Button>
-        </div>
-      </div>
+      <StatGrid className="lg:grid-cols-5">
+        <StatCard label="Total Tags" value={stats.total} />
+        <StatCard label="Top-Level Tags" value={stats.roots} />
+        <StatCard label="Sub-Tags" value={stats.subTags} />
+        <StatCard label="Categories" value={stats.categories} />
+        <StatCard label="Contacts Tagged" value={stats.contacts} />
+      </StatGrid>
 
-      {/* Quick Summary Stats Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Tags</div>
-          <div className="text-xl font-bold text-slate-800 mt-0.5">{stats.total}</div>
-        </div>
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Top-Level Tags</div>
-          <div className="text-xl font-bold text-blue-600 mt-0.5">{stats.roots}</div>
-        </div>
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Sub-Tags (Nested)</div>
-          <div className="text-xl font-bold text-purple-600 mt-0.5">{stats.subTags}</div>
-        </div>
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Categories</div>
-          <div className="text-xl font-bold text-slate-700 mt-0.5">{stats.categories}</div>
-        </div>
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3 shadow-2xs col-span-2 sm:col-span-1">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Contacts Tagged</div>
-          <div className="text-xl font-bold text-emerald-600 mt-0.5">{stats.contacts}</div>
-        </div>
-      </div>
-
-      {/* Tabs & View Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-2">
-        <div className="flex items-center gap-6">
-          <button
-            type="button"
-            onClick={() => { setActiveTab("tags"); setFilterCategory("all"); }}
-            className={cn(
-              "text-sm font-semibold pb-1.5 transition-all relative outline-none",
-              activeTab === "tags"
-                ? "text-[#1877F2] border-b-2 border-[#1877F2]"
-                : "text-slate-600 hover:text-slate-900 border-b-2 border-transparent"
-            )}
-          >
-            Tags ({tags.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("categories")}
-            className={cn(
-              "text-sm font-semibold pb-1.5 transition-all relative outline-none",
-              activeTab === "categories"
-                ? "text-[#1877F2] border-b-2 border-[#1877F2]"
-                : "text-slate-600 hover:text-slate-900 border-b-2 border-transparent"
-            )}
-          >
-            Categories ({categories.length})
-          </button>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-line">
+        <PageTabs
+          className="border-b-0"
+          value={activeTab}
+          onChange={(k) => { setActiveTab(k); if (k === "tags") setFilterCategory("all"); }}
+          items={[
+            { key: "tags", label: "Tags", count: tags.length },
+            { key: "categories", label: "Categories", count: categories.length },
+          ]}
+        />
 
         {/* View Mode Toggle (Hierarchy Tree vs Flat) */}
         {activeTab === "tags" && (
-          <div className="flex items-center gap-2">
-            <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode("hierarchy")}
-                className={cn(
-                  "px-2.5 py-1 rounded-md font-medium transition-all flex items-center gap-1.5",
-                  viewMode === "hierarchy"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                )}
-                title="View parent tags with nested sub-tags"
-              >
-                <ListTree className="w-3.5 h-3.5 text-blue-600" />
-                <span>Tree View</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("flat")}
-                className={cn(
-                  "px-2.5 py-1 rounded-md font-medium transition-all flex items-center gap-1.5",
-                  viewMode === "flat"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                )}
-                title="View all tags in a flat list"
-              >
-                <List className="w-3.5 h-3.5 text-slate-600" />
-                <span>Flat View</span>
-              </button>
-            </div>
-
+          <div className="flex items-center gap-2 pb-2">
+            <Segmented
+              value={viewMode}
+              onChange={setViewMode}
+              items={[
+                { key: "hierarchy", label: <span className="inline-flex items-center gap-1.5"><ListTree aria-hidden="true" className="w-3.5 h-3.5" />Tree</span> },
+                { key: "flat", label: <span className="inline-flex items-center gap-1.5"><List aria-hidden="true" className="w-3.5 h-3.5" />Flat</span> },
+              ]}
+            />
             {viewMode === "hierarchy" && (
-              <div className="flex items-center gap-1 text-xs text-slate-500">
+              <div className="flex items-center gap-1 text-xs text-ink-3">
                 <button
                   type="button"
                   onClick={expandAll}
-                  className="px-2 py-1 hover:text-slate-800 hover:bg-slate-100 rounded"
+                  className="h-7 px-2 rounded-md transition-colors hover:text-ink hover:bg-surface-3"
                 >
-                  Expand all
+                  Expand All
                 </button>
                 <span>·</span>
                 <button
                   type="button"
                   onClick={collapseAll}
-                  className="px-2 py-1 hover:text-slate-800 hover:bg-slate-100 rounded"
+                  className="h-7 px-2 rounded-md transition-colors hover:text-ink hover:bg-surface-3"
                 >
-                  Collapse all
+                  Collapse All
                 </button>
               </div>
             )}
@@ -1343,14 +1260,14 @@ export default function TagsManager({ accountId }) {
       </div>
 
       {/* Main Card Container */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col flex-1 min-h-[480px]">
+      <div className="panel overflow-hidden flex flex-col flex-1 min-h-[480px]">
         {/* Card Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between px-4 py-3 border-b border-slate-200 gap-3 bg-white">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between px-4 py-3 border-b border-line gap-3">
           {/* Left: Bulk Actions or Filters */}
           <div className="flex items-center flex-wrap gap-2.5">
             {activeTab === "tags" && selectedTags.length > 0 ? (
               <div className="flex items-center flex-wrap gap-2">
-                <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                <span className="text-xs font-semibold text-ink-2 bg-surface-3 px-2.5 py-1 rounded-md border border-line">
                   {selectedTags.length} selected
                 </span>
                 <Button
@@ -1358,9 +1275,9 @@ export default function TagsManager({ accountId }) {
                   variant="outline"
                   size="sm"
                   onClick={() => setShowBulkColorModal(true)}
-                  className="h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-50"
+                  className="h-8 text-xs border-line-2 text-ink-2 hover:bg-surface-2"
                 >
-                  <Palette className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                  <Palette aria-hidden="true" className="w-3.5 h-3.5 mr-1 text-ink-3" />
                   Change Color
                 </Button>
                 <Button
@@ -1368,9 +1285,9 @@ export default function TagsManager({ accountId }) {
                   variant="outline"
                   size="sm"
                   onClick={() => setShowBulkParentModal(true)}
-                  className="h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-50"
+                  className="h-8 text-xs border-line-2 text-ink-2 hover:bg-surface-2"
                 >
-                  <GitFork className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                  <GitFork aria-hidden="true" className="w-3.5 h-3.5 mr-1 text-ink-3" />
                   Change Parent
                 </Button>
                 <Button
@@ -1378,9 +1295,9 @@ export default function TagsManager({ accountId }) {
                   variant="outline"
                   size="sm"
                   onClick={() => setShowBulkCategoryModal(true)}
-                  className="h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-50"
+                  className="h-8 text-xs border-line-2 text-ink-2 hover:bg-surface-2"
                 >
-                  <FolderPlus className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                  <FolderPlus aria-hidden="true" className="w-3.5 h-3.5 mr-1 text-ink-3" />
                   Category
                 </Button>
                 <Button
@@ -1388,28 +1305,28 @@ export default function TagsManager({ accountId }) {
                   variant="outline"
                   size="sm"
                   onClick={() => setShowBulkDeleteModal(true)}
-                  className="h-8 text-xs border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300"
+                  className="h-8 text-xs border-red-500/30 text-red-400 hover:bg-red-500/10 hover:border-red-500/30"
                 >
-                  <Trash2 className="w-3.5 h-3.5 mr-1" />
+                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5 mr-1" />
                   Delete
                 </Button>
                 <button
                   type="button"
                   onClick={() => setSelectedTags([])}
-                  className="text-xs text-slate-500 hover:text-slate-800 ml-1 underline"
+                  className="text-xs text-ink-3 hover:text-ink ml-1 underline"
                 >
                   Deselect all
                 </button>
               </div>
             ) : activeTab === "categories" && selectedCategories.length > 0 ? (
               <div className="flex items-center gap-2.5">
-                <span className="text-xs font-medium text-slate-700 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                <span className="text-xs font-medium text-ink-2 bg-surface-3 px-2.5 py-1 rounded-md border border-line">
                   {selectedCategories.length} selected
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelectedCategories([])}
-                  className="text-xs text-slate-500 hover:text-slate-800 ml-1 underline"
+                  className="text-xs text-ink-3 hover:text-ink ml-1 underline"
                 >
                   Deselect all
                 </button>
@@ -1420,43 +1337,45 @@ export default function TagsManager({ accountId }) {
                 {/* Category Filter */}
                 <div className="relative">
                   <select
+                    aria-label="Filter by category"
                     value={filterCategory}
                     onChange={e => setFilterCategory(e.target.value)}
-                    className="appearance-none border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 text-xs text-slate-700 bg-slate-50/50 hover:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer font-medium"
+                    className="appearance-none h-8 border border-line rounded-lg pl-3 pr-7 text-[12.5px] text-ink-2 bg-surface-1 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 cursor-pointer font-medium"
                   >
-                    <option value="all">All Categories</option>
+                    <option value="all">All categories</option>
                     <option value="none">No category</option>
                     {categories.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                   </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
 
                 {/* Hierarchy Filter */}
                 <div className="relative">
                   <select
+                    aria-label="Filter by hierarchy"
                     value={filterHierarchy}
                     onChange={e => setFilterHierarchy(e.target.value)}
-                    className="appearance-none border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 text-xs text-slate-700 bg-slate-50/50 hover:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer font-medium"
+                    className="appearance-none h-8 border border-line rounded-lg pl-3 pr-7 text-[12.5px] text-ink-2 bg-surface-1 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 cursor-pointer font-medium"
                   >
-                    <option value="all">All Hierarchy</option>
+                    <option value="all">All levels</option>
                     <option value="root_only">Top-Level Tags Only</option>
                     <option value="subs_only">Sub-Tags Only</option>
                     {rootTags.map(rt => (
                       <option key={rt.id} value={rt.id}>Under: {rt.name}</option>
                     ))}
                   </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
 
                 {(filterCategory !== "all" || filterHierarchy !== "all") && (
                   <button
                     type="button"
                     onClick={() => { setFilterCategory("all"); setFilterHierarchy("all"); }}
-                    className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium px-2 py-1 rounded hover:bg-blue-50"
+                    className="h-8 text-[12.5px] text-ink-3 hover:text-ink flex items-center gap-1 font-medium px-2 rounded-md transition-colors hover:bg-surface-2"
                   >
-                    <X className="w-3 h-3" /> Clear filters
+                    <X aria-hidden="true" className="w-3 h-3" /> Clear Filters
                   </button>
                 )}
               </div>
@@ -1465,21 +1384,22 @@ export default function TagsManager({ accountId }) {
 
           {/* Right: Search Input */}
           <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search aria-hidden="true" className="w-4 h-4 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              type="text"
+              type="search"
+              aria-label="Search tags"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search tags, categories, parents..."
-              className="w-full pl-9 pr-8 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 placeholder:text-slate-400 transition-colors"
+              placeholder="Search tags, categories, parents…"
+              className="w-full h-8 pl-9 pr-8 text-[13px] text-ink rounded-lg border border-line bg-surface-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 hover:border-line-2 placeholder:text-ink-4 transition-colors"
             />
             {search && (
-              <button
+              <button aria-label="Clear search"
                 type="button"
                 onClick={() => setSearch("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink-2"
               >
-                <X className="w-3.5 h-3.5" />
+                <X aria-hidden="true" className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -1489,92 +1409,92 @@ export default function TagsManager({ accountId }) {
         <div className="flex-1 overflow-x-auto min-h-[380px]">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 gap-3">
-              <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
-              <p className="text-xs text-slate-500">Loading sub-account tags & hierarchy...</p>
+              <Loader2 aria-hidden="true" className="w-7 h-7 animate-spin text-blue-400" />
+              <p className="text-xs text-ink-3">Loading sub-account tags & hierarchy…</p>
             </div>
           ) : activeTab === "tags" ? (
             /* TAGS TABLE (Tree or Flat View) */
-            <table className="w-full text-sm border-collapse">
+            <table className="w-full text-[13px] border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-700">
-                  <th className="w-12 px-4 py-3 text-center border-r border-slate-200">
+                <tr className="border-b border-line text-ink-3">
+                  <th className="w-12 px-4 py-3 text-center">
                     <input
                       type="checkbox"
                       checked={paginatedItems.length > 0 && paginatedItems.every(t => selectedTags.includes(t.id))}
                       onChange={toggleSelectAllTags}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4 cursor-pointer"
+                      className="rounded border-line-2 accent-primary h-4 w-4 cursor-pointer"
                     />
                   </th>
                   <th
                     onClick={() => handleSort("name")}
-                    className="w-[28%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70"
+                    className="w-[28%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
                       <span>Tag Name {viewMode === "hierarchy" ? "(Hierarchy)" : ""}</span>
                       {sortField === "name" && (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
                     </div>
                   </th>
-                  <th className="w-14 px-2 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 text-center">
+                  <th className="w-14 px-2 h-10 font-medium text-[12px] text-ink-3 text-center">
                     Color
                   </th>
                   <th
                     onClick={() => handleSort("category_name")}
-                    className="w-[16%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70"
+                    className="w-[16%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
                       <span>Category</span>
                       {sortField === "category_name" && (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
                     </div>
                   </th>
                   <th
                     onClick={() => handleSort("contact_count")}
-                    className="w-[12%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70 text-center"
+                    className="w-[12%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2 text-center"
                   >
                     <div className="flex items-center justify-center gap-1">
                       <span>Contacts</span>
                       {sortField === "contact_count" && (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
                     </div>
                   </th>
                   <th
                     onClick={() => handleSort("updated_at")}
-                    className="w-[16%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70"
+                    className="w-[16%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
                       <span>Updated</span>
                       {sortField === "updated_at" ? (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-slate-400 opacity-40" />
+                        <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 opacity-40" />
                       )}
                     </div>
                   </th>
-                  <th className="w-24 px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 text-center">
+                  <th className="w-24 px-4 h-10 font-medium text-[12px] text-ink-3 text-center">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-line">
                 {paginatedItems.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-16 text-slate-500">
+                    <td colSpan={7} className="text-center py-16 text-ink-3">
                       <div className="flex flex-col items-center gap-2">
-                        <TagIcon className="w-9 h-9 text-slate-300" />
-                        <p className="font-semibold text-slate-700 text-sm">No tags found</p>
-                        <p className="text-xs text-slate-400 max-w-sm">
-                          {search ? "No tags match your search query." : "Create your first tag or nest sub-tags under parent tags."}
+                        <div className="grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><TagIcon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
+                        <p className="text-[14px] font-semibold text-ink">No tags yet</p>
+                        <p className="text-xs text-ink-3 max-w-sm">
+                          {search ? "No tags match your search. Try another name or clear the filters." : "Create a tag to label contacts, then nest sub-tags under it."}
                         </p>
                         <Button
                           type="button"
                           onClick={() => handleOpenCreateTag()}
-                          className="mt-2 text-xs bg-[#1877F2] text-white h-8"
+                          className="mt-2 text-xs bg-primary text-white h-8"
                         >
-                          <Plus className="w-3.5 h-3.5 mr-1" />
+                          <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" />
                           Create Tag
                         </Button>
                       </div>
@@ -1590,23 +1510,23 @@ export default function TagsManager({ accountId }) {
                       <tr
                         key={tag.id}
                         className={cn(
-                          "transition-colors hover:bg-slate-50/70",
-                          isChecked && "bg-blue-50/25",
-                          isTreeMode && isSubTag && "bg-slate-50/40"
+                          "transition-colors hover:bg-surface-2/70",
+                          isChecked && "bg-blue-500/5",
+                          isTreeMode && isSubTag && "bg-surface-2/40"
                         )}
                       >
                         {/* Checkbox */}
-                        <td className="px-4 py-3 text-center border-r border-slate-200">
+                        <td className="px-4 py-3 text-center">
                           <input
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => toggleSelectTag(tag.id)}
-                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4 cursor-pointer"
+                            className="rounded border-line-2 accent-primary h-4 w-4 cursor-pointer"
                           />
                         </td>
 
                         {/* Tag Name & Hierarchy Indentation */}
-                        <td className="px-4 py-3 border-r border-slate-200">
+                        <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             {/* Tree View connectors */}
                             {isTreeMode && (
@@ -1616,21 +1536,21 @@ export default function TagsManager({ accountId }) {
                                     <button
                                       type="button"
                                       onClick={() => toggleExpand(tag.id)}
-                                      className="p-1 -ml-1 text-slate-500 hover:text-slate-800 rounded hover:bg-slate-100 transition-colors"
+                                      className="p-1 -ml-1 text-ink-3 hover:text-ink rounded hover:bg-surface-3 transition-colors"
                                       title={tag.isExpanded ? "Collapse sub-tags" : "Expand sub-tags"}
                                     >
                                       {tag.isExpanded ? (
-                                        <ChevronDown className="w-4 h-4 text-blue-600" />
+                                        <ChevronDown aria-hidden="true" className="w-4 h-4 text-blue-400" />
                                       ) : (
-                                        <ChevronRight className="w-4 h-4 text-slate-400" />
+                                        <ChevronRight aria-hidden="true" className="w-4 h-4 text-ink-3" />
                                       )}
                                     </button>
                                   ) : (
                                     <span className="w-4" />
                                   )
                                 ) : (
-                                  <div className="flex items-center text-slate-300 pl-4 mr-1">
-                                    <CornerDownRight className="w-4 h-4 text-slate-400" />
+                                  <div className="flex items-center text-ink-3 pl-4 mr-1">
+                                    <CornerDownRight aria-hidden="true" className="w-4 h-4 text-ink-3" />
                                   </div>
                                 )}
                               </>
@@ -1648,9 +1568,9 @@ export default function TagsManager({ accountId }) {
 
                               {/* Sub-tags indicator on root tag */}
                               {isTreeMode && tag.isRoot && tag.hasChildren && (
-                                <span
+                                <span role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                                   onClick={() => toggleExpand(tag.id)}
-                                  className="text-[10px] font-medium text-slate-500 bg-slate-100 hover:bg-slate-200 border border-slate-200 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                  className="text-[10px] font-medium text-ink-3 bg-surface-3 hover:bg-surface-4 border border-line px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                                 >
                                   {tag.subCount} sub-tag{tag.subCount > 1 ? "s" : ""}
                                 </span>
@@ -1658,7 +1578,7 @@ export default function TagsManager({ accountId }) {
 
                               {/* Description tooltip hint if present */}
                               {tag.description && (
-                                <span className="text-[11px] text-slate-400 truncate max-w-[140px]" title={tag.description}>
+                                <span className="text-[11px] text-ink-3 truncate max-w-[140px]" title={tag.description}>
                                   · {tag.description}
                                 </span>
                               )}
@@ -1667,20 +1587,20 @@ export default function TagsManager({ accountId }) {
                         </td>
 
                         {/* Quick Color Picker Trigger */}
-                        <td className="px-2 py-3 border-r border-slate-200 text-center">
+                        <td className="px-2 py-3 text-center">
                           <Popover>
                             <PopoverTrigger asChild>
-                              <button
+                              <button aria-label={`Change color for "${tag.name}"`}
                                 type="button"
                                 title={`Change color for "${tag.name}"`}
-                                className="w-6 h-6 rounded-full border border-slate-300 shadow-2xs inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+                                className="w-6 h-6 rounded-full border border-line-2 shadow-2xs inline-flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                                 style={{ backgroundColor: tag.color || DEFAULT_TAG_COLOR }}
                               >
-                                <Palette className="w-2.5 h-2.5 text-white drop-shadow mix-blend-difference" />
+                                <Palette aria-hidden="true" className="w-2.5 h-2.5 text-white drop-shadow mix-blend-difference" />
                               </button>
                             </PopoverTrigger>
-                            <PopoverContent className="w-64 p-3 bg-white shadow-xl rounded-xl border border-slate-200" align="center">
-                              <div className="text-xs font-semibold text-slate-800 mb-2">
+                            <PopoverContent className="w-64 p-3 bg-surface-1 shadow-xl rounded-xl border border-line" align="center">
+                              <div className="text-xs font-semibold text-ink mb-2">
                                 Change Tag Color
                               </div>
                               <TagColorPicker
@@ -1695,29 +1615,29 @@ export default function TagsManager({ accountId }) {
                         </td>
 
                         {/* Category */}
-                        <td className="px-4 py-3 border-r border-slate-200">
+                        <td className="px-4 py-3">
                           <button
                             type="button"
                             onClick={() => handleOpenQuickCategory(tag)}
-                            className="text-[#1877F2] font-normal hover:underline text-left text-xs sm:text-sm"
+                            className="text-ink-2 font-normal hover:text-ink hover:underline text-left text-[13px]"
                           >
                             {tag.category_name || "No category"}
                           </button>
                         </td>
 
                         {/* Contact Count */}
-                        <td className="px-4 py-3 border-r border-slate-200 text-center">
+                        <td className="px-4 py-3 text-center">
                           {tag.contact_count > 0 ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium tabular-nums bg-surface-3 text-ink-2 border border-line-2">
                               {tag.contact_count} contact{tag.contact_count > 1 ? "s" : ""}
                             </span>
                           ) : (
-                            <span className="text-slate-400 text-xs">—</span>
+                            <span className="text-ink-3 text-xs">—</span>
                           )}
                         </td>
 
                         {/* Updated Date */}
-                        <td className="px-4 py-3 border-r border-slate-200 text-slate-600 text-xs whitespace-nowrap">
+                        <td className="px-4 py-3 text-ink-2 text-xs whitespace-nowrap">
                           {formatGhlDate(tag.updated_at)}
                         </td>
 
@@ -1725,29 +1645,29 @@ export default function TagsManager({ accountId }) {
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             {/* Direct "+ Sub-tag" button */}
-                            <button
+                            <button aria-label={`Add sub-tag under "${tag.name}"`}
                               type="button"
                               onClick={() => handleOpenCreateTag(tag.id)}
                               title={`Add sub-tag under "${tag.name}"`}
-                              className="text-slate-500 hover:text-blue-600 transition-colors p-1.5 rounded-md hover:bg-blue-50"
+                              className="text-ink-3 hover:text-blue-400 transition-colors p-1.5 rounded-md hover:bg-blue-500/10"
                             >
-                              <GitFork className="w-3.5 h-3.5" />
+                              <GitFork aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button
+                            <button aria-label="Edit tag"
                               type="button"
                               onClick={() => handleOpenEditTag(tag)}
                               title="Edit tag"
-                              className="text-slate-500 hover:text-slate-900 transition-colors p-1.5 rounded-md hover:bg-slate-100"
+                              className="text-ink-3 hover:text-ink transition-colors p-1.5 rounded-md hover:bg-surface-3"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button
+                            <button aria-label="Delete tag"
                               type="button"
                               onClick={() => handleOpenDeleteTag(tag)}
                               title="Delete tag"
-                              className="text-slate-500 hover:text-red-600 transition-colors p-1.5 rounded-md hover:bg-red-50"
+                              className="text-ink-3 hover:text-red-400 transition-colors p-1.5 rounded-md hover:bg-red-500/10"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </td>
@@ -1759,76 +1679,76 @@ export default function TagsManager({ accountId }) {
             </table>
           ) : (
             /* CATEGORIES TABLE */
-            <table className="w-full text-sm border-collapse">
+            <table className="w-full text-[13px] border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-700">
-                  <th className="w-12 px-4 py-3 text-center border-r border-slate-200">
+                <tr className="border-b border-line text-ink-3">
+                  <th className="w-12 px-4 py-3 text-center">
                     <input
                       type="checkbox"
                       checked={paginatedItems.length > 0 && selectedCategories.length === paginatedItems.length}
                       onChange={toggleSelectAllCategories}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4 cursor-pointer"
+                      className="rounded border-line-2 accent-primary h-4 w-4 cursor-pointer"
                     />
                   </th>
                   <th
                     onClick={() => handleSort("name")}
-                    className="w-[28%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70"
+                    className="w-[28%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
                       <span>Category name</span>
                       {sortField === "name" && (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
                     </div>
                   </th>
                   <th
                     onClick={() => handleSort("description")}
-                    className="w-[24%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70"
+                    className="w-[24%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
                       <span>Description</span>
                       {sortField === "description" && (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
                     </div>
                   </th>
                   <th
                     onClick={() => handleSort("tag_count")}
-                    className="w-[14%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70"
+                    className="w-[14%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
                       <span>Tags</span>
                       {sortField === "tag_count" && (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       )}
                     </div>
                   </th>
                   <th
                     onClick={() => handleSort("updated_at")}
-                    className="w-[18%] px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 border-r border-slate-200 cursor-pointer select-none hover:bg-slate-100/70"
+                    className="w-[18%] px-4 h-10 font-medium text-[12px] text-ink-3 cursor-pointer select-none hover:text-ink-2"
                   >
                     <div className="flex items-center justify-between">
                       <span>Updated</span>
                       {sortField === "updated_at" ? (
-                        sortOrder === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-600" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-600" />
+                        sortOrder === "asc" ? <ArrowUp aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> : <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-slate-400 opacity-40" />
+                        <ArrowDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 opacity-40" />
                       )}
                     </div>
                   </th>
-                  <th className="w-20 px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-600 text-center">
+                  <th className="w-20 px-4 h-10 font-medium text-[12px] text-ink-3 text-center">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-line">
                 {paginatedItems.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="text-center py-16 text-slate-500">
+                    <td colSpan={6} className="text-center py-16 text-ink-3">
                       <div className="flex flex-col items-center gap-2">
-                        <FolderPlus className="w-8 h-8 text-slate-300" />
-                        <p className="font-semibold text-slate-700 text-sm">No categories found</p>
-                        <p className="text-xs text-slate-400">
+                        <FolderPlus aria-hidden="true" className="w-8 h-8 text-ink-3" />
+                        <p className="font-semibold text-ink-2 text-sm">No categories found</p>
+                        <p className="text-xs text-ink-3">
                           {search ? "No categories matching your search." : "Click \"+ Create category\" to group your tags."}
                         </p>
                       </div>
@@ -1842,53 +1762,53 @@ export default function TagsManager({ accountId }) {
                       <tr
                         key={cat.id}
                         className={cn(
-                          "transition-colors hover:bg-slate-50/70",
-                          isChecked && "bg-blue-50/25"
+                          "transition-colors hover:bg-surface-2/70",
+                          isChecked && "bg-blue-500/5"
                         )}
                       >
-                        <td className="px-4 py-3 text-center border-r border-slate-200">
+                        <td className="px-4 py-3 text-center">
                           <input
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => toggleSelectCategory(cat.id)}
-                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4 cursor-pointer"
+                            className="rounded border-line-2 accent-primary h-4 w-4 cursor-pointer"
                           />
                         </td>
-                        <td className="px-4 py-3 border-r border-slate-200 font-medium text-slate-800">
+                        <td className="px-4 py-3 font-medium text-ink">
                           {cat.name}
                         </td>
-                        <td className="px-4 py-3 border-r border-slate-200 text-slate-600 text-xs">
-                          {cat.description || <span className="text-slate-300">—</span>}
+                        <td className="px-4 py-3 text-ink-2 text-xs">
+                          {cat.description || <span className="text-ink-3">—</span>}
                         </td>
-                        <td className="px-4 py-3 border-r border-slate-200">
+                        <td className="px-4 py-3">
                           <button
                             type="button"
                             onClick={() => viewTagsInCategory(cat.id)}
-                            className="text-[#1877F2] font-normal hover:underline text-xs sm:text-sm"
+                            className="text-blue-400 font-normal hover:underline text-xs sm:text-sm"
                           >
                             {count} tag{count === 1 ? "" : "s"}
                           </button>
                         </td>
-                        <td className="px-4 py-3 border-r border-slate-200 text-slate-600 text-xs whitespace-nowrap">
+                        <td className="px-4 py-3 text-ink-2 text-xs whitespace-nowrap">
                           {formatGhlDate(cat.updated_at)}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-2">
-                            <button
+                            <button aria-label="Edit category"
                               type="button"
                               onClick={() => handleOpenEditCategory(cat)}
                               title="Edit category"
-                              className="text-slate-500 hover:text-slate-900 transition-colors p-1.5 rounded hover:bg-slate-100"
+                              className="text-ink-3 hover:text-ink transition-colors p-1.5 rounded hover:bg-surface-3"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button
+                            <button aria-label="Delete category"
                               type="button"
                               onClick={() => handleOpenDeleteCategory(cat)}
                               title="Delete category"
-                              className="text-slate-500 hover:text-red-600 transition-colors p-1.5 rounded hover:bg-red-50"
+                              className="text-ink-3 hover:text-red-400 transition-colors p-1.5 rounded hover:bg-red-500/10"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </td>
@@ -1902,24 +1822,24 @@ export default function TagsManager({ accountId }) {
         </div>
 
         {/* Card Footer: Pagination */}
-        <div className="flex flex-col sm:flex-row items-center justify-end gap-5 px-5 py-3 border-t border-slate-200 bg-white">
-          <div className="flex items-center gap-2 text-xs text-slate-600">
+        <div className="flex flex-col sm:flex-row items-center justify-end gap-5 px-5 py-3 border-t border-line bg-surface-1">
+          <div className="flex items-center gap-2 text-xs text-ink-2">
             <span>Rows per page</span>
             <div className="relative inline-block">
               <select
                 value={pageSize}
                 onChange={e => setPageSize(Number(e.target.value))}
-                className="appearance-none border border-slate-200 rounded pl-2.5 pr-6 py-1 text-xs text-slate-700 bg-white font-normal outline-none focus:border-blue-500 cursor-pointer"
+                className="appearance-none border border-line rounded pl-2.5 pr-6 py-1 text-xs text-ink-2 bg-surface-1 font-normal outline-none focus:border-blue-500 cursor-pointer"
               >
                 {PAGE_SIZE_OPTIONS.map(size => (
                   <option key={size} value={size}>{size}</option>
                 ))}
               </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
 
-          <div className="text-xs text-slate-600 font-normal">
+          <div className="text-xs text-ink-2 font-normal">
             {currentItems.length === 0
               ? "0 - 0 of 0"
               : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, currentItems.length)} of ${currentItems.length}`}
@@ -1930,7 +1850,7 @@ export default function TagsManager({ accountId }) {
               type="button"
               disabled={page === 1}
               onClick={() => setPage(p => Math.max(1, p - 1))}
-              className="px-2.5 py-1 text-xs border border-slate-200 rounded text-slate-600 disabled:text-slate-300 disabled:cursor-not-allowed hover:not-disabled:bg-slate-50 transition-colors bg-white"
+              className="px-2.5 py-1 text-xs border border-line rounded text-ink-2 disabled:text-ink-3 disabled:cursor-not-allowed hover:not-disabled:bg-surface-2 transition-colors bg-surface-1"
             >
               Previous
             </button>
@@ -1949,8 +1869,8 @@ export default function TagsManager({ accountId }) {
                     className={cn(
                       "px-2.5 py-1 text-xs rounded border transition-colors",
                       page === p
-                        ? "border-slate-300 font-semibold text-slate-900 bg-white shadow-2xs"
-                        : "border-transparent text-slate-600 hover:bg-slate-50"
+                        ? "border-line-2 font-semibold text-ink bg-surface-1 shadow-2xs"
+                        : "border-transparent text-ink-2 hover:bg-surface-2"
                     )}
                   >
                     {p}
@@ -1958,10 +1878,10 @@ export default function TagsManager({ accountId }) {
                 );
               }
               if (p === 2 && page > 3) {
-                return <span key="dots-1" className="text-xs text-slate-400 px-1">...</span>;
+                return <span key="dots-1" className="text-xs text-ink-3 px-1">...</span>;
               }
               if (p === totalPages - 1 && page < totalPages - 2) {
-                return <span key="dots-2" className="text-xs text-slate-400 px-1">...</span>;
+                return <span key="dots-2" className="text-xs text-ink-3 px-1">...</span>;
               }
               return null;
             })}
@@ -1970,7 +1890,7 @@ export default function TagsManager({ accountId }) {
               type="button"
               disabled={page >= totalPages}
               onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              className="px-2.5 py-1 text-xs border border-slate-200 rounded text-slate-600 disabled:text-slate-300 disabled:cursor-not-allowed hover:not-disabled:bg-slate-50 transition-colors bg-white"
+              className="px-2.5 py-1 text-xs border border-line rounded text-ink-2 disabled:text-ink-3 disabled:cursor-not-allowed hover:not-disabled:bg-surface-2 transition-colors bg-surface-1"
             >
               Next
             </button>
@@ -1982,14 +1902,14 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showCreateTagModal} onOpenChange={setShowCreateTagModal}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Create Tag</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Create Tag</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3">
               Add a tag with custom color and nest it under a parent tag if desired.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateTag} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Tag name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">Tag name *</Label>
               <Input
                 autoFocus
                 placeholder="e.g. VIP, Hot Lead, High Priority"
@@ -2002,7 +1922,7 @@ export default function TagsManager({ accountId }) {
 
             {/* Tag Color Picker & Live Preview */}
             <div>
-              <Label className="text-xs font-semibold text-slate-700 block mb-1.5">Tag Color</Label>
+              <Label className="text-xs font-semibold text-ink-2 block mb-1.5">Tag Color</Label>
               <TagColorPicker
                 value={tagForm.color}
                 onChange={c => setTagForm(p => ({ ...p, color: c }))}
@@ -2015,20 +1935,20 @@ export default function TagsManager({ accountId }) {
             {/* Parent Tag (Hierarchy / "Tag under another tag") */}
             <div>
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <GitFork className="w-3.5 h-3.5 text-blue-600" />
+                <Label className="text-xs font-semibold text-ink-2 flex items-center gap-1.5">
+                  <GitFork aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                   Parent Tag (Nest Under Another Tag)
                 </Label>
-                <span className="text-[11px] text-slate-400">Optional</span>
+                <span className="text-[11px] text-ink-3">Optional</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5 mb-1.5">
+              <p className="text-[11px] text-ink-3 mt-0.5 mb-1.5">
                 Nest this tag under an existing tag (e.g., Parent: "Customer", Sub-tag: "VIP")
               </p>
               <div className="relative">
                 <select
                   value={tagForm.parent_id}
                   onChange={e => setTagForm(p => ({ ...p, parent_id: e.target.value }))}
-                  className="w-full appearance-none h-9 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
                   <option value="">None (Top-level Tag)</option>
                   {rootTags.map(rt => (
@@ -2037,18 +1957,18 @@ export default function TagsManager({ accountId }) {
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
             {/* Category */}
             <div>
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700">Category</Label>
+                <Label className="text-xs font-semibold text-ink-2">Category</Label>
                 <button
                   type="button"
                   onClick={() => { setShowCreateTagModal(false); handleOpenCreateCategory(); }}
-                  className="text-xs text-[#1877F2] hover:underline"
+                  className="text-xs text-blue-400 hover:underline"
                 >
                   + New category
                 </button>
@@ -2057,21 +1977,21 @@ export default function TagsManager({ accountId }) {
                 <select
                   value={tagForm.category_id}
                   onChange={e => setTagForm(p => ({ ...p, category_id: e.target.value }))}
-                  className="w-full appearance-none h-9 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
                   <option value="">No category</option>
                   {categories.map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">Description</Label>
               <Textarea
-                placeholder="Add optional notes about this tag..."
+                placeholder="Add optional notes about this tag…"
                 value={tagForm.description}
                 onChange={e => setTagForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -2091,9 +2011,9 @@ export default function TagsManager({ accountId }) {
               <Button
                 type="submit"
                 disabled={isSubmitting || !tagForm.name.trim()}
-                className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+                className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
-                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+                {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
                 Create Tag
               </Button>
             </DialogFooter>
@@ -2105,14 +2025,14 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showEditTagModal} onOpenChange={setShowEditTagModal}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Edit Tag</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Edit Tag</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3">
               Update tag color, name, parent hierarchy, and category.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleUpdateTag} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Tag name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">Tag name *</Label>
               <Input
                 autoFocus
                 placeholder="Tag name"
@@ -2125,7 +2045,7 @@ export default function TagsManager({ accountId }) {
 
             {/* Tag Color Picker & Live Preview */}
             <div>
-              <Label className="text-xs font-semibold text-slate-700 block mb-1.5">Tag Color</Label>
+              <Label className="text-xs font-semibold text-ink-2 block mb-1.5">Tag Color</Label>
               <TagColorPicker
                 value={tagForm.color}
                 onChange={c => setTagForm(p => ({ ...p, color: c }))}
@@ -2138,20 +2058,20 @@ export default function TagsManager({ accountId }) {
             {/* Parent Tag (Hierarchy) */}
             <div>
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <GitFork className="w-3.5 h-3.5 text-blue-600" />
+                <Label className="text-xs font-semibold text-ink-2 flex items-center gap-1.5">
+                  <GitFork aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                   Parent Tag (Nest Under Another Tag)
                 </Label>
-                <span className="text-[11px] text-slate-400">Optional</span>
+                <span className="text-[11px] text-ink-3">Optional</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5 mb-1.5">
+              <p className="text-[11px] text-ink-3 mt-0.5 mb-1.5">
                 Change parent tag to move this tag under another or make it top-level.
               </p>
               <div className="relative">
                 <select
                   value={tagForm.parent_id}
                   onChange={e => setTagForm(p => ({ ...p, parent_id: e.target.value }))}
-                  className="w-full appearance-none h-9 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
                   <option value="">None (Top-level Tag)</option>
                   {availableParentsForEdit.map(pt => (
@@ -2160,31 +2080,31 @@ export default function TagsManager({ accountId }) {
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Category</Label>
+              <Label className="text-xs font-semibold text-ink-2">Category</Label>
               <div className="relative mt-1">
                 <select
                   value={tagForm.category_id}
                   onChange={e => setTagForm(p => ({ ...p, category_id: e.target.value }))}
-                  className="w-full appearance-none h-9 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 >
                   <option value="">No category</option>
                   {categories.map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">Description</Label>
               <Textarea
-                placeholder="Add optional notes about this tag..."
+                placeholder="Add optional notes about this tag…"
                 value={tagForm.description}
                 onChange={e => setTagForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -2204,9 +2124,9 @@ export default function TagsManager({ accountId }) {
               <Button
                 type="submit"
                 disabled={isSubmitting || !tagForm.name.trim()}
-                className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+                className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
-                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+                {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
                 Save changes
               </Button>
             </DialogFooter>
@@ -2218,22 +2138,22 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showDeleteTagModal} onOpenChange={setShowDeleteTagModal}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-red-500" />
+            <DialogTitle className="text-[15px] font-semibold text-ink flex items-center gap-2">
+              <ShieldAlert aria-hidden="true" className="w-5 h-5 text-red-500" />
               Delete Tag
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1 space-y-2">
+            <DialogDescription className="text-xs text-ink-3 mt-1 space-y-2">
               <p>
                 Are you sure you want to delete the tag{" "}
-                <span className="font-semibold text-slate-800">"{tagToDelete?.name}"</span>?
+                <span className="font-semibold text-ink">"{tagToDelete?.name}"</span>?
               </p>
               {tagToDelete?.contact_count > 0 && (
-                <p className="text-amber-700 bg-amber-50 p-2 rounded-md border border-amber-200">
+                <p className="text-amber-300 bg-amber-500/10 p-2 rounded-md border border-amber-500/30">
                   ⚠️ This tag is currently assigned to <strong>{tagToDelete.contact_count} contact(s)</strong>. It will be removed from all of them.
                 </p>
               )}
               {tagToDelete && (tagChildrenMap.get(tagToDelete.id) || []).length > 0 && (
-                <p className="text-blue-700 bg-blue-50 p-2 rounded-md border border-blue-200">
+                <p className="text-blue-300 bg-blue-500/10 p-2 rounded-md border border-blue-500/30">
                   ℹ️ This tag has <strong>{(tagChildrenMap.get(tagToDelete.id) || []).length} sub-tag(s)</strong>. They will automatically be converted to top-level tags so your sub-tags are preserved.
                 </p>
               )}
@@ -2255,7 +2175,7 @@ export default function TagsManager({ accountId }) {
               disabled={isSubmitting}
               className="text-sm h-9"
             >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+              {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
               Delete Tag
             </Button>
           </DialogFooter>
@@ -2266,8 +2186,8 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkColorModal} onOpenChange={setShowBulkColorModal}>
         <DialogContent className="sm:max-w-[460px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Change Color in Bulk</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Change Color in Bulk</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3">
               Apply a color to {selectedTags.length} selected tag{selectedTags.length > 1 ? "s" : ""}.
             </DialogDescription>
           </DialogHeader>
@@ -2292,9 +2212,9 @@ export default function TagsManager({ accountId }) {
               type="button"
               onClick={handleBulkAssignColor}
               disabled={isSubmitting}
-              className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+              className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+              {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
               Apply Color
             </Button>
           </DialogFooter>
@@ -2305,18 +2225,18 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkParentModal} onOpenChange={setShowBulkParentModal}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Change Parent Tag</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Change Parent Tag</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3">
               Nest {selectedTags.length} selected tag(s) under a parent tag, or remove parent to make them top-level.
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            <Label className="text-xs font-semibold text-slate-700">Parent Tag</Label>
+            <Label className="text-xs font-semibold text-ink-2">Parent Tag</Label>
             <div className="relative mt-1">
               <select
                 value={bulkParentId}
                 onChange={e => setBulkParentId(e.target.value)}
-                className="w-full appearance-none h-9 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
               >
                 <option value="">None (Make Top-Level Tags)</option>
                 {rootTags
@@ -2325,7 +2245,7 @@ export default function TagsManager({ accountId }) {
                     <option key={rt.id} value={rt.id}>{rt.name}</option>
                   ))}
               </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
           <DialogFooter className="pt-3">
@@ -2341,9 +2261,9 @@ export default function TagsManager({ accountId }) {
               type="button"
               onClick={handleBulkAssignParent}
               disabled={isSubmitting}
-              className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+              className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+              {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
               Update Hierarchy
             </Button>
           </DialogFooter>
@@ -2354,25 +2274,25 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkCategoryModal} onOpenChange={setShowBulkCategoryModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Change Category</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Change Category</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3 mt-1">
               Select a category to apply to {selectedTags.length} selected tag{selectedTags.length > 1 ? "s" : ""}.
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            <Label className="text-xs font-semibold text-slate-700">Category</Label>
+            <Label className="text-xs font-semibold text-ink-2">Category</Label>
             <div className="relative mt-1">
               <select
                 value={bulkCategoryId}
                 onChange={e => setBulkCategoryId(e.target.value)}
-                className="w-full appearance-none h-9 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
               >
                 <option value="">No category</option>
                 {categories.map(c => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
           <DialogFooter className="pt-3">
@@ -2388,9 +2308,9 @@ export default function TagsManager({ accountId }) {
               type="button"
               onClick={handleBulkAssignCategory}
               disabled={isSubmitting}
-              className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+              className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+              {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
               Apply
             </Button>
           </DialogFooter>
@@ -2401,8 +2321,8 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showBulkDeleteModal} onOpenChange={setShowBulkDeleteModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Delete Selected Tags</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Delete Selected Tags</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3 mt-1">
               Are you sure you want to delete {selectedTags.length} selected tag{selectedTags.length > 1 ? "s" : ""}?
               They will be permanently removed from all contacts.
             </DialogDescription>
@@ -2423,7 +2343,7 @@ export default function TagsManager({ accountId }) {
               disabled={isSubmitting}
               className="text-sm h-9"
             >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+              {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
               Delete Tags
             </Button>
           </DialogFooter>
@@ -2434,25 +2354,25 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showAssignCategoryModal} onOpenChange={setShowAssignCategoryModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Assign Category</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
-              Select a category for tag <span className="font-semibold text-slate-800">"{tagForQuickCategory?.name}"</span>.
+            <DialogTitle className="text-[15px] font-semibold text-ink">Assign Category</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3 mt-1">
+              Select a category for tag <span className="font-semibold text-ink">"{tagForQuickCategory?.name}"</span>.
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            <Label className="text-xs font-semibold text-slate-700">Category</Label>
+            <Label className="text-xs font-semibold text-ink-2">Category</Label>
             <div className="relative mt-1">
               <select
                 value={quickCategoryId}
                 onChange={e => setQuickCategoryId(e.target.value)}
-                className="w-full appearance-none h-9 border border-slate-300 rounded-md px-3 py-1.5 text-sm bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full appearance-none h-9 border border-line-2 rounded-md px-3 py-1.5 text-sm bg-surface-1 text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
               >
                 <option value="">No category</option>
                 {categories.map(c => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
           <DialogFooter className="pt-3">
@@ -2468,9 +2388,9 @@ export default function TagsManager({ accountId }) {
               type="button"
               onClick={handleSaveQuickCategory}
               disabled={isSubmitting}
-              className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+              className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
             >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+              {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
               Save
             </Button>
           </DialogFooter>
@@ -2481,14 +2401,14 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showCreateCategoryModal} onOpenChange={setShowCreateCategoryModal}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Create category</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Create category</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3">
               Categories help organize and group your tags.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateCategory} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Category name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">Category name *</Label>
               <Input
                 autoFocus
                 placeholder="e.g. Lead Status, Marketing, Deal Stage"
@@ -2500,9 +2420,9 @@ export default function TagsManager({ accountId }) {
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">Description</Label>
               <Textarea
-                placeholder="Add optional notes about this category..."
+                placeholder="Add optional notes about this category…"
                 value={categoryForm.description}
                 onChange={e => setCategoryForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -2522,9 +2442,9 @@ export default function TagsManager({ accountId }) {
               <Button
                 type="submit"
                 disabled={isSubmitting || !categoryForm.name.trim()}
-                className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+                className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
-                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+                {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
                 Create category
               </Button>
             </DialogFooter>
@@ -2536,14 +2456,14 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showEditCategoryModal} onOpenChange={setShowEditCategoryModal}>
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Edit category</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Edit category</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3">
               Update category details.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleUpdateCategory} className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Category name *</Label>
+              <Label className="text-xs font-semibold text-ink-2">Category name *</Label>
               <Input
                 autoFocus
                 placeholder="Category name"
@@ -2555,9 +2475,9 @@ export default function TagsManager({ accountId }) {
             </div>
 
             <div>
-              <Label className="text-xs font-semibold text-slate-700">Description</Label>
+              <Label className="text-xs font-semibold text-ink-2">Description</Label>
               <Textarea
-                placeholder="Add optional notes about this category..."
+                placeholder="Add optional notes about this category…"
                 value={categoryForm.description}
                 onChange={e => setCategoryForm(p => ({ ...p, description: e.target.value }))}
                 className="mt-1 text-sm resize-none"
@@ -2577,9 +2497,9 @@ export default function TagsManager({ accountId }) {
               <Button
                 type="submit"
                 disabled={isSubmitting || !categoryForm.name.trim()}
-                className="bg-[#1877F2] hover:bg-blue-600 text-white text-sm h-9"
+                className="bg-primary hover:bg-blue-500 text-white text-sm h-9"
               >
-                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+                {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
                 Save changes
               </Button>
             </DialogFooter>
@@ -2591,10 +2511,10 @@ export default function TagsManager({ accountId }) {
       <Dialog open={showDeleteCategoryModal} onOpenChange={setShowDeleteCategoryModal}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">Delete Category</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
+            <DialogTitle className="text-[15px] font-semibold text-ink">Delete Category</DialogTitle>
+            <DialogDescription className="text-xs text-ink-3 mt-1">
               Are you sure you want to delete category{" "}
-              <span className="font-semibold text-slate-800">"{categoryToDelete?.name}"</span>?
+              <span className="font-semibold text-ink">"{categoryToDelete?.name}"</span>?
               Tags inside this category will not be deleted and will be moved to "No category".
             </DialogDescription>
           </DialogHeader>
@@ -2614,7 +2534,7 @@ export default function TagsManager({ accountId }) {
               disabled={isSubmitting}
               className="text-sm h-9"
             >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
+              {isSubmitting ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-1.5" /> : null}
               Delete category
             </Button>
           </DialogFooter>

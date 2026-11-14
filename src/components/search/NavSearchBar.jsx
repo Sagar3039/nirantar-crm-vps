@@ -24,12 +24,8 @@ import {
   Mail,
   MessageCircle,
   Hash,
-  Lock,
   Tag,
-  FlaskConical,
   ClipboardList,
-  Palette,
-  Activity,
   Link2,
   Camera,
   PuzzleIcon,
@@ -981,20 +977,20 @@ export default function NavSearchBar({
   }, [selectedIndex]);
 
   return (
-    <div ref={containerRef} className="relative w-64 sm:w-72 md:w-80 lg:w-96">
+    <div ref={containerRef} className="relative w-full min-w-0 max-w-[200px] sm:max-w-none sm:w-72 lg:w-[360px]">
       {/* Search Input on the Navigation Bar */}
       <div
         className={cn(
-          "flex items-center gap-2 rounded-2xl px-3.5 py-2 border transition-all shadow-2xs",
+          "flex h-8 items-center gap-2 rounded-lg border px-2.5 transition-colors",
           isOpen
-            ? "bg-white border-blue-500 ring-2 ring-blue-500/20 shadow-sm"
-            : "bg-slate-50 hover:bg-slate-100/80 border-slate-200/80"
+            ? "border-primary/60 bg-surface-2"
+            : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
         )}
       >
-        <Search
+        <Search aria-hidden="true"
           className={cn(
             "w-3.5 h-3.5 flex-shrink-0 transition-colors",
-            isOpen ? "text-blue-600" : "text-slate-400"
+            isOpen ? "text-ink-3" : "text-ink-4"
           )}
         />
         <input
@@ -1022,16 +1018,17 @@ export default function NavSearchBar({
           onKeyDown={handleInputKeyDown}
           placeholder={
             scope === "subaccount"
-              ? "Search contacts, deals, pages..."
-              : "Search sub-accounts, team, pipelines..."
+              ? "Search contacts, deals, pages…"
+              : "Search sub-accounts, team, pipelines…"
           }
-          className="bg-transparent text-xs text-slate-800 outline-none w-full placeholder:text-slate-400 font-medium"
+          aria-label="Search"
+          className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4 [&::-webkit-search-cancel-button]:hidden"
         />
 
-        {loading && <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin flex-shrink-0" />}
+        {loading && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 animate-spin flex-shrink-0" />}
 
         {queryText ? (
-          <button
+          <button aria-label="Clear search"
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -1039,13 +1036,13 @@ export default function NavSearchBar({
               setSelectedIndex(0);
               inputRef.current?.focus();
             }}
-            className="p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer transition-colors"
+            className="p-0.5 text-ink-3 hover:text-ink-2 rounded cursor-pointer transition-colors"
             title="Clear search"
           >
-            <X className="w-3.5 h-3.5" />
+            <X aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <span className="text-[10px] bg-white text-slate-400 border border-slate-200 px-1.5 py-0.5 rounded-md font-mono font-medium shadow-2xs pointer-events-none hidden sm:inline-block">
+          <span className="pointer-events-none hidden rounded border border-line-2 px-1.5 font-mono text-[10.5px] leading-4 text-ink-3 sm:inline-block">
             {isMac ? "⌘K" : "Ctrl+K"}
           </span>
         )}
@@ -1055,52 +1052,41 @@ export default function NavSearchBar({
       {isOpen && (
         <div
           ref={dropdownRef}
-          className="absolute top-full left-0 mt-2 w-[min(calc(100vw-2rem),520px)] bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden z-50 animate-in fade-in-0 zoom-in-95 duration-100 flex flex-col max-h-[70vh]"
+          className="absolute left-0 top-full z-50 mt-1.5 flex max-h-[70vh] w-[min(calc(100vw-2rem),520px)] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_16px_48px_rgb(0_0_0/0.5)] animate-in fade-in-0 zoom-in-95 duration-100"
         >
-          {/* Dropdown Scope Banner */}
-          <div className="flex items-center justify-between px-3.5 py-2 bg-slate-50/90 border-b border-slate-200/70">
-            <div className="flex items-center gap-1.5">
+          {/* Scope + filters */}
+          <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+            <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink-3">
               {scope === "subaccount" ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold border border-blue-200/70">
-                  <Building2 className="w-3 h-3 text-blue-600" />
-                  <span className="truncate max-w-[180px] sm:max-w-[240px]">
-                    {accountName || "This Sub-Account"}
-                  </span>
-                </span>
+                <Building2 aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
               ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-bold border border-indigo-200/70">
-                  <Shield className="w-3 h-3 text-indigo-600" />
-                  <span className="truncate max-w-[180px] sm:max-w-[240px]">
-                    {agencyName || "Agency Workspace"}
-                  </span>
-                </span>
+                <Shield aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
               )}
-              <span className="text-[10px] text-slate-400 font-medium hidden sm:inline">
-                {scope === "subaccount" ? "Results for this location" : "Agency-wide search"}
+              <span className="max-w-[200px] truncate font-medium text-ink-2">
+                {scope === "subaccount" ? (accountName || "This sub-account") : (agencyName || "Agency workspace")}
               </span>
-            </div>
-
-            <span className="text-[10px] text-slate-400 font-mono font-semibold">
+            </span>
+            <span className="ml-auto text-[12px] tabular-nums text-ink-3">
               {filteredResults.length} {filteredResults.length === 1 ? "result" : "results"}
             </span>
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1 px-3 py-1.5 bg-white border-b border-slate-200/60 overflow-x-auto no-scrollbar">
+          <div className="no-scrollbar flex items-center gap-0.5 overflow-x-auto border-b border-line px-2 py-1.5">
             {filterCategories.map((cat) => (
               <button
                 key={cat.key}
                 type="button"
+                aria-pressed={activeCategory === cat.key}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   setActiveCategory(cat.key);
                   setSelectedIndex(0);
                 }}
                 className={cn(
-                  "px-2 py-0.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all cursor-pointer",
+                  "h-6 whitespace-nowrap rounded-md px-2 text-[12px] font-medium transition-colors",
                   activeCategory === cat.key
-                    ? "bg-slate-900 text-white shadow-2xs"
-                    : "text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                    ? "bg-surface-4 text-ink"
+                    : "text-ink-3 hover:bg-surface-3 hover:text-ink"
                 )}
               >
                 {cat.label}
@@ -1109,34 +1095,29 @@ export default function NavSearchBar({
           </div>
 
           {/* Results List */}
-          <div className="flex-1 overflow-y-auto p-1.5 sm:p-2 divide-y divide-slate-100 max-h-[50vh]">
+          <div className="max-h-[50vh] flex-1 overflow-y-auto p-1">
             {filteredResults.length === 0 ? (
-              <div className="py-8 px-4 text-center">
-                <div className="w-10 h-10 mx-auto mb-2 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
-                  <Search className="w-5 h-5" />
-                </div>
-                <p className="text-xs font-semibold text-slate-700">
-                  {queryText ? `No matches for "${queryText}"` : "Type to search..."}
+              <div className="px-4 py-8 text-center">
+                <p className="text-[13px] font-medium text-ink-2">
+                  {queryText ? `No matches for "${queryText}"` : "Type to search…"}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="mt-0.5 text-[12px] text-ink-3">
                   {scope === "subaccount"
-                    ? "Search contacts, deals, calendars, or settings tabs"
-                    : "Search sub-accounts, staff members, pipelines, or settings"}
+                    ? "Search contacts, deals, calendars or settings."
+                    : "Search sub-accounts, staff, pipelines or settings."}
                 </p>
               </div>
             ) : (
               (() => {
                 let runningIndex = 0;
                 return Object.entries(groupedResults).map(([groupTitle, items]) => (
-                  <div key={groupTitle} className="pt-1.5 first:pt-0">
-                    <div className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                      <span>{groupTitle}</span>
-                      <span className="text-[9px] bg-slate-100 px-1 py-0.2 rounded text-slate-500 font-mono">
-                        {items.length}
-                      </span>
+                  <div key={groupTitle} className="pt-2 first:pt-1">
+                    <div className="flex items-center justify-between px-2 pb-1">
+                      <span className="eyebrow">{groupTitle}</span>
+                      <span className="text-[11px] tabular-nums text-ink-4">{items.length}</span>
                     </div>
 
-                    <div className="mt-0.5 space-y-0.5">
+                    <div className="space-y-px">
                       {items.map((item) => {
                         const itemIdx = runningIndex++;
                         const isSelected = itemIdx === selectedIndex;
@@ -1145,6 +1126,8 @@ export default function NavSearchBar({
                         return (
                           <div
                             key={item.id}
+                            role="option"
+                            aria-selected={isSelected}
                             data-nav-selected={isSelected}
                             onMouseDown={(e) => {
                               e.preventDefault();
@@ -1152,66 +1135,26 @@ export default function NavSearchBar({
                             }}
                             onMouseEnter={() => setSelectedIndex(itemIdx)}
                             className={cn(
-                              "group flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left cursor-pointer transition-all",
-                              isSelected
-                                ? "bg-blue-50/90 text-blue-900 border border-blue-200/80 shadow-2xs"
-                                : "hover:bg-slate-100/80 text-slate-700 border border-transparent"
+                              "flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors",
+                              isSelected ? "bg-surface-3" : "hover:bg-surface-2"
                             )}
                           >
-                            <div
-                              className={cn(
-                                "w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors",
-                                isSelected
-                                  ? "bg-blue-600 text-white shadow-2xs"
-                                  : "bg-slate-100 text-slate-500 group-hover:bg-slate-200 group-hover:text-slate-700"
-                              )}
-                            >
-                              <IconComp className="w-3.5 h-3.5" />
-                            </div>
+                            <IconComp aria-hidden="true" className={cn("h-4 w-4 flex-shrink-0", isSelected ? "text-ink-2" : "text-ink-4")} />
 
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={cn(
-                                    "text-xs font-bold truncate",
-                                    isSelected ? "text-blue-950" : "text-slate-900"
-                                  )}
-                                >
-                                  {item.title}
-                                </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate text-[13px] font-medium text-ink">{item.title}</span>
                                 {item.type && (
-                                  <span
-                                    className={cn(
-                                      "text-[8px] uppercase font-bold tracking-wider px-1 py-0.2 rounded leading-none",
-                                      item.type === "contact"
-                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                        : item.type === "subaccount"
-                                        ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                        : item.type === "opportunity"
-                                        ? "bg-purple-50 text-purple-700 border border-purple-200"
-                                        : item.type === "setting"
-                                        ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                        : "bg-slate-100 text-slate-600"
-                                    )}
-                                  >
-                                    {item.type}
-                                  </span>
+                                  <span className="flex-shrink-0 text-[11px] capitalize text-ink-4">{item.type}</span>
                                 )}
                               </div>
                               {item.subtitle && (
-                                <p
-                                  className={cn(
-                                    "text-[10px] truncate mt-0.5",
-                                    isSelected ? "text-blue-700/80" : "text-slate-400"
-                                  )}
-                                >
-                                  {item.subtitle}
-                                </p>
+                                <p className="truncate text-[12px] text-ink-3">{item.subtitle}</p>
                               )}
                             </div>
 
                             {isSelected && (
-                              <CornerDownLeft className="w-3 h-3 text-blue-600 flex-shrink-0" />
+                              <CornerDownLeft aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-3" />
                             )}
                           </div>
                         );
@@ -1224,21 +1167,13 @@ export default function NavSearchBar({
           </div>
 
           {/* Footer Shortcuts */}
-          <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 border-t border-slate-200/80 text-[10px] text-slate-500 font-medium">
-            <span className="flex items-center gap-2">
-              <span className="flex items-center gap-1">
-                <kbd className="px-1 bg-white border border-slate-200 rounded font-mono shadow-2xs">↑↓</kbd>
-                <span>Navigate</span>
+          <div className="flex items-center gap-3 border-t border-line px-3 py-1.5 text-[11.5px] text-ink-3">
+            {[["↑↓", "Navigate"], ["↵", "Open"], ["Esc", "Close"]].map(([k, l]) => (
+              <span key={l} className="flex items-center gap-1.5">
+                <kbd className="rounded border border-line-2 px-1 font-mono text-[10.5px] leading-4 text-ink-2">{k}</kbd>
+                {l}
               </span>
-              <span className="flex items-center gap-1">
-                <kbd className="px-1 bg-white border border-slate-200 rounded font-mono shadow-2xs">↵</kbd>
-                <span>Select</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <kbd className="px-1 bg-white border border-slate-200 rounded font-mono shadow-2xs">ESC</kbd>
-                <span>Close</span>
-              </span>
-            </span>
+            ))}
           </div>
         </div>
       )}

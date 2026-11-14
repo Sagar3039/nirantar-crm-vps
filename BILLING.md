@@ -70,12 +70,35 @@ included and shows an upgrade wall on direct URLs; the backend enforces limits a
 
 Add-ons: *Conversation AI* unlocks AI Agents + "Workflow - External AI Models"; *Workflow Premium Actions* unlocks the settings tab and
 the webhook workflow action. SaaS clients only get the tools in their SaaS plan, never more than the agency's plan.
-Inactive subscription => "Subscription inactive" wall everywhere except Settings/Billing, and sending is blocked server-side.
+Locked account => lock screen everywhere except Settings/Billing (see "Account lifecycle"), and sending is blocked server-side.
 Platform admins are never restricted and can preview any plan: Billing → Test Sandbox → "Preview a plan".
 
 Server-side enforcement: sub-account creation (`createSubAccount` callable; Firestore rules no longer allow direct creation), SaaS client
 onboarding, sending when inactive, wallet-empty blocking, rebilling markup, premium workflow actions. Not enforced: contact count (unlimited anyway),
 API-key creation (that tab is still a placeholder screen).
+
+## Account lifecycle (GoHighLevel parity)
+
+Rules live in `functions/src/billing/core.js` (constants + `accessFor`), `service.js` (transitions) and `lifecycle.js` (data side effects).
+
+| Agency status | Who can use the app | Sending | Data |
+|---|---|---|---|
+| `incomplete` (signed up, no card) | owner sees only the Start-trial screen (pick plan + card, $0 today); sub-account users: "contact your agency" | blocked | kept |
+| `trialing` (14 days, card on file) | everyone | allowed | kept; plan auto-billed at trial end, failure -> `past_due` |
+| `active` | everyone | allowed | kept |
+| `past_due` | everyone for **21 days** after the first failure (banner with countdown), then locked | allowed in grace, blocked after | retries on day 3, 7, 14, 21, 30 |
+| `unpaid` (still failing on day 30) | locked; owner can pay from Settings -> Billing | blocked | **deleted 90 days later** |
+| `canceled` / `trial_expired` | locked; owner reactivates by choosing a plan | blocked | **deleted 90 days later** |
+| `paused` ($27/mo Pause plan) | nobody (agency + all sub-accounts); owner can reactivate | blocked | kept while paid; workflows moved to draft, SaaS client subscriptions cancelled |
+| `suspended` (chargeback) or Agency `status: suspended` (platform admin) | nobody; only a platform admin can lift it | blocked | kept, never auto-deleted |
+
+- Deletion reminders are logged (`BillingEvent agency.deletion_reminder`) at 60, 30 and 5 days left; the agency, its sub-accounts, users (and their Firebase Auth logins) and all tenant data are purged by the daily `lifecycleTick`. Invoices, wallet ledger and billing events are kept. Reactivating before then cancels the purge.
+- Downgrades are refused until the agency is within the smaller plan's sub-account limit.
+- Sub-accounts (Agency -> Sub-Accounts -> Pause / Delete): pausing locks its users out, moves its published workflows to draft and shows agency admins a banner. Delete is undoable for 24 hours, then the sub-account's data is purged. Workflows are never republished automatically.
+- SaaS clients: with "Auto-pause" (on by default, Reselling -> Clients) a failed payment or cancellation locks the client and drafts its workflows; the client's account admin can add a card on the lock screen and access returns as soon as the payment succeeds. "Let clients cancel" adds a cancel button to the client's Settings -> Billing.
+- Wallet: new accounts pause sending at $0 and, with auto-recharge on, below half the recharge threshold (an auto-recharge is tried first). The toggle stays because sub-accounts here use their own Twilio.
+- Not built: phone numbers are not released after 14 days (they live in each agency's own Twilio account), reminder **emails** (events only), deleting Storage files on purge, and Firestore-rules-level lockout (locks are enforced in the UI and in every server-side send/create path).
+- `stripeWebhook` now requires a Stripe-style `Stripe-Signature` header signed with `BILLING_WEBHOOK_SECRET`; without the secret it rejects every call.
 
 ## Test cards
 `4242 4242 4242 4242` succeeds · `4000 0000 0000 0002` declined · `4000 0000 0000 9995` insufficient funds at charge ·
@@ -102,7 +125,7 @@ Any future expiry, any CVC.
 ## Known limits of the prototype
 - Rate card values and the three plan prices are placeholders (`functions/src/billing/core.js`), editable in code only.
 - Landing-page pricing (Starter $49 / Growth Pro $149 / Agency Unlimited $399) is NOT linked to this catalog.
-- Existing agencies get a 14-day trial the first time billing is read; after that sending/UI is paused until they subscribe. Seed `BillingAccount` docs (status `active`) for agencies you want to grandfather.
+- An agency with no `BillingAccount` yet (including existing agencies that never opened billing) starts as `incomplete` and must add a card to start its trial. Seed `BillingAccount` docs (status `active`) for agencies you want to grandfather. Existing `trialing` accounts without a card still expire to `trial_expired`.
 - Payment-link subscriptions are created but not auto-renewed in the mock.
 - Inbound SMS and workflow premium actions are in the rate card but not yet metered at runtime.
 - Usage dedupe/overdraft is best-effort; wallet ledger writes are transactional.

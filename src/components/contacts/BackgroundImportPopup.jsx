@@ -24,20 +24,20 @@ export default function BackgroundImportPopup() {
 
   if (minimized) {
     return (
-      <div className="fixed bottom-5 right-5 z-[9999] flex items-center gap-2 bg-white border border-slate-200/90 shadow-xl rounded-full px-3 py-1.5 text-xs select-none animate-in fade-in slide-in-from-bottom-2">
-        {isImporting && <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />}
-        {isCompleted && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
-        {isError && <AlertCircle className="w-3.5 h-3.5 text-rose-600" />}
-        <span className="font-medium text-slate-700">
+      <div className="fixed bottom-5 right-5 z-[9999] flex items-center gap-2 bg-surface-1 border border-line/90 shadow-xl rounded-full px-3 py-1.5 text-xs select-none animate-in fade-in slide-in-from-bottom-2">
+        {isImporting && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 text-blue-400 animate-spin" />}
+        {isCompleted && <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />}
+        {isError && <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />}
+        <span className="font-medium text-ink-2">
           {isImporting ? `Importing (${importJob.progress}%)` : isCompleted ? "Import done" : "Import error"}
         </span>
-        <button
+        <button aria-label="Expand"
           type="button"
           onClick={() => setMinimized(false)}
-          className="p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer ml-1"
+          className="p-0.5 text-ink-3 hover:text-ink-2 rounded cursor-pointer ml-1"
           title="Expand"
         >
-          <ChevronUp className="w-3.5 h-3.5" />
+          <ChevronUp aria-hidden="true" className="w-3.5 h-3.5" />
         </button>
       </div>
     );
@@ -47,54 +47,54 @@ export default function BackgroundImportPopup() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 right-5 z-[9999] w-80 max-w-[calc(100vw-2.5rem)] bg-white border border-slate-200/90 shadow-2xl rounded-xl p-3.5 text-xs select-none animate-in fade-in slide-in-from-bottom-3 duration-200"
+      className="fixed bottom-5 right-5 z-[9999] w-80 max-w-[calc(100vw-2.5rem)] bg-surface-1 border border-line/90 shadow-2xl rounded-xl p-3.5 text-xs select-none animate-in fade-in slide-in-from-bottom-3 duration-200"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {isImporting && (
-            <div className="w-6 h-6 rounded-full bg-blue-50 flex items-center justify-center shrink-0">
-              <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+            <div className="w-6 h-6 rounded-full bg-blue-500/10 flex items-center justify-center shrink-0">
+              <Loader2 aria-hidden="true" className="w-3.5 h-3.5 text-blue-400 animate-spin" />
             </div>
           )}
           {isCompleted && (
-            <div className="w-6 h-6 rounded-full bg-emerald-50 flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <div className="w-6 h-6 rounded-full bg-emerald-500/10 flex items-center justify-center shrink-0">
+              <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />
             </div>
           )}
           {isError && (
-            <div className="w-6 h-6 rounded-full bg-rose-50 flex items-center justify-center shrink-0">
-              <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+            <div className="w-6 h-6 rounded-full bg-red-500/10 flex items-center justify-center shrink-0">
+              <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />
             </div>
           )}
           <div className="truncate">
-            <h4 className="font-semibold text-slate-800 leading-tight">
+            <h4 className="font-semibold text-ink leading-tight">
               {isImporting && "Importing contacts"}
               {isCompleted && "Import complete"}
               {isError && "Import error"}
             </h4>
-            <p className="text-[10px] text-slate-400 truncate mt-0.5">
+            <p className="text-[11px] text-ink-3 truncate mt-0.5">
               {importJob.fileName}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
+          <button aria-label="Minimize"
             type="button"
             onClick={() => setMinimized(true)}
-            className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
             title="Minimize"
           >
-            <ChevronDown className="w-3.5 h-3.5" />
+            <ChevronDown aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={dismiss}
-            className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
             title="Close"
           >
-            <X className="w-3.5 h-3.5" />
+            <X aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -102,17 +102,17 @@ export default function BackgroundImportPopup() {
       {/* Progress body */}
       {isImporting && (
         <div className="mt-2.5">
-          <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-surface-3 rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-blue-600 h-1.5 rounded-full transition-all duration-300 ease-out"
+              className="bg-blue-600 h-1.5 rounded-full transition-[width] duration-300 ease-out"
               style={{ width: `${importJob.progress}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1.5 font-mono">
+          <div className="flex items-center justify-between text-[11px] text-ink-3 mt-1.5 font-mono">
             <span>{importJob.done} of {importJob.total} contacts</span>
-            <span className="font-semibold text-blue-600">{importJob.progress}%</span>
+            <span className="font-semibold text-blue-400">{importJob.progress}%</span>
           </div>
-          <p className="text-[10px] text-slate-400 italic mt-1">
+          <p className="text-[11px] text-ink-3 italic mt-1">
             Running in background. You can keep working.
           </p>
         </div>
@@ -120,11 +120,11 @@ export default function BackgroundImportPopup() {
 
       {/* Completed details */}
       {isCompleted && (
-        <div className="mt-2 text-[11px] text-slate-600">
+        <div className="mt-2 text-[11px] text-ink-2">
           <p>
-            Successfully imported <span className="font-semibold text-slate-900">{importJob.result?.imported || importJob.done}</span> contact{importJob.result?.imported !== 1 ? "s" : ""}.
+            Successfully imported <span className="font-semibold text-ink">{importJob.result?.imported || importJob.done}</span> contact{importJob.result?.imported !== 1 ? "s" : ""}.
             {Boolean(importJob.result?.skippedDuplicates) && (
-              <span className="text-slate-400"> ({importJob.result.skippedDuplicates} duplicates skipped)</span>
+              <span className="text-ink-3"> ({importJob.result.skippedDuplicates} duplicates skipped)</span>
             )}
           </p>
         </div>
@@ -132,7 +132,7 @@ export default function BackgroundImportPopup() {
 
       {/* Error details */}
       {isError && (
-        <div className="mt-2 text-[11px] text-rose-600">
+        <div className="mt-2 text-[11px] text-red-400">
           <p>{importJob.error || "An unexpected error occurred during import."}</p>
         </div>
       )}

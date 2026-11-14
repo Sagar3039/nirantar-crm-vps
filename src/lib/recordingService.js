@@ -77,7 +77,7 @@ export async function fetchRecordingBlob(recordingSid, signal) {
     try {
       message = (await res.json())?.error || "";
     } catch (e) {
-      /* not JSON */
+      console.debug("recordingAudio response was not JSON:", e);
     }
     throw new Error(message || `Could not load the recording (${res.status}).`);
   }

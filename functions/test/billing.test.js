@@ -76,13 +76,36 @@ test("core: cards, proration, usage maths", () => {
   assert.equal(core.callMinutes(61), 2);
 });
 
-test("new agency starts a 14-day trial; no card = trial_expired", async () => {
+test("GHL signup: card required to start the 14-day trial; trial auto-bills the chosen plan", async () => {
   const { svc, clock } = setup();
   const acc = await svc.ensureAccount("agency_A");
-  assert.equal(acc.status, "trialing");
-  assert.equal(svc.summarize(acc).entitlements.trial_days_left, 14);
+  assert.equal(acc.status, "incomplete");
+  assert.equal((await svc.getAccess({ agencyId: "A" })).state, "setup_required");
+  await assert.rejects(svc.createSubAccount("A", { name: "X" }), /free trial/);
+  await assert.rejects(svc.startTrial("agency_A", { planId: "starter" }), /Add a card/);
+  const r = await svc.startTrial("agency_A", { planId: "starter", card: GOOD });
+  assert.equal(r.account.status, "trialing");
+  assert.equal(r.account.plan_id, "starter");
+  assert.equal(r.account.entitlements.trial_days_left, 14);
+  assert.equal((await svc.listInvoices("agency_A")).length, 0); // nothing charged up front
+  await assert.rejects(svc.startTrial("agency_A", { planId: "starter" }), /already been used/);
+  clock.t += 15 * core.DAY;
+  assert.equal((await svc.renew("agency_A", clock.t)).result, "paid");
+  const after = await svc.getAccount("agency_A");
+  assert.equal(after.status, "active");
+  assert.equal((await svc.listInvoices("agency_A"))[0].total_cents, 9700);
+});
+
+test("legacy no-card trial still expires to trial_expired and starts the retention clock", async () => {
+  const { svc, db, clock } = setup();
+  const now = clock.t;
+  db.store.set("BillingAccount/agency_A", { scope: "agency", owner_id: "A", agency_id: "A", customer_id: "cus_x", plan_kind: "platform", plan_id: "unlimited", interval: "monthly", status: "trialing", trial_end: now + 14 * core.DAY, current_period_start: now, current_period_end: now + 14 * core.DAY, addons: {}, credit_cents: 0, wallet: { balance_micros: 0, auto_recharge: { enabled: false }, block_on_empty: false } });
   clock.t += 15 * core.DAY;
   assert.equal((await svc.renew("agency_A", clock.t)).result, "trial_expired");
+  const access = await svc.getAccess({ agencyId: "A" });
+  assert.equal(access.state, "restricted");
+  assert.equal(access.lock_reason, "trial_expired");
+  assert.equal(access.deletion_days_left, 90);
 });
 
 test("card validation: bad number rejected, declined card never saved, 9995 saves but cannot pay", async () => {
@@ -93,7 +116,7 @@ test("card validation: bad number rejected, declined card never saved, 9995 save
   await svc.addPaymentMethod("agency_A", card("4000000000009995"));
   await assert.rejects(svc.subscribe("agency_A", { planId: "starter", interval: "monthly" }), /insufficient funds/);
   const acc = await svc.getAccount("agency_A");
-  assert.equal(acc.status, "trialing"); // unchanged
+  assert.equal(acc.status, "incomplete"); // unchanged
   const invs = await svc.listInvoices("agency_A");
   assert.equal(invs.filter((i) => i.status === "open").length, 0); // failed attempt voided, not left open
 });
@@ -122,27 +145,44 @@ test("subscribe, upgrade with proration, downgrade creates credit, yearly switch
   assert.ok(yr.invoice.total_cents < 97000); // credit applied
 });
 
-test("renewal, failed renewal -> dunning -> unpaid, new card recovers", async () => {
+test("GHL dunning: full access for 21 days, retries until day 30, then locked; new card recovers", async () => {
   const { svc, clock } = setup();
   await svc.addPaymentMethod("agency_A", GOOD);
   await svc.subscribe("agency_A", { planId: "starter", interval: "monthly" });
   await svc.addPaymentMethod("agency_A", card("4000000000000341"), { makeDefault: true }); // saves, fails on charge
 
   clock.t += 31 * core.DAY;
+  const failedAt = clock.t;
   let r = await svc.renew("agency_A", clock.t);
   assert.equal(r.result, "past_due");
   assert.equal((await svc.getAccount("agency_A")).attempt_count, 1);
   assert.equal(r.failure.code, "card_declined");
+  let access = await svc.getAccess({ agencyId: "A" });
+  assert.equal(access.state, "grace");
+  assert.equal(access.grace_days_left, 21);
+  await svc.assertCanSend("s1").catch((e) => assert.doesNotMatch(e.message, /inactive/)); // still usable
 
-  clock.t += 4 * core.DAY;
-  r = await svc.renew("agency_A", clock.t);
-  assert.equal(r.result, "past_due");
-  assert.equal((await svc.listInvoices("agency_A")).filter((i) => i.status === "open").length, 1); // reused, not duplicated
-
-  clock.t += 6 * core.DAY;
-  r = await svc.renew("agency_A", clock.t);
+  // retries happen on day 3, 7, 14, 21 and 30 after the first failure
+  const retryDays = [];
+  for (let i = 0; i < 10; i++) {
+    const acc = await svc.getAccount("agency_A");
+    if (!acc.next_retry_at) break;
+    clock.t = acc.next_retry_at;
+    r = await svc.renew("agency_A", clock.t);
+    retryDays.push(Math.round((clock.t - failedAt) / core.DAY));
+    if (retryDays.at(-1) === 21) {
+      assert.equal((await svc.getAccess({ agencyId: "A" })).state, "restricted"); // grace over: locked
+    } else if (retryDays.at(-1) < 21) {
+      assert.equal((await svc.getAccess({ agencyId: "A" })).state, "grace");
+    }
+  }
+  assert.deepEqual(retryDays, [3, 7, 14, 21, 30]);
   assert.equal(r.result, "unpaid");
-  assert.equal(svc.summarize(await svc.getAccount("agency_A")).entitlements.state, "restricted");
+  assert.equal((await svc.listInvoices("agency_A")).filter((i) => i.status === "open").length, 1); // reused, not duplicated
+  access = await svc.getAccess({ agencyId: "A" });
+  assert.equal(access.state, "restricted");
+  assert.equal(access.lock_reason, "payment_failed");
+  assert.equal(access.deletion_days_left, 90);
 
   // customer adds a working card and retries
   const pm = await svc.addPaymentMethod("agency_A", { ...GOOD, number: "5555555555554444" }, { makeDefault: true });
@@ -226,7 +266,7 @@ test("rebilling (GHL model): agency wallet pays base; client wallet pays markup;
 
   await svc.setWalletOptions("sub_s1", { block_on_empty: true });
   await svc.adjustWallet("sub_s1", { amountMicros: -(await svc.getAccount("sub_s1")).wallet.balance_micros });
-  await assert.rejects(svc.assertCanSend("s1"), /empty/);
+  await assert.rejects(svc.assertCanSend("s1"), /Wallet balance is too low/);
   await assert.rejects(svc.setRebilling("agency_A", { enabled: true, markup_percent: -5 }), /between/);
 });
 
@@ -345,12 +385,15 @@ test("access: add-ons unlock exactly what they advertise", async () => {
 });
 
 test("access: inactive subscription => restricted; sending is blocked", async () => {
-  const { svc, clock } = setup();
+  const { svc } = setup();
+  await svc.startTrial("agency_A", { planId: "unlimited", card: GOOD });
+  await svc.setWalletOptions("agency_A", { block_on_empty: false });
   assert.equal((await svc.getAccess({ agencyId: "A" })).state, "ok"); // trial
   await svc.assertCanSend("s1"); // allowed during trial
-  clock.t += 15 * core.DAY;
-  await svc.renew("agency_A", clock.t); // no card -> trial_expired
-  assert.equal((await svc.getAccess({ agencyId: "A" })).state, "restricted");
+  await svc.cancelSubscription("agency_A"); // cancelling a trial ends it now
+  const access = await svc.getAccess({ agencyId: "A" });
+  assert.equal(access.state, "restricted");
+  assert.equal(access.lock_reason, "canceled");
   await assert.rejects(svc.assertCanSend("s1"), /inactive/);
   await assert.rejects(svc.createSubAccount("A", { name: "X" }), /inactive/);
 });
@@ -427,11 +470,14 @@ test("lifecycle: pause, resume, admin cancel with reason tracking and retention 
   const { svc, clock } = setup();
   await onPlan(svc, "starter");
 
-  // Pause
+  // Pause ($27 pause plan)
   const pauseRes = await svc.pauseSubscription("agency_A", { reason: "summer_vacation" });
-  assert.equal(pauseRes.account.status, "suspended");
+  assert.equal(pauseRes.account.status, "paused");
+  assert.equal(pauseRes.invoice.total_cents, 2700);
   let access = await svc.getAccess({ agencyId: "A" });
   assert.equal(access.state, "restricted");
+  assert.equal(access.lock_reason, "paused");
+  assert.equal(access.deletion_at, null); // paused data is kept
 
   // Resume from pause
   const resumeRes = await svc.resumeSubscription("agency_A");
@@ -445,10 +491,10 @@ test("lifecycle: pause, resume, admin cancel with reason tracking and retention 
   access = await svc.getAccess({ agencyId: "A" });
   assert.equal(access.state, "restricted");
   assert.equal(access.in_retention, true);
-  assert.equal(access.retention_days_left, 60);
+  assert.equal(access.retention_days_left, 90);
 
-  // Time travel 61 days forward -> retention expires
-  clock.t += 61 * core.DAY;
+  // Time travel 91 days forward -> retention expires
+  clock.t += 91 * core.DAY;
   access = await svc.getAccess({ agencyId: "A" });
   assert.equal(access.in_retention, false);
 });

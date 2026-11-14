@@ -4,6 +4,7 @@ import {
   Sparkles, Loader2, Calendar, AlertCircle, X, Folder, Send, Link2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/app/kit";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -248,33 +249,31 @@ export default function EmailTemplatesView({ accountId }) {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       {/* Search and Action Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-muted-foreground" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="relative w-full sm:w-72">
+          <Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search email templates..."
-            className="pl-9 rounded-xl text-xs"
+            aria-label="Search email templates"
+            placeholder="Search templates…"
+            className="h-8 pl-8 text-[13px]"
           />
         </div>
-        <Button
-          onClick={handleOpenCreate}
-          className="w-full sm:w-auto rounded-xl text-xs gap-1.5 bg-primary text-primary-foreground font-semibold px-4"
-        >
-          <Plus className="w-4 h-4" /> Create Email Template
+        <Button onClick={handleOpenCreate} size="sm">
+          <Plus aria-hidden="true" /> Create Template
         </Button>
       </div>
 
       {/* Folders */}
       {(folders.length > 0 || folderFilter !== "all") && !search.trim() && (
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Template folders">
-          {[["all", "All templates"], ["", "No folder"], ...folders.map((f) => [f, f])].map(([value, label]) => (
+          {[["all", "All Templates"], ["", "No Folder"], ...folders.map((f) => [f, f])].map(([value, label]) => (
             <button key={`f-${value}`} type="button" onClick={() => setFolderFilter(value)} aria-pressed={folderFilter === value}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border transition-colors ${folderFilter === value ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:bg-muted"}`}>
-              {value !== "all" && <Folder className="w-3 h-3" />}{label}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border transition-colors ${folderFilter === value ? "bg-surface-4 text-ink border-line-2" : "bg-surface-1 text-ink-3 border-line hover:bg-surface-3 hover:text-ink"}`}>
+              {value !== "all" && <Folder aria-hidden="true" className="w-3 h-3" />}{label}
             </button>
           ))}
         </div>
@@ -282,99 +281,95 @@ export default function EmailTemplatesView({ accountId }) {
 
       {/* Templates List */}
       {loading ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground text-sm">
-          <Loader2 className="w-5 h-5 animate-spin mr-2 text-primary" /> Loading templates...
+        <div className="flex items-center justify-center py-16 text-ink-3 text-sm">
+          <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin mr-2 text-ink-3" /> Loading templates…
         </div>
       ) : filteredTemplates.length === 0 ? (
-        <div className="text-center py-16 text-muted-foreground bg-card border border-border rounded-2xl p-8">
-          <Mail className="w-12 h-12 mx-auto opacity-20 mb-3" />
-          <p className="font-semibold text-foreground text-sm">
-            {search ? "No email templates match your search" : "No email templates created yet"}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-            Create reusable email templates here to use across Marketing, Bulk Email sending, and Workflows.
-          </p>
-          {!search && (
-            <Button
-              onClick={handleOpenCreate}
-              variant="outline"
-              className="mt-4 rounded-xl text-xs gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" /> Create First Template
-            </Button>
-          )}
-        </div>
+        <section className="panel">
+          <EmptyState
+            icon={Mail}
+            title={search ? "No templates match your search" : "No email templates yet"}
+            body={search ? "Try a different name or subject." : "Create a template to reuse in campaigns, bulk email and workflows."}
+            action={
+              !search && (
+                <Button onClick={handleOpenCreate} variant="outline" size="sm">
+                  <Plus aria-hidden="true" /> Create Template
+                </Button>
+              )
+            }
+          />
+        </section>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredTemplates.map((template) => (
             <div
               key={template.id}
-              className="bg-card border border-border rounded-xl p-4 flex flex-col justify-between hover:shadow-md transition-shadow group relative"
+              className="bg-surface-1 border border-line rounded-xl p-4 flex flex-col justify-between transition-shadow group relative"
             >
               <div>
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
-                      <Mail className="w-4 h-4" />
+                    <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center flex-shrink-0">
+                      <Mail aria-hidden="true" className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="font-semibold text-sm text-foreground line-clamp-1">{template.name}</h3>
-                      <p className="text-[11px] text-muted-foreground line-clamp-1">Sub: {template.subject}</p>
-                      {template.folder && <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5"><Folder className="w-3 h-3" />{template.folder}</p>}
+                      <h3 className="font-semibold text-sm text-ink line-clamp-1">{template.name}</h3>
+                      <p className="text-[11px] text-ink-3 line-clamp-1">Sub: {template.subject}</p>
+                      {template.folder && <p className="text-[10px] text-ink-3 flex items-center gap-1 mt-0.5"><Folder aria-hidden="true" className="w-3 h-3" />{template.folder}</p>}
                     </div>
                   </div>
                 </div>
 
-                <div className="p-3 bg-muted/40 rounded-lg text-xs text-muted-foreground line-clamp-3 mb-3 border border-border/50 font-mono">
+                <div className="p-3 bg-surface-2 rounded-lg text-xs text-ink-3 line-clamp-3 mb-3 border border-line font-mono">
                   {template.body || <span className="italic">No content</span>}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs">
-                <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                  <Calendar className="w-3 h-3" />
+              <div className="flex items-center justify-between pt-2 border-t border-line text-xs">
+                <span className="text-[10px] text-ink-3 flex items-center gap-1">
+                  <Calendar aria-hidden="true" className="w-3 h-3" />
                   {template.updated_at
                     ? new Date(template.updated_at).toLocaleDateString()
                     : "Recently"}
                 </span>
 
                 <div className="flex items-center gap-1">
-                  <button
+                  <button aria-label="Live Preview"
                     onClick={() => setPreviewingTemplate(template)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                    className="p-1.5 rounded-md text-ink-3 hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
                     title="Live Preview"
                   >
-                    <Eye className="w-3.5 h-3.5" />
+                    <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => handleSendTest(template)}
                     disabled={testingId === template.id}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 transition-colors disabled:opacity-50"
+                    className="p-1.5 rounded-md text-ink-3 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors disabled:opacity-50"
                     title="Send a test email to yourself"
                     aria-label="Send test email"
                   >
-                    {testingId === template.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    {testingId === template.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Send aria-hidden="true" className="w-3.5 h-3.5" />}
                   </button>
-                  <button
+                  <button aria-label="Duplicate"
                     onClick={() => handleDuplicate(template)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    className="p-1.5 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3 transition-colors"
                     title="Duplicate"
                   >
-                    <Copy className="w-3.5 h-3.5" />
+                    <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Edit"
                     onClick={() => handleOpenEdit(template)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                    className="p-1.5 rounded-md text-ink-3 hover:text-primary hover:bg-primary/10 transition-colors"
                     title="Edit"
                   >
-                    <Edit2 className="w-3.5 h-3.5" />
+                    <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Delete"
                     onClick={() => setDeletingTemplate(template)}
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    className="p-1.5 rounded-md text-ink-3 hover:text-destructive hover:bg-destructive/10 transition-colors"
                     title="Delete"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -386,28 +381,28 @@ export default function EmailTemplatesView({ accountId }) {
       {/* Create / Edit Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-card text-foreground rounded-2xl w-full max-w-2xl shadow-2xl border border-border flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150">
+          <div className="bg-surface-1 text-ink rounded-xl w-full max-w-2xl border border-line flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/40">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface-2">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                  <Mail className="w-5 h-5" />
+                <div className="w-9 h-9 rounded-lg bg-surface-3 border border-line text-ink-3 flex items-center justify-center">
+                  <Mail aria-hidden="true" className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold">
+                  <h2 className="text-[15px] font-semibold">
                     {editingTemplate ? "Edit Email Template" : "New Email Template"}
                   </h2>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-ink-3">
                     Plain-text email for campaigns, bulk email and workflow “Send email” steps. Reusable short replies live under Marketing → Snippets.
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                className="p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-3 transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
@@ -453,7 +448,7 @@ export default function EmailTemplatesView({ accountId }) {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">Email Body *</Label>
-                  <span className="text-[11px] text-muted-foreground">Supports merge tags</span>
+                  <span className="text-[11px] text-ink-3">Supports merge tags</span>
                 </div>
                 <Textarea
                   ref={bodyRef}
@@ -468,9 +463,9 @@ export default function EmailTemplatesView({ accountId }) {
               </div>
 
               {/* Merge Tags Helper */}
-              <div className="p-3 bg-muted/40 border border-border/60 rounded-xl space-y-2">
-                <span className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-blue-600" /> Insert Merge Tag into {activeField === "subject" ? "Subject" : "Body"}:
+              <div className="p-3 bg-surface-2 border border-line rounded-xl space-y-2">
+                <span className="text-[11px] font-semibold text-ink-3 flex items-center gap-1.5">
+                  <Sparkles aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Insert Merge Tag into {activeField === "subject" ? "Subject" : "Body"}:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {MERGE_TAGS.map((t) => (
@@ -478,14 +473,14 @@ export default function EmailTemplatesView({ accountId }) {
                       key={t.tag}
                       type="button"
                       onClick={() => insertTag(t.tag)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-background border border-border hover:bg-muted hover:border-primary/40 text-foreground transition-all shadow-2xs"
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-canvas border border-line hover:bg-surface-3 hover:border-primary/40 text-ink transition"
                     >
-                      +{t.label} <span className="text-[10px] text-muted-foreground">({`{{${t.tag}}}`})</span>
+                      +{t.label} <span className="text-[10px] text-ink-3">({`{{${t.tag}}}`})</span>
                     </button>
                   ))}
                   {triggerLinks.map((l) => (
-                    <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-background border border-border hover:bg-muted hover:border-primary/40 text-foreground transition-all shadow-2xs flex items-center gap-1">
-                      <Link2 className="w-3 h-3" />{l.name} <span className="text-[10px] text-muted-foreground">(trigger link)</span>
+                    <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-canvas border border-line hover:bg-surface-3 hover:border-primary/40 text-ink transition flex items-center gap-1">
+                      <Link2 aria-hidden="true" className="w-3 h-3" />{l.name} <span className="text-[10px] text-ink-3">(trigger link)</span>
                     </button>
                   ))}
                 </div>
@@ -493,7 +488,7 @@ export default function EmailTemplatesView({ accountId }) {
             </form>
 
             {/* Footer */}
-            <div className="flex items-center justify-between px-6 py-3.5 border-t border-border bg-muted/30">
+            <div className="flex items-center justify-between px-6 py-3.5 border-t border-line bg-surface-2">
               <Button
                 type="button"
                 variant="outline"
@@ -507,7 +502,7 @@ export default function EmailTemplatesView({ accountId }) {
                 disabled={saving}
                 className="rounded-xl text-xs gap-1.5 font-semibold px-5"
               >
-                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {saving && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                 {editingTemplate ? "Save Changes" : "Create Template"}
               </Button>
             </div>
@@ -518,44 +513,44 @@ export default function EmailTemplatesView({ accountId }) {
       {/* Standalone Live Preview Modal */}
       {previewingTemplate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-card text-foreground rounded-2xl w-full max-w-lg shadow-2xl border border-border flex flex-col max-h-[85vh] overflow-hidden animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/30">
+          <div className="bg-surface-1 text-ink rounded-xl w-full max-w-lg border border-line flex flex-col max-h-[85vh] overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-line bg-surface-2">
               <div>
-                <h3 className="font-bold text-sm">Template Preview</h3>
-                <p className="text-[11px] text-muted-foreground">
+                <h3 className="font-semibold text-sm">Template Preview</h3>
+                <p className="text-[11px] text-ink-3">
                   Simulated with sample contact: <strong>{SAMPLE_CONTACT.full_name}</strong> ({SAMPLE_CONTACT.company})
                 </p>
               </div>
-              <button
+              <button aria-label="Close"
                 onClick={() => setPreviewingTemplate(null)}
-                className="p-1 rounded-md text-muted-foreground hover:text-foreground"
+                className="p-1 rounded-md text-ink-3 hover:text-ink"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-5 space-y-3 overflow-y-auto">
-              <div className="p-3 bg-muted/40 rounded-xl border border-border/70 space-y-1 text-xs">
-                <div className="flex items-center gap-2 text-muted-foreground">
-                  <span className="font-semibold text-foreground w-16">Subject:</span>
-                  <span className="text-foreground font-medium">
+              <div className="p-3 bg-surface-2 rounded-xl border border-line space-y-1 text-xs">
+                <div className="flex items-center gap-2 text-ink-3">
+                  <span className="font-semibold text-ink w-16">Subject:</span>
+                  <span className="text-ink font-medium">
                     {renderTemplate(previewingTemplate.subject, SAMPLE_CONTACT) || "(No Subject)"}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-muted-foreground text-[11px]">
+                <div className="flex items-center gap-2 text-ink-3 text-[11px]">
                   <span className="font-semibold w-16">To:</span>
                   <span>{SAMPLE_CONTACT.full_name} &lt;{SAMPLE_CONTACT.email}&gt;</span>
                 </div>
               </div>
 
-              <div className="p-4 bg-background border border-border rounded-xl text-xs whitespace-pre-wrap leading-relaxed shadow-xs min-h-[160px]">
+              <div className="p-4 bg-canvas border border-line rounded-xl text-xs whitespace-pre-wrap leading-relaxed min-h-[160px]">
                 {renderTemplate(previewingTemplate.body, SAMPLE_CONTACT) || (
-                  <span className="italic text-muted-foreground">Empty body</span>
+                  <span className="italic text-ink-3">Empty body</span>
                 )}
               </div>
             </div>
 
-            <div className="flex justify-end px-5 py-3 border-t border-border bg-muted/30">
+            <div className="flex justify-end px-5 py-3 border-t border-line bg-surface-2">
               <Button
                 variant="outline"
                 onClick={() => setPreviewingTemplate(null)}
@@ -571,20 +566,20 @@ export default function EmailTemplatesView({ accountId }) {
       {/* Delete Confirmation Modal */}
       {deletingTemplate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-card text-foreground rounded-2xl w-full max-w-sm shadow-2xl border border-border p-5 space-y-4 animate-in zoom-in-95 duration-150">
+          <div className="bg-surface-1 text-ink rounded-xl w-full max-w-sm border border-line p-5 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center flex-shrink-0">
-                <AlertCircle className="w-5 h-5" />
+                <AlertCircle aria-hidden="true" className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-sm">Delete Email Template?</h3>
-                <p className="text-xs text-muted-foreground">
+                <h3 className="font-semibold text-sm">Delete Email Template?</h3>
+                <p className="text-xs text-ink-3">
                   Are you sure you want to delete &quot;{deletingTemplate.name}&quot;? This cannot be undone.
                 </p>
               </div>
             </div>
             {usage && usage.length > 0 && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
                 <p className="font-semibold">Used by {usage.length} workflow{usage.length > 1 ? "s" : ""}:</p>
                 <ul className="mt-1 list-disc pl-4">{usage.slice(0, 6).map((u) => <li key={u.id}>{u.name}{u.published ? " (published)" : ""}</li>)}</ul>
                 <p className="mt-1">Their “Send email” step will fail until you pick another template.</p>
@@ -606,7 +601,7 @@ export default function EmailTemplatesView({ accountId }) {
                 disabled={deleting}
                 className="rounded-xl text-xs gap-1.5"
               >
-                {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {deleting && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                 Delete
               </Button>
             </div>

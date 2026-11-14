@@ -1,8 +1,10 @@
 import { useEffect, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { PageHeader, PageTabs } from "@/components/app/kit";
+import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import {
   Plus, Search, Copy, Trash2, ChevronDown,
   X, Check, Edit2, Folder as FolderIcon, Tag, Key, Type,
@@ -203,69 +205,43 @@ export default function CustomValuesManager() {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 gap-3 flex-shrink-0">
-        <div>
-          <h1 className="text-xl font-bold text-foreground tracking-tight">Custom values</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Add, edit and delete your custom values.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={openCreateFolder}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-lg text-xs font-medium text-foreground hover:bg-muted transition-colors"
-          >
-            <FolderPlus className="w-3.5 h-3.5" /> Add folder
-          </button>
-          <button
-            type="button"
-            onClick={openCreateValue}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add custom value
-          </button>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex items-center gap-5 border-b border-border mb-3 flex-shrink-0">
-        <button
-          type="button"
-          onClick={() => setViewMode("values")}
-          className={cn(
-            "px-1 py-2 text-sm font-semibold border-b-2 transition-colors -mb-px",
-            viewMode === "values" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
-          )}
-        >
-          All values
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("folders")}
-          className={cn(
-            "px-1 py-2 text-sm font-semibold border-b-2 transition-colors -mb-px",
-            viewMode === "folders" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
-          )}
-        >
-          Folders
-        </button>
-      </div>
+      <PageHeader
+        className="pb-6"
+        title="Custom Values"
+        description="Reusable values such as your address or booking link. Insert them anywhere with their key."
+        actions={
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={openCreateFolder}>
+              <FolderPlus aria-hidden="true" className="w-4 h-4" /> Add Folder
+            </Button>
+            <Button type="button" size="sm" onClick={openCreateValue}>
+              <Plus aria-hidden="true" className="w-4 h-4" /> Add Custom Value
+            </Button>
+          </>
+        }
+      >
+        <PageTabs
+          value={viewMode}
+          onChange={setViewMode}
+          items={[{ key: "values", label: "All Values" }, { key: "folders", label: "Folders" }]}
+        />
+      </PageHeader>
 
       {/* White card */}
-      <div className="flex-1 flex flex-col bg-white border border-border rounded-xl shadow-sm min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col panel min-h-0 overflow-hidden">
         {/* Toolbar */}
-        <div className="flex items-center justify-end px-4 py-3 border-b border-border flex-shrink-0">
-          <div className="flex items-center gap-2 border border-border rounded-lg px-3 py-1.5 bg-white w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+        <div className="flex items-center justify-end px-4 py-3 border-b border-line flex-shrink-0">
+          <div className="flex items-center gap-2 h-8 border border-line rounded-lg px-3 bg-surface-1 w-full sm:w-64 transition-colors hover:border-line-2 focus-within:ring-2 focus-within:ring-primary/60">
+            <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 flex-shrink-0" />
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search values"
-              className="text-xs outline-none bg-transparent flex-1 placeholder:text-muted-foreground"
+              type="search" aria-label="Search" className="text-[13px] text-ink outline-none bg-transparent flex-1 placeholder:text-ink-4"
             />
             {search && (
-              <button type="button" onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
-                <X className="w-3 h-3" />
+              <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="text-ink-3 hover:text-ink">
+                <X aria-hidden="true" className="w-3 h-3" />
               </button>
             )}
           </div>
@@ -274,74 +250,74 @@ export default function CustomValuesManager() {
         {/* Table */}
         <div className="flex-1 overflow-auto min-h-0">
           {viewMode === "values" ? (
-            <table className="w-full text-sm border-collapse">
-              <thead className="bg-muted/30 border-b border-border sticky top-0 z-10">
+            <table className="w-full text-[13px] border-collapse">
+              <thead className="bg-surface-1 border-b border-line sticky top-0 z-10">
                 <tr>
                   <th className="w-10 px-4 py-2.5 text-center">
-                    <input type="checkbox" checked={paginated.length > 0 && selected.length === paginated.length} onChange={toggleAll} className="rounded text-primary h-4 w-4" />
+                    <input type="checkbox" checked={paginated.length > 0 && selected.length === paginated.length} onChange={toggleAll} className="rounded accent-primary h-4 w-4" />
                   </th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Tag className="w-3 h-3" /> Name</div>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5"><Tag aria-hidden="true" className="w-3 h-3" /> Name</div>
                   </th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><FolderIcon className="w-3 h-3" /> Folder</div>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5"><FolderIcon aria-hidden="true" className="w-3 h-3" /> Folder</div>
                   </th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Key className="w-3 h-3" /> Key</div>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5"><Key aria-hidden="true" className="w-3 h-3" /> Key</div>
                   </th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Type className="w-3 h-3" /> Value</div>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5"><Type aria-hidden="true" className="w-3 h-3" /> Value</div>
                   </th>
                   <th className="w-10 px-4 py-2.5" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <tbody className="divide-y divide-line">
                 {loading ? (
                   <tr><td colSpan={6} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2">
-                      <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                      <p className="text-xs text-muted-foreground">Loading values...</p>
+                      <div aria-hidden="true" className="w-5 h-5 border-2 border-ink-4 border-t-transparent rounded-full animate-spin" />
+                      <p className="text-xs text-ink-3">Loading values…</p>
                     </div>
                   </td></tr>
                 ) : paginated.length === 0 ? (
                   <tr><td colSpan={6} className="text-center py-16">
-                    <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                      <Type className="w-8 h-8 opacity-30" />
-                      <p className="text-sm font-medium text-foreground">No custom values yet</p>
-                      <p className="text-xs">Click "Add custom value" to create one.</p>
+                    <div className="flex flex-col items-center gap-2 text-ink-3">
+                      <div className="mb-1 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><Type aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
+                      <p className="text-[14px] font-semibold text-ink">No custom values yet</p>
+                      <p className="text-[13px] text-ink-3">Add a custom value to reuse the same text across messages, pages and workflows.</p>
                     </div>
                   </td></tr>
                 ) : paginated.map(v => {
                   const key = v.unique_key || toKey(v.name);
                   return (
-                    <tr key={v.id} className="hover:bg-blue-50/40 transition-colors group">
+                    <tr key={v.id} className="hover:bg-surface-2 transition-colors group">
                       <td className="px-4 py-2.5 text-center">
-                        <input type="checkbox" checked={selected.includes(v.id)} onChange={() => toggleOne(v.id)} className="rounded text-primary h-4 w-4" />
+                        <input type="checkbox" checked={selected.includes(v.id)} onChange={() => toggleOne(v.id)} className="rounded accent-primary h-4 w-4" />
                       </td>
-                      <td className="px-3 py-2.5 text-sm font-semibold text-foreground">{v.name}</td>
+                      <td className="px-3 py-2.5 text-[13px] font-medium text-ink">{v.name}</td>
                       <td className="px-3 py-2.5">
                         {v.folder ? (
-                          <span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full font-medium">
-                            <FolderIcon className="w-3 h-3" /> {v.folder}
+                          <span className="inline-flex items-center gap-1 text-[11.5px] bg-surface-3 text-ink-2 border border-line-2 px-2 py-0.5 rounded-full font-medium">
+                            <FolderIcon aria-hidden="true" className="w-3 h-3" /> {v.folder}
                           </span>
-                        ) : <span className="text-muted-foreground/40 text-xs">—</span>}
+                        ) : <span className="text-ink-4 text-xs">—</span>}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
-                          <code className="text-xs text-muted-foreground truncate max-w-[220px]">{key}</code>
-                          <button type="button" onClick={() => copyKey(key, v.id)} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-primary" title="Copy key">
-                            {copied === v.id ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                          <code className="text-xs text-ink-3 truncate max-w-[220px]">{key}</code>
+                          <button type="button" onClick={() => copyKey(key, v.id)} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink" title="Copy key">
+                            {copied === v.id ? <Check aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <Copy aria-hidden="true" className="w-3 h-3" />}
                           </button>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-sm text-foreground">{v.value || <span className="text-muted-foreground/40 text-xs">—</span>}</td>
+                      <td className="px-3 py-2.5 text-sm text-ink">{v.value || <span className="text-ink-4 text-xs">—</span>}</td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button type="button" onClick={() => openEditValue(v)} className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted" title="Edit">
-                            <Edit2 className="w-3.5 h-3.5" />
+                          <button aria-label="Edit" type="button" onClick={() => openEditValue(v)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Edit">
+                            <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button type="button" onClick={() => deleteValue(v)} className="p-1.5 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50" title="Delete">
-                            <Trash2 className="w-3.5 h-3.5" />
+                          <button aria-label="Delete" type="button" onClick={() => deleteValue(v)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title="Delete">
+                            <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -351,60 +327,60 @@ export default function CustomValuesManager() {
               </tbody>
             </table>
           ) : (
-            <table className="w-full text-sm border-collapse">
-              <thead className="bg-muted/30 border-b border-border sticky top-0 z-10">
+            <table className="w-full text-[13px] border-collapse">
+              <thead className="bg-surface-1 border-b border-line sticky top-0 z-10">
                 <tr>
                   <th className="w-10 px-4 py-2.5 text-center">
-                    <input type="checkbox" checked={false} readOnly className="rounded text-primary h-4 w-4" />
+                    <input type="checkbox" checked={false} readOnly className="rounded accent-primary h-4 w-4" />
                   </th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><FolderIcon className="w-3 h-3" /> Name</div>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5"><FolderIcon aria-hidden="true" className="w-3 h-3" /> Name</div>
                   </th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Type className="w-3 h-3" /> Custom values</div>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5"><Type aria-hidden="true" className="w-3 h-3" /> Custom values</div>
                   </th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
-                    <div className="flex items-center gap-1.5"><Edit2 className="w-3 h-3" /> Created on</div>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5"><Edit2 aria-hidden="true" className="w-3 h-3" /> Created on</div>
                   </th>
                   <th className="w-10 px-4 py-2.5" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <tbody className="divide-y divide-line">
                 {loading ? (
-                  <tr><td colSpan={5} className="text-center py-16 text-xs text-muted-foreground">Loading folders...</td></tr>
+                  <tr><td colSpan={5} className="text-center py-16 text-xs text-ink-3">Loading folders…</td></tr>
                 ) : foldersForView.length === 0 ? (
                   <tr><td colSpan={5} className="text-center py-20">
-                    <div className="flex flex-col items-center gap-3 text-muted-foreground">
-                      <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center">
-                        <FolderIcon className="w-7 h-7 text-muted-foreground/50" />
+                    <div className="flex flex-col items-center gap-3 text-ink-3">
+                      <div className="w-14 h-14 rounded-full bg-surface-3 flex items-center justify-center">
+                        <FolderIcon aria-hidden="true" className="w-7 h-7 text-ink-4" />
                       </div>
                       <div>
-                        <p className="text-sm font-semibold text-foreground">No custom value folders to show yet</p>
+                        <p className="text-[13px] font-medium text-ink">No custom value folders to show yet</p>
                         <p className="text-xs mt-0.5">No custom value folders to show yet</p>
                       </div>
                       <button type="button" onClick={openCreateFolder} className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">
-                        <FolderPlus className="w-3.5 h-3.5" /> Add folder
+                        <FolderPlus aria-hidden="true" className="w-3.5 h-3.5" /> Add folder
                       </button>
                     </div>
                   </td></tr>
                 ) : foldersForView.map(f => (
-                  <tr key={f.name} className="hover:bg-blue-50/40 transition-colors">
+                  <tr key={f.name} className="hover:bg-blue-500/5 transition-colors">
                     <td className="px-4 py-2.5 text-center">
-                      <input type="checkbox" className="rounded text-primary h-4 w-4" />
+                      <input type="checkbox" className="rounded accent-primary h-4 w-4" />
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 text-blue-600">
-                          <FolderIcon className="w-3.5 h-3.5" />
+                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400">
+                          <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                         </span>
-                        <span className="text-sm font-semibold text-foreground">{f.name}</span>
+                        <span className="text-[13px] font-medium text-ink">{f.name}</span>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-sm text-foreground font-medium">{f.count}</td>
-                    <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(f.created)}</td>
+                    <td className="px-3 py-2.5 text-sm text-ink font-medium">{f.count}</td>
+                    <td className="px-3 py-2.5 text-xs text-ink-3 whitespace-nowrap">{formatDate(f.created)}</td>
                     <td className="px-4 py-2.5 text-right">
-                      <button type="button" onClick={() => deleteFolder(f.name)} className="p-1.5 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50" title="Delete folder">
-                        <Trash2 className="w-3.5 h-3.5" />
+                      <button aria-label="Delete folder" type="button" onClick={() => deleteFolder(f.name)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title="Delete folder">
+                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </td>
                   </tr>
@@ -415,27 +391,27 @@ export default function CustomValuesManager() {
         </div>
 
         {/* Footer */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-t border-border text-xs gap-2 flex-shrink-0">
-          <span className="text-muted-foreground font-medium">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-t border-line text-xs gap-2 flex-shrink-0">
+          <span className="text-ink-3 font-medium">
             {paginated.length === 0 ? "0" : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, viewMode === "values" ? filteredValues.length : filteredFolders.length)}`} of {viewMode === "values" ? filteredValues.length : filteredFolders.length}
           </span>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground">Rows per page</span>
+              <span className="text-ink-3">Rows per page</span>
               <div className="relative">
                 <select
                   value={pageSize}
                   onChange={e => setPageSize(Number(e.target.value))}
-                  className="appearance-none border border-border rounded-lg pl-2.5 pr-7 py-1 text-xs bg-white outline-none font-medium"
+                  className="appearance-none border border-line rounded-lg pl-2.5 pr-7 py-1 text-xs bg-surface-1 outline-none font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   {PAGE_SIZE_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
-                <ChevronDown className="w-3 h-3 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
-            <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="px-2.5 py-1 border border-border rounded-lg hover:bg-muted disabled:opacity-40 font-medium">Previous</button>
+            <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium">Previous</button>
             <span className={cn("w-7 h-7 flex items-center justify-center rounded text-xs font-medium border", "bg-primary text-white border-primary")}>{page}</span>
-            <button type="button" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="px-2.5 py-1 border border-border rounded-lg hover:bg-muted disabled:opacity-40 font-medium">Next</button>
+            <button type="button" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium">Next</button>
           </div>
         </div>
       </div>
@@ -443,49 +419,49 @@ export default function CustomValuesManager() {
       {/* Value Modal */}
       {showValueModal && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-border animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-              <h2 className="text-sm font-bold text-foreground">{editingValue ? "Edit custom value" : "Add custom value"}</h2>
-              <button type="button" onClick={() => { setShowValueModal(false); setEditingValue(null); }} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted">
-                <X className="w-4 h-4" />
+          <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingValue ? "Edit custom value" : "Add custom value"}</h2>
+              <button aria-label="Close" type="button" onClick={() => { setShowValueModal(false); setEditingValue(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Name <span className="text-red-500">*</span></label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Name <span className="text-red-500">*</span></label>
                 <input
                   placeholder="e.g. Support email"
                   value={form.name}
                   onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Value</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Value</label>
                 <input
                   placeholder="e.g. support@company.com"
                   value={form.value}
                   onChange={e => setForm(p => ({ ...p, value: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Folder</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Folder</label>
                 <select
                   value={form.folder}
                   onChange={e => setForm(p => ({ ...p, folder: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                 >
                   <option value="">No folder</option>
                   {allFolders.map(f => <option key={f} value={f}>{f}</option>)}
                 </select>
               </div>
-              <div className="bg-muted/40 rounded-lg px-3 py-2 text-xs text-muted-foreground">
-                <span className="font-semibold">Key:</span> <code className="text-foreground">{form.name ? toKey(form.name) : "—"}</code>
+              <div className="bg-surface-2 rounded-lg px-3 py-2 text-xs text-ink-3">
+                <span className="font-semibold">Key:</span> <code className="text-ink">{form.name ? toKey(form.name) : "—"}</code>
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowValueModal(false); setEditingValue(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-border rounded-lg hover:bg-muted">Cancel</button>
+            <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
+              <button type="button" onClick={() => { setShowValueModal(false); setEditingValue(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
               <button type="button" onClick={saveValue} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingValue ? "Save changes" : "Add value"}</button>
             </div>
           </div>
@@ -495,26 +471,26 @@ export default function CustomValuesManager() {
       {/* Folder Modal */}
       {showFolderModal && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-border animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-              <h2 className="text-sm font-bold text-foreground">{editingFolder ? "Edit folder" : "Add folder"}</h2>
-              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted">
-                <X className="w-4 h-4" />
+          <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingFolder ? "Edit folder" : "Add folder"}</h2>
+              <button aria-label="Close" type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Folder name <span className="text-red-500">*</span></label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Folder name <span className="text-red-500">*</span></label>
                 <input
                   placeholder="e.g. Company info"
                   value={folderName}
                   onChange={e => setFolderName(e.target.value)}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                 />
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-border rounded-lg hover:bg-muted">Cancel</button>
+            <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
+              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolder(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
               <button type="button" onClick={saveFolder} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingFolder ? "Save changes" : "Create folder"}</button>
             </div>
           </div>

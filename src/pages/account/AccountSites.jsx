@@ -4,6 +4,10 @@ import { Globe, Plus, ExternalLink, Trash2, Edit2 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Page, PageHeader, Section, EmptyState } from "@/components/app/kit";
 
 
 const _getDocs = async (coll, filters) => {
@@ -98,110 +102,111 @@ export default function AccountSites() {
     setShowForm(true);
   };
 
+  const openAdd = () => {
+    setForm({ name: "", url: "" });
+    setEditingId(null);
+    setShowForm(true);
+  };
+
   return (
-    <div className="p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold">Sites</h1>
-        <button
-          onClick={() => {
-            setForm({ name: "", url: "" });
-            setEditingId(null);
-            setShowForm(true);
-          }}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
-        >
-          <Plus className="w-4 h-4" /> New Site
-        </button>
-      </div>
+    <Page>
+      <PageHeader
+        title="Sites"
+        description="Keep links to this account's websites and funnels in one place."
+        actions={
+          <Button size="sm" onClick={openAdd}>
+            <Plus aria-hidden="true" />
+            Add Site
+          </Button>
+        }
+      />
 
-      {showForm && (
-        <div className="bg-card border border-border rounded-xl p-6">
-          <h2 className="text-lg font-semibold mb-4">{editingId ? "Edit Site" : "Add New Site"}</h2>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Site Name</label>
-              <input
-                type="text"
-                value={form.name}
-                onChange={e => setForm({...form, name: e.target.value})}
-                className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary"
-                placeholder="e.g. Main Funnel"
-              />
+      <Section flush title="All Sites" description={loading ? "Loading…" : `${sites.length} site${sites.length === 1 ? "" : "s"}`}>
+        {loading ? (
+          <ul className="divide-y divide-line border-t border-line">
+            {[0, 1, 2].map((i) => (
+              <li key={i} className="flex items-center gap-3 px-5 py-3.5">
+                <div className="h-4 w-4 animate-pulse rounded bg-surface-3" />
+                <div className="h-3 w-56 animate-pulse rounded bg-surface-3" />
+              </li>
+            ))}
+          </ul>
+        ) : sites.length === 0 ? (
+          <EmptyState
+            className="border-t border-line"
+            icon={Globe}
+            title="No sites yet"
+            body="Add the URL of a website or funnel so your team can find it from here."
+            action={
+              <Button variant="outline" size="sm" onClick={openAdd}>
+                <Plus aria-hidden="true" />
+                Add Site
+              </Button>
+            }
+          />
+        ) : (
+          <div className="border-t border-line">
+            <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_80px] gap-4 border-b border-line px-5 py-2 text-[12px] font-medium text-ink-3 sm:grid">
+              <span>Name</span>
+              <span>URL</span>
+              <span className="sr-only">Actions</span>
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">External URL</label>
-              <input
-                type="url"
-                value={form.url}
-                onChange={e => setForm({...form, url: e.target.value})}
-                className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary"
-                placeholder="https://example.com"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="px-4 py-2 bg-muted text-foreground rounded-lg text-sm font-medium hover:bg-muted/80"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="py-12 text-center text-muted-foreground">Loading sites...</div>
-      ) : sites.length === 0 ? (
-        <div className="bg-card border border-border rounded-xl p-6">
-          <div className="text-center py-16 text-muted-foreground">
-            <Globe className="w-12 h-12 mx-auto opacity-20 mb-3" />
-            <p className="text-sm font-medium">No sites yet</p>
-            <p className="text-xs mt-1">Add your external site and funnel URLs</p>
-            <button
-              onClick={() => setShowForm(true)}
-              className="mt-4 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
-            >
-              Add Your First Site
-            </button>
+            <ul className="divide-y divide-line">
+              {sites.map((site) => (
+                <li
+                  key={site.id}
+                  className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-5 py-3 transition-colors hover:bg-surface-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_80px]"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Globe aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                    <span className="truncate text-[13.5px] font-medium text-ink">{site.name}</span>
+                  </span>
+                  <a
+                    href={site.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="col-start-1 row-start-2 inline-flex min-w-0 items-center gap-1.5 pl-[26px] text-[13px] text-ink-3 transition-colors hover:text-ink sm:col-start-2 sm:row-start-1 sm:pl-0"
+                  >
+                    <span className="truncate">{site.url.replace(/^https?:\/\//, "")}</span>
+                    <ExternalLink aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                  </a>
+                  <span className="row-span-2 flex justify-end gap-1 sm:row-span-1">
+                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit ${site.name}`} onClick={() => openEdit(site)}>
+                      <Edit2 aria-hidden="true" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-300" aria-label={`Delete ${site.name}`} onClick={() => handleDelete(site.id)}>
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {sites.map((site) => (
-            <div key={site.id} className="bg-card border border-border rounded-xl p-4 flex flex-col hover:shadow-sm transition-shadow">
-              <div className="flex items-start justify-between mb-2">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center">
-                    <Globe className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium">{site.name}</p>
-                    <a href={site.url} target="_blank" rel="noopener noreferrer" className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 mt-0.5">
-                      {site.url.replace(/^https?:\/\//, '')} <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => openEdit(site)} className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors">
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => handleDelete(site.id)} className="p-1.5 text-red-500/70 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+        )}
+      </Section>
+
+      <Dialog open={showForm} onOpenChange={setShowForm}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingId ? "Edit Site" : "Add Site"}</DialogTitle>
+            <DialogDescription>Give the site a name and paste its full URL.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="site-name" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">Name</label>
+              <Input id="site-name" type="text" autoComplete="off" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Main funnel" />
             </div>
-          ))}
-        </div>
-      )}
-    </div>
+            <div>
+              <label htmlFor="site-url" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">URL</label>
+              <Input id="site-url" type="url" autoComplete="off" spellCheck={false} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://example.com" />
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>Cancel</Button>
+              <Button type="submit">{editingId ? "Save Site" : "Add Site"}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </Page>
   );
 }

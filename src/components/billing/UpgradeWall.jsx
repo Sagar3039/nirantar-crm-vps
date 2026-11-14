@@ -1,9 +1,10 @@
 import { useNavigate } from "react-router-dom";
-import { Lock, Sparkles, AlertTriangle } from "lucide-react";
+import { Lock, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements, usePlanCatalog } from "@/lib/EntitlementsContext";
 import { ADDON_FOR, FEATURE_LABEL, MODULE_LABEL } from "@/lib/planAccess";
+import { Page } from "@/components/app/kit";
 
 /** Smallest plan that includes a feature or module, e.g. "Agency Pro". */
 function minimumPlan(catalog, kind, key) {
@@ -25,16 +26,13 @@ export default function UpgradeWall({ kind = "feature", featureKey, title, restr
 
   if (restricted) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center p-6">
-        <div className="max-w-md text-center bg-white border border-red-200 rounded-2xl p-8">
-          <div className="w-12 h-12 mx-auto rounded-full bg-red-50 flex items-center justify-center mb-3"><AlertTriangle className="w-6 h-6 text-red-500" /></div>
-          <h1 className="text-lg font-bold text-slate-900">Subscription inactive</h1>
-          <p className="text-sm text-slate-600 mt-2">
-            {canBuy ? "Your plan has expired or a payment failed, so this area is paused. Your data is safe. Reactivate to continue." : "This account's subscription is inactive, so this area is paused. Please contact your agency."}
-          </p>
-          {canBuy && <Button className="mt-5 bg-[#154D36] hover:bg-[#0f3a29]" onClick={() => navigate("/settings?tab=billing")}>Go to billing</Button>}
-        </div>
-      </div>
+      <WallFrame
+        icon={AlertTriangle}
+        tone="red"
+        title="Subscription Inactive"
+        body={canBuy ? "Your plan has expired or a payment failed, so this area is paused. Your data is safe. Reactivate to continue." : "This account's subscription is inactive, so this area is paused. Contact your agency to restore access."}
+        actions={canBuy ? <Button onClick={() => navigate("/settings?tab=billing")}>Open Billing</Button> : null}
+      />
     );
   }
 
@@ -42,22 +40,32 @@ export default function UpgradeWall({ kind = "feature", featureKey, title, restr
   const addon = ADDON_FOR[featureKey];
   const label = title || (kind === "module" ? MODULE_LABEL[featureKey] : FEATURE_LABEL[featureKey]) || "This feature";
   return (
-    <div className="min-h-[60vh] flex items-center justify-center p-6">
-      <div className="max-w-md text-center bg-white border border-slate-200 rounded-2xl p-8">
-        <div className="w-12 h-12 mx-auto rounded-full bg-emerald-50 flex items-center justify-center mb-3"><Lock className="w-6 h-6 text-[#154D36]" /></div>
-        <h1 className="text-lg font-bold text-slate-900">{label} is not in your plan</h1>
-        <p className="text-sm text-slate-600 mt-2">
-          {saasClient
-            ? `${label} is not included in your ${ent.saasPlanName || "current"} plan. Ask your agency to upgrade you.`
-            : <>You are on the <b>{ent.planName || "current"}</b> plan.{need ? <> {label} is included in <b>{need}</b> and above.</> : null}{addon ? <> You can also unlock it with the <b>{addon}</b> add-on.</> : null}</>}
-        </p>
-        {canBuy && (
-          <div className="mt-5 flex justify-center gap-2">
-            <Button className="bg-[#154D36] hover:bg-[#0f3a29]" onClick={() => navigate("/settings?tab=billing")}><Sparkles className="w-4 h-4" /> View plans</Button>
-            {addon && <Button variant="outline" onClick={() => navigate("/add-ons")}>Add-ons</Button>}
-          </div>
-        )}
+    <WallFrame
+      icon={Lock}
+      title={`${label} is not in your plan`}
+      body={saasClient
+        ? `${label} is not included in your ${ent.saasPlanName || "current"} plan. Ask your agency to upgrade you.`
+        : <>You are on the <span className="font-medium text-ink-2">{ent.planName || "current"}</span> plan.{need ? <> {label} is included in <span className="font-medium text-ink-2">{need}</span> and above.</> : null}{addon ? <> You can also unlock it with the <span className="font-medium text-ink-2">{addon}</span> add-on.</> : null}</>}
+      actions={canBuy ? (
+        <>
+          <Button onClick={() => navigate("/settings?tab=billing")}>Compare Plans</Button>
+          {addon && <Button variant="ghost" onClick={() => navigate("/add-ons")}>View Add-ons</Button>}
+        </>
+      ) : null}
+    />
+  );
+}
+
+/** Centred, calm wall in the kit EmptyState style: neutral icon, one title, one line, one primary action. */
+function WallFrame({ icon: Icon, tone, title, body, actions }) {
+  return (
+    <Page width="narrow" className="min-h-[60vh] justify-center">
+      <div className="mx-auto flex w-full max-w-[440px] flex-col items-center text-center">
+        <Icon aria-hidden="true" className={tone === "red" ? "mb-3 h-6 w-6 text-red-300" : "mb-3 h-6 w-6 text-ink-3"} />
+        <h1 className="text-[15px] font-semibold leading-6 text-ink">{title}</h1>
+        <p className="mt-1 max-w-[46ch] text-[13px] leading-5 text-ink-3">{body}</p>
+        {actions && <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{actions}</div>}
       </div>
-    </div>
+    </Page>
   );
 }

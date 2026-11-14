@@ -105,7 +105,9 @@ function scheduleInterludeMelody(ctx, destination, activeSources) {
       osc.start(ctx.currentTime + time);
       osc.stop(ctx.currentTime + time + dur);
       activeSources.push(osc);
-    } catch (e) {}
+    } catch (e) {
+      console.debug("holdAudio tone generation error:", e);
+    }
   });
 }
 
@@ -208,7 +210,7 @@ export class HoldAudioManager {
       console.error("Failed to start hold announcement on other end:", err);
       // Fallback: ensure mic is at least muted
       if (call && typeof call.mute === "function") {
-        try { call.mute(true); } catch (e) {}
+        try { call.mute(true); } catch (e) { console.debug("holdAudio call.mute error:", e); }
       }
     }
   }
@@ -218,7 +220,9 @@ export class HoldAudioManager {
       try {
         source.stop();
         source.disconnect();
-      } catch (e) {}
+      } catch (e) {
+        console.debug("holdAudio stopActiveSources error:", e);
+      }
     });
     this.activeSources = [];
   }
@@ -259,7 +263,9 @@ export class HoldAudioManager {
     if (this.ctx) {
       try {
         await this.ctx.close();
-      } catch (e) {}
+      } catch (e) {
+        console.debug("holdAudio ctx.close error:", e);
+      }
       this.ctx = null;
       this.destination = null;
       this.masterGain = null;
@@ -279,7 +285,7 @@ export class HoldAudioManager {
     }
     this.stopActiveSources();
     if (this.ctx) {
-      try { this.ctx.close(); } catch (e) {}
+      try { this.ctx.close(); } catch (e) { console.debug("holdAudio cleanup ctx.close error:", e); }
       this.ctx = null;
       this.destination = null;
       this.masterGain = null;

@@ -90,3 +90,33 @@ test("validate pseudo-account is for owners / platform admins only", async () =>
   assert.strictEqual(await guard.requireAccountAccess(req("ownerA"), "validate"), "validate");
   await denied(guard.requireAccountAccess(req("staffA"), "validate"));
 });
+
+// ---- sign-in identity hardening -------------------------------------------------------------
+
+test("an e-mail on your profile never makes you owner of a sub-account (any agency)", async () => {
+  // Users.email used to be user-editable and matched against SubAccount.email / owner_email.
+  store.Users.squatter = { role: "staff", status: "active", agency_id: "A", email: "owner@client-b.com", assigned_subaccounts: [] };
+  store.SubAccount.b1 = { agency_id: "B", email: "owner@client-b.com", owner_email: "owner@client-b.com" };
+  store.SubAccount.a2 = { agency_id: "A", email: "owner@client-b.com" };
+  await denied(guard.requireAccountAccess(req("squatter"), "b1"));
+  await denied(guard.requireAccountAccess(req("squatter"), "a2"));
+  await denied(guard.requireSubAccountAdmin(req("squatter"), "a2"));
+});
+
+test("the server-stamped owner_uid is what makes someone the sub-account owner", async () => {
+  store.Users.realOwner = { role: "staff", status: "active", agency_id: "A", assigned_subaccounts: [] };
+  store.SubAccount.a2 = { agency_id: "A", owner_uid: "realOwner" };
+  assert.strictEqual(await guard.requireAccountAccess(req("realOwner"), "a2"), "a2");
+  const res = await guard.requireSubAccountAdmin(req("realOwner"), "a2");
+  assert.strictEqual(res.accountId, "a2");
+});
+
+test("admin of sub-account A is NOT admin of B where they are only staff", async () => {
+  store.Users.mixed = {
+    role: "sub_account_admin", status: "active", agency_id: "A", assigned_subaccounts: ["a1", "a2"],
+    subaccount_access: { a1: { role: "sub_account_admin" }, a2: { role: "staff" } },
+  };
+  assert.strictEqual(guard.isSubAccountAdmin(store.Users.mixed, "a1"), true);
+  assert.strictEqual(guard.isSubAccountAdmin(store.Users.mixed, "a2"), false);
+  await denied(guard.requireSubAccountAdmin(req("mixed"), "a2"));
+});

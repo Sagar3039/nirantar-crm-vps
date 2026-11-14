@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Zap, Trash2, Edit, ChevronRight } from "lucide-react";
+import { Plus, Zap, Trash2, Edit, ChevronRight, Play, Activity } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 
 const TRIGGER_LABELS = {
   contact_created: "Contact Created",
@@ -59,112 +60,104 @@ export default function Automations() {
     load();
   };
 
+  const statusTone = (st) => (st === "active" ? "green" : st === "inactive" ? "neutral" : "amber");
+
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Automations</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Automate your workflows and follow-ups</p>
-        </div>
-        <Button onClick={openNew} className="gap-2 rounded-xl">
-          <Plus className="w-4 h-4" /> New Automation
-        </Button>
-      </div>
+    <Page>
+      <PageHeader
+        title="Automations"
+        description="Run follow-ups automatically when contacts, deals or forms change."
+        actions={
+          <Button size="sm" onClick={openNew}>
+            <Plus aria-hidden="true" /> Create Automation
+          </Button>
+        }
+      />
 
-      {/* Stats Bar */}
-      <div className="grid grid-cols-3 gap-4">
-        {[
-          { label: "Total", value: automations.length },
-          { label: "Active", value: automations.filter(a => a.status === "active").length },
-          { label: "Total Runs", value: automations.reduce((s, a) => s + (a.run_count || 0), 0) },
-        ].map(s => (
-          <div key={s.label} className="bg-card border border-border rounded-2xl p-4 text-center">
-            <p className="text-2xl font-bold text-foreground">{s.value}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">{s.label}</p>
-          </div>
-        ))}
-      </div>
+      <StatGrid className="lg:grid-cols-3">
+        <StatCard label="Automations" value={automations.length} icon={Zap} />
+        <StatCard label="Active" value={automations.filter(a => a.status === "active").length} icon={Play} />
+        <StatCard label="Total Runs" value={automations.reduce((s, a) => s + (a.run_count || 0), 0).toLocaleString()} icon={Activity} />
+      </StatGrid>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
-        </div>
-      ) : automations.length === 0 ? (
-        <div className="text-center py-20 bg-card rounded-2xl border border-border text-muted-foreground">
-          <Zap className="w-10 h-10 mx-auto mb-3 opacity-30" />
-          <p className="font-medium">No automations yet</p>
-          <p className="text-sm mt-1">Set up automated workflows to save time and never miss a follow-up</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {automations.map(a => (
-            <div key={a.id} className="bg-card border border-border rounded-2xl p-5 hover:shadow-sm transition-all">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                    a.status === "active" ? "bg-green-100" : "bg-muted"
-                  }`}>
-                    <Zap className={`w-4 h-4 ${a.status === "active" ? "text-green-600" : "text-muted-foreground"}`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-semibold text-foreground text-sm">{a.name}</h3>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                        a.status === "active" ? "bg-green-100 text-green-700" :
-                        a.status === "inactive" ? "bg-gray-100 text-gray-600" :
-                        "bg-orange-100 text-orange-700"
-                      }`}>{a.status}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 mt-1 text-xs text-muted-foreground">
-                      <span className="bg-primary/10 text-primary px-2 py-0.5 rounded-full">
-                        {TRIGGER_LABELS[a.trigger] || a.trigger}
-                      </span>
-                      <ChevronRight className="w-3 h-3" />
-                      <span>{a.run_count || 0} runs</span>
-                    </div>
-                    {a.description && <p className="text-xs text-muted-foreground mt-1 truncate">{a.description}</p>}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <Switch checked={a.status === "active"} onCheckedChange={() => toggleStatus(a)} />
-                  <Button variant="ghost" size="icon" className="w-8 h-8 rounded-lg" onClick={() => openEdit(a)}>
-                    <Edit className="w-3.5 h-3.5" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="w-8 h-8 rounded-lg text-destructive hover:text-destructive" onClick={() => handleDelete(a.id)}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
+      <Section title="All Automations" flush>
+        {loading ? (
+          <div className="divide-y divide-line border-t border-line" aria-busy="true">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex h-16 items-center px-5">
+                <div className="h-3 w-48 animate-pulse rounded bg-surface-3" />
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        ) : automations.length === 0 ? (
+          <EmptyState
+            icon={Zap}
+            title="No automations yet"
+            body="Create an automation to follow up with new leads automatically."
+            action={<Button size="sm" variant="outline" onClick={openNew}><Plus aria-hidden="true" /> Create Automation</Button>}
+          />
+        ) : (
+          <ul className="divide-y divide-line border-t border-line">
+            {automations.map(a => (
+              <li key={a.id} className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-surface-2">
+                <Zap aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate text-[13.5px] font-medium text-ink">{a.name}</h3>
+                    <StatusPill tone={statusTone(a.status)} className="capitalize">{a.status || "draft"}</StatusPill>
+                  </div>
+                  <p className="mt-0.5 flex items-center gap-1.5 truncate text-[12.5px] text-ink-3">
+                    <span className="text-ink-2">{TRIGGER_LABELS[a.trigger] || a.trigger}</span>
+                    <ChevronRight className="h-3 w-3 text-ink-4" aria-hidden="true" />
+                    <span className="tabular-nums">{a.run_count || 0} runs</span>
+                    {a.description && <span className="truncate">· {a.description}</span>}
+                  </p>
+                </div>
+                <div className="flex flex-shrink-0 items-center gap-1">
+                  <Switch
+                    checked={a.status === "active"}
+                    onCheckedChange={() => toggleStatus(a)}
+                    aria-label={a.status === "active" ? `Turn off ${a.name}` : `Turn on ${a.name}`}
+                    className="mr-2"
+                  />
+                  <Button aria-label={`Edit ${a.name}`} title="Edit automation" variant="ghost" size="icon" className="h-7 w-7 text-ink-4 hover:text-ink" onClick={() => openEdit(a)}>
+                    <Edit aria-hidden="true" />
+                  </Button>
+                  <Button aria-label={`Delete ${a.name}`} title="Delete automation" variant="ghost" size="icon" className="h-7 w-7 text-ink-4 hover:bg-red-500/10 hover:text-red-300" onClick={() => handleDelete(a.id)}>
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
       <Dialog open={showForm} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-md rounded-2xl">
-          <DialogHeader><DialogTitle>{editing ? "Edit Automation" : "New Automation"}</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>{editing ? "Edit Automation" : "Create Automation"}</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-medium">Name *</Label>
-              <Input value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} className="mt-1 rounded-xl" placeholder="e.g. New Lead Follow-up" />
+              <Label htmlFor="auto-name" className="text-[12.5px] font-medium">Name</Label>
+              <Input id="auto-name" value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} className="mt-1" placeholder="e.g. New Lead Follow-Up" />
             </div>
             <div>
-              <Label className="text-xs font-medium">Trigger</Label>
+              <Label className="text-[12.5px] font-medium">Trigger</Label>
               <Select value={form.trigger} onValueChange={v => setForm(f => ({...f, trigger: v}))}>
-                <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="mt-1" aria-label="Trigger"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {Object.entries(TRIGGER_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label className="text-xs font-medium">Description</Label>
-              <Textarea value={form.description || ""} onChange={e => setForm(f => ({...f, description: e.target.value}))} className="mt-1 rounded-xl" rows={3} />
+              <Label htmlFor="auto-desc" className="text-[12.5px] font-medium">Description</Label>
+              <Textarea id="auto-desc" value={form.description || ""} onChange={e => setForm(f => ({...f, description: e.target.value}))} className="mt-1" rows={3} />
             </div>
             <div>
-              <Label className="text-xs font-medium">Status</Label>
+              <Label className="text-[12.5px] font-medium">Status</Label>
               <Select value={form.status} onValueChange={v => setForm(f => ({...f, status: v}))}>
-                <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="mt-1" aria-label="Status"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="draft">Draft</SelectItem>
                   <SelectItem value="active">Active</SelectItem>
@@ -174,11 +167,11 @@ export default function Automations() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowForm(false)} className="rounded-xl">Cancel</Button>
-            <Button onClick={handleSave} disabled={saving || !form.name} className="rounded-xl">{saving ? "Saving..." : "Save"}</Button>
+            <Button variant="ghost" onClick={() => setShowForm(false)}>Cancel</Button>
+            <Button onClick={handleSave} disabled={saving || !form.name}>{saving ? "Saving…" : editing ? "Save Changes" : "Create Automation"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

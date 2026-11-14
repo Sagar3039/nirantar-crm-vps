@@ -232,40 +232,40 @@ export default function ImportOpportunitiesModal({
         onOpenChange(val);
       }}
     >
-      <DialogContent className="max-w-xl rounded-xl p-6 bg-white z-50 shadow-2xl border-slate-200">
-        <DialogHeader className="space-y-1.5 pb-2 border-b border-slate-100">
-          <div className="flex items-center gap-2 text-slate-900">
-            <Upload className="w-5 h-5 text-[#155eef]" />
-            <DialogTitle className="text-base font-bold">Import Opportunities</DialogTitle>
+      <DialogContent className="max-w-xl rounded-xl p-6 bg-surface-1 z-50 shadow-2xl border-line">
+        <DialogHeader className="space-y-1.5 pb-2 border-b border-line">
+          <div className="flex items-center gap-2 text-ink">
+            <Upload aria-hidden="true" className="w-5 h-5 text-blue-400" />
+            <DialogTitle className="text-base font-semibold">Import Opportunities</DialogTitle>
           </div>
-          <DialogDescription className="text-xs text-slate-500">
+          <DialogDescription className="text-xs text-ink-3">
             Upload a CSV file to bulk import deals into{" "}
-            <span className="font-semibold text-slate-800">{activePipeline?.name || "current pipeline"}</span>.
+            <span className="font-semibold text-ink">{activePipeline?.name || "current pipeline"}</span>.
           </DialogDescription>
         </DialogHeader>
 
         <div className="py-3 space-y-4">
           {/* Sample template banner */}
-          <div className="flex items-center justify-between p-3 rounded-lg bg-blue-50/70 border border-blue-150 text-xs">
-            <div className="flex items-center gap-2 text-blue-900">
-              <FileSpreadsheet className="w-4 h-4 text-[#155eef]" />
+          <div className="flex items-center justify-between p-3 rounded-lg bg-primary/10 border border-primary/30 text-xs">
+            <div className="flex items-center gap-2 text-blue-300">
+              <FileSpreadsheet aria-hidden="true" className="w-4 h-4 text-blue-400" />
               <span className="font-medium">Need the correct column format?</span>
             </div>
             <button
               type="button"
               onClick={handleDownloadSample}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#155eef] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-400 hover:underline cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download aria-hidden="true" className="w-3.5 h-3.5" />
               <span>Download sample template</span>
             </button>
           </div>
 
           {/* Upload Dropzone */}
           {!file ? (
-            <div
+            <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
               onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-slate-300 hover:border-[#155eef] bg-slate-50/50 hover:bg-blue-50/30 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-150"
+              className="border-2 border-dashed border-line-2 hover:border-primary bg-surface-2/50 hover:bg-blue-500/5 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition duration-150"
             >
               <input
                 ref={fileInputRef}
@@ -274,43 +274,43 @@ export default function ImportOpportunitiesModal({
                 onChange={handleFileChange}
                 className="hidden"
               />
-              <div className="w-12 h-12 rounded-full bg-white border border-slate-200 shadow-2xs flex items-center justify-center mb-3 text-slate-500">
-                <Upload className="w-5 h-5 text-[#155eef]" />
+              <div className="w-12 h-12 rounded-full bg-surface-1 border border-line flex items-center justify-center mb-3 text-ink-3">
+                <Upload aria-hidden="true" className="w-5 h-5 text-blue-400" />
               </div>
-              <p className="text-xs sm:text-sm font-semibold text-slate-800">
+              <p className="text-xs sm:text-sm font-semibold text-ink">
                 Click to browse or drop CSV file here
               </p>
-              <p className="text-[11px] text-slate-400 mt-1">
+              <p className="text-[11px] text-ink-3 mt-1">
                 Supports .CSV files with headers (Title, Contact, Value, Stage, etc.)
               </p>
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-slate-50">
+              <div className="flex items-center justify-between p-3 rounded-lg border border-line bg-surface-2">
                 <div className="flex items-center gap-2.5">
-                  <FileText className="w-5 h-5 text-[#155eef]" />
+                  <FileText aria-hidden="true" className="w-5 h-5 text-blue-400" />
                   <div>
-                    <p className="text-xs font-bold text-slate-800 truncate max-w-xs">{file.name}</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs font-semibold text-ink truncate max-w-xs">{file.name}</p>
+                    <p className="text-[11px] text-ink-3">
                       {(file.size / 1024).toFixed(1)} KB • {parsedRows.length} opportunities ready
                     </p>
                   </div>
                 </div>
-                <button
+                <button aria-label="Remove file"
                   type="button"
                   onClick={resetState}
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/60"
+                  className="p-1 rounded-md text-ink-3 hover:text-ink-2 hover:bg-surface-4/60"
                   title="Remove file"
                 >
-                  <X className="w-4 h-4" />
+                  <X aria-hidden="true" className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Preview table */}
               {parsedRows.length > 0 && (
-                <div className="border border-slate-200 rounded-lg overflow-hidden max-h-48 overflow-y-auto">
+                <div className="border border-line rounded-lg overflow-hidden max-h-48 overflow-y-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-100/80 text-[10px] uppercase font-bold text-slate-600 sticky top-0 border-b border-slate-200">
+                    <thead className="bg-surface-3/80 text-[10px] uppercase font-semibold text-ink-2 sticky top-0 border-b border-line">
                       <tr>
                         <th className="px-3 py-2">Opportunity</th>
                         <th className="px-3 py-2">Contact</th>
@@ -318,20 +318,20 @@ export default function ImportOpportunitiesModal({
                         <th className="px-3 py-2">Stage</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-line">
                       {parsedRows.slice(0, 10).map((row, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50">
-                          <td className="px-3 py-2 font-medium text-slate-800 truncate max-w-[140px]">
+                        <tr key={idx} className="hover:bg-surface-2">
+                          <td className="px-3 py-2 font-medium text-ink truncate max-w-[140px]">
                             {row.title}
                           </td>
-                          <td className="px-3 py-2 text-slate-600 truncate max-w-[120px]">
+                          <td className="px-3 py-2 text-ink-2 truncate max-w-[120px]">
                             {row.contact_name || "—"}
                           </td>
-                          <td className="px-3 py-2 font-mono font-bold text-slate-700">
+                          <td className="px-3 py-2 font-mono font-semibold text-ink-2">
                             ${row.value.toLocaleString()}
                           </td>
-                          <td className="px-3 py-2 text-slate-600">
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-medium">
+                          <td className="px-3 py-2 text-ink-2">
+                            <span className="px-1.5 py-0.5 rounded bg-surface-3 text-[10px] font-medium">
                               {row.stage}
                             </span>
                           </td>
@@ -340,7 +340,7 @@ export default function ImportOpportunitiesModal({
                     </tbody>
                   </table>
                   {parsedRows.length > 10 && (
-                    <div className="p-2 text-center text-[11px] text-slate-400 bg-slate-50 border-t border-slate-100">
+                    <div className="p-2 text-center text-[11px] text-ink-3 bg-surface-2 border-t border-line">
                       + {parsedRows.length - 10} more opportunities will be imported
                     </div>
                   )}
@@ -350,21 +350,21 @@ export default function ImportOpportunitiesModal({
           )}
 
           {errorMsg && (
-            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+              <AlertCircle aria-hidden="true" className="w-4 h-4 flex-shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
         </div>
 
-        <DialogFooter className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+        <DialogFooter className="pt-3 border-t border-line flex items-center justify-end gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => onOpenChange(false)}
             disabled={importing}
-            className="text-xs cursor-pointer border-slate-200"
+            className="text-xs cursor-pointer border-line"
           >
             Cancel
           </Button>
@@ -374,16 +374,16 @@ export default function ImportOpportunitiesModal({
             size="sm"
             disabled={parsedRows.length === 0 || importing}
             onClick={handleExecuteImport}
-            className="bg-[#155eef] hover:bg-[#124bba] text-white text-xs font-medium cursor-pointer gap-1.5"
+            className="bg-primary hover:bg-[#3b76f6] text-white text-xs font-medium cursor-pointer gap-1.5"
           >
             {importing ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Importing ({parsedRows.length})...</span>
+                <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
+                <span>Importing ({parsedRows.length})…</span>
               </>
             ) : (
               <>
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
                 <span>Import {parsedRows.length} Opportunities</span>
               </>
             )}

@@ -2,7 +2,6 @@ import { db, functions, auth } from "@/lib/firebase";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, setDoc } from "firebase/firestore";
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Device } from '@twilio/voice-sdk';
 import { describeTwilioError } from '@/lib/twilioError';
 import { formatCallDuration, formatCallTimer } from '@/lib/callUtils';
 import { HoldAudioManager } from "@/utils/holdAudio";
@@ -139,9 +138,9 @@ function unlockAudio() {
       osc.connect(g); g.connect(ctx.destination);
       osc.start(); osc.stop(ctx.currentTime + 0.02);
       if (ctx.state === "suspended") ctx.resume();
-      setTimeout(() => { try { ctx.close(); } catch (e) {} }, 1000);
+      setTimeout(() => { try { ctx.close(); } catch (e) { console.debug("AudioContext close error:", e); } }, 1000);
     }
-  } catch (e) { /* ignore */ }
+  } catch (e) { console.debug("AudioContext unlock error:", e); }
 }
 
 const SCRIPTS = {
@@ -174,13 +173,13 @@ import useTwilioNumbers from "@/hooks/useTwilioNumbers";
 import { subscribeDialer } from "@/lib/dialerStore";
 import { RecentsTab, ContactsTab, VoicemailTab, QueueTab } from "./DialerTabs";
 import CallRecordingControl from "@/components/recordings/CallRecordingControl";
-import { assignTwilioNumber, setDefaultTwilioNumber } from "@/lib/twilioCredentialsService";
+import { assignTwilioNumber } from "@/lib/twilioCredentialsService";
 import {
   Phone, PhoneOff, X, Delete, ChevronDown,
   Clock, Users, Grid3X3, Voicemail, List, GripHorizontal,
   Pin, Maximize2, Minimize2, Check, MessageSquare, FileText,
   ArrowRightLeft, Pause, Play, Mic, MicOff, BookOpen, Hash, Loader2, AlertCircle,
-  Send, Settings, ExternalLink, Plus, RefreshCw, PhoneCall
+  Send, Settings, ExternalLink, Plus, PhoneCall
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { httpsCallable } from "firebase/functions";
@@ -263,7 +262,7 @@ function InCallView({
   const initials = getInitials(callee);
   const now = new Date();
   const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const stateLabel = held ? "On Hold" : callState === "connected" ? "Connected" : callState === "ringing" ? "Ringing..." : "Dialing...";
+  const stateLabel = held ? "On Hold" : callState === "connected" ? "Connected" : callState === "ringing" ? "Ringing…" : "Dialing…";
   const stateDot = held ? "bg-amber-500" : callState === "connected" ? "bg-green-500" : "bg-yellow-400";
 
   const sendDigit = (k) => {
@@ -353,12 +352,12 @@ function InCallView({
   ];
 
   return (
-    <div className={cn("flex flex-col bg-white", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
+    <div className={cn("flex flex-col bg-surface-1", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
       {/* Header bar */}
-      <div className="px-4 py-2.5 border-b border-border/50 bg-white">
+      <div className="px-4 py-2.5 border-b border-border/50 bg-surface-1">
         <div className="flex items-center gap-2">
           <div className={`w-4 h-4 rounded-full ${stateDot} flex items-center justify-center flex-shrink-0`}>
-            {callState === "ringing" ? <Loader2 className="w-2.5 h-2.5 text-white animate-spin" /> : <Phone className="w-2.5 h-2.5 text-white" />}
+            {callState === "ringing" ? <Loader2 aria-hidden="true" className="w-2.5 h-2.5 text-white animate-spin" /> : <Phone aria-hidden="true" className="w-2.5 h-2.5 text-white" />}
           </div>
           <div>
             <p className="text-xs font-semibold text-foreground">{stateLabel}</p>
@@ -367,25 +366,25 @@ function InCallView({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 px-4 py-1.5 bg-orange-50 border-b border-orange-100">
-        <Clock className="w-3 h-3 text-orange-400" />
-        <span className="text-[10px] text-orange-600">{timeStr} Local Time</span>
+      <div className="flex items-center gap-1.5 px-4 py-1.5 bg-orange-500/10 border-b border-orange-500/30">
+        <Clock aria-hidden="true" className="w-3 h-3 text-orange-400" />
+        <span className="text-[10px] text-orange-400">{timeStr} Local Time</span>
       </div>
 
       {/* Held Banner */}
       {held && (
-        <div className="mx-4 mt-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between animate-pulse">
+        <div className="mx-4 mt-3 px-3 py-2 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between animate-pulse">
           <div className="flex items-center gap-2">
-            <Pause className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <Pause aria-hidden="true" className="w-4 h-4 text-amber-400 flex-shrink-0" />
             <div>
-              <p className="text-xs font-bold text-amber-800 leading-tight">CALL ON HOLD</p>
-              <p className="text-[10px] text-amber-600">Playing hold announcement to caller</p>
+              <p className="text-xs font-semibold text-amber-300 leading-tight">CALL ON HOLD</p>
+              <p className="text-[10px] text-amber-400">Playing hold announcement to caller</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => onHold(false)}
-            className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
+            className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
           >
             Resume
           </button>
@@ -394,18 +393,18 @@ function InCallView({
 
       {/* Callee Center Info */}
       <div className="flex flex-col items-center pt-4 pb-3 px-4">
-        <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center mb-2 shadow-xs">
-          <span className="text-white text-base font-bold">{initials}</span>
+        <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center mb-2">
+          <span className="text-white text-base font-semibold">{initials}</span>
         </div>
         <div className="flex items-center gap-1.5 mb-0.5">
-          <Users className="w-3.5 h-3.5 text-muted-foreground" />
-          <p className="text-sm font-bold text-foreground">{callee}</p>
+          <Users aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground" />
+          <p className="text-sm font-semibold text-foreground">{callee}</p>
         </div>
         <p className="text-[11px] text-muted-foreground font-mono mb-1">{callee}</p>
         {callState === "connected" ? (
-          <p className="text-xs text-green-600 font-mono font-bold">{timer}</p>
+          <p className="text-xs text-green-400 font-mono font-semibold">{timer}</p>
         ) : (
-          <p className="text-xs text-yellow-600 font-medium animate-pulse">{stateLabel}</p>
+          <p className="text-xs text-yellow-400 font-medium animate-pulse">{stateLabel}</p>
         )}
       </div>
 
@@ -418,14 +417,14 @@ function InCallView({
             onClick={onClick}
             className={cn(
               "flex flex-col items-center gap-1 py-1.5 rounded-xl transition-colors cursor-pointer",
-              active ? "bg-blue-50 text-blue-600 font-bold" : "hover:bg-muted text-muted-foreground"
+              active ? "bg-blue-500/10 text-blue-400 font-semibold" : "hover:bg-muted text-muted-foreground"
             )}
           >
             <div className={cn(
-              "w-8 h-8 rounded-full border flex items-center justify-center transition-all",
-              active ? "bg-blue-600 text-white border-blue-600 shadow-xs" : "border-border/60 bg-white"
+              "w-8 h-8 rounded-full border flex items-center justify-center transition-[color,background-color,border-color,box-shadow]",
+              active ? "bg-blue-600 text-white border-blue-600" : "border-border/60 bg-surface-1"
             )}>
-              <Icon className={cn("w-3.5 h-3.5", active ? "text-white" : "text-muted-foreground")} />
+              <Icon aria-hidden="true" className={cn("w-3.5 h-3.5", active ? "text-white" : "text-muted-foreground")} />
             </div>
             <span className="text-[9px] leading-tight text-center">{label}</span>
           </button>
@@ -442,10 +441,10 @@ function InCallView({
             className="flex flex-col items-center gap-1 py-1.5 hover:bg-muted rounded-xl transition-colors cursor-pointer"
           >
             <div className={cn(
-              "w-8 h-8 rounded-full border flex items-center justify-center transition-all",
-              active ? "bg-primary/10 border-primary text-primary" : "border-border/60 bg-white"
+              "w-8 h-8 rounded-full border flex items-center justify-center transition-colors",
+              active ? "bg-primary/10 border-primary text-primary" : "border-border/60 bg-surface-1"
             )}>
-              <Icon className={cn("w-3.5 h-3.5", active ? "text-primary" : "text-muted-foreground")} />
+              <Icon aria-hidden="true" className={cn("w-3.5 h-3.5", active ? "text-primary" : "text-muted-foreground")} />
             </div>
             <span className="text-[9px] text-muted-foreground leading-tight text-center">{label}</span>
           </button>
@@ -462,21 +461,21 @@ function InCallView({
 
       {/* Drawer: In-Call Notes */}
       {activeDrawer === "notes" && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2">
+        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-blue-600" /> In-Call Notes
+            <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+              <FileText aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> In-Call Notes
             </span>
-            <button type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-slate-200 rounded-md cursor-pointer">
-              <X className="w-3 h-3 text-slate-500" />
+            <button aria-label="Close" type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-surface-4 rounded-md cursor-pointer">
+              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
             </button>
           </div>
           <textarea
             value={callNotes}
             onChange={(e) => setCallNotes(e.target.value)}
-            placeholder="Type notes for this call (auto-saves to summary)..."
+            placeholder="Type notes for this call (auto-saves to summary)…"
             rows={isExpanded ? 5 : 3}
-            className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
+            className="w-full text-xs p-2 bg-surface-1 border border-line rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
           />
           <div className="flex items-center justify-between gap-1 flex-wrap">
             <div className="flex gap-1">
@@ -485,7 +484,7 @@ function InCallView({
                   key={tag}
                   type="button"
                   onClick={() => setCallNotes((prev) => (prev ? prev + " | " + tag : tag))}
-                  className="text-[10px] px-1.5 py-0.5 bg-slate-200/80 hover:bg-slate-300 text-slate-700 rounded-md transition-colors cursor-pointer"
+                  className="text-[10px] px-1.5 py-0.5 bg-surface-4/80 hover:bg-line-2 text-ink-2 rounded-md transition-colors cursor-pointer"
                 >
                   +{tag}
                 </button>
@@ -495,9 +494,9 @@ function InCallView({
               type="button"
               onClick={handleSaveQuickNote}
               disabled={!callNotes.trim() || savingNote}
-              className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
             >
-              {savingNote ? "Saving..." : "Save Note"}
+              {savingNote ? "Saving…" : "Save Note"}
             </button>
           </div>
         </div>
@@ -505,13 +504,13 @@ function InCallView({
 
       {/* Drawer: In-Call Quick SMS */}
       {activeDrawer === "message" && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2">
+        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <MessageSquare className="w-3.5 h-3.5 text-blue-600" /> Quick SMS to {callee}
+            <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+              <MessageSquare aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Quick SMS to {callee}
             </span>
-            <button type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-slate-200 rounded-md cursor-pointer">
-              <X className="w-3 h-3 text-slate-500" />
+            <button aria-label="Close" type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-surface-4 rounded-md cursor-pointer">
+              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
             </button>
           </div>
           <div className="flex flex-col gap-1 max-h-24 overflow-y-auto pr-1">
@@ -525,7 +524,7 @@ function InCallView({
                 key={tmpl}
                 type="button"
                 onClick={() => setSmsText(tmpl)}
-                className="text-[10px] px-2 py-1 bg-white border border-slate-200 hover:bg-blue-50 text-slate-700 rounded-md transition-colors text-left cursor-pointer truncate"
+                className="text-[10px] px-2 py-1 bg-surface-1 border border-line hover:bg-blue-500/10 text-ink-2 rounded-md transition-colors text-left cursor-pointer truncate"
               >
                 {tmpl}
               </button>
@@ -534,19 +533,19 @@ function InCallView({
           <textarea
             value={smsText}
             onChange={(e) => setSmsText(e.target.value)}
-            placeholder="Type SMS text..."
+            placeholder="Type SMS text…"
             rows={2}
-            className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
+            className="w-full text-xs p-2 bg-surface-1 border border-line rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
           />
           <div className="flex justify-end">
             <button
               type="button"
               onClick={handleSendQuickSms}
               disabled={!smsText.trim() || sendingSms}
-              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
             >
-              <Send className="w-3 h-3" />
-              {sendingSms ? "Sending..." : "Send SMS"}
+              <Send aria-hidden="true" className="w-3 h-3" />
+              {sendingSms ? "Sending…" : "Send SMS"}
             </button>
           </div>
         </div>
@@ -554,16 +553,16 @@ function InCallView({
 
       {/* Drawer: In-Call Scripts */}
       {activeDrawer === "scripts" && (
-        <div className={cn("px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2 overflow-y-auto", isExpanded ? "max-h-72" : "max-h-52")}>
+        <div className={cn("px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2 overflow-y-auto", isExpanded ? "max-h-72" : "max-h-52")}>
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <BookOpen className="w-3.5 h-3.5 text-blue-600" /> Call Scripts & Prompts
+            <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+              <BookOpen aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Call Scripts & Prompts
             </span>
-            <button type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-slate-200 rounded-md cursor-pointer">
-              <X className="w-3 h-3 text-slate-500" />
+            <button aria-label="Close" type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-surface-4 rounded-md cursor-pointer">
+              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
             </button>
           </div>
-          <div className="flex gap-1 border-b border-slate-200 pb-1">
+          <div className="flex gap-1 border-b border-line pb-1">
             {["intro", "discovery", "objections", "closing"].map((tabKey) => (
               <button
                 key={tabKey}
@@ -571,14 +570,14 @@ function InCallView({
                 onClick={() => setScriptTab(tabKey)}
                 className={cn(
                   "text-[10px] px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer",
-                  scriptTab === tabKey ? "bg-blue-600 text-white font-bold" : "text-slate-600 hover:bg-slate-200"
+                  scriptTab === tabKey ? "bg-blue-600 text-white font-semibold" : "text-ink-2 hover:bg-surface-4"
                 )}
               >
                 {tabKey}
               </button>
             ))}
           </div>
-          <div className="text-[11px] text-slate-700 leading-relaxed bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
+          <div className="text-[11px] text-ink-2 leading-relaxed bg-surface-1 p-2.5 rounded-lg border border-line space-y-1.5">
             {SCRIPTS[scriptTab]?.map((line, idx) => (
               <p key={idx}>{line}</p>
             ))}
@@ -588,31 +587,33 @@ function InCallView({
 
       {/* Drawer: Blind Transfer */}
       {activeDrawer === "blind_transfer" && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2.5">
+        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2.5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600" /> Blind Transfer
+              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                <ArrowRightLeft aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Blind Transfer
               </span>
               <p className="text-[10px] text-muted-foreground">
                 Redirects caller directly to the target destination and hangs up your line.
               </p>
             </div>
-            <button
+            <button aria-label="Close"
               type="button"
               onClick={() => setActiveDrawer(null)}
-              className="p-1 hover:bg-slate-200 rounded-md cursor-pointer"
+              className="p-1 hover:bg-surface-4 rounded-md cursor-pointer"
             >
-              <X className="w-3 h-3 text-slate-500" />
+              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
             </button>
           </div>
 
           <div className="space-y-1">
             <input
+              type="tel"
+              autoComplete="off"
               value={transferNum}
               onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
               placeholder="Destination phone number"
-              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-white focus:border-blue-500"
+              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-surface-1 focus:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500"
             />
             {quickContacts.length > 0 && !transferNum && (
               <div className="flex items-center gap-1 overflow-x-auto py-1">
@@ -622,7 +623,7 @@ function InCallView({
                     key={c.id}
                     type="button"
                     onClick={() => setTransferNum(c.phone)}
-                    className="text-[10px] px-2 py-0.5 bg-white border border-slate-200 hover:border-blue-400 rounded-md text-slate-700 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
+                    className="text-[10px] px-2 py-0.5 bg-surface-1 border border-line hover:border-blue-400 rounded-md text-ink-2 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
                   >
                     {c.first_name || c.phone}
                   </button>
@@ -643,10 +644,10 @@ function InCallView({
               type="button"
               onClick={() => handleExecuteTransfer("blind")}
               disabled={!transferNum || transferring}
-              className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+              className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
             >
-              <ArrowRightLeft className="w-3 h-3" />
-              {transferring ? "Transferring..." : "Transfer Now"}
+              <ArrowRightLeft aria-hidden="true" className="w-3 h-3" />
+              {transferring ? "Transferring…" : "Transfer Now"}
             </button>
           </div>
         </div>
@@ -654,22 +655,22 @@ function InCallView({
 
       {/* Drawer: Warm Transfer */}
       {activeDrawer === "warm_transfer" && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-b border-border/60 space-y-2.5">
+        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2.5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <PhoneCall className="w-3.5 h-3.5 text-indigo-600" /> Warm Transfer (Attended)
+              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                <PhoneCall aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Warm Transfer (Attended)
               </span>
               <p className="text-[10px] text-muted-foreground">
                 Hold caller, consult with recipient, then bridge caller or resume.
               </p>
             </div>
-            <button
+            <button aria-label="Close"
               type="button"
               onClick={() => setActiveDrawer(null)}
-              className="p-1 hover:bg-slate-200 rounded-md cursor-pointer"
+              className="p-1 hover:bg-surface-4 rounded-md cursor-pointer"
             >
-              <X className="w-3 h-3 text-slate-500" />
+              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
             </button>
           </div>
 
@@ -677,11 +678,11 @@ function InCallView({
           <div
             className={cn(
               "p-2 rounded-lg text-xs flex items-center justify-between",
-              held ? "bg-amber-100/70 text-amber-900 border border-amber-200" : "bg-slate-100 text-slate-700"
+              held ? "bg-amber-500/10 text-amber-300 border border-amber-500/30" : "bg-surface-3 text-ink-2"
             )}
           >
             <div className="flex items-center gap-1.5">
-              <Pause className={cn("w-3.5 h-3.5", held ? "text-amber-700 animate-pulse" : "text-slate-500")} />
+              <Pause aria-hidden="true" className={cn("w-3.5 h-3.5", held ? "text-amber-300 animate-pulse" : "text-ink-3")} />
               <span className="text-[11px] font-semibold">
                 {held ? "Caller is on hold with announcement" : "Caller is active on line"}
               </span>
@@ -690,7 +691,7 @@ function InCallView({
               <button
                 type="button"
                 onClick={() => onHold(true)}
-                className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold rounded cursor-pointer"
+                className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-semibold rounded cursor-pointer"
               >
                 Put on Hold
               </button>
@@ -698,14 +699,16 @@ function InCallView({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+            <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">
               Transfer Destination:
             </label>
             <input
+              type="tel"
+              autoComplete="off"
               value={transferNum}
               onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
               placeholder="Enter destination phone number"
-              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-white focus:border-indigo-500"
+              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-surface-1 focus:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500"
             />
             {quickContacts.length > 0 && !transferNum && (
               <div className="flex items-center gap-1 overflow-x-auto py-1">
@@ -715,7 +718,7 @@ function InCallView({
                     key={c.id}
                     type="button"
                     onClick={() => setTransferNum(c.phone)}
-                    className="text-[10px] px-2 py-0.5 bg-white border border-slate-200 hover:border-indigo-400 rounded-md text-slate-700 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
+                    className="text-[10px] px-2 py-0.5 bg-surface-1 border border-line hover:border-blue-400 rounded-md text-ink-2 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
                   >
                     {c.first_name || c.phone}
                   </button>
@@ -732,7 +735,7 @@ function InCallView({
                   if (held) onHold(false);
                   setActiveDrawer(null);
                 }}
-                className="flex-1 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer text-slate-700"
+                className="flex-1 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer text-ink-2"
               >
                 {held ? "Resume Caller" : "Cancel"}
               </button>
@@ -740,14 +743,14 @@ function InCallView({
                 type="button"
                 onClick={() => handleExecuteTransfer("warm")}
                 disabled={!transferNum || transferring}
-                className="flex-1 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+                className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
               >
-                <PhoneCall className="w-3 h-3" />
-                {transferring ? "Completing..." : "Complete Transfer"}
+                <PhoneCall aria-hidden="true" className="w-3 h-3" />
+                {transferring ? "Completing…" : "Complete Transfer"}
               </button>
             </div>
             {held && (
-              <p className="text-[10px] text-center text-slate-500">
+              <p className="text-[10px] text-center text-ink-3">
                 Clicking Complete Transfer will redirect the held caller to the recipient.
               </p>
             )}
@@ -764,7 +767,7 @@ function InCallView({
                 key={key + sub}
                 type="button"
                 onClick={() => sendDigit(key)}
-                className="flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-slate-200 active:scale-95 rounded-full transition-all max-w-[44px] mx-auto cursor-pointer"
+                className="flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-surface-4 active:scale-95 rounded-full transition-[background-color,transform] max-w-[44px] mx-auto cursor-pointer"
               >
                 <span className="text-sm font-medium text-foreground leading-none">{key}</span>
                 {sub && <span className="text-[7px] text-muted-foreground mt-0.5 leading-none">{sub}</span>}
@@ -779,9 +782,9 @@ function InCallView({
         <button
           type="button"
           onClick={onHangup}
-          className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500 hover:bg-red-600 active:scale-95 rounded-xl text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+          className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500 hover:bg-red-600 active:scale-95 rounded-xl text-white text-xs font-semibold transition-[background-color,transform] cursor-pointer"
         >
-          <PhoneOff className="w-4 h-4" />
+          <PhoneOff aria-hidden="true" className="w-4 h-4" />
           End Call
         </button>
       </div>
@@ -800,12 +803,12 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
   const [notes, setNotes] = useState(initialNotes || "");
 
   return (
-    <div className={cn("flex flex-col bg-white", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
+    <div className={cn("flex flex-col bg-surface-1", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
       {/* Header */}
       <div className="px-4 py-2.5 border-b border-border/50">
         <div className="flex items-center gap-2">
           <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center flex-shrink-0">
-            <Phone className="w-3 h-3 text-white" />
+            <Phone aria-hidden="true" className="w-3 h-3 text-white" />
           </div>
           <div>
             <p className="text-xs font-semibold text-foreground">Call Summary</p>
@@ -819,34 +822,34 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
         <span className="text-xs font-semibold text-foreground truncate max-w-[120px]">{callee}</span>
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1 text-[10px] text-red-500 font-medium">
-            <PhoneOff className="w-3 h-3" /> Call Ended
+            <PhoneOff aria-hidden="true" className="w-3 h-3" /> Call Ended
           </span>
-          <span className="flex items-center gap-1 text-[10px] text-green-600 font-medium">
-            <Check className="w-3 h-3" /> Completed
+          <span className="flex items-center gap-1 text-[10px] text-green-400 font-medium">
+            <Check aria-hidden="true" className="w-3 h-3" /> Completed
           </span>
         </div>
       </div>
 
       {/* Duration */}
-      <div className="flex flex-col items-center justify-center py-2.5 bg-slate-50 border-b border-border/40">
-        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-0.5">
+      <div className="flex flex-col items-center justify-center py-2.5 bg-surface-2 border-b border-border/40">
+        <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 mb-0.5">
           Call Duration
         </span>
         <div className="flex items-center gap-1.5">
-          <Clock className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-          <p className="text-xs font-bold text-slate-800 font-mono tracking-wide">
+          <Clock aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+          <p className="text-xs font-semibold text-ink font-mono tracking-wide">
             {formatCallDuration(duration)}
           </p>
         </div>
       </div>
 
       {hadRecording && (
-        <div className="mx-4 mt-2 mb-1 px-3 py-2 bg-red-50 border border-red-100 rounded-xl flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-red-700 flex items-center gap-1.5">
-            <Mic className="w-3.5 h-3.5" /> This call was recorded
+        <div className="mx-4 mt-2 mb-1 px-3 py-2 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-red-300 flex items-center gap-1.5">
+            <Mic aria-hidden="true" className="w-3.5 h-3.5" /> This call was recorded
           </span>
           {onViewRecordings && (
-            <button type="button" onClick={onViewRecordings} className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer">
+            <button type="button" onClick={onViewRecordings} className="text-[11px] font-semibold text-blue-400 hover:underline cursor-pointer">
               View recording
             </button>
           )}
@@ -855,15 +858,15 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
 
       {/* In-Call Notes in Summary */}
       <div className="px-4 pb-2">
-        <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">
+        <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 block mb-1">
           Call Notes
         </label>
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Add notes for this call summary..."
+          placeholder="Add notes for this call summary…"
           rows={isExpanded ? 4 : 2}
-          className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
+          className="w-full text-xs p-2 bg-surface-2 border border-line rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
         />
       </div>
 
@@ -883,8 +886,8 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
                   className={cn(
                     "py-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors text-left truncate cursor-pointer",
                     selected === label
-                      ? "border-blue-600 bg-blue-50 text-blue-700 font-bold"
-                      : "border-border bg-white text-foreground hover:bg-muted"
+                      ? "border-blue-600 bg-blue-500/10 text-blue-300 font-semibold"
+                      : "border-border bg-surface-1 text-foreground hover:bg-muted"
                   )}
                 >
                   {label}
@@ -900,7 +903,7 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
         <button
           type="button"
           onClick={() => onDone(selected, notes)}
-          className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white rounded-xl transition-colors shadow-xs cursor-pointer"
+          className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white rounded-xl transition-colors cursor-pointer"
         >
           Save & Log Call
         </button>
@@ -1026,7 +1029,7 @@ export default function Dialer({ accountId: propAccountId }) {
   const redirectToAssignNumber = () => {
     setCallState(null);
     setOpen(false);
-    toast.error("No Twilio phone number assigned. Redirecting to Phone System Settings...", {
+    toast.error("No Twilio phone number assigned. Redirecting to Phone System Settings…", {
       duration: 4500
     });
     if (accountId) {
@@ -1101,6 +1104,8 @@ export default function Dialer({ accountId: propAccountId }) {
       if (!token) {
         throw new Error("Could not generate Twilio Voice token. Please verify your Twilio credentials.");
       }
+      // The Twilio Voice SDK is ~170 kB, so it is downloaded the first time a call is placed, not with the app.
+      const { Device } = await import('@twilio/voice-sdk');
       const device = new Device(token, {
         codecPreferences: ['opus', 'pcmu'],
         edge: ['roaming', 'ashburn', 'singapore', 'umatilla', 'dublin', 'frankfurt'],
@@ -1288,7 +1293,9 @@ export default function Dialer({ accountId: propAccountId }) {
       const next = !prev;
       try {
         localStorage.setItem("nirantar_dialer_pinned", String(next));
-      } catch (err) {}
+      } catch (err) {
+        console.warn("Dialer: failed to save pinned state to localStorage:", err);
+      }
       if (next) {
         toast.success("Dialer pinned — stays open while navigating");
       } else {
@@ -1408,11 +1415,11 @@ export default function Dialer({ accountId: propAccountId }) {
     }
     const wasHeld = heldRef.current;
     if (twilioCallRef.current) {
-      try { twilioCallRef.current.disconnect(); } catch (e) {}
+      try { twilioCallRef.current.disconnect(); } catch (e) { console.debug("Twilio call disconnect:", e); }
       twilioCallRef.current = null;
     }
     if (twilioDeviceRef.current) {
-      try { twilioDeviceRef.current.destroy(); } catch (e) {}
+      try { twilioDeviceRef.current.destroy(); } catch (e) { console.debug("Twilio device destroy:", e); }
       twilioDeviceRef.current = null;
     }
     clearTimeout(connectTimerRef.current);
@@ -1595,10 +1602,10 @@ export default function Dialer({ accountId: propAccountId }) {
     clearTimeout(connectTimerRef.current);
     stopAudio(audioCtxRef, audioIntervalRef);
     if (twilioCallRef.current) {
-      try { twilioCallRef.current.disconnect(); } catch (e) {}
+      try { twilioCallRef.current.disconnect(); } catch (e) { console.debug("Twilio call disconnect on unmount:", e); }
     }
     if (twilioDeviceRef.current) {
-      try { twilioDeviceRef.current.destroy(); } catch (e) {}
+      try { twilioDeviceRef.current.destroy(); } catch (e) { console.debug("Twilio device destroy on unmount:", e); }
     }
     const remoteEl = document.getElementById("twilio-remote-audio");
     if (remoteEl) {
@@ -1644,17 +1651,17 @@ export default function Dialer({ accountId: propAccountId }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          "w-9 h-9 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 flex items-center justify-center transition-all shadow-2xs cursor-pointer relative",
+          "w-9 h-9 rounded-xl border border-line/80 bg-surface-1 hover:bg-surface-2 flex items-center justify-center transition-[color,background-color,border-color,box-shadow] cursor-pointer relative",
           open
-            ? "border-emerald-500 bg-emerald-50/70 text-emerald-600 ring-2 ring-emerald-500/20"
-            : "text-slate-500 hover:text-slate-800"
+            ? "border-emerald-500 bg-emerald-500/7 text-emerald-400 ring-2 ring-emerald-500/20"
+            : "text-ink-3 hover:text-ink"
         )}
         title={open ? "Close phone dialer" : "Open phone dialer"}
       >
-        <Phone className={cn("w-4 h-4", open ? "text-emerald-600" : "text-slate-600")} />
+        <Phone aria-hidden="true" className={cn("w-4 h-4", open ? "text-emerald-400" : "text-ink-2")} />
         <span
           className={cn(
-            "absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-white",
+            "absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-surface-1",
             phoneNumbers.length > 0 ? "bg-emerald-500" : "bg-blue-400"
           )}
         />
@@ -1665,64 +1672,64 @@ export default function Dialer({ accountId: propAccountId }) {
           ref={dialerRef}
           style={dialerStyle}
           className={cn(
-            "bg-white border border-border rounded-2xl shadow-2xl overflow-visible select-none transition-[width] duration-200 ease-out",
+            "bg-surface-1 border border-border rounded-xl shadow-2xl overflow-visible select-none transition-[width] duration-200 ease-out",
             isExpanded ? "w-[440px]" : "w-[340px]"
           )}
         >
           {/* Header / Drag Bar */}
           <div
-            className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/50 cursor-grab active:cursor-grabbing rounded-t-2xl bg-white select-none"
+            className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/50 cursor-grab active:cursor-grabbing rounded-t-2xl bg-surface-1 select-none"
             onMouseDown={onMouseDown}
             onDoubleClick={() => setPosition({ x: null, y: null })}
             title="Drag to reposition dialer • Double-click to reset position"
           >
             <div className="flex items-center gap-2">
-              <GripHorizontal className="w-4 h-4 text-muted-foreground/50 hover:text-muted-foreground transition-colors" />
-              <span className="text-[11px] font-semibold text-slate-600 tracking-wide">Phone</span>
+              <GripHorizontal aria-hidden="true" className="w-4 h-4 text-muted-foreground/50 hover:text-muted-foreground transition-colors" />
+              <span className="text-[11px] font-semibold text-ink-2 tracking-wide">Phone</span>
               {isPinned && (
-                <span className="text-[9px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                <span className="text-[9px] font-semibold text-blue-400 bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/30">
                   Pinned
                 </span>
               )}
             </div>
             <div className="flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
-              <button
+              <button aria-label={isPinned ? "Unpin dialer" : "Pin dialer"}
                 type="button"
                 onClick={togglePin}
                 className={cn(
                   "p-1.5 rounded-lg transition-colors cursor-pointer",
                   isPinned
-                    ? "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300"
+                    ? "bg-blue-500/15 text-blue-400 dark:bg-blue-900/50 dark:text-blue-300"
                     : "hover:bg-muted text-muted-foreground hover:text-foreground"
                 )}
                 title={isPinned ? "Unpin dialer (closes on outside click)" : "Pin dialer to stay open on screen"}
               >
-                <Pin className={cn("w-3.5 h-3.5 transition-transform", isPinned && "rotate-45 fill-current")} />
+                <Pin aria-hidden="true" className={cn("w-3.5 h-3.5 transition-transform", isPinned && "rotate-45 fill-current")} />
               </button>
-              <button
+              <button aria-label={isExpanded ? "Collapse dialer" : "Expand dialer"}
                 type="button"
                 onClick={toggleExpand}
                 className={cn(
                   "p-1.5 rounded-lg transition-colors cursor-pointer",
                   isExpanded
-                    ? "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300"
+                    ? "bg-blue-500/15 text-blue-400 dark:bg-blue-900/50 dark:text-blue-300"
                     : "hover:bg-muted text-muted-foreground hover:text-foreground"
                 )}
                 title={isExpanded ? "Collapse dialer (compact view)" : "Expand dialer (wide view)"}
               >
                 {isExpanded ? (
-                  <Minimize2 className="w-3.5 h-3.5" />
+                  <Minimize2 aria-hidden="true" className="w-3.5 h-3.5" />
                 ) : (
-                  <Maximize2 className="w-3.5 h-3.5" />
+                  <Maximize2 aria-hidden="true" className="w-3.5 h-3.5" />
                 )}
               </button>
-              <button
+              <button aria-label="Close dialer"
                 type="button"
                 onClick={() => setOpen(false)}
                 className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
                 title="Close dialer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X aria-hidden="true" className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -1768,9 +1775,9 @@ export default function Dialer({ accountId: propAccountId }) {
           ) : (
             <>
               {/* Calling From with Single Dropdown Selector */}
-              <div className="px-4 py-2.5 border-b border-border/50 relative bg-slate-50/50" ref={pickerRef}>
+              <div className="px-4 py-2.5 border-b border-border/50 relative bg-surface-2/50" ref={pickerRef}>
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Calling From</span>
+                  <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">Calling From</span>
                   {phoneNumbers.length > 1 && (
                     <span className="text-[10px] text-muted-foreground font-medium">
                       {phoneNumbers.length} numbers
@@ -1782,59 +1789,59 @@ export default function Dialer({ accountId: propAccountId }) {
                   <button
                     type="button"
                     onClick={redirectToAssignNumber}
-                    className="flex items-center gap-1.5 text-xs text-amber-600 hover:text-amber-700 font-medium transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 font-medium transition-colors cursor-pointer"
                   >
-                    <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                    <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 flex-shrink-0" />
                     <span className="underline underline-offset-2">No number assigned — Click to set up</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setShowNumberPicker(p => !p)}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border/70 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all cursor-pointer group text-left shadow-2xs"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border/70 bg-surface-1 hover:bg-surface-2 hover:border-line-2 transition-colors cursor-pointer group text-left"
                     title="Click to switch caller ID number"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
-                      <span className="text-xs font-mono font-bold text-foreground group-hover:text-primary transition-colors truncate">
+                      <span className="text-xs font-mono font-semibold text-foreground group-hover:text-primary transition-colors truncate">
                         {selectedNumber || phoneNumbers[0]}
                       </span>
                       {defaultNumber === (selectedNumber || phoneNumbers[0]) && (
-                        <span className="text-[9px] px-1.5 py-0.2 bg-slate-100 text-muted-foreground font-sans rounded border border-slate-200/60 font-medium">Default</span>
+                        <span className="text-[9px] px-1.5 py-0.2 bg-surface-3 text-muted-foreground font-sans rounded border border-line/60 font-medium">Default</span>
                       )}
                     </div>
-                    <ChevronDown className={cn("w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-transform flex-shrink-0", showNumberPicker && "rotate-180")} />
+                    <ChevronDown aria-hidden="true" className={cn("w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-transform flex-shrink-0", showNumberPicker && "rotate-180")} />
                   </button>
                 )}
 
                 {/* Popover / Dropdown Menu for Number Selection */}
                 {showNumberPicker && (
-                  <div className="absolute left-2 right-2 top-full mt-1 bg-white border border-border rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col max-h-80">
+                  <div className="absolute left-2 right-2 top-full mt-1 bg-surface-1 border border-border rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col max-h-80">
                     {/* Header */}
-                    <div className="px-3 py-2 bg-slate-50 border-b border-border/50 flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wide">
+                    <div className="px-3 py-2 bg-surface-2 border-b border-border/50 flex items-center justify-between">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">
                         Caller ID Settings
                       </span>
-                      <button
+                      <button aria-label="Close number picker"
                         type="button"
                         onClick={() => setShowNumberPicker(false)}
-                        className="p-0.5 hover:bg-slate-200 rounded text-slate-500 cursor-pointer"
+                        className="p-0.5 hover:bg-surface-4 rounded text-ink-3 cursor-pointer"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
                     {/* Account Switcher if multiple accounts */}
                     {agencySubAccounts.length > 1 && (
-                      <div className="px-3 py-2 bg-slate-50/60 border-b border-border/50 flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Account</span>
+                      <div className="px-3 py-2 bg-surface-2/60 border-b border-border/50 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">Account</span>
                         <select
                           value={accountId || ""}
                           onChange={(e) => {
                             setSelectedAccountId(e.target.value);
                             localStorage.setItem("nirantar_last_active_account", e.target.value);
                           }}
-                          className="bg-white border border-border text-xs font-semibold text-foreground rounded px-1.5 py-0.5 outline-none cursor-pointer max-w-[150px] truncate"
+                          className="bg-surface-1 border border-border text-xs font-semibold text-foreground rounded px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer max-w-[150px] truncate"
                         >
                           {agencySubAccounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
@@ -1848,9 +1855,9 @@ export default function Dialer({ accountId: propAccountId }) {
                     <div className="overflow-y-auto divide-y divide-border/40 flex-1">
                       {/* Section: Assigned Numbers */}
                       <div>
-                        <div className="px-3 py-1 bg-slate-100/70 text-[9px] font-bold text-slate-600 uppercase tracking-wider flex items-center justify-between">
+                        <div className="px-3 py-1 bg-surface-3/70 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 flex items-center justify-between">
                           <span>Assigned Numbers ({phoneNumbers.length})</span>
-                          {phoneNumbers.length > 0 && <span className="text-[9px] text-slate-400 font-normal">Click to switch</span>}
+                          {phoneNumbers.length > 0 && <span className="text-[9px] text-ink-3 font-normal">Click to switch</span>}
                         </div>
                         {phoneNumbers.length === 0 ? (
                           <div className="p-3 text-center text-xs text-muted-foreground">
@@ -1871,9 +1878,9 @@ export default function Dialer({ accountId: propAccountId }) {
                                 (selectedNumber || phoneNumbers[0]) === n && "bg-primary/5"
                               )}
                             >
-                              <Phone className={cn("w-3.5 h-3.5 flex-shrink-0", (selectedNumber || phoneNumbers[0]) === n ? "text-primary" : "text-muted-foreground")} />
+                              <Phone aria-hidden="true" className={cn("w-3.5 h-3.5 flex-shrink-0", (selectedNumber || phoneNumbers[0]) === n ? "text-primary" : "text-muted-foreground")} />
                               <div className="flex-1 min-w-0">
-                                <span className={cn("text-xs font-mono block truncate", (selectedNumber || phoneNumbers[0]) === n ? "font-bold text-primary" : "text-foreground")}>
+                                <span className={cn("text-xs font-mono block truncate", (selectedNumber || phoneNumbers[0]) === n ? "font-semibold text-primary" : "text-foreground")}>
                                   {n}
                                 </span>
                                 {defaultNumber === n && (
@@ -1881,7 +1888,7 @@ export default function Dialer({ accountId: propAccountId }) {
                                 )}
                               </div>
                               {(selectedNumber || phoneNumbers[0]) === n && (
-                                <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                                <Check aria-hidden="true" className="w-3.5 h-3.5 text-primary flex-shrink-0" />
                               )}
                             </button>
                           ))
@@ -1891,7 +1898,7 @@ export default function Dialer({ accountId: propAccountId }) {
                       {/* Section: Available Twilio Pool Numbers */}
                       {availableNumbers && availableNumbers.length > 0 && (
                         <div>
-                          <div className="px-3 py-1 bg-blue-50/70 text-[9px] font-bold text-blue-700 uppercase tracking-wider flex items-center justify-between">
+                          <div className="px-3 py-1 bg-primary/10 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 flex items-center justify-between">
                             <span>Twilio Pool ({availableNumbers.length})</span>
                             <span className="text-[9px] text-blue-500 font-normal">Unassigned</span>
                           </div>
@@ -1901,7 +1908,7 @@ export default function Dialer({ accountId: propAccountId }) {
                               className="flex items-center justify-between gap-1.5 px-3 py-1.5 hover:bg-muted/40 transition-colors"
                             >
                               <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                                <Phone className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+                                <Phone aria-hidden="true" className="w-3 h-3 text-muted-foreground flex-shrink-0" />
                                 <span className="text-xs font-mono text-muted-foreground truncate">{n}</span>
                               </div>
                               <button
@@ -1912,12 +1919,12 @@ export default function Dialer({ accountId: propAccountId }) {
                               >
                                 {assigningNumber === n ? (
                                   <>
-                                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                    <Loader2 aria-hidden="true" className="w-2.5 h-2.5 animate-spin" />
                                     <span>Assigning</span>
                                   </>
                                 ) : (
                                   <>
-                                    <Plus className="w-2.5 h-2.5" />
+                                    <Plus aria-hidden="true" className="w-2.5 h-2.5" />
                                     <span>Assign & Use</span>
                                   </>
                                 )}
@@ -1929,22 +1936,22 @@ export default function Dialer({ accountId: propAccountId }) {
 
                       {/* Note if only 1 number and 0 available */}
                       {phoneNumbers.length === 1 && availableNumbers.length === 0 && (
-                        <div className="p-2.5 text-[11px] text-muted-foreground bg-slate-50/50">
+                        <div className="p-2.5 text-[11px] text-muted-foreground bg-surface-2/50">
                           <p>Only 1 phone number is assigned to this account. You can assign or buy more numbers in Phone System Settings.</p>
                         </div>
                       )}
                     </div>
 
                     {/* Footer: Manage in Phone System */}
-                    <div className="p-2 border-t border-border/50 bg-slate-50">
+                    <div className="p-2 border-t border-border/50 bg-surface-2">
                       <button
                         type="button"
                         onClick={goToPhoneSettings}
-                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-surface-1 hover:bg-surface-3 border border-line text-ink-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                       >
-                        <Settings className="w-3.5 h-3.5 text-slate-500" />
+                        <Settings aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                         <span>Manage Numbers in Phone System</span>
-                        <ExternalLink className="w-3 h-3 text-slate-400" />
+                        <ExternalLink aria-hidden="true" className="w-3 h-3 text-ink-3" />
                       </button>
                     </div>
                   </div>
@@ -1952,11 +1959,13 @@ export default function Dialer({ accountId: propAccountId }) {
               </div>
 
               {/* Keypad & Tab Content */}
-              <div className={cn("px-4 pt-3 pb-2 bg-white flex flex-col", isExpanded ? "h-[450px]" : "h-[390px]")}>
+              <div className={cn("px-4 pt-3 pb-2 bg-surface-1 flex flex-col", isExpanded ? "h-[450px]" : "h-[390px]")}>
                 {tab === "keypad" && (
                   <div className="h-full flex flex-col justify-between">
                     <div className="flex items-center justify-center min-h-10 mb-2">
                       <input
+                        type="tel"
+                        autoComplete="off"
                         value={input}
                         onChange={(e) => setInput(e.target.value.replace(/[^0-9+*#]/g, ""))}
                         onPaste={(e) => {
@@ -1967,8 +1976,8 @@ export default function Dialer({ accountId: propAccountId }) {
                         }}
                         placeholder="Enter number"
                         className={cn(
-                          "font-medium text-foreground tracking-widest font-mono text-center bg-transparent outline-none w-full placeholder:text-muted-foreground/30 placeholder:text-base",
-                          isExpanded ? "text-3xl" : "text-2xl"
+                          "font-medium text-foreground tracking-widest font-mono text-center bg-transparent outline-none rounded-md focus-visible:ring-2 focus-visible:ring-ring w-full placeholder:text-muted-foreground/30 placeholder:text-base",
+                          isExpanded ? "text-[26px]" : "text-2xl"
                         )}
                       />
                     </div>
@@ -1979,7 +1988,7 @@ export default function Dialer({ accountId: propAccountId }) {
                           type="button"
                           onClick={() => pressKey(key)}
                           className={cn(
-                            "flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-slate-200 active:scale-95 rounded-full transition-all mx-auto cursor-pointer",
+                            "flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-surface-4 active:scale-95 rounded-full transition-[background-color,transform] mx-auto cursor-pointer",
                             isExpanded ? "max-w-[64px]" : "max-w-[54px]"
                           )}
                         >
@@ -1990,19 +1999,19 @@ export default function Dialer({ accountId: propAccountId }) {
                     </div>
                     <div className="flex items-center justify-center gap-8 mt-2 mb-1">
                       <div className={isExpanded ? "w-11 h-11" : "w-10 h-10"} />
-                      <button
+                      <button aria-label="Call"
                         type="button"
                         onClick={dial}
                         disabled={!input}
                         className={cn(
-                          "rounded-full flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer",
+                          "rounded-full flex items-center justify-center transition-[background-color,opacity,transform,width,height] shadow-md active:scale-95 cursor-pointer",
                           isExpanded ? "w-14 h-14" : "w-12 h-12",
                           input ? "bg-green-500 hover:bg-green-600" : "bg-muted cursor-not-allowed opacity-60"
                         )}
                       >
-                        <Phone className={cn(isExpanded ? "w-6 h-6" : "w-5 h-5", input ? "text-white" : "text-muted-foreground")} />
+                        <Phone aria-hidden="true" className={cn(isExpanded ? "w-6 h-6" : "w-5 h-5", input ? "text-white" : "text-muted-foreground")} />
                       </button>
-                      <button
+                      <button aria-label="Backspace"
                         type="button"
                         onClick={backspace}
                         disabled={!input}
@@ -2012,7 +2021,7 @@ export default function Dialer({ accountId: propAccountId }) {
                           input ? "hover:bg-muted" : "opacity-30 cursor-not-allowed"
                         )}
                       >
-                        <Delete className="w-4 h-4 text-muted-foreground" />
+                        <Delete aria-hidden="true" className="w-4 h-4 text-muted-foreground" />
                       </button>
                     </div>
                   </div>
@@ -2041,7 +2050,7 @@ export default function Dialer({ accountId: propAccountId }) {
               </div>
 
               {/* Bottom Tabs */}
-              <div className="flex border-t border-border/50 bg-white rounded-b-2xl">
+              <div className="flex border-t border-border/50 bg-surface-1 rounded-b-2xl">
                 {TABS.map(({ id, label, icon: Icon }) => (
                   <button
                     key={id}
@@ -2052,7 +2061,7 @@ export default function Dialer({ accountId: propAccountId }) {
                       tab === id ? "text-primary" : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon aria-hidden="true" className="w-4 h-4" />
                     {label}
                   </button>
                 ))}

@@ -8,26 +8,20 @@ import {
   List,
   Users,
   Mic,
-  Play,
   Plus,
   Trash2,
-  ArrowRight,
   UserPlus,
   PhoneCall,
   RefreshCw,
   X,
-  ChevronRight,
-  CheckCircle2,
-  AlertCircle,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatCallDuration } from "@/lib/callUtils";
-import { useAuth } from "@/lib/AuthContext";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
-import { canAccessRecordings, subscribeToRecordings } from "@/lib/recordingService";
+import { subscribeToRecordings } from "@/lib/recordingService";
 
 
 const _getDocs = async (coll, filters) => {
@@ -60,7 +54,7 @@ const _getDoc = async (coll, id) => {
 function EmptyTab({ icon: Icon, label }) {
   return (
     <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-10">
-      <Icon className="w-8 h-8 mb-2 opacity-20" />
+      <Icon aria-hidden="true" className="w-8 h-8 mb-2 opacity-20" />
       <p className="text-xs">{label}</p>
     </div>
   );
@@ -81,7 +75,7 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
   if (calls === null)
     return (
       <div className="flex items-center justify-center h-full p-4">
-        <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-muted-foreground" />
       </div>
     );
   if (calls.length === 0) return <EmptyTab icon={Clock} label="No recent calls" />;
@@ -96,17 +90,25 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
         return (
           <div key={call.id} className="py-1">
             <div
+              role="button"
+              tabIndex={0}
               onClick={() => number && onDial(number)}
-              className="w-full flex items-center justify-between py-2 px-2 hover:bg-muted/40 rounded-lg transition-colors text-left group cursor-pointer"
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                  e.preventDefault();
+                  if (number) onDial(number);
+                }
+              }}
+              className="w-full flex items-center justify-between py-2 px-2 hover:bg-muted/40 rounded-lg transition-colors text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
                 <div
                   className={cn(
                     "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors",
-                    call.status === "missed" ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-600"
+                    call.status === "missed" ? "bg-red-500/10 text-red-400" : "bg-emerald-500/10 text-emerald-400"
                   )}
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                 </div>
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className={cn("text-xs font-semibold text-foreground truncate flex items-center gap-1 group-hover:text-primary transition-colors", isExpanded ? "max-w-[220px]" : "max-w-[150px]")}>
@@ -119,9 +121,9 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
                           setOpenRecId(isOpen ? null : call.id);
                         }}
                         title={isOpen ? "Close recording" : "Play recording"}
-                        className="p-0.5 hover:bg-red-50 rounded cursor-pointer transition-colors"
+                        className="p-0.5 hover:bg-red-500/10 rounded cursor-pointer transition-colors"
                       >
-                        <Mic className={cn("w-3.5 h-3.5 text-red-500 flex-shrink-0", isOpen && "animate-pulse")} />
+                        <Mic aria-hidden="true" className={cn("w-3.5 h-3.5 text-red-500 flex-shrink-0", isOpen && "animate-pulse")} />
                       </button>
                     )}
                   </span>
@@ -134,8 +136,8 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
               <div className="flex flex-col items-end gap-0.5 flex-shrink-0">
                 <span
                   className={cn(
-                    "text-[9px] font-bold uppercase tracking-wider",
-                    call.status === "missed" ? "text-red-500" : "text-emerald-600"
+                    "text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3",
+                    call.status === "missed" ? "text-red-500" : "text-emerald-400"
                   )}
                 >
                   {call.status || "completed"}
@@ -183,7 +185,7 @@ export function ContactsTab({ accountId, onDial, isExpanded }) {
   if (contacts === null)
     return (
       <div className="flex items-center justify-center h-full p-4">
-        <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-muted-foreground" />
       </div>
     );
 
@@ -199,12 +201,12 @@ export function ContactsTab({ accountId, onDial, isExpanded }) {
     <div className="flex flex-col h-full">
       <div className="px-1 pb-2">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search contacts"
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted/60 focus:bg-white border border-transparent focus:border-border rounded-lg outline-none transition-all"
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted/60 focus:bg-surface-1 border border-transparent focus:border-border rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
           />
         </div>
       </div>
@@ -218,7 +220,7 @@ export function ContactsTab({ accountId, onDial, isExpanded }) {
               onClick={() => onDial(c.phone)}
               className="w-full flex items-center gap-3 py-2 px-2 hover:bg-muted/40 rounded-lg text-left cursor-pointer transition-colors"
             >
-              <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+              <div className="w-8 h-8 rounded-full bg-surface-3 text-ink-2 text-[10px] font-semibold flex items-center justify-center flex-shrink-0">
                 {((c.first_name || "")[0] || "") + ((c.last_name || "")[0] || "")}
               </div>
               <div className="flex flex-col min-w-0">
@@ -315,7 +317,7 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
   if (voicemails === null) {
     return (
       <div className="flex items-center justify-center h-full">
-        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+        <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -325,20 +327,20 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
       {/* Voicemails Header */}
       <div className="flex items-center justify-between pb-2 mb-1 border-b border-border/40 px-1">
         <div className="flex items-center gap-1.5">
-          <Voicemail className="w-3.5 h-3.5 text-primary" />
-          <span className="text-xs font-bold text-foreground">Voicemails</span>
+          <Voicemail aria-hidden="true" className="w-3.5 h-3.5 text-primary" />
+          <span className="text-xs font-semibold text-foreground">Voicemails</span>
           <span className="text-[10px] px-1.5 py-0.2 bg-muted text-muted-foreground rounded-full font-mono">
             {voicemails.length}
           </span>
         </div>
-        <button
+        <button aria-label="Refresh voicemails"
           type="button"
           onClick={loadVoicemails}
           disabled={refreshing}
           title="Refresh voicemails"
           className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
-          <RefreshCw className={cn("w-3 h-3", refreshing && "animate-spin")} />
+          <RefreshCw aria-hidden="true" className={cn("w-3 h-3", refreshing && "animate-spin")} />
         </button>
       </div>
 
@@ -377,13 +379,13 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
                     </p>
                   </button>
                   {number && onDial && (
-                    <button
+                    <button aria-label={`Call back ${number}`}
                       type="button"
                       onClick={() => onDial(number)}
                       title={`Call back ${number}`}
-                      className="p-1.5 rounded-full hover:bg-emerald-50 text-emerald-600 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-full hover:bg-emerald-500/10 text-emerald-400 transition-colors cursor-pointer"
                     >
-                      <Phone className="w-3.5 h-3.5" />
+                      <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -399,7 +401,7 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
           <button
             type="button"
             onClick={onViewAll}
-            className="w-full py-1.5 text-[11px] font-semibold text-blue-600 hover:bg-blue-50/60 rounded-lg transition-colors cursor-pointer text-center"
+            className="w-full py-1.5 text-[11px] font-semibold text-blue-400 hover:bg-blue-500/6 rounded-lg transition-colors cursor-pointer text-center"
           >
             View all recordings
           </button>
@@ -442,7 +444,9 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
     setQueue(newQueue);
     try {
       localStorage.setItem(storageKey, JSON.stringify(newQueue));
-    } catch (e) {}
+    } catch (e) {
+      console.warn("DialerTabs: failed to save queue to localStorage:", e);
+    }
   };
 
   // Pre-load contacts for quick search
@@ -562,7 +566,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
-        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+        <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -572,9 +576,9 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
       {/* Top action toolbar */}
       <div className="flex items-center justify-between pb-2 mb-1 border-b border-border/40 px-1">
         <div className="flex items-center gap-1.5">
-          <List className="w-3.5 h-3.5 text-primary" />
-          <span className="text-xs font-bold text-foreground">Call Queue</span>
-          <span className="text-[10px] px-1.5 py-0.2 bg-primary/10 text-primary font-bold rounded-full font-mono">
+          <List aria-hidden="true" className="w-3.5 h-3.5 text-primary" />
+          <span className="text-xs font-semibold text-foreground">Call Queue</span>
+          <span className="text-[10px] px-1.5 py-0.2 bg-primary/10 text-primary font-semibold rounded-full font-mono">
             {queue.length}
           </span>
         </div>
@@ -584,28 +588,28 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
             onClick={importMissedCalls}
             disabled={importing}
             title="Import missed calls as callbacks"
-            className="p-1 hover:bg-muted text-slate-600 hover:text-foreground rounded flex items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer"
+            className="p-1 hover:bg-muted text-ink-2 hover:text-foreground rounded flex items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer"
           >
-            <RefreshCw className={cn("w-3 h-3 text-blue-600", importing && "animate-spin")} />
+            <RefreshCw aria-hidden="true" className={cn("w-3 h-3 text-blue-400", importing && "animate-spin")} />
             <span className="hidden sm:inline">Import Missed</span>
           </button>
           <button
             type="button"
             onClick={() => setShowAddDrawer((s) => !s)}
             title="Add contact to queue"
-            className="p-1 hover:bg-muted text-slate-600 hover:text-foreground rounded flex items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer"
+            className="p-1 hover:bg-muted text-ink-2 hover:text-foreground rounded flex items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer"
           >
-            <Plus className="w-3 h-3 text-emerald-600" />
+            <Plus aria-hidden="true" className="w-3 h-3 text-emerald-400" />
             <span>Add</span>
           </button>
           {queue.length > 0 && (
-            <button
+            <button aria-label="Clear entire queue"
               type="button"
               onClick={clearQueue}
               title="Clear entire queue"
-              className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition-colors cursor-pointer"
+              className="p-1 hover:bg-red-500/10 text-ink-3 hover:text-red-400 rounded transition-colors cursor-pointer"
             >
-              <Trash2 className="w-3 h-3" />
+              <Trash2 aria-hidden="true" className="w-3 h-3" />
             </button>
           )}
         </div>
@@ -613,12 +617,12 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
 
       {/* Add to Queue Drawer / Inline Panel */}
       {showAddDrawer && (
-        <div className="p-2 mb-2 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+        <div className="p-2 mb-2 bg-surface-2 border border-line rounded-xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-              <UserPlus className="w-3 h-3 text-primary" /> Add to Queue
+            <span className="text-[11px] font-semibold text-ink-2 flex items-center gap-1">
+              <UserPlus aria-hidden="true" className="w-3 h-3 text-primary" /> Add to Queue
             </span>
-            <button
+            <button aria-label="Close"
               type="button"
               onClick={() => {
                 setShowAddDrawer(false);
@@ -626,33 +630,33 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                 setManualName("");
                 setManualPhone("");
               }}
-              className="p-0.5 text-slate-400 hover:text-slate-600 rounded"
+              className="p-0.5 text-ink-3 hover:text-ink-2 rounded"
             >
-              <X className="w-3 h-3" />
+              <X aria-hidden="true" className="w-3 h-3" />
             </button>
           </div>
 
           {/* Quick Contact Search */}
           <div className="relative">
-            <Search className="w-3 h-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
+            <Search aria-hidden="true" className="w-3 h-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search contacts by name or phone..."
-              className="w-full pl-7 pr-2 py-1 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-primary font-sans"
+              placeholder="Search contacts by name or phone…"
+              className="w-full pl-7 pr-2 py-1 text-xs bg-surface-1 border border-line rounded-md outline-none focus:border-primary focus-visible:ring-1 focus-visible:ring-primary font-sans"
             />
           </div>
 
           {/* Contact Matches */}
           {filteredContacts.length > 0 && (
-            <div className="divide-y divide-slate-100 bg-white rounded-md border border-slate-200 max-h-28 overflow-y-auto">
+            <div className="divide-y divide-line bg-surface-1 rounded-md border border-line max-h-28 overflow-y-auto">
               {filteredContacts.map((c) => (
                 <div
                   key={c.id}
-                  className="flex items-center justify-between px-2 py-1 hover:bg-slate-50 text-left text-xs"
+                  className="flex items-center justify-between px-2 py-1 hover:bg-surface-2 text-left text-xs"
                 >
                   <div className="min-w-0 flex-1 mr-2">
-                    <p className="font-semibold text-slate-800 truncate">
+                    <p className="font-semibold text-ink truncate">
                       {c.first_name} {c.last_name}
                     </p>
                     <p className="text-[10px] text-muted-foreground font-mono">{c.phone}</p>
@@ -667,7 +671,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                       });
                       setSearchQuery("");
                     }}
-                    className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded cursor-pointer"
+                    className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold rounded cursor-pointer"
                   >
                     + Add
                   </button>
@@ -677,18 +681,20 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
           )}
 
           {/* Manual Input Fallback */}
-          <div className="flex gap-1 pt-1 border-t border-slate-200/60">
+          <div className="flex gap-1 pt-1 border-t border-line/60">
             <input
               value={manualName}
               onChange={(e) => setManualName(e.target.value)}
               placeholder="Name (optional)"
-              className="w-1/2 px-2 py-1 text-xs bg-white border border-slate-200 rounded-md outline-none font-sans"
+              className="w-1/2 px-2 py-1 text-xs bg-surface-1 border border-line rounded-md outline-none focus-visible:ring-1 focus-visible:ring-primary font-sans"
             />
             <input
+              type="tel"
+              autoComplete="off"
               value={manualPhone}
               onChange={(e) => setManualPhone(e.target.value.replace(/[^0-9+*#]/g, ""))}
               placeholder="Phone number"
-              className="w-1/2 px-2 py-1 text-xs bg-white border border-slate-200 rounded-md outline-none font-mono"
+              className="w-1/2 px-2 py-1 text-xs bg-surface-1 border border-line rounded-md outline-none focus-visible:ring-1 focus-visible:ring-primary font-mono"
             />
             <button
               type="button"
@@ -698,7 +704,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                 setManualName("");
                 setManualPhone("");
               }}
-              className="px-2 py-1 bg-primary text-white text-xs font-bold rounded-md disabled:opacity-40 cursor-pointer flex-shrink-0"
+              className="px-2 py-1 bg-primary text-white text-xs font-semibold rounded-md disabled:opacity-40 cursor-pointer flex-shrink-0"
             >
               Add
             </button>
@@ -712,9 +718,9 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
           <button
             type="button"
             onClick={handleDialNext}
-            className="w-full flex items-center justify-center gap-2 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-98"
+            className="w-full flex items-center justify-center gap-2 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-[background-color,transform] cursor-pointer active:scale-98"
           >
-            <PhoneCall className="w-3.5 h-3.5" />
+            <PhoneCall aria-hidden="true" className="w-3.5 h-3.5" />
             <span>Dial Next ({queue[0].name || queue[0].phone})</span>
           </button>
         </div>
@@ -723,10 +729,10 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
       {/* Queue items list */}
       {queue.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center p-4">
-          <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-3">
-            <List className="w-6 h-6 text-slate-400" />
+          <div className="w-12 h-12 rounded-full bg-surface-3 flex items-center justify-center mb-3">
+            <List aria-hidden="true" className="w-6 h-6 text-ink-3" />
           </div>
-          <p className="text-xs font-bold text-slate-700 mb-1">Queue is empty</p>
+          <p className="text-xs font-semibold text-ink-2 mb-1">Queue is empty</p>
           <p className="text-[11px] text-muted-foreground mb-4 max-w-[220px]">
             Import missed calls or add contacts to queue for quick sequential dialing.
           </p>
@@ -735,17 +741,17 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
               type="button"
               onClick={importMissedCalls}
               disabled={importing}
-              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 bg-blue-500/10 hover:bg-blue-500/15 text-blue-300 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <RefreshCw className={cn("w-3 h-3", importing && "animate-spin")} />
+              <RefreshCw aria-hidden="true" className={cn("w-3 h-3", importing && "animate-spin")} />
               <span>Import Missed</span>
             </button>
             <button
               type="button"
               onClick={() => setShowAddDrawer(true)}
-              className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-300 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Plus className="w-3 h-3" />
+              <Plus aria-hidden="true" className="w-3 h-3" />
               <span>Add Contact</span>
             </button>
           </div>
@@ -757,14 +763,14 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
               key={item.id}
               className={cn(
                 "py-2 px-2 rounded-lg transition-colors flex items-center justify-between gap-2 group",
-                idx === 0 ? "bg-emerald-50/40 hover:bg-emerald-50/70" : "hover:bg-muted/30"
+                idx === 0 ? "bg-emerald-500/5 hover:bg-emerald-500/7" : "hover:bg-muted/30"
               )}
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span
                   className={cn(
-                    "w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center flex-shrink-0 font-mono",
-                    idx === 0 ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"
+                    "w-5 h-5 rounded-full text-[10px] font-semibold flex items-center justify-center flex-shrink-0 font-mono",
+                    idx === 0 ? "bg-emerald-600 text-white" : "bg-surface-4 text-ink-2"
                   )}
                 >
                   {idx + 1}
@@ -773,7 +779,7 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-foreground truncate">{item.name}</span>
                     {item.reason && (
-                      <span className="text-[9px] px-1 py-0.2 bg-slate-100 text-slate-600 rounded font-normal truncate">
+                      <span className="text-[9px] px-1 py-0.2 bg-surface-3 text-ink-2 rounded font-normal truncate">
                         {item.reason}
                       </span>
                     )}
@@ -783,21 +789,21 @@ export function QueueTab({ accountId, onDial, isExpanded }) {
               </div>
 
               <div className="flex items-center gap-1 flex-shrink-0">
-                <button
+                <button aria-label={`Dial ${item.name || item.phone}`}
                   type="button"
                   onClick={() => handleDialQueueItem(item)}
                   title={`Dial ${item.name || item.phone}`}
-                  className="p-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-600 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-full bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-400 transition-colors cursor-pointer"
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                 </button>
-                <button
+                <button aria-label="Remove from queue"
                   type="button"
                   onClick={() => removeFromQueue(item.id)}
                   title="Remove from queue"
-                  className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-full hover:bg-surface-3 text-ink-3 hover:text-red-500 transition-colors cursor-pointer"
                 >
-                  <Trash2 className="w-3 h-3" />
+                  <Trash2 aria-hidden="true" className="w-3 h-3" />
                 </button>
               </div>
             </div>

@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import {
   X, Pencil, SlidersHorizontal, ArrowUpDown, LayoutGrid,
-  Copy, Download, Trash2, ChevronDown, ChevronRight, Check, Filter
+  Copy, Download, Trash2, ChevronDown, ChevronRight, Check
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -147,27 +147,24 @@ export default function AddSmartListPanel({
   return (
     <div className="fixed inset-0 z-50 flex animate-in fade-in duration-200">
       {/* Backdrop */}
-      <div onClick={onClose} className="flex-1 bg-black/40 backdrop-blur-[2px]" />
+      <div aria-hidden="true" onClick={onClose} className="flex-1 bg-black/60" />
 
       {/* Slide-over Drawer Panel */}
-      <div className="w-[380px] bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300">
+      <div role="dialog" aria-modal="true" aria-labelledby="smart-list-panel-title" className="w-full max-w-[400px] bg-surface-1 h-full flex flex-col border-l border-line-2 animate-in slide-in-from-right duration-200">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-white">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#188bf6]">
-              <Filter className="w-4 h-4" />
-            </span>
-            <h2 className="text-sm font-bold text-slate-800">
-              {isEditing ? "Edit Smart List" : "Add Smart List"}
+            <h2 id="smart-list-panel-title" className="text-[15px] font-semibold text-ink">
+              {isEditing ? "Edit Smart List" : "New Smart List"}
             </h2>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            className="-mr-1.5 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
           >
-            <X className="w-4 h-4" />
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
 
@@ -176,12 +173,14 @@ export default function AddSmartListPanel({
           
           {/* Smart List Name */}
           <div>
-            <label className="text-xs font-semibold text-slate-700 mb-1.5 block">
-              Smart list name <span className="text-red-500">*</span>
+            <label htmlFor="smart-list-name" className="text-[12.5px] font-medium text-ink-2 mb-1.5 block">
+              List Name <span aria-hidden="true" className="text-red-400">*</span>
             </label>
-            <div className="flex items-center gap-2 border border-slate-300 focus-within:border-[#188bf6] focus-within:ring-1 focus-within:ring-[#188bf6] rounded-lg px-3 py-2 bg-white transition-all">
-              <Pencil className="w-4 h-4 text-slate-400 flex-shrink-0" />
+            <div className="flex items-center gap-2 border border-line-2 focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25 rounded-lg px-3 h-9 bg-surface-1 transition">
+              <Pencil aria-hidden="true" className="w-4 h-4 text-ink-3 flex-shrink-0" />
               <input
+                id="smart-list-name"
+                autoComplete="off"
                 autoFocus
                 value={name}
                 onChange={e => {
@@ -189,51 +188,51 @@ export default function AddSmartListPanel({
                   if (propSetName) propSetName(e.target.value);
                 }}
                 placeholder="e.g. VIP Customers, New Leads"
-                className="flex-1 text-xs outline-none bg-transparent text-slate-800 placeholder:text-slate-400"
+                className="flex-1 text-xs outline-none bg-transparent text-ink placeholder:text-ink-4"
               />
             </div>
           </div>
 
           {/* Contact Count Badge */}
           {contacts.length > 0 && (
-            <div className="flex items-center justify-between bg-blue-50/70 border border-blue-100 rounded-lg px-3 py-2 text-xs text-blue-800">
+            <div className="flex items-center justify-between bg-blue-500/7 border border-blue-500/30 rounded-lg px-3 py-2 text-xs text-blue-300">
               <span className="font-medium">Matching contacts:</span>
-              <span className="font-bold bg-blue-100 text-blue-900 px-2 py-0.5 rounded-full text-[11px]">
+              <span className="font-semibold bg-blue-500/15 text-blue-300 px-2 py-0.5 rounded-full text-[11px]">
                 {matchingCount} of {contacts.length}
               </span>
             </div>
           )}
 
           {/* SECTION 1: FILTERS */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+          <div className="border border-line rounded-xl overflow-hidden bg-surface-1">
             <button
               type="button"
               onClick={() => toggleSection("filters")}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-slate-50/80 hover:bg-slate-100 text-left transition-colors"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-2/80 hover:bg-surface-3 text-left transition-colors"
             >
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#188bf6]" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                 <span>Filters & Criteria</span>
               </div>
               {openSections.filters ? (
-                <ChevronDown className="w-4 h-4 text-slate-400" />
+                <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <ChevronRight aria-hidden="true" className="w-4 h-4 text-ink-3" />
               )}
             </button>
 
             {openSections.filters && (
-              <div className="p-3.5 space-y-3 border-t border-slate-100">
+              <div className="p-3.5 space-y-3 border-t border-line">
                 {/* Contact Status */}
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Contact Status</label>
+                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Contact Status</label>
                   <select
                     value={status}
                     onChange={e => {
                       setStatus(e.target.value);
                       if (propSetStatus) propSetStatus(e.target.value);
                     }}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-[#188bf6] bg-white"
+                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                   >
                     {STATUS_OPTIONS.map(opt => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -243,11 +242,11 @@ export default function AddSmartListPanel({
 
                 {/* Tag Filter */}
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Has Tag</label>
+                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Has Tag</label>
                   <select
                     value={tag}
                     onChange={e => setTag(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-[#188bf6] bg-white"
+                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                   >
                     <option value="all">Any Tag (No Tag Filter)</option>
                     {tagsList.map(t => (
@@ -258,11 +257,11 @@ export default function AddSmartListPanel({
 
                 {/* Source Filter */}
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Lead Source</label>
+                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Lead Source</label>
                   <select
                     value={source}
                     onChange={e => setSource(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-[#188bf6] bg-white"
+                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                   >
                     {SOURCE_OPTIONS.map(opt => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -271,24 +270,24 @@ export default function AddSmartListPanel({
                 </div>
 
                 {/* Requirements Checks */}
-                <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="pt-2 border-t border-line space-y-2">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={hasPhone}
                       onChange={e => setHasPhone(e.target.checked)}
-                      className="rounded border-slate-300 text-[#188bf6] focus:ring-[#188bf6] h-3.5 w-3.5"
+                      className="rounded border-line-2 text-blue-400 focus-visible:ring-[#2563eb] h-3.5 w-3.5"
                     />
-                    <span className="text-xs text-slate-700">Must have phone number</span>
+                    <span className="text-xs text-ink-2">Must have phone number</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={hasEmail}
                       onChange={e => setHasEmail(e.target.checked)}
-                      className="rounded border-slate-300 text-[#188bf6] focus:ring-[#188bf6] h-3.5 w-3.5"
+                      className="rounded border-line-2 text-blue-400 focus-visible:ring-[#2563eb] h-3.5 w-3.5"
                     />
-                    <span className="text-xs text-slate-700">Must have email address</span>
+                    <span className="text-xs text-ink-2">Must have email address</span>
                   </label>
                 </div>
               </div>
@@ -296,31 +295,31 @@ export default function AddSmartListPanel({
           </div>
 
           {/* SECTION 2: SORT BY */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+          <div className="border border-line rounded-xl overflow-hidden bg-surface-1">
             <button
               type="button"
               onClick={() => toggleSection("sort")}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-slate-50/80 hover:bg-slate-100 text-left transition-colors"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-2/80 hover:bg-surface-3 text-left transition-colors"
             >
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                <ArrowUpDown className="w-3.5 h-3.5 text-[#188bf6]" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                <ArrowUpDown aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                 <span>Sort order</span>
               </div>
               {openSections.sort ? (
-                <ChevronDown className="w-4 h-4 text-slate-400" />
+                <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <ChevronRight aria-hidden="true" className="w-4 h-4 text-ink-3" />
               )}
             </button>
 
             {openSections.sort && (
-              <div className="p-3.5 space-y-3 border-t border-slate-100">
+              <div className="p-3.5 space-y-3 border-t border-line">
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Sort By Field</label>
+                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Sort By Field</label>
                   <select
                     value={sortField}
                     onChange={e => setSortField(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-[#188bf6] bg-white"
+                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                   >
                     {SORT_FIELD_OPTIONS.map(opt => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -329,11 +328,11 @@ export default function AddSmartListPanel({
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Direction</label>
+                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Direction</label>
                   <select
                     value={sortDirection}
                     onChange={e => setSortDirection(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-[#188bf6] bg-white"
+                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                   >
                     <option value="desc">Descending (Newest / Highest First)</option>
                     <option value="asc">Ascending (Oldest / A-Z First)</option>
@@ -344,26 +343,26 @@ export default function AddSmartListPanel({
           </div>
 
           {/* SECTION 3: FIELDS / COLUMNS */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+          <div className="border border-line rounded-xl overflow-hidden bg-surface-1">
             <button
               type="button"
               onClick={() => toggleSection("columns")}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-slate-50/80 hover:bg-slate-100 text-left transition-colors"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-2/80 hover:bg-surface-3 text-left transition-colors"
             >
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                <LayoutGrid className="w-3.5 h-3.5 text-[#188bf6]" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                <LayoutGrid aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                 <span>Columns & Fields ({selectedColumns.length})</span>
               </div>
               {openSections.columns ? (
-                <ChevronDown className="w-4 h-4 text-slate-400" />
+                <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <ChevronRight aria-hidden="true" className="w-4 h-4 text-ink-3" />
               )}
             </button>
 
             {openSections.columns && (
-              <div className="p-3.5 border-t border-slate-100">
-                <p className="text-[11px] text-slate-500 mb-2">Select visible columns when viewing this smart list:</p>
+              <div className="p-3.5 border-t border-line">
+                <p className="text-[11px] text-ink-3 mb-2">Select visible columns when viewing this smart list:</p>
                 <div className="grid grid-cols-2 gap-2">
                   {POPULAR_COLUMNS.map(col => {
                     const isChecked = selectedColumns.includes(col.key);
@@ -375,15 +374,15 @@ export default function AddSmartListPanel({
                         className={cn(
                           "flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs text-left transition-colors",
                           isChecked
-                            ? "border-[#188bf6] bg-blue-50/50 text-[#188bf6] font-medium"
-                            : "border-slate-200 hover:bg-slate-50 text-slate-600"
+                            ? "border-primary bg-blue-500/5 text-blue-400 font-medium"
+                            : "border-line hover:bg-surface-2 text-ink-2"
                         )}
                       >
                         <div className={cn(
-                          "w-3.5 h-3.5 rounded flex items-center justify-center text-[10px]",
-                          isChecked ? "bg-[#188bf6] text-white" : "border border-slate-300"
+                          "w-3.5 h-3.5 rounded flex items-center justify-center text-[11px]",
+                          isChecked ? "bg-primary text-white" : "border border-line-2"
                         )}>
-                          {isChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          {isChecked && <Check aria-hidden="true" className="w-2.5 h-2.5 stroke-[3]" />}
                         </div>
                         <span className="truncate">{col.label}</span>
                       </button>
@@ -396,14 +395,14 @@ export default function AddSmartListPanel({
 
           {/* SECTION 4: ACTIONS (When editing existing or list created) */}
           {isEditing && (
-            <div className="pt-2 border-t border-slate-200 space-y-1">
+            <div className="pt-2 border-t border-line space-y-1">
               {onExport && (
                 <button
                   type="button"
                   onClick={() => onExport(initialData)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-ink-2 hover:bg-surface-3 rounded-lg transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  <Download aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   <span>Export contacts in list</span>
                 </button>
               )}
@@ -411,9 +410,9 @@ export default function AddSmartListPanel({
                 <button
                   type="button"
                   onClick={() => onDuplicate(initialData)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-ink-2 hover:bg-surface-3 rounded-lg transition-colors"
                 >
-                  <Copy className="w-3.5 h-3.5 text-slate-500" />
+                  <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   <span>Duplicate this list</span>
                 </button>
               )}
@@ -421,9 +420,9 @@ export default function AddSmartListPanel({
                 <button
                   type="button"
                   onClick={() => onDelete(initialData)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                   <span>Delete smart list</span>
                 </button>
               )}
@@ -432,11 +431,11 @@ export default function AddSmartListPanel({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+        <div className="px-5 py-3 border-t border-line bg-surface-2 flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors"
+            className="px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-surface-4/60 rounded-lg transition-colors"
           >
             Cancel
           </button>
@@ -444,7 +443,7 @@ export default function AddSmartListPanel({
             type="button"
             onClick={handleSave}
             disabled={!name.trim()}
-            className="px-4 py-2 bg-[#188bf6] text-white text-xs font-semibold rounded-lg hover:bg-blue-600 disabled:opacity-50 transition-colors shadow-sm"
+            className="px-4 py-2 bg-primary text-white text-xs font-semibold rounded-lg hover:bg-[#3b76f6] disabled:opacity-50 transition-colors shadow-sm"
           >
             {isEditing ? "Save Changes" : "Create Smart List"}
           </button>

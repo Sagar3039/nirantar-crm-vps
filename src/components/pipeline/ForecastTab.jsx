@@ -8,6 +8,7 @@ import {
   Calendar
 } from "lucide-react";
 import { formatCurrency, formatCompactCurrency } from "./pipelineConstants";
+import { StatCard, Section, EmptyState, StatusPill } from "@/components/app/kit";
 
 export default function ForecastTab({
   pipeline,
@@ -82,170 +83,98 @@ export default function ForecastTab({
   }, [deals]);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
-      {/* 1. Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Pipeline Value</span>
-            <DollarSign className="w-4 h-4 text-[#155eef]" />
-          </div>
-          <p className="text-xl font-bold text-slate-900 tracking-tight">
-            {formatCurrency(kpis.totalPipelineValue)}
-          </p>
-          <p className="text-[11px] text-slate-400">{kpis.openCount} open opportunities</p>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Weighted Forecast</span>
-            <Sparkles className="w-4 h-4 text-amber-500" />
-          </div>
-          <p className="text-xl font-bold text-slate-900 tracking-tight">
-            {formatCurrency(kpis.weightedForecast)}
-          </p>
-          <p className="text-[11px] text-slate-400">Probability adjusted</p>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Won Revenue</span>
-            <Trophy className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-xl font-bold text-emerald-600 tracking-tight">
-            {formatCurrency(kpis.wonRevenue)}
-          </p>
-          <p className="text-[11px] text-slate-400">{kpis.wonCount} won opportunities</p>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Win Rate</span>
-            <TrendingUp className="w-4 h-4 text-blue-500" />
-          </div>
-          <p className="text-xl font-bold text-slate-900 tracking-tight">{kpis.winRate}%</p>
-          <p className="text-[11px] text-slate-400">Won vs total closed</p>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-1 col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Average Deal Size</span>
-            <Hash className="w-4 h-4 text-indigo-500" />
-          </div>
-          <p className="text-xl font-bold text-slate-900 tracking-tight">
-            {formatCompactCurrency(kpis.avgDealSize)}
-          </p>
-          <p className="text-[11px] text-slate-400">Per open opportunity</p>
-        </div>
+    <div className="flex flex-col gap-6">
+      {/* 1. KPIs */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <StatCard label="Pipeline Value" icon={DollarSign} value={formatCurrency(kpis.totalPipelineValue)} hint={`${kpis.openCount} open opportunities`} />
+        <StatCard label="Weighted Forecast" icon={Sparkles} value={formatCurrency(kpis.weightedForecast)} hint="Adjusted by probability" />
+        <StatCard label="Won Revenue" icon={Trophy} value={formatCurrency(kpis.wonRevenue)} hint={`${kpis.wonCount} won opportunities`} />
+        <StatCard label="Win Rate" icon={TrendingUp} value={`${kpis.winRate}%`} hint="Won out of all closed" />
+        <StatCard label="Average Deal Size" icon={Hash} value={formatCompactCurrency(kpis.avgDealSize)} hint="Per open opportunity" className="col-span-2 sm:col-span-1" />
       </div>
 
-      {/* 2. Main Funnel & Stage Progression Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Stage Funnel Velocity */}
-        <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Pipeline Stage Funnel & Velocity</h3>
-              <p className="text-xs text-slate-500">
-                Revenue volume and opportunity distribution across active stages
-              </p>
-            </div>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
-              {pipeline?.name || "Pipeline"}
-            </span>
-          </div>
-
-          <div className="space-y-4">
-            {stageBreakdown.map((sb, idx) => {
+      {/* 2. Stage breakdown + upcoming closes */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <Section
+          className="lg:col-span-2"
+          title="Value by Stage"
+          description="How open value is spread across the stages of this pipeline."
+          actions={<StatusPill tone="neutral" dot={false}>{pipeline?.name || "Pipeline"}</StatusPill>}
+        >
+          <ul className="flex flex-col gap-4">
+            {stageBreakdown.map((sb) => {
               const pct =
                 kpis.totalPipelineValue > 0
                   ? Math.round((sb.totalSum / kpis.totalPipelineValue) * 100)
                   : 0;
 
               return (
-                <div key={sb.name} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                        style={{ backgroundColor: sb.color }}
-                      />
-                      <span className="font-semibold text-slate-800">{sb.name}</span>
-                      <span className="text-slate-400 font-mono text-[11px]">
-                        ({sb.count} deals • {pct}% of pipeline)
+                <li key={sb.name} className="flex flex-col gap-1.5">
+                  <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate font-medium text-ink">{sb.name}</span>
+                      <span className="shrink-0 text-[12px] text-ink-4 tabular-nums">
+                        {sb.count} {sb.count === 1 ? "deal" : "deals"} · {pct}%
                       </span>
                     </div>
-
-                    <div className="text-right">
-                      <span className="font-bold text-slate-900">{formatCurrency(sb.totalSum)}</span>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <span className="font-medium text-ink">{formatCurrency(sb.totalSum)}</span>
                       {sb.weightedSum > 0 && (
-                        <span className="text-[10px] text-slate-400 block">
-                          Forecast: {formatCompactCurrency(sb.weightedSum)}
+                        <span className="ml-2 text-[12px] text-ink-3">
+                          {formatCompactCurrency(sb.weightedSum)} weighted
                         </span>
                       )}
                     </div>
                   </div>
-
-                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
                     <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.max(pct, sb.count > 0 ? 4 : 0)}%`,
-                        backgroundColor: sb.color
-                      }}
+                      className="h-full rounded-full bg-primary transition-[width] duration-300"
+                      style={{ width: `${Math.max(pct, sb.count > 0 ? 4 : 0)}%` }}
                     />
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ul>
+        </Section>
 
-        {/* Target Closing Deals */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-4">
-          <div className="border-b border-slate-100 pb-3">
-            <h4 className="text-sm font-bold text-slate-900">Target Closes Schedule</h4>
-            <p className="text-xs text-slate-500">Deals closing next on calendar</p>
-          </div>
-
+        <Section title="Closing Next" description="Open deals ordered by expected close date." flush>
           {upcomingDeals.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-              <Calendar className="w-8 h-8 mx-auto text-slate-300" />
-              <p>No opportunities with upcoming close dates scheduled</p>
-            </div>
+            <EmptyState
+              compact
+              icon={Calendar}
+              title="No Close Dates Set"
+              body="Add an expected close date to an open opportunity to see it here."
+            />
           ) : (
-            <div className="space-y-2.5 divide-y divide-slate-100">
+            <ul className="divide-y divide-line border-t border-line">
               {upcomingDeals.map((deal) => (
-                <div
-                  key={deal.id}
-                  onClick={() => onOpenOpportunity?.(deal)}
-                  className="pt-2.5 first:pt-0 flex items-center justify-between cursor-pointer hover:bg-slate-50/80 p-1.5 rounded-lg transition-colors group"
-                >
-                  <div className="min-w-0 pr-2">
-                    <p className="text-xs font-bold text-slate-800 truncate group-hover:text-[#155eef]">
-                      {deal.title}
-                    </p>
-                    <p className="text-[10px] text-slate-400 truncate">
-                      {deal.contact_name || "Unassigned"} • {deal.stage}
-                    </p>
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <p className="text-xs font-mono font-bold text-slate-900">
-                      {formatCurrency(deal.value)}
-                    </p>
-                    <p className="text-[10px] text-slate-400">
-                      {new Date(deal.close_date).toLocaleDateString([], {
-                        month: "short",
-                        day: "numeric"
-                      })}
-                    </p>
-                  </div>
-                </div>
+                <li key={deal.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenOpportunity?.(deal)}
+                    className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium text-ink">{deal.title}</span>
+                      <span className="block truncate text-[12px] text-ink-3">
+                        {deal.contact_name || "Unassigned"} · {deal.stage}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right tabular-nums">
+                      <span className="block text-[13px] font-medium text-ink">{formatCurrency(deal.value)}</span>
+                      <span className="block text-[12px] text-ink-3">
+                        {new Date(deal.close_date).toLocaleDateString([], { month: "short", day: "numeric" })}
+                      </span>
+                    </span>
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </Section>
       </div>
     </div>
   );
 }
+

@@ -1,14 +1,19 @@
 import BillingBanner from "@/components/billing/BillingBanner";
+import PageErrorBoundary from "@/components/PageErrorBoundary";
+import PageLoader from "@/components/PageLoader";
+import { Suspense } from "react";
 import { useState, useEffect } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import UpgradeWall from "@/components/billing/UpgradeWall";
+import AccountLockScreen from "@/components/billing/AccountLockScreen";
+import StartTrialScreen from "@/components/billing/StartTrialScreen";
 import { AGENCY_ROUTE_FEATURE } from "@/lib/planAccess";
 import {
   LayoutDashboard, Building2, GitBranch, Settings, Bell, ChevronDown, UserSearch, PuzzleIcon,
   Globe, BookOpen, Handshake,
   Camera, Smartphone, Menu, ChevronLeft,
-  LogOut, Shield, Check, Sparkles, X
+  LogOut, Shield, Check, X
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -56,7 +61,14 @@ function GatedOutlet() {
   const { pathname } = useLocation();
   const ent = useEntitlements();
   const rule = AGENCY_ROUTE_FEATURE[pathname];
-  if (!ent.permissive && ent.state === "restricted" && pathname !== "/add-ons") return <UpgradeWall restricted />;
+  // Wait for plan access before showing anything, so a locked account never flashes its pages.
+  if (!ent.ready) return null;
+  // GHL signup: nothing is usable until a card starts the free trial.
+  if (!ent.permissive && ent.state === "setup_required") return <StartTrialScreen />;
+  // Settings stays reachable when locked: that is where the agency fixes billing / reactivates.
+  // Suspended accounts cannot fix it themselves, so they only get the lock screen.
+  const selfFixable = !["suspended", "platform_suspended"].includes(ent.lockReason);
+  if (!ent.permissive && ent.state === "restricted" && !(selfFixable && (pathname === "/add-ons" || pathname === "/settings"))) return <AccountLockScreen />;
   if (rule) {
     if (!ent.ready) return null;
     if (!ent.hasFeature(rule.feature)) return <UpgradeWall featureKey={rule.feature} title={rule.label} />;
@@ -106,38 +118,40 @@ export default function Layout() {
     });
   };
 
+  // The Settings page has its own menu, so the main sidebar steps aside there.
+  const isSettingsRoute = location.pathname === "/settings" || location.pathname.startsWith("/settings/");
+
   const isActive = (path) =>
     location.pathname === path || (path !== "/dashboard" && location.pathname.startsWith(path));
 
   const renderNavItem = (item, isMobile = false) => {
     const active = isActive(item.path);
+    const iconOnly = !isMobile && collapsed;
     const linkContent = (
       <Link
         key={item.path}
         to={item.path}
+        aria-current={active ? "page" : undefined}
+        aria-label={iconOnly ? item.label : undefined}
         onClick={() => isMobile && setMobileMenuOpen(false)}
         className={cn(
-          "relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group",
-          active
-            ? "bg-blue-50/80 text-[#2563EB] font-bold"
-            : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/80",
-          !isMobile && collapsed && "justify-center px-2"
+          "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors group",
+          active ? "bg-surface-3 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink",
+          iconOnly && "justify-center px-0"
         )}
       >
-        {active && !collapsed && (
-          <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-md bg-[#2563EB]" />
+        {active && (
+          <span aria-hidden="true" className="absolute -left-3 top-2 bottom-2 w-[2px] rounded-r-full bg-primary" />
         )}
         <item.icon
-          className={cn(
-            "w-4 h-4 flex-shrink-0 transition-colors",
-            active ? "text-[#2563EB]" : "text-slate-400 group-hover:text-slate-700"
-          )}
+          aria-hidden="true"
+          className={cn("h-4 w-4 flex-shrink-0 transition-colors", active ? "text-ink-2" : "text-ink-4 group-hover:text-ink-3")}
         />
-        {(isMobile || !collapsed) && (
+        {!iconOnly && (
           <>
             <span className="flex-1 truncate">{item.label}</span>
             {item.badge && (
-              <span className="text-[10px] bg-blue-50 text-blue-700 border border-blue-200/80 px-2 py-0.5 rounded-full font-bold leading-none">
+              <span className="rounded-full border border-line-2 px-1.5 text-[10.5px] font-medium leading-4 text-ink-3">
                 {item.badge}
               </span>
             )}
@@ -146,15 +160,12 @@ export default function Layout() {
       </Link>
     );
 
-    if (!isMobile && collapsed) {
+    if (iconOnly) {
       return (
         <TooltipProvider key={item.path} delayDuration={100}>
           <Tooltip>
             <TooltipTrigger asChild>{linkContent}</TooltipTrigger>
-            <TooltipContent
-              side="right"
-              className="bg-slate-900 text-white border-slate-800 text-xs font-medium rounded-xl shadow-lg"
-            >
+            <TooltipContent side="right" className="border-line-2 bg-surface-2 text-[12px] font-medium text-ink">
               {item.label}
             </TooltipContent>
           </Tooltip>
@@ -165,215 +176,100 @@ export default function Layout() {
     return linkContent;
   };
 
+  const settingsItem = { label: "Agency Settings", icon: Settings, path: "/settings" };
+
+  const renderNavGroups = (isMobile) => (
+    <>
+      <div className="space-y-0.5">
+        {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Agency</p>}
+        {menuNavItems.filter(showNav).map((item) => renderNavItem(item, isMobile))}
+      </div>
+      <div className="space-y-0.5">
+        {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Grow</p>}
+        {!isMobile && collapsed && <div aria-hidden="true" className="mx-2 mb-2 border-t border-line" />}
+        {expansionNavItems.filter(showNav).map((item) => renderNavItem(item, isMobile))}
+      </div>
+    </>
+  );
+
+  const brand = (
+    <Link to="/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-md">
+      <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">N</span>
+      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">Nirantar</span>
+    </Link>
+  );
+
   return (
-    <div className="flex h-screen bg-[#F4F5F7] overflow-hidden font-sans">
-      {/* Desktop Sidebar */}
+    <div className="flex h-screen bg-canvas overflow-hidden font-sans">
+      {/* Desktop Sidebar - hidden on the Settings page, which has its own menu (with a Back link) */}
+      {!isSettingsRoute && (
       <aside
         className={cn(
-          "hidden md:flex flex-col bg-white text-slate-800 border-r border-slate-200/80 flex-shrink-0 transition-all duration-300 z-30 shadow-xs",
-          collapsed ? "w-18" : "w-64"
+          "hidden md:flex flex-col flex-shrink-0 border-r border-line bg-surface-1 text-ink transition-[width] duration-200 z-30",
+          collapsed ? "w-[60px]" : "w-[248px]"
         )}
       >
-        {/* Logo Bar */}
-        <div
-          className={cn(
-            "flex items-center h-16 px-4 border-b border-slate-100 flex-shrink-0",
-            collapsed ? "justify-center" : "justify-between"
-          )}
-        >
-          {!collapsed && (
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center flex-shrink-0 shadow-xs text-white">
-                <Sparkles className="w-4 h-4 text-white" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-black tracking-tight text-slate-900 leading-none">
-                  NIRANTAR
-                </span>
-                <span className="text-[10px] text-blue-600 font-bold leading-none mt-1 uppercase tracking-wider">
-                  Agency Tier
-                </span>
-              </div>
-            </div>
-          )}
+        {/* Brand row */}
+        <div className={cn("flex h-14 flex-shrink-0 items-center px-3", collapsed ? "justify-center" : "justify-between pl-4")}>
+          {!collapsed && brand}
           <button
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             type="button"
             onClick={toggleCollapse}
-            className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+            className="grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {collapsed ? <Menu className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+            {collapsed ? <Menu aria-hidden="true" className="h-4 w-4" /> : <ChevronLeft aria-hidden="true" className="h-4 w-4" />}
           </button>
         </div>
 
         {/* Account Switcher */}
-        <div className="p-3 border-b border-slate-100 flex-shrink-0 bg-slate-50/40">
+        <div className="flex-shrink-0 px-3 pb-3">
           <SubAccountSwitcher collapsed={collapsed} />
         </div>
 
         {/* Navigation Items */}
-        <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4 custom-scrollbar">
-          {/* Menu Section */}
-          <div className="space-y-1">
-            {!collapsed && (
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
-                Menu
-              </p>
-            )}
-            {menuNavItems.filter(showNav).map((item) => renderNavItem(item, false))}
-          </div>
-
-          {/* Expansion Section */}
-          <div className="space-y-1">
-            {!collapsed && (
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
-                Expansion & Labs
-              </p>
-            )}
-            {expansionNavItems.filter(showNav).map((item) => renderNavItem(item, false))}
-          </div>
+        <nav aria-label="Agency" className="flex-1 space-y-5 overflow-y-auto px-3 py-2 custom-scrollbar">
+          {renderNavGroups(false)}
         </nav>
 
-        {/* Bottom Promo Card & Settings Footer */}
-        <div className="p-3 flex-shrink-0 border-t border-slate-100 space-y-2 bg-slate-50/30">
+        {/* Footer: mobile app hint + settings */}
+        <div className="flex-shrink-0 space-y-0.5 border-t border-line p-3">
           {!collapsed && showMobileBanner && (
-            <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-2xl text-white shadow-xs space-y-2.5 relative overflow-hidden group">
+            <div className="group/promo relative flex h-8 items-center rounded-md text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink">
+              <Link to="/mobile-app" className="flex h-full flex-1 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium">
+                <Smartphone aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
+                <span className="truncate">Get the Mobile App</span>
+              </Link>
               <button
                 type="button"
                 onClick={dismissMobileBanner}
-                className="absolute top-2.5 right-2.5 p-1 text-slate-400 hover:text-white hover:bg-slate-800/80 rounded-lg transition-colors cursor-pointer"
+                className="mr-1 grid h-6 w-6 place-items-center rounded text-ink-4 opacity-0 transition-opacity hover:bg-surface-3 hover:text-ink-2 focus-visible:opacity-100 group-hover/promo:opacity-100"
                 title="Dismiss"
-                aria-label="Dismiss mobile companion card"
+                aria-label="Dismiss mobile app link"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-              <div className="flex items-center gap-2 pr-6">
-                <div className="w-6 h-6 rounded-lg bg-blue-500/20 flex items-center justify-center">
-                  <Smartphone className="w-3.5 h-3.5 text-blue-400" />
-                </div>
-                <p className="text-xs font-bold text-white">Mobile Companion</p>
-              </div>
-              <p className="text-[10px] text-slate-300 leading-relaxed">
-                Take your agency pipeline everywhere with live push notifications.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate("/mobile-app")}
-                className="w-full py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer"
-              >
-                Download App
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
-
-          {/* Settings Link */}
-          {collapsed ? (
-            <TooltipProvider delayDuration={100}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Link
-                    to="/settings"
-                    className={cn(
-                      "flex items-center justify-center p-2.5 rounded-xl text-xs font-medium transition-all group",
-                      isActive("/settings")
-                        ? "bg-[#154D36]/10 text-[#154D36] font-bold"
-                        : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                    )}
-                  >
-                    <Settings className="w-4 h-4" />
-                  </Link>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="bg-slate-900 text-white border-slate-800 text-xs font-medium rounded-xl shadow-lg"
-                >
-                  Agency Settings
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          ) : (
-            <Link
-              to="/settings"
-              className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group",
-                isActive("/settings")
-                  ? "bg-[#154D36]/8 text-[#154D36] font-bold"
-                  : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/80"
-              )}
-            >
-              <Settings
-                className={cn(
-                  "w-4 h-4 flex-shrink-0 transition-colors",
-                  isActive("/settings") ? "text-[#154D36]" : "text-slate-400 group-hover:text-slate-700"
-                )}
-              />
-              <span className="flex-1 truncate">Agency Settings</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
-            </Link>
-          )}
+          {renderNavItem(settingsItem, false)}
         </div>
       </aside>
+      )}
 
       {/* Mobile Navigation Sheet */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent
-          side="left"
-          className="p-0 w-72 bg-white text-slate-800 border-r border-slate-200 flex flex-col font-sans"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between h-16 px-5 border-b border-slate-100 flex-shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 bg-[#154D36] rounded-xl flex items-center justify-center flex-shrink-0 shadow-xs text-white">
-                <Sparkles className="w-4 h-4 text-white" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-black tracking-tight text-slate-900 leading-none">
-                  NIRANTAR
-                </span>
-                <span className="text-[10px] text-emerald-700 font-bold leading-none mt-1 uppercase tracking-wider">
-                  Agency Tier
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Account Switcher */}
-          <div className="p-3 border-b border-slate-100 flex-shrink-0 bg-slate-50/50">
+        <SheetContent side="left" className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 font-sans text-ink">
+          <div className="flex h-14 flex-shrink-0 items-center px-4">{brand}</div>
+          <div className="flex-shrink-0 px-3 pb-3">
             <SubAccountSwitcher collapsed={false} />
           </div>
-
-          {/* Nav Items */}
-          <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
-            <div className="space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
-                Menu
-              </p>
-              {menuNavItems.filter(showNav).map((item) => renderNavItem(item, true))}
-            </div>
-            <div className="space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
-                Expansion & Labs
-              </p>
-              {expansionNavItems.filter(showNav).map((item) => renderNavItem(item, true))}
-            </div>
+          <nav aria-label="Agency" className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
+            {renderNavGroups(true)}
           </nav>
-
-          {/* Settings */}
-          <div className="p-3 flex-shrink-0 border-t border-slate-100">
-            <Link
-              to="/settings"
-              onClick={() => setMobileMenuOpen(false)}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group",
-                isActive("/settings")
-                  ? "bg-blue-50/80 text-[#2563EB] font-bold"
-                  : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-              )}
-            >
-              <Settings className="w-4 h-4 flex-shrink-0 text-slate-400 group-hover:text-slate-700" />
-              <span className="flex-1 truncate">Agency Settings</span>
-              <span className="w-2 h-2 rounded-full bg-blue-600 flex-shrink-0" />
-            </Link>
+          <div className="flex-shrink-0 space-y-0.5 border-t border-line p-3">
+            {renderNavItem({ label: "Get the Mobile App", icon: Smartphone, path: "/mobile-app" }, true)}
+            {renderNavItem(settingsItem, true)}
           </div>
         </SheetContent>
       </Sheet>
@@ -381,19 +277,16 @@ export default function Layout() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top Header */}
-        <header className="h-16 bg-white/90 border-b border-slate-200/80 backdrop-blur-md flex items-center justify-between px-4 sm:px-6 flex-shrink-0 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            {/* Mobile Hamburger Trigger */}
+        <header className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-2 rounded-xl hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
-              aria-label="Open Navigation Menu"
+              className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
+              aria-label="Open navigation menu"
             >
-              <Menu className="w-5 h-5" />
+              <Menu aria-hidden="true" className="h-[18px] w-[18px]" />
             </button>
-
-            {/* In-Place Agency Search Bar with Dropdown */}
             <NavSearchBar
               scope="agency"
               agencyId={activeAgencyId || user?.agency_id}
@@ -402,143 +295,117 @@ export default function Layout() {
             />
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Platform Admin Switch Buttons */}
+          <div className="flex flex-shrink-0 items-center gap-1.5">
             {user?.isPlatformAdmin && (
               <>
-                <button
-                  type="button"
-                  onClick={() => navigate("/platform/dashboard")}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Platform View</span>
-                </button>
-
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-all cursor-pointer shadow-2xs"
-                      title="Switch Active Agency Context"
+                      className="hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:border-line-2 hover:bg-surface-2 sm:flex"
+                      title="Switch agency scope"
                     >
-                      <Shield className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
-                      <span className="truncate max-w-[110px] sm:max-w-[150px]">
+                      <Shield aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
+                      <span className="max-w-[150px] truncate">
                         {activeAgencyId ? (platformAgencies.find((a) => a.id === activeAgencyId)?.name || "Selected Agency") : "All Agencies"}
                       </span>
-                      <ChevronDown className="w-3 h-3 opacity-60 flex-shrink-0" />
+                      <ChevronDown aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />
                     </button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-64 p-1.5 rounded-2xl bg-white border-slate-200 shadow-xl">
-                    <DropdownMenuLabel className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 py-1">
-                      Platform Admin Agency Scope
-                    </DropdownMenuLabel>
+                  <DropdownMenuContent align="end" className="w-64 p-1">
+                    <DropdownMenuLabel className="eyebrow px-2 py-1.5">Agency Scope</DropdownMenuLabel>
                     <DropdownMenuItem
                       onClick={() => setActiveAgencyId(null)}
-                      className={cn(
-                        "cursor-pointer text-xs flex items-center justify-between py-2 rounded-xl",
-                        !activeAgencyId && "bg-blue-50 text-blue-700 font-bold"
-                      )}
+                      className="flex cursor-pointer items-center justify-between text-[13px]"
                     >
                       <span className="flex items-center gap-2">
-                        <Globe className="w-3.5 h-3.5 text-blue-600" /> All Agencies (Global)
+                        <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /> All Agencies
                       </span>
-                      {!activeAgencyId && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                      {!activeAgencyId && <Check aria-hidden="true" className="h-3.5 w-3.5 text-blue-400" />}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <div className="max-h-48 overflow-y-auto space-y-0.5">
+                    <div className="max-h-48 space-y-0.5 overflow-y-auto">
                       {platformAgencies.map((ag) => {
                         const isSelected = activeAgencyId === ag.id;
                         return (
                           <DropdownMenuItem
                             key={ag.id}
                             onClick={() => setActiveAgencyId(ag.id)}
-                            className={cn(
-                              "cursor-pointer text-xs flex items-center justify-between py-2 rounded-xl",
-                              isSelected && "bg-blue-50 text-blue-700 font-bold"
-                            )}
+                            className="flex cursor-pointer items-center justify-between text-[13px]"
                           >
-                            <span className="truncate flex items-center gap-2">
-                              <Building2 className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Building2 aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
                               <span className="truncate">{ag.name}</span>
                             </span>
-                            {isSelected && <Check className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />}
+                            {isSelected && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-400" />}
                           </DropdownMenuItem>
                         );
                       })}
                     </div>
                   </DropdownMenuContent>
                 </DropdownMenu>
+                <button
+                  type="button"
+                  onClick={() => navigate("/platform/dashboard")}
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:border-line-2 hover:bg-surface-2"
+                >
+                  <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+                  <span className="hidden sm:inline">Platform View</span>
+                </button>
+                <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-line sm:block" />
               </>
             )}
 
-            {/* Phone Call / Dialer */}
             <Dialer />
-
-            {/* Quick Notes */}
             <QuickNotesWidget />
 
-            {/* Notification Bell */}
             <button
+              aria-label="Notifications"
               type="button"
-              className="w-9 h-9 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-500 hover:text-slate-800 transition-colors shadow-2xs cursor-pointer relative"
+              className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
               title="Notifications"
             >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-2 right-2 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-white" />
+              <Bell aria-hidden="true" className="h-4 w-4" />
+              <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-400" />
             </button>
 
-            {/* User Profile */}
             {user && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="flex items-center gap-2 pl-2 py-1 pr-2.5 rounded-2xl hover:bg-slate-100/80 transition-colors cursor-pointer"
+                    aria-label="Account menu"
+                    className="ml-1 flex h-8 items-center gap-2 rounded-lg pl-1 pr-1.5 transition-colors hover:bg-surface-3"
                   >
-                    <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-xs font-bold text-white shadow-xs">
+                    <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
                       {(user.display_name || user.email || "A")[0].toUpperCase()}
-                    </div>
-                    <div className="hidden lg:block text-left">
-                      <p className="text-xs font-bold text-slate-900 leading-tight truncate max-w-[120px]">
-                        {user.display_name || user.email?.split("@")[0]}
-                      </p>
-                      <p className="text-[10px] text-slate-400 truncate max-w-[120px]">
-                        {user.email}
-                      </p>
-                    </div>
-                    <ChevronDown className="w-3 h-3 text-slate-400" />
+                    </span>
+                    <span className="hidden max-w-[120px] truncate text-[13px] font-medium text-ink-2 lg:block">
+                      {user.display_name || user.email?.split("@")[0]}
+                    </span>
+                    <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 p-1.5 rounded-2xl bg-white border-slate-200 shadow-xl text-slate-700">
-                  <DropdownMenuLabel className="px-2.5 py-2">
-                    <p className="text-xs font-bold text-slate-900">{user.display_name || "Agency Admin"}</p>
-                    <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
+                <DropdownMenuContent align="end" className="w-60 p-1">
+                  <DropdownMenuLabel className="px-2 py-2 font-normal">
+                    <p className="truncate text-[13px] font-medium text-ink">{user.display_name || "Agency Admin"}</p>
+                    <p className="truncate text-[12px] text-ink-3">{user.email}</p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {user?.isPlatformAdmin && (
-                    <DropdownMenuItem
-                      onClick={() => navigate("/platform/dashboard")}
-                      className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl font-bold text-[#154D36] hover:bg-emerald-50"
-                    >
-                      <Globe className="w-3.5 h-3.5" />
+                    <DropdownMenuItem onClick={() => navigate("/platform/dashboard")} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                      <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                       <span>Platform Console</span>
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem
-                    onClick={() => navigate("/settings")}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl hover:bg-slate-50"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-slate-400" />
+                  <DropdownMenuItem onClick={() => navigate("/settings")} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                    <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Agency Settings</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={logout}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl text-red-600 hover:bg-red-50 font-semibold"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Log out</span>
+                  <DropdownMenuItem onClick={logout} className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300">
+                    <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span>Log Out</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -548,9 +415,17 @@ export default function Layout() {
 
         {/* Main Content Viewport */}
         <BillingBanner />
-        <main className="flex-1 overflow-y-auto bg-[#F4F5F7]">
-          <GatedOutlet />
-        </main>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <main className="flex-1 overflow-y-auto bg-canvas">
+            <PageErrorBoundary resetKey={location.pathname}>
+              <Suspense fallback={<PageLoader />}>
+                <GatedOutlet />
+              </Suspense>
+            </PageErrorBoundary>
+          </main>
+          {/* Full-page overlays (e.g. the contact import wizard) render here: they cover the page, never the sidebar */}
+          <div id="content-overlay-slot" className="pointer-events-none absolute inset-0 z-40 [&>*]:pointer-events-auto" />
+        </div>
       </div>
 
     </div>

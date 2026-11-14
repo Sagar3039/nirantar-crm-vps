@@ -140,7 +140,7 @@ test("provisionSubAccountOwnerInternal: brand new email automatically creates Au
 
   assert.strictEqual(result.success, true);
   assert.strictEqual(result.isNew, true);
-  assert.ok(result.tempPassword, "Should return temporary password");
+  assert.ok(result.emailSent ? result.tempPassword === undefined : result.tempPassword, "temporary password only handed back when the e-mail failed");
   assert.ok(result.uid, "Should return new user uid");
 
   // Check Firestore Users record was created
@@ -170,7 +170,9 @@ test("provisionSubAccountOwnerInternal: existing staff member in same agency is 
 
   // Check existing Users doc updated
   const updatedStaff = store.Users["staff1"];
-  assert.strictEqual(updatedStaff.role, "sub_account_admin");
+  // Admin of THIS sub-account only - their account-wide role is untouched.
+  assert.strictEqual(updatedStaff.subaccount_access.sub_1.role, "sub_account_admin");
+  assert.notStrictEqual(updatedStaff.role, "sub_account_admin");
   assert.ok(updatedStaff.assigned_subaccounts.includes("sub_1"));
   assert.ok(updatedStaff.assigned_subaccounts.includes("sub_old"));
 
@@ -204,11 +206,18 @@ test("provisionSubAccountOwnerInternal: email belonging to another agency is rej
   );
 });
 
+test("subAccountOnWrite: the business e-mail alone never creates a login", async () => {
+  store.SubAccount["sub_biz"] = { name: "Biz", agency_id: "agency_1", email: "front-desk@biz.com" };
+  await handleSubAccountWrite("sub_biz", store.SubAccount["sub_biz"]);
+  assert.strictEqual(store.SubAccount["sub_biz"].owner_uid, undefined);
+});
+
 test("subAccountOnWrite trigger automatically provisions owner when SubAccount is created without owner_uid", async () => {
   store.SubAccount["sub_auto"] = {
     name: "Auto Client",
     agency_id: "agency_1",
     email: "client_auto@example.com",
+    owner_email: "client_auto@example.com",
     first_name: "Auto",
     last_name: "Client",
     phone: "+15559876543",

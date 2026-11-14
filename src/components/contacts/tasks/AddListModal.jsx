@@ -37,33 +37,33 @@ export default function AddListModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md bg-white rounded-xl shadow-xl border-slate-200">
+      <DialogContent className="max-w-md bg-surface-1 rounded-xl shadow-xl border-line">
         <DialogHeader>
-          <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <ListFilter className="w-4 h-4 text-[#188bf6]" />
+          <DialogTitle className="text-base font-semibold text-ink flex items-center gap-2">
+            <ListFilter aria-hidden="true" className="w-4 h-4 text-blue-400" />
             Create New Task List
           </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-slate-700">List Name</Label>
+            <Label className="text-xs font-semibold text-ink-2">List Name</Label>
             <Input
               value={listName}
               onChange={e => setListName(e.target.value)}
               placeholder="e.g. My Urgent Tasks"
-              className="h-9 text-xs border-slate-200"
+              className="h-9 text-xs border-line"
               autoFocus
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Status</Label>
+              <Label className="text-xs font-semibold text-ink-2">Status</Label>
               <select
                 value={statusFilter}
                 onChange={e => setStatusFilter(e.target.value)}
-                className="w-full h-9 border border-slate-200 rounded-md text-xs px-2.5 bg-white outline-none focus:border-[#188bf6]"
+                className="w-full h-9 border border-line rounded-md text-xs px-2.5 bg-surface-1 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
               >
                 <option value="all">All statuses</option>
                 <option value="pending">Incomplete / Pending</option>
@@ -72,11 +72,11 @@ export default function AddListModal({
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Due Date</Label>
+              <Label className="text-xs font-semibold text-ink-2">Due Date</Label>
               <select
                 value={dueDateFilter}
                 onChange={e => setDueDateFilter(e.target.value)}
-                className="w-full h-9 border border-slate-200 rounded-md text-xs px-2.5 bg-white outline-none focus:border-[#188bf6]"
+                className="w-full h-9 border border-line rounded-md text-xs px-2.5 bg-surface-1 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
               >
                 <option value="any">Any date</option>
                 <option value="today">Due Today</option>
@@ -86,18 +86,18 @@ export default function AddListModal({
             </div>
           </div>
 
-          <DialogFooter className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          <DialogFooter className="pt-3 border-t border-line flex items-center justify-end gap-2">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
-              className="h-8 text-xs px-3 border-slate-200"
+              className="h-8 text-xs px-3 border-line"
             >
               Cancel
             </Button>
             <Button
               type="submit"
-              className="h-8 text-xs px-4 bg-[#188bf6] text-white hover:bg-blue-600"
+              className="h-8 text-xs px-4 bg-primary text-white hover:bg-[#3b76f6]"
             >
               Save List
             </Button>

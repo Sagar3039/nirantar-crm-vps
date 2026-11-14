@@ -1,96 +1,63 @@
 import { Trophy, XCircle, Archive } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+const TARGETS = [
+  { key: "won", label: "Won", hint: "Drop to mark won", icon: Trophy, active: "border-emerald-500/60 bg-emerald-500/15 text-emerald-300", iconCls: "text-emerald-400" },
+  { key: "lost", label: "Lost", hint: "Drop to mark lost", icon: XCircle, active: "border-red-500/60 bg-red-500/15 text-red-300", iconCls: "text-red-400" },
+  { key: "abandoned", label: "Abandoned", hint: "Drop to abandon", icon: Archive, active: "border-line-2 bg-surface-4 text-ink", iconCls: "text-ink-3" }
+];
+
+/**
+ * Status drop targets shown while a card is dragged. Accepts both the board's prop names
+ * (isVisible/onDragOver/onDragLeave/onDrop) and the original ones (isDragging/on…Target).
+ */
 export default function BottomStatusDropDock({
   isDragging = false,
+  isVisible,
   dragOverStatusTarget = null,
   onDragOverTarget,
   onDragLeaveTarget,
-  onDropTarget
+  onDropTarget,
+  onDragOver,
+  onDragLeave,
+  onDrop
 }) {
+  const shown = Boolean(isVisible ?? isDragging);
+  const over = onDragOverTarget || onDragOver;
+  const leave = onDragLeaveTarget || onDragLeave;
+  const drop = onDropTarget || onDrop;
+
   return (
     <aside
-      aria-label="Drag status targets"
+      aria-label="Drop a card here to change its status"
+      aria-hidden={!shown}
       className={cn(
-        "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 transition-all duration-300 ease-out",
-        "flex items-center gap-3 md:gap-4 bg-background/95 dark:bg-slate-900/95 backdrop-blur-md",
-        "border border-border/80 dark:border-slate-800 px-4 md:px-6 py-3 rounded-2xl shadow-2xl",
-        isDragging
-          ? "translate-y-0 opacity-100 pointer-events-auto scale-100 ring-2 ring-primary/20"
-          : "translate-y-28 opacity-0 pointer-events-none scale-95"
+        "fixed bottom-6 left-1/2 z-50 -translate-x-1/2 transition-[transform,opacity] duration-200 ease-out",
+        "flex items-center gap-2 rounded-xl border border-line-2 bg-surface-2 p-2 shadow-2xl",
+        shown ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-24 opacity-0 pointer-events-none"
       )}
     >
-      {/* 1. WON TARGET */}
-      <div
-        onDragOver={(e) => onDragOverTarget?.(e, "won")}
-        onDragLeave={(e) => onDragLeaveTarget?.(e, "won")}
-        onDrop={(e) => onDropTarget?.(e, "won")}
-        className={cn(
-          "flex items-center gap-2.5 px-4 md:px-6 py-2.5 rounded-xl border-2 transition-all duration-150 cursor-pointer select-none",
-          dragOverStatusTarget === "won"
-            ? "bg-emerald-600 border-emerald-400 text-white scale-105 shadow-lg shadow-emerald-500/30 ring-4 ring-emerald-500/20"
-            : "bg-emerald-500/10 border-dashed border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-        )}
-      >
-        <Trophy
-          className={cn(
-            "w-5 h-5 pointer-events-none transition-transform",
-            dragOverStatusTarget === "won" ? "animate-bounce scale-110" : ""
-          )}
-        />
-        <div className="pointer-events-none text-left">
-          <p className="text-xs font-bold uppercase tracking-wider">Won</p>
-          <p className="text-[11px] opacity-80 hidden sm:block">Drop to Mark Won</p>
-        </div>
-      </div>
-
-      {/* 2. LOST TARGET */}
-      <div
-        onDragOver={(e) => onDragOverTarget?.(e, "lost")}
-        onDragLeave={(e) => onDragLeaveTarget?.(e, "lost")}
-        onDrop={(e) => onDropTarget?.(e, "lost")}
-        className={cn(
-          "flex items-center gap-2.5 px-4 md:px-6 py-2.5 rounded-xl border-2 transition-all duration-150 cursor-pointer select-none",
-          dragOverStatusTarget === "lost"
-            ? "bg-rose-600 border-rose-400 text-white scale-105 shadow-lg shadow-rose-500/30 ring-4 ring-rose-500/20"
-            : "bg-rose-500/10 border-dashed border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
-        )}
-      >
-        <XCircle
-          className={cn(
-            "w-5 h-5 pointer-events-none transition-transform",
-            dragOverStatusTarget === "lost" ? "scale-110" : ""
-          )}
-        />
-        <div className="pointer-events-none text-left">
-          <p className="text-xs font-bold uppercase tracking-wider">Lost</p>
-          <p className="text-[11px] opacity-80 hidden sm:block">Drop to Mark Lost</p>
-        </div>
-      </div>
-
-      {/* 3. ABANDONED TARGET */}
-      <div
-        onDragOver={(e) => onDragOverTarget?.(e, "abandoned")}
-        onDragLeave={(e) => onDragLeaveTarget?.(e, "abandoned")}
-        onDrop={(e) => onDropTarget?.(e, "abandoned")}
-        className={cn(
-          "flex items-center gap-2.5 px-4 md:px-6 py-2.5 rounded-xl border-2 transition-all duration-150 cursor-pointer select-none",
-          dragOverStatusTarget === "abandoned"
-            ? "bg-slate-700 border-slate-500 text-white scale-105 shadow-lg shadow-slate-600/30 ring-4 ring-slate-500/20"
-            : "bg-slate-500/10 border-dashed border-slate-500/30 text-slate-600 dark:text-slate-400 hover:bg-slate-500/20"
-        )}
-      >
-        <Archive
-          className={cn(
-            "w-5 h-5 pointer-events-none transition-transform",
-            dragOverStatusTarget === "abandoned" ? "scale-110" : ""
-          )}
-        />
-        <div className="pointer-events-none text-left">
-          <p className="text-xs font-bold uppercase tracking-wider">Abandoned</p>
-          <p className="text-[11px] opacity-80 hidden sm:block">Drop to Abandon</p>
-        </div>
-      </div>
+      {TARGETS.map(({ key, label, hint, icon: Icon, active, iconCls }) => {
+        const isOver = dragOverStatusTarget === key;
+        return (
+          <div
+            key={key}
+            onDragOver={(e) => over?.(e, key)}
+            onDragLeave={(e) => leave?.(e, key)}
+            onDrop={(e) => drop?.(e, key)}
+            className={cn(
+              "flex min-w-[148px] select-none items-center gap-2.5 rounded-lg border border-dashed px-4 py-2.5 transition-colors duration-150",
+              isOver ? cn("border-solid", active) : "border-line-2 text-ink-2"
+            )}
+          >
+            <Icon aria-hidden="true" className={cn("pointer-events-none h-4 w-4", iconCls)} />
+            <div className="pointer-events-none text-left">
+              <p className="text-[13px] font-medium">{label}</p>
+              <p className="hidden text-[11.5px] text-ink-3 sm:block">{hint}</p>
+            </div>
+          </div>
+        );
+      })}
     </aside>
   );
 }

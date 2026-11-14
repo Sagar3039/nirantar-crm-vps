@@ -640,3 +640,56 @@ test("update contact field refuses an invalid status instead of blanking it", as
   assert.match(getRun("uf1_0_w1").steps[0].message, /not a valid contact status/);
   assert.strictEqual(store.get("Contact/c1").status, "customer");
 });
+
+// ---- manual enrolment (Conversations bulk bar -> "Add to workflow") ----
+
+const manual = (contactId = "c1", batch = "bulk_1") => store.get(`Contact/${contactId}`) && { id: contactId, ...store.get(`Contact/${contactId}`) };
+
+test("manualEnroll runs a published workflow for a contact even though its trigger is something else", async () => {
+  seed();
+  putWf(wf({ triggers: [{ id: "t", type: "tag_added", config: {} }], steps: [{ id: "a", kind: "action", type: "add_tag", config: { tag: "from-inbox" } }] }));
+  const status = await runner.manualEnroll({ id: "w1", ...store.get("Automation/w1") }, manual(), { id: "s1" }, { batchId: "bulk_1", by: "owner" });
+  assert.strictEqual(status, "success");
+  assert.deepStrictEqual(store.get("Contact/c1").tags, ["from-inbox"]);
+  const run = getRun("bulk_1_c1_w1");
+  assert.strictEqual(run.trigger_type, "manual_bulk_enroll");
+  assert.strictEqual(run.trigger_payload.added_by, "owner");
+  assert.strictEqual(store.get("Automation/w1").enrolled_total, 1);
+});
+
+test("manualEnroll never enrolls a contact of another sub-account", async () => {
+  seed();
+  putWf(wf({ steps: [{ id: "a", kind: "action", type: "add_tag", config: { tag: "x" } }] }));
+  const status = await runner.manualEnroll({ id: "w1", ...store.get("Automation/w1") }, { id: "other", ...store.get("Contact/other") }, { id: "s1" }, { batchId: "bulk_2" });
+  assert.strictEqual(status, null);
+  assert.strictEqual(runsOf().length, 0);
+  assert.deepStrictEqual(store.get("Contact/other").tags, []);
+});
+
+test("manualEnroll skips a contact that is already waiting in the workflow (no double enrolment)", async () => {
+  seed();
+  putWf(wf({ steps: [{ id: "w", kind: "wait", config: { amount: 1, unit: "days" } }, { id: "a", kind: "action", type: "add_tag", config: { tag: "done" } }] }));
+  const automation = { id: "w1", ...store.get("Automation/w1") };
+  assert.strictEqual(await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_3" }), "waiting");
+  assert.strictEqual(await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_4" }), null);
+  assert.strictEqual(runsOf().length, 1);
+  assert.strictEqual(store.get("Automation/w1").enrolled_total, 1);
+});
+
+test("manualEnroll honours allow_reenrollment=false for contacts that already ran the workflow", async () => {
+  seed();
+  putWf(wf({ settings: { allow_reenrollment: false }, steps: [{ id: "a", kind: "action", type: "add_tag", config: { tag: "once" } }] }));
+  const automation = { id: "w1", ...store.get("Automation/w1") };
+  assert.strictEqual(await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_5" }), "success");
+  assert.strictEqual(await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_6" }), null);
+  assert.strictEqual(runsOf().length, 1);
+});
+
+test("re-sending the same bulk batch does not enroll twice (idempotent run id)", async () => {
+  seed();
+  putWf(wf({ settings: { allow_reenrollment: true }, steps: [{ id: "a", kind: "action", type: "add_tag", config: { tag: "x" } }] }));
+  const automation = { id: "w1", ...store.get("Automation/w1") };
+  await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_7" });
+  assert.strictEqual(await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_7" }), null);
+  assert.strictEqual(runsOf().length, 1);
+});

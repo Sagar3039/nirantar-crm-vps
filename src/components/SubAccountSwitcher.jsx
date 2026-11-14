@@ -106,7 +106,9 @@ export default function SubAccountSwitcher({ collapsed }) {
             try {
               const ownSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_uid", "==", user.uid)));
               ownSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-            } catch {}
+            } catch (err) {
+              console.warn("SubAccountSwitcher: failed to fetch by owner_uid:", err);
+            }
           }
           // 4. Fetch subaccounts by owner_email / email
           if (user?.email) {
@@ -114,11 +116,15 @@ export default function SubAccountSwitcher({ collapsed }) {
             try {
               const emailSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_email", "==", cleanUserEmail)));
               emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-            } catch {}
+            } catch (err) {
+              console.warn("SubAccountSwitcher: failed to fetch by owner_email:", err);
+            }
             try {
               const emailSnap2 = await getDocs(query(collection(db, "SubAccount"), where("email", "==", cleanUserEmail)));
               emailSnap2.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-            } catch {}
+            } catch (err) {
+              console.warn("SubAccountSwitcher: failed to fetch by email:", err);
+            }
           }
         }
         if (isMounted) {
@@ -200,282 +206,180 @@ export default function SubAccountSwitcher({ collapsed }) {
     return a.address || a.business_type || "Sub Account";
   };
 
-  // ---- Collapsed: floating panel to the right ----
+  const initial = (name, fallback = "A") => (name?.[0] || fallback).toUpperCase();
+
+  // Floating account picker, shared by the collapsed and expanded sidebar.
+  const panel = open && (
+    <div
+      role="dialog"
+      aria-label="Switch account"
+      className={cn(
+        "absolute left-full top-0 z-50 ml-2 overflow-hidden rounded-xl border border-line-2 bg-surface-1 text-ink shadow-[0_16px_48px_rgb(0_0_0/0.5)] animate-in fade-in-0 zoom-in-95 duration-100",
+        collapsed ? "w-80" : "w-[340px] max-md:left-0 max-md:top-full max-md:ml-0 max-md:mt-1 max-md:w-full"
+      )}
+    >
+      {/* Search */}
+      <div className="border-b border-line p-2">
+        <div className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 focus-within:border-line-2">
+          <Search aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search accounts…"
+            aria-label="Search accounts"
+            className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
+            autoFocus
+          />
+          {search && (
+            <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:text-ink-2">
+              <X aria-hidden="true" className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* View jumps */}
+      {(isPlatformAdmin || hasAgencyAccess) && (
+        <div className="space-y-0.5 border-b border-line p-1">
+          {isPlatformAdmin && (
+            <button
+              type="button"
+              onClick={goPlatform}
+              className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+            >
+              <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+              Switch to Platform View
+            </button>
+          )}
+          {hasAgencyAccess && (
+            <button
+              type="button"
+              onClick={goAgency}
+              className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+            >
+              <CornerUpLeft aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+              Switch to Agency View
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Account list */}
+      <p className="eyebrow px-3.5 pb-1 pt-2.5">{hasAgencyAccess ? "All Accounts" : "Assigned Accounts"}</p>
+      <div className={cn("space-y-0.5 overflow-y-auto px-1 pb-1", collapsed ? "max-h-64" : "max-h-80")}>
+        {filtered.map((acc) => {
+          const isActive = current?.id === acc.id;
+          return (
+            <div
+              key={acc.id}
+              className={cn(
+                "group/acc flex items-center rounded-md transition-colors",
+                isActive ? "bg-surface-3" : "hover:bg-surface-2"
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => selectAccount(acc)}
+                aria-current={isActive ? "true" : undefined}
+                className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left"
+              >
+                <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-surface-4 text-[11px] font-semibold text-ink-2 ring-1 ring-line-2">
+                  {initial(acc.name)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-medium text-ink">{acc.name}</span>
+                  <span className="block truncate text-[11.5px] text-ink-3">{locationLabel(acc)}</span>
+                </span>
+                {isActive && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-400" />}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); navigate(`/account/${acc.id}/dashboard`); }}
+                className="mr-1 grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-4 hover:text-ink-2"
+                title="Open dashboard"
+                aria-label={`Open ${acc.name} dashboard`}
+              >
+                <Home aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        })}
+        {filtered.length === 0 && (
+          <p className="px-3 py-6 text-center text-[13px] text-ink-3">No accounts match your search.</p>
+        )}
+      </div>
+
+      {/* Create account footer */}
+      {hasAgencyAccess && (
+        <div className="border-t border-line p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              navigate("/sub-accounts");
+            }}
+            className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+          >
+            <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+            Create Sub-Account
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  // ---- Collapsed: icon trigger, panel opens to the right ----
   if (collapsed) {
     return (
-      <div ref={ref} className="relative flex justify-center px-1 font-sans">
+      <div ref={ref} className="relative flex justify-center font-sans">
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className={cn(
-            "w-9 h-9 rounded-2xl flex items-center justify-center transition-all border shadow-2xs cursor-pointer",
-            current
-              ? "bg-blue-600 hover:bg-blue-700 text-white border-blue-600"
-              : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-          )}
+          aria-expanded={open}
+          aria-label={current ? `Current account: ${current.name}` : "Switch account"}
+          className="grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface-2 text-ink-2 transition-colors hover:border-line-2 hover:bg-surface-3"
           title={current ? current.name : isPlatformAdmin ? "Platform View" : hasAgencyAccess ? "Agency View" : "Select Sub-Account"}
         >
           {current ? (
-            <span className="text-xs font-bold uppercase">{current.name?.[0] || "S"}</span>
+            <span className="text-[12px] font-semibold">{initial(current.name, "S")}</span>
           ) : isPlatformAdmin ? (
-            <Globe className="w-4 h-4 text-blue-600" />
+            <Globe aria-hidden="true" className="h-4 w-4 text-ink-3" />
           ) : (
-            <Building2 className="w-4 h-4 text-blue-600" />
+            <Building2 aria-hidden="true" className="h-4 w-4 text-ink-3" />
           )}
         </button>
-        {open && (
-          <div className="absolute left-full ml-3 top-0 w-80 bg-white border border-slate-200 rounded-3xl shadow-2xl z-50 overflow-hidden text-slate-800 animate-in fade-in-0 zoom-in-95 duration-100">
-            <div className="p-3 border-b border-slate-100">
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-1.5">
-                <Search className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search sub-account..."
-                  className="bg-transparent text-xs text-slate-800 outline-none w-full placeholder:text-slate-400 font-medium"
-                  autoFocus
-                />
-                {search && (
-                  <button type="button" onClick={() => setSearch("")} className="cursor-pointer">
-                    <X className="w-3 h-3 text-slate-400" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Platform View jump */}
-            {isPlatformAdmin && (
-              <div className="px-3 pt-2.5">
-                <button
-                  type="button"
-                  onClick={goPlatform}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-blue-600 hover:bg-blue-50 transition-colors text-xs font-bold cursor-pointer"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  Switch to Platform View
-                </button>
-              </div>
-            )}
-
-            {/* Agency View jump */}
-            {hasAgencyAccess && (
-              <div className="px-3 pt-1">
-                <button
-                  type="button"
-                  onClick={goAgency}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-slate-700 hover:bg-slate-50 transition-colors text-xs font-semibold cursor-pointer"
-                >
-                  <CornerUpLeft className="w-3.5 h-3.5 text-blue-600" />
-                  Switch to Agency View
-                </button>
-              </div>
-            )}
-            <div className="px-4 pt-2.5 pb-1">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {hasAgencyAccess ? "All Accounts" : "Assigned Accounts"}
-              </p>
-            </div>
-            <div className="px-2.5 pb-3 max-h-64 overflow-y-auto space-y-1">
-              {filtered.map((acc) => {
-                const isActive = current?.id === acc.id;
-                return (
-                  <div
-                    key={acc.id}
-                    className={cn(
-                      "flex items-center gap-2.5 px-3 py-2 rounded-2xl cursor-pointer transition-colors",
-                      isActive
-                        ? "border border-blue-200 bg-blue-50/70"
-                        : "border border-transparent hover:bg-slate-50"
-                    )}
-                    onClick={() => selectAccount(acc)}
-                  >
-                    <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-700 uppercase flex-shrink-0">
-                      {acc.name?.[0] || "A"}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">{acc.name}</p>
-                      <p className="text-[10px] text-slate-400 truncate">{locationLabel(acc)}</p>
-                    </div>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); navigate(`/account/${acc.id}/dashboard`); }}
-                        className="p-1 text-slate-400 hover:text-blue-700 rounded-lg cursor-pointer"
-                        title="Open dashboard"
-                      >
-                        <Home className="w-3.5 h-3.5" />
-                      </button>
-                      {isActive && <Check className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />}
-                    </div>
-                  </div>
-                );
-              })}
-              {filtered.length === 0 && (
-                <p className="text-xs text-slate-400 text-center py-6">No accounts found</p>
-              )}
-            </div>
-          </div>
-        )}
+        {panel}
       </div>
     );
   }
 
-  // ---- Expanded: floating white dropdown to the right ----
+  // ---- Expanded ----
   return (
     <div ref={ref} className="relative font-sans">
-      {/* Active view trigger */}
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 transition-all text-left group shadow-2xs cursor-pointer"
+        aria-expanded={open}
+        className="group flex h-11 w-full items-center gap-2.5 rounded-lg border border-line bg-surface-2 px-2.5 text-left transition-colors hover:border-line-2 hover:bg-surface-3"
       >
-        <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center flex-shrink-0 text-xs font-bold text-white shadow-xs uppercase">
-          {current ? current.name?.[0] || "A" : "A"}
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-xs font-bold text-slate-900 truncate">
+        <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
+          {current ? initial(current.name) : <Building2 aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium leading-4 text-ink">
             {current ? current.name : hasAgencyAccess ? "Agency View" : "Select Sub-Account"}
-          </p>
-          <p className="text-[10px] text-slate-400 truncate">
-            {current ? locationLabel(current) : hasAgencyAccess ? "All Client Accounts" : "Your Assigned Accounts"}
-          </p>
-        </div>
+          </span>
+          <span className="block truncate text-[11.5px] leading-4 text-ink-3">
+            {current ? locationLabel(current) : hasAgencyAccess ? "All client accounts" : "Your assigned accounts"}
+          </span>
+        </span>
         {open ? (
-          <ChevronUp className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+          <ChevronUp aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
         ) : (
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
         )}
       </button>
-
-      {/* Floating white dropdown */}
-      {open && (
-        <div className="absolute left-full ml-3 top-0 w-[360px] bg-white border border-slate-200 rounded-3xl shadow-2xl z-50 overflow-hidden text-slate-800 animate-in fade-in-0 zoom-in-95 duration-100">
-          {/* Search */}
-          <div className="p-3 border-b border-slate-100">
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-1.5">
-              <Search className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search sub-account..."
-                className="bg-transparent text-xs text-slate-800 outline-none w-full placeholder:text-slate-400 font-medium"
-                autoFocus
-              />
-              {search && (
-                <button type="button" onClick={() => setSearch("")} className="cursor-pointer">
-                  <X className="w-3 h-3 text-slate-400" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Switcher Navigation Links */}
-          {isPlatformAdmin && (
-            <div className="px-3 pt-2.5">
-              <button
-                type="button"
-                onClick={goPlatform}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-blue-600 hover:bg-blue-50 transition-colors text-xs font-bold cursor-pointer"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                Switch to Platform View
-              </button>
-            </div>
-          )}
-
-          {hasAgencyAccess && (
-            <div className={cn("px-3", isPlatformAdmin ? "pt-1" : "pt-2.5")}>
-              <button
-                type="button"
-                onClick={goAgency}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-slate-700 hover:bg-slate-50 transition-colors text-xs font-semibold cursor-pointer"
-              >
-                <CornerUpLeft className="w-3.5 h-3.5 text-blue-600" />
-                Switch to Agency View
-              </button>
-            </div>
-          )}
-
-          {/* Section header */}
-          <div className="px-4 pt-2.5 pb-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              {hasAgencyAccess ? "All Accounts" : "Assigned Accounts"}
-            </p>
-          </div>
-
-          {/* Account list */}
-          <div className="px-2.5 pb-3 max-h-80 overflow-y-auto space-y-1">
-            {filtered.map((acc) => {
-              const isActive = current?.id === acc.id;
-              return (
-                <div
-                  key={acc.id}
-                  className={cn(
-                    "flex items-center gap-2.5 px-3 py-2 rounded-2xl cursor-pointer transition-colors",
-                    isActive
-                      ? "border border-blue-200 bg-blue-50/70"
-                      : "border border-transparent hover:bg-slate-50"
-                  )}
-                  onClick={() => selectAccount(acc)}
-                >
-                  <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-700 uppercase flex-shrink-0">
-                    {acc.name?.[0] || "A"}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-bold text-slate-900 truncate">{acc.name}</p>
-                    <p className="text-[10px] text-slate-400 truncate">{locationLabel(acc)}</p>
-                  </div>
-                  <div className="flex items-center gap-1 flex-shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); navigate(`/account/${acc.id}/dashboard`); }}
-                      className="p-1 text-slate-400 hover:text-blue-700 rounded-lg cursor-pointer"
-                      title="Open dashboard"
-                    >
-                      <Home className="w-3.5 h-3.5" />
-                    </button>
-                    {isActive && <Check className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />}
-                  </div>
-                </div>
-              );
-            })}
-            {filtered.length === 0 && (
-              <div className="text-center py-6 px-3 space-y-2">
-                <p className="text-xs text-slate-400">No accounts found</p>
-                {hasAgencyAccess && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      navigate("/sub-accounts");
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" /> Create a new account
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Create New Sub-Account Footer */}
-          {hasAgencyAccess && (
-            <div className="p-2.5 border-t border-slate-100 bg-slate-50/60">
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  navigate("/sub-accounts");
-                }}
-                className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-bold shadow-xs transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create New Account</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {panel}
     </div>
   );
 }

@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
-  Plus, MoreVertical, Search, Settings2, SlidersHorizontal,
+  Plus, Search, SlidersHorizontal,
   ArrowUpDown, ArrowDown, Calendar, Check,
   User, Briefcase, Building2, Trash2,
-  Edit2, Copy, CheckSquare, ListTodo, Download,
-  RefreshCw, ChevronDown, X, RotateCcw
+  Edit2, Copy, CheckSquare, Download,
+  RefreshCw, ChevronDown, X, RotateCcw, MoreHorizontal, Columns3, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,7 @@ import {
   deleteDoc, updateDoc, addDoc
 } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
-import EmptyTasksGraphic from "./EmptyTasksGraphic";
+import { EmptyState, StatusPill } from "@/components/app/kit";
 import TaskDrawer from "./TaskDrawer";
 import ManageFieldsModal from "./ManageFieldsModal";
 import AddListModal from "./AddListModal";
@@ -601,146 +601,100 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   // Active filter count for Filters button
   const activeExtraFiltersCount = (objectTypeFilter !== "all" ? 1 : 0);
 
+  const VIEW_CHIP = (on) => cn(
+    "inline-flex h-7 items-center whitespace-nowrap rounded-lg border px-2.5 text-[12.5px] font-medium transition-colors",
+    on ? "border-line-2 bg-surface-4 text-ink" : "border-transparent text-ink-3 hover:bg-surface-2 hover:text-ink-2"
+  );
+  const BUILT_IN_VIEWS = [
+    { key: "all", label: "All Tasks" },
+    { key: "due_today", label: "Due Today" },
+    { key: "overdue", label: "Overdue" },
+    { key: "upcoming", label: "Upcoming" },
+  ];
+
   return (
-    <div className="flex flex-col h-full w-full bg-white text-slate-800">
-      
-      {/* 1. Header Row */}
-      <div className="flex items-center justify-between px-6 py-4 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tasks</h1>
-          <span className="bg-blue-50 text-[#188bf6] border border-blue-100 font-semibold text-xs px-2.5 py-0.5 rounded-full">
-            {filteredTasks.length} {filteredTasks.length === 1 ? "Task" : "Tasks"}
-          </span>
+    <div className="flex w-full flex-col gap-3 text-ink">
+
+      {/* 1. Saved views + primary actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label="Task views">
+          {BUILT_IN_VIEWS.map(v => (
+            <button
+              key={v.key}
+              type="button"
+              aria-pressed={activeListTab === v.key}
+              onClick={() => { setActiveListTab(v.key); setCurrentPage(1); }}
+              className={VIEW_CHIP(activeListTab === v.key)}
+            >
+              {v.label}
+            </button>
+          ))}
+
+          {/* Custom Lists */}
+          {customLists.map(l => (
+            <div key={l.id} className="group flex shrink-0 items-center">
+              <button
+                type="button"
+                aria-pressed={activeListTab === l.id}
+                onClick={() => { setActiveListTab(l.id); setCurrentPage(1); }}
+                className={VIEW_CHIP(activeListTab === l.id)}
+              >
+                {l.name}
+              </button>
+              <button aria-label={`Remove list ${l.name}`}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  saveCustomLists(customLists.filter(x => x.id !== l.id));
+                  if (activeListTab === l.id) setActiveListTab("all");
+                }}
+                className="ml-0.5 grid h-6 w-6 place-items-center rounded-md text-ink-4 opacity-0 transition-opacity hover:bg-surface-3 hover:text-red-300 focus-visible:opacity-100 group-hover:opacity-100"
+              >
+                <X aria-hidden="true" className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+
+          <span aria-hidden="true" className="mx-1.5 h-4 w-px shrink-0 bg-line" />
+          <button
+            type="button"
+            onClick={() => setAddListOpen(true)}
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" /> New List
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            onClick={openNewTaskDrawer}
-            className="h-9 px-4 bg-[#188bf6] hover:bg-blue-600 text-white font-medium rounded-md shadow-xs flex items-center gap-1.5 text-xs"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Task</span>
-          </Button>
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="w-9 h-9 border border-slate-200 rounded-md flex items-center justify-center text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-              >
-                <MoreVertical className="w-4 h-4" />
-              </button>
+              <Button variant="ghost" size="icon" aria-label="More task actions" className="h-8 w-8">
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44 bg-white p-1">
-              <DropdownMenuItem onClick={handleExportCsv} className="flex items-center gap-2 text-xs py-2 cursor-pointer">
-                <Download className="w-3.5 h-3.5 text-slate-500" />
+            <DropdownMenuContent align="end" className="w-48 p-1">
+              <DropdownMenuItem onClick={handleExportCsv} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                <Download aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                 <span>Export to CSV</span>
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={loadTasks} className="flex items-center gap-2 text-xs py-2 cursor-pointer">
-                <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
-                <span>Refresh tasks</span>
+              <DropdownMenuItem onClick={loadTasks} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                <span>Refresh Tasks</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          {(loading || filteredTasks.length > 0 || tasks.length > 0) && (
+            <Button size="sm" onClick={openNewTaskDrawer}>
+              <Plus aria-hidden="true" /> Add Task
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* 2. List Tabs Sub-navigation */}
-      <div className="flex items-center gap-1 px-6 border-b border-slate-200 overflow-x-auto select-none">
-        <button
-          onClick={() => { setActiveListTab("all"); setCurrentPage(1); }}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap",
-            activeListTab === "all"
-              ? "border-[#188bf6] text-[#188bf6]"
-              : "border-transparent text-slate-600 hover:text-slate-900"
-          )}
-        >
-          <ListTodo className="w-3.5 h-3.5" />
-          <span>All</span>
-        </button>
-
-        <button
-          onClick={() => { setActiveListTab("due_today"); setCurrentPage(1); }}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap",
-            activeListTab === "due_today"
-              ? "border-[#188bf6] text-[#188bf6]"
-              : "border-transparent text-slate-600 hover:text-slate-900"
-          )}
-        >
-          <ListTodo className="w-3.5 h-3.5" />
-          <span>Due today</span>
-        </button>
-
-        <button
-          onClick={() => { setActiveListTab("overdue"); setCurrentPage(1); }}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap",
-            activeListTab === "overdue"
-              ? "border-[#188bf6] text-[#188bf6]"
-              : "border-transparent text-slate-600 hover:text-slate-900"
-          )}
-        >
-          <ListTodo className="w-3.5 h-3.5" />
-          <span>Overdue</span>
-        </button>
-
-        <button
-          onClick={() => { setActiveListTab("upcoming"); setCurrentPage(1); }}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap",
-            activeListTab === "upcoming"
-              ? "border-[#188bf6] text-[#188bf6]"
-              : "border-transparent text-slate-600 hover:text-slate-900"
-          )}
-        >
-          <ListTodo className="w-3.5 h-3.5" />
-          <span>Upcoming</span>
-        </button>
-
-        {/* Custom Lists */}
-        {customLists.map(l => (
-          <div
-            key={l.id}
-            className={cn(
-              "flex items-center gap-1 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap group",
-              activeListTab === l.id
-                ? "border-[#188bf6] text-[#188bf6]"
-                : "border-transparent text-slate-600 hover:text-slate-900"
-            )}
-          >
-            <button
-              onClick={() => { setActiveListTab(l.id); setCurrentPage(1); }}
-              className="flex items-center gap-1.5"
-            >
-              <ListTodo className="w-3.5 h-3.5" />
-              <span>{l.name}</span>
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                saveCustomLists(customLists.filter(x => x.id !== l.id));
-                if (activeListTab === l.id) setActiveListTab("all");
-              }}
-              className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-red-500 rounded ml-1"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-        ))}
-
-        <button
-          onClick={() => setAddListOpen(true)}
-          className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-500 hover:text-[#188bf6] border-b-2 border-transparent transition-all whitespace-nowrap ml-1"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>List</span>
-        </button>
-      </div>
+      <section className="panel flex min-h-[420px] flex-col overflow-hidden" aria-label="Tasks table">
 
       {/* 3. Filter Toolbar Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 border-b border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5">
         
         {/* Left Side: Filter Pill Buttons */}
         <div className="flex flex-wrap items-center gap-2">
@@ -750,9 +704,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="h-8 px-3 border border-slate-200 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 flex items-center gap-1.5 shadow-2xs transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
               >
-                <User className="w-3.5 h-3.5 text-slate-500" />
+                <User aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>
                   {assigneeFilter === "any"
                     ? "Assignee: Any"
@@ -762,34 +716,34 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                     ? "Assignee: Me"
                     : `Assignee: ${teamMembers.find(m => m.id === assigneeFilter)?.name || "User"}`}
                 </span>
-                <ChevronDown className="w-3 h-3 text-slate-400 ml-0.5" />
+                <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-0.5" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-48 bg-white p-1">
-              <DropdownMenuItem onClick={() => setAssigneeFilter("any")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+            <DropdownMenuContent align="start" className="w-48 bg-surface-1 p-1">
+              <DropdownMenuItem onClick={() => setAssigneeFilter("any")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Any</span>
-                {assigneeFilter === "any" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {assigneeFilter === "any" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setAssigneeFilter("unassigned")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setAssigneeFilter("unassigned")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Unassigned</span>
-                {assigneeFilter === "unassigned" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {assigneeFilter === "unassigned" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setAssigneeFilter("me")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setAssigneeFilter("me")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Assigned to me</span>
-                {assigneeFilter === "me" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {assigneeFilter === "me" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel className="text-[10px] uppercase text-slate-400 font-semibold px-2 py-1">
+              <DropdownMenuLabel className="text-[11px] uppercase text-ink-3 font-semibold px-2 py-1">
                 Team Members
               </DropdownMenuLabel>
               {teamMembers.map(m => (
                 <DropdownMenuItem
                   key={m.id}
                   onClick={() => setAssigneeFilter(m.id)}
-                  className="text-xs py-1.5 cursor-pointer flex justify-between"
+                  className="text-[13px] cursor-pointer flex justify-between"
                 >
                   <span className="truncate">{m.name || m.email}</span>
-                  {assigneeFilter === m.id && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                  {assigneeFilter === m.id && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -800,27 +754,27 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="h-8 px-3 border border-slate-200 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 flex items-center gap-1.5 shadow-2xs transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
               >
-                <Check className="w-3.5 h-3.5 text-slate-500" />
+                <Check aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>
                   {statusFilter === "all" ? "Status: All" : statusFilter === "pending" ? "Status: Incomplete" : "Status: Completed"}
                 </span>
-                <ChevronDown className="w-3 h-3 text-slate-400 ml-0.5" />
+                <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-0.5" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-40 bg-white p-1">
-              <DropdownMenuItem onClick={() => setStatusFilter("all")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+            <DropdownMenuContent align="start" className="w-40 bg-surface-1 p-1">
+              <DropdownMenuItem onClick={() => setStatusFilter("all")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>All</span>
-                {statusFilter === "all" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {statusFilter === "all" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setStatusFilter("pending")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setStatusFilter("pending")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Incomplete</span>
-                {statusFilter === "pending" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {statusFilter === "pending" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setStatusFilter("completed")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setStatusFilter("completed")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Completed</span>
-                {statusFilter === "completed" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {statusFilter === "completed" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -830,9 +784,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="h-8 px-3 border border-slate-200 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 flex items-center gap-1.5 shadow-2xs transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
               >
-                <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>
                   {dueDateFilter === "any"
                     ? "Due Date: Any"
@@ -846,33 +800,33 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                     ? "Due Date: Next Week"
                     : "Due Date: Overdue"}
                 </span>
-                <ChevronDown className="w-3 h-3 text-slate-400 ml-0.5" />
+                <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-0.5" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-44 bg-white p-1">
-              <DropdownMenuItem onClick={() => setDueDateFilter("any")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+            <DropdownMenuContent align="start" className="w-44 bg-surface-1 p-1">
+              <DropdownMenuItem onClick={() => setDueDateFilter("any")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Any date</span>
-                {dueDateFilter === "any" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {dueDateFilter === "any" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDueDateFilter("today")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setDueDateFilter("today")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Today</span>
-                {dueDateFilter === "today" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {dueDateFilter === "today" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDueDateFilter("tomorrow")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setDueDateFilter("tomorrow")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Tomorrow</span>
-                {dueDateFilter === "tomorrow" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {dueDateFilter === "tomorrow" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDueDateFilter("this_week")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setDueDateFilter("this_week")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>This Week</span>
-                {dueDateFilter === "this_week" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {dueDateFilter === "this_week" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDueDateFilter("next_week")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setDueDateFilter("next_week")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Next Week</span>
-                {dueDateFilter === "next_week" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {dueDateFilter === "next_week" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setDueDateFilter("overdue")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setDueDateFilter("overdue")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Overdue</span>
-                {dueDateFilter === "overdue" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {dueDateFilter === "overdue" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -883,26 +837,24 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
               <button
                 type="button"
                 className={cn(
-                  "h-8 px-3 border rounded-md text-xs font-medium flex items-center gap-1.5 shadow-2xs transition-colors",
-                  activeExtraFiltersCount > 0
-                    ? "border-[#188bf6] text-[#188bf6] bg-blue-50/50"
-                    : "border-slate-200 text-slate-700 bg-white hover:bg-slate-50"
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink",
+                  activeExtraFiltersCount > 0 && "border-primary/40 text-blue-300"
                 )}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>Filters {activeExtraFiltersCount > 0 ? `(${activeExtraFiltersCount})` : ""}</span>
               </button>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-64 p-3 bg-white space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <span className="text-xs font-bold text-slate-800">Advanced Filters</span>
+            <PopoverContent align="start" className="w-64 p-3 bg-surface-1 space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-line">
+                <span className="text-[13px] font-semibold text-ink">More Filters</span>
                 {activeExtraFiltersCount > 0 && (
                   <button
                     onClick={() => {
                       setObjectTypeFilter("all");
                       setFilterPopoverOpen(false);
                     }}
-                    className="text-[11px] text-[#188bf6] hover:underline"
+                    className="rounded-md px-1.5 py-0.5 text-[12px] font-medium text-blue-400 hover:bg-surface-3 hover:text-blue-300"
                   >
                     Reset
                   </button>
@@ -910,11 +862,11 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-slate-600 uppercase">Associated Object</label>
+                <label className="eyebrow block">Linked To</label>
                 <select
                   value={objectTypeFilter}
                   onChange={e => setObjectTypeFilter(e.target.value)}
-                  className="w-full h-8 border border-slate-200 rounded px-2 text-xs bg-white outline-none focus:border-[#188bf6]"
+                  className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 px-2 text-[13px] text-ink focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                 >
                   <option value="all">All Objects</option>
                   <option value="contact">Contacts Only</option>
@@ -930,36 +882,36 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="h-8 px-3 border border-slate-200 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 flex items-center gap-1.5 shadow-2xs transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
               >
-                <ArrowUpDown className="w-3.5 h-3.5 text-[#188bf6]" />
-                <span className="text-[#188bf6] font-semibold">{sortLabel}</span>
+                <ArrowUpDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
+                <span>{sortLabel}</span>
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-48 bg-white p-1">
-              <DropdownMenuItem onClick={() => setSortOption("due_date_asc")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+            <DropdownMenuContent align="start" className="w-48 bg-surface-1 p-1">
+              <DropdownMenuItem onClick={() => setSortOption("due_date_asc")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Due Date (Earliest)</span>
-                {sortOption === "due_date_asc" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {sortOption === "due_date_asc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortOption("due_date_desc")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setSortOption("due_date_desc")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Due Date (Latest)</span>
-                {sortOption === "due_date_desc" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {sortOption === "due_date_desc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortOption("title_asc")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setSortOption("title_asc")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Title (A - Z)</span>
-                {sortOption === "title_asc" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {sortOption === "title_asc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortOption("title_desc")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setSortOption("title_desc")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Title (Z - A)</span>
-                {sortOption === "title_desc" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {sortOption === "title_desc" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortOption("newest")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setSortOption("newest")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Newest Created</span>
-                {sortOption === "newest" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {sortOption === "newest" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setSortOption("oldest")} className="text-xs py-1.5 cursor-pointer flex justify-between">
+              <DropdownMenuItem onClick={() => setSortOption("oldest")} className="text-[13px] cursor-pointer flex justify-between">
                 <span>Oldest Created</span>
-                {sortOption === "oldest" && <Check className="w-3.5 h-3.5 text-[#188bf6]" />}
+                {sortOption === "oldest" && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -969,20 +921,23 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         {/* Right Side: Search & Manage Fields */}
         <div className="flex items-center gap-2.5">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <Input
-              type="text"
-              placeholder="Search for task title"
+              type="search"
+              aria-label="Search tasks"
+              autoComplete="off"
+              placeholder="Search tasks…"
               value={searchQuery}
               onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-              className="h-8 pl-8 pr-7 text-xs w-60 border-slate-200 bg-white placeholder:text-slate-400 focus-visible:ring-1 focus-visible:ring-[#188bf6]"
+              className="h-8 w-56 pl-8 pr-7 text-[13px] placeholder:text-ink-4"
             />
             {searchQuery && (
-              <button
+              <button aria-label="Clear search"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                type="button"
+                className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
               >
-                <X className="w-3.5 h-3.5" />
+                <X aria-hidden="true" className="h-3 w-3" />
               </button>
             )}
           </div>
@@ -990,92 +945,69 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
           <button
             type="button"
             onClick={() => setManageFieldsOpen(true)}
-            className="h-8 px-2.5 border border-slate-200 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 flex items-center gap-1.5 shadow-2xs transition-colors"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
           >
-            <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-            <span>Manage fields</span>
+            <Columns3 aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
+            <span>Columns</span>
           </button>
         </div>
 
       </div>
 
-      {/* Floating Bulk Action Bar when rows are selected */}
+      {/* Selection bar */}
       {selectedTaskIds.length > 0 && (
-        <div className="mx-6 my-2 p-2.5 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between text-xs animate-in fade-in duration-150">
-          <div className="flex items-center gap-3">
-            <span className="font-bold text-[#188bf6]">
-              {selectedTaskIds.length} task{selectedTaskIds.length > 1 ? "s" : ""} selected
-            </span>
-            <div className="h-4 w-[1px] bg-blue-200" />
-            <button
-              onClick={() => handleBulkStatus("completed")}
-              className="px-2.5 py-1 bg-white border border-blue-200 text-slate-700 hover:text-blue-600 rounded font-semibold transition-colors"
-            >
-              Mark Completed
-            </button>
-            <button
-              onClick={() => handleBulkStatus("pending")}
-              className="px-2.5 py-1 bg-white border border-blue-200 text-slate-700 hover:text-blue-600 rounded font-semibold transition-colors"
-            >
-              Mark Incomplete
-            </button>
-            <button
-              onClick={handleBulkDelete}
-              className="px-2.5 py-1 bg-white border border-red-200 text-red-600 hover:bg-red-50 rounded font-semibold transition-colors"
-            >
-              Delete
-            </button>
-          </div>
-          <button
-            onClick={() => setSelectedTaskIds([])}
-            className="text-slate-500 hover:text-slate-800 text-xs font-medium"
-          >
-            Deselect all
-          </button>
+        <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-3 px-3 py-1.5" role="region" aria-label="Bulk actions for selected tasks">
+          <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{selectedTaskIds.length} selected</span>
+          <button type="button" onClick={() => setSelectedTaskIds([])} className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-ink-3 hover:bg-surface-4 hover:text-ink">Clear</button>
+          <span aria-hidden="true" className="mx-1.5 h-4 w-px bg-line-2" />
+          <Button variant="ghost" size="sm" onClick={() => handleBulkStatus("completed")}><Check aria-hidden="true" className="!h-3.5 !w-3.5" /> Mark Complete</Button>
+          <Button variant="ghost" size="sm" onClick={() => handleBulkStatus("pending")}>Mark Incomplete</Button>
+          <Button variant="ghost" size="sm" onClick={handleBulkDelete} className="ml-auto text-red-300 hover:bg-red-500/10 hover:text-red-300"><Trash2 aria-hidden="true" className="!h-3.5 !w-3.5" /> Delete</Button>
         </div>
       )}
 
       {/* 4. Table Body / Empty State Container */}
-      <div className="flex-1 overflow-auto flex flex-col justify-between">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-28 text-slate-400 gap-2">
-            <div className="w-8 h-8 border-3 border-blue-100 border-t-[#188bf6] rounded-full animate-spin" />
-            <p className="text-xs font-medium">Loading tasks...</p>
+          <div className="divide-y divide-line" aria-busy="true" aria-label="Loading tasks">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex h-11 items-center gap-4 px-4">
+                <span className="h-3.5 w-3.5 rounded bg-surface-3" />
+                <span className="h-2.5 w-48 animate-pulse rounded bg-surface-3" />
+                <span className="h-2.5 w-24 animate-pulse rounded bg-surface-3" />
+              </div>
+            ))}
           </div>
         ) : filteredTasks.length === 0 ? (
-          
-          /* Empty State Exact to Image 1 */
-          <div className="flex-1 flex flex-col items-center justify-center py-20 px-4 text-center">
-            <EmptyTasksGraphic className="w-72 h-52 mb-3" />
-            <h2 className="text-base font-bold text-slate-800 tracking-tight">
-              No Tasks yet
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              No Tasks in sight! Ready to create a fresh one?
-            </p>
-            <Button
-              onClick={openNewTaskDrawer}
-              className="mt-4 h-9 px-4 bg-[#188bf6] hover:bg-blue-600 text-white font-medium text-xs rounded-md shadow-xs flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Task</span>
-            </Button>
-          </div>
-
+          (searchQuery || tasks.length > 0) ? (
+            <EmptyState
+              icon={Search}
+              title="No tasks in this view"
+              body="Change the view or filters, or clear your search to see more tasks."
+              action={searchQuery ? <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>Clear Search</Button> : null}
+            />
+          ) : (
+            <EmptyState
+              icon={CheckSquare}
+              title="No tasks yet"
+              body="Create a task to track follow-ups, then link it to a contact, deal or company."
+              action={<Button size="sm" onClick={openNewTaskDrawer}><Plus aria-hidden="true" /> Add Task</Button>}
+            />
+          )
         ) : (
-          
+
           /* Tasks Table */
           <div className="w-full overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full border-separate border-spacing-0 text-left text-[13px]">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase tracking-wider select-none">
+                <tr className="select-none text-[12px] font-medium text-ink-3 [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:h-9 [&>th]:border-b [&>th]:border-line [&>th]:bg-surface-1 [&>th]:py-0 [&>th]:font-medium">
                   {/* Select All Checkbox */}
                   <th className="w-10 px-4 py-3 text-center">
                     <Checkbox
                       checked={isAllPageSelected}
                       onCheckedChange={handleSelectAll}
-                      className="data-[state=checked]:bg-[#188bf6]"
+                      className="border-line-2 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
                     />
                   </th>
 
@@ -1085,12 +1017,12 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
                   {visibleColumns.includes("title") && (
                     <th
-                      className="px-4 py-3 cursor-pointer hover:text-slate-800 transition-colors"
+                      className="px-4 py-3 cursor-pointer hover:text-ink transition-colors"
                       onClick={() => setSortOption(sortOption === "title_asc" ? "title_desc" : "title_asc")}
                     >
                       <div className="flex items-center gap-1">
                         <span>Title</span>
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                        <ArrowUpDown aria-hidden="true" className="w-3 h-3 text-ink-3" />
                       </div>
                     </th>
                   )}
@@ -1100,7 +1032,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                   )}
 
                   {visibleColumns.includes("associated") && (
-                    <th className="px-4 py-3 min-w-[160px]">Associated Contacts</th>
+                    <th className="px-4 py-3 min-w-[160px]">Linked To</th>
                   )}
 
                   {visibleColumns.includes("assignee") && (
@@ -1109,23 +1041,23 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
                   {visibleColumns.includes("due_date") && (
                     <th
-                      className="px-4 py-3 cursor-pointer hover:text-slate-800 transition-colors min-w-[150px]"
+                      className="px-4 py-3 cursor-pointer hover:text-ink transition-colors min-w-[150px]"
                       onClick={() => setSortOption(sortOption === "due_date_asc" ? "due_date_desc" : "due_date_asc")}
                     >
                       <div className="flex items-center gap-1">
-                        <span>Due Date ( EDT )</span>
-                        <ArrowDown className="w-3 h-3 text-[#188bf6]" />
+                        <span>Due</span>
+                        <ArrowDown aria-hidden="true" className="w-3 h-3 text-ink-3" />
                       </div>
                     </th>
                   )}
 
                   {visibleColumns.includes("actions") && (
-                    <th className="w-20 px-4 py-3 text-right">Actions</th>
+                    <th className="w-14 px-4 py-3 text-right"><span className="sr-only">Actions</span></th>
                   )}
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="[&>tr>td]:h-11 [&>tr>td]:border-b [&>tr>td]:border-line [&>tr>td]:py-0">
                 {paginatedTasks.map(task => {
                   const isCompleted = task.status === "completed" || task.completed === true;
                   const isSelected = selectedTaskIds.includes(task.id);
@@ -1142,8 +1074,8 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                       key={task.id}
                       onClick={() => openEditDrawer(task)}
                       className={cn(
-                        "hover:bg-slate-50/80 transition-colors cursor-pointer group",
-                        isSelected && "bg-blue-50/30"
+                        "group cursor-pointer transition-colors",
+                        isSelected ? "bg-primary/[0.07] hover:bg-primary/10" : "hover:bg-surface-2"
                       )}
                     >
                       {/* Checkbox */}
@@ -1151,7 +1083,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                         <Checkbox
                           checked={isSelected}
                           onCheckedChange={() => handleToggleSelectRow(task.id)}
-                          className="data-[state=checked]:bg-[#188bf6]"
+                          className="border-line-2 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
                         />
                       </td>
 
@@ -1162,27 +1094,29 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                             type="button"
                             onClick={(e) => handleToggleTask(task, e)}
                             className={cn(
-                              "w-5 h-5 rounded-full border flex items-center justify-center transition-all",
+                              "w-5 h-5 rounded-full border flex items-center justify-center transition",
                               isCompleted
-                                ? "bg-emerald-500 border-emerald-500 text-white"
-                                : "border-slate-300 hover:border-slate-400 bg-white"
+                                ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
+                                : "border-line-2 bg-surface-1 hover:border-ink-3"
                             )}
                             title={isCompleted ? "Mark incomplete" : "Mark complete"}
+                            aria-label={isCompleted ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
+                            aria-pressed={isCompleted}
                           >
-                            {isCompleted && <Check className="w-3 h-3 stroke-[3]" />}
+                            {isCompleted && <Check aria-hidden="true" className="w-3 h-3 stroke-[3]" />}
                           </button>
                         </td>
                       )}
 
                       {/* Title Column */}
                       {visibleColumns.includes("title") && (
-                        <td className="px-4 py-3 font-semibold text-slate-800 max-w-[280px]">
+                        <td className="px-4 py-3 font-medium text-ink max-w-[280px]">
                           <div className="flex items-center gap-1.5">
-                            <span className={cn("truncate", isCompleted && "line-through text-slate-400")}>
+                            <span className={cn("truncate", isCompleted && "line-through text-ink-3")}>
                               {task.title}
                             </span>
                             {task.is_recurring && (
-                              <RotateCcw className="w-3 h-3 text-slate-400 shrink-0" title="Recurring task" />
+                              <RotateCcw className="w-3 h-3 text-ink-3 shrink-0" title="Recurring task" />
                             )}
                           </div>
                         </td>
@@ -1190,7 +1124,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
                       {/* Description Column */}
                       {visibleColumns.includes("description") && (
-                        <td className="px-4 py-3 text-slate-500 max-w-[240px]">
+                        <td className="px-4 py-3 text-ink-3 max-w-[240px]">
                           <span className="truncate block">
                             {task.description ? task.description.replace(/<[^>]*>?/gm, "") : "-"}
                           </span>
@@ -1203,7 +1137,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                           {objects.length > 0 ? (
                             <div className="flex flex-wrap gap-1">
                               {objects.map((obj, i) => (
-                                <span
+                                <span role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                                   key={i}
                                   onClick={() => {
                                     if (obj.type === "contact" && obj.id && accountId) {
@@ -1211,69 +1145,68 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                                     }
                                   }}
                                   className={cn(
-                                    "inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border",
-                                    obj.type === "contact" ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 cursor-pointer" :
-                                    obj.type === "opportunity" ? "bg-emerald-50 text-emerald-700 border-emerald-200" :
-                                    "bg-purple-50 text-purple-700 border-purple-200"
+                                    "inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11.5px]",
+                                    "border-line-2 bg-surface-3 text-ink-2",
+                                    obj.type === "contact" && "cursor-pointer hover:bg-surface-4 hover:text-ink"
                                   )}
                                 >
-                                  {obj.type === "contact" && <User className="w-3 h-3" />}
-                                  {obj.type === "opportunity" && <Briefcase className="w-3 h-3" />}
-                                  {obj.type === "company" && <Building2 className="w-3 h-3" />}
+                                  {obj.type === "contact" && <User aria-hidden="true" className="w-3 h-3" />}
+                                  {obj.type === "opportunity" && <Briefcase aria-hidden="true" className="w-3 h-3" />}
+                                  {obj.type === "company" && <Building2 aria-hidden="true" className="w-3 h-3" />}
                                   <span className="truncate max-w-[120px]">{obj.name}</span>
                                 </span>
                               ))}
                             </div>
                           ) : primaryContact ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
-                              <User className="w-3 h-3" />
+                            <span className="inline-flex h-5 items-center gap-1 rounded-md border border-line-2 bg-surface-3 px-1.5 text-[11.5px] text-ink-2">
+                              <User aria-hidden="true" className="w-3 h-3" />
                               <span className="truncate max-w-[120px]">{primaryContact.name}</span>
                             </span>
                           ) : (
-                            <span className="text-slate-400">-</span>
+                            <span className="text-ink-3">-</span>
                           )}
                         </td>
                       )}
 
                       {/* Assignee Column */}
                       {visibleColumns.includes("assignee") && (
-                        <td className="px-4 py-3 text-slate-700">
+                        <td className="px-4 py-3 text-ink-2">
                           {task.assignee_name && task.assignee_name !== "Unassigned" ? (
                             <div className="flex items-center gap-1.5">
-                              <div className="w-5 h-5 rounded-full bg-blue-50 border border-blue-200 text-[#188bf6] text-[10px] font-bold flex items-center justify-center shrink-0">
+                              <div aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line bg-surface-3 text-[11px] font-medium text-ink-2">
                                 {task.assignee_name[0].toUpperCase()}
                               </div>
-                              <span className="truncate max-w-[120px] font-medium text-slate-800">
+                              <span className="truncate max-w-[120px] text-ink-2">
                                 {task.assignee_name}
                               </span>
                             </div>
                           ) : (
-                            <span className="text-slate-400 italic">Unassigned</span>
+                            <span className="text-ink-4">Unassigned</span>
                           )}
                         </td>
                       )}
 
                       {/* Due Date Column */}
                       {visibleColumns.includes("due_date") && (
-                        <td className="px-4 py-3 text-slate-700">
+                        <td className="px-4 py-3 text-ink-2">
                           {task.due_date ? (
-                            <div className="flex flex-col">
+                            <div className="flex items-center gap-2">
                               <span className={cn(
-                                "font-medium",
-                                isOverdue && "text-red-600 font-bold",
-                                isDueToday && "text-amber-600 font-bold"
+                                "tabular-nums",
+                                isOverdue && "text-red-300",
+                                isDueToday && "text-amber-300"
                               )}>
                                 {task.due_date} {task.due_time ? `• ${task.due_time}` : ""}
                               </span>
                               {isOverdue && (
-                                <span className="text-[10px] text-red-500 font-semibold">Overdue</span>
+                                <StatusPill tone="red" dot={false}>Overdue</StatusPill>
                               )}
                               {isDueToday && (
-                                <span className="text-[10px] text-amber-500 font-semibold">Due today</span>
+                                <StatusPill tone="amber" dot={false}>Due Today</StatusPill>
                               )}
                             </div>
                           ) : (
-                            <span className="text-slate-400">-</span>
+                            <span className="text-ink-3">-</span>
                           )}
                         </td>
                       )}
@@ -1283,41 +1216,41 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
                         <td className="w-20 px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <button
+                              <button aria-label="More actions"
                                 type="button"
-                                className="w-7 h-7 inline-flex items-center justify-center rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+                                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-surface-3 text-ink-3 hover:text-ink"
                               >
-                                <MoreVertical className="w-3.5 h-3.5" />
+                                <MoreHorizontal aria-hidden="true" className="w-3.5 h-3.5" />
                               </button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-36 bg-white p-1">
+                            <DropdownMenuContent align="end" className="w-36 bg-surface-1 p-1">
                               <DropdownMenuItem
                                 onClick={() => openEditDrawer(task)}
-                                className="text-xs py-1.5 cursor-pointer flex items-center gap-2"
+                                className="text-[13px] cursor-pointer flex items-center gap-2"
                               >
-                                <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                                <Edit2 aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                 <span>Edit</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={(e) => handleToggleTask(task, e)}
-                                className="text-xs py-1.5 cursor-pointer flex items-center gap-2"
+                                className="text-[13px] cursor-pointer flex items-center gap-2"
                               >
-                                <CheckSquare className="w-3.5 h-3.5 text-slate-500" />
+                                <CheckSquare aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                 <span>{isCompleted ? "Mark pending" : "Mark complete"}</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={(e) => handleDuplicateTask(task, e)}
-                                className="text-xs py-1.5 cursor-pointer flex items-center gap-2"
+                                className="text-[13px] cursor-pointer flex items-center gap-2"
                               >
-                                <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                 <span>Duplicate</span>
                               </DropdownMenuItem>
                               <DropdownMenuSeparator className="my-1" />
                               <DropdownMenuItem
                                 onClick={(e) => handleDeleteTask(task.id, task.collectionSource, e)}
-                                className="text-xs py-1.5 cursor-pointer text-red-600 hover:bg-red-50 flex items-center gap-2"
+                                className="text-[13px] cursor-pointer text-red-400 hover:bg-red-500/10 flex items-center gap-2"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 <span>Delete</span>
                               </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -1334,54 +1267,47 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
 
       </div>
 
-      {/* 5. Pagination & Footer Exactly like Image 1 */}
-      <div className="flex items-center justify-between px-6 py-3 border-t border-slate-200 bg-white text-xs text-slate-600 flex-shrink-0 select-none">
-        <div>
-          Page {currentPage} of {totalPages}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Page size dropdown */}
-          <select
-            value={pageSize}
-            onChange={e => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
-            className="h-7 px-2 border border-slate-200 rounded text-xs text-slate-700 bg-white outline-none cursor-pointer focus:border-[#188bf6]"
-          >
-            <option value="10">10</option>
-            <option value="20">20</option>
-            <option value="50">50</option>
-            <option value="100">100</option>
-          </select>
-
-          {/* Prev */}
-          <button
-            type="button"
-            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-            disabled={currentPage <= 1}
-            className="h-7 px-2.5 border border-slate-200 rounded text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Prev
-          </button>
-
-          {/* Current Page button */}
-          <button
-            type="button"
-            className="h-7 w-7 border border-[#188bf6] bg-blue-50 text-[#188bf6] font-bold rounded text-xs flex items-center justify-center"
-          >
-            {currentPage}
-          </button>
-
-          {/* Next */}
-          <button
-            type="button"
-            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-            disabled={currentPage >= totalPages}
-            className="h-7 px-2.5 border border-slate-200 rounded text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Next
-          </button>
+      {/* Pagination */}
+      <div className="flex shrink-0 select-none items-center justify-between border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
+        <span className="tabular-nums">{filteredTasks.length} {filteredTasks.length === 1 ? "task" : "tasks"}</span>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2">
+            <span>Rows per page</span>
+            <select
+              value={pageSize}
+              onChange={e => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
+              className="h-7 cursor-pointer rounded-lg border border-line-2 bg-surface-1 px-1.5 tabular-nums text-ink-2 focus-visible:outline-none focus-visible:border-primary/70"
+            >
+              <option value="10">10</option>
+              <option value="20">20</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+          </label>
+          <span className="tabular-nums">Page {currentPage} of {totalPages}</span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Previous page"
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              disabled={currentPage <= 1}
+              className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
+            >
+              <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next page"
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              disabled={currentPage >= totalPages}
+              className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
+            >
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
+      </section>
 
       {/* Task Drawer (Add/Edit) */}
       <TaskDrawer

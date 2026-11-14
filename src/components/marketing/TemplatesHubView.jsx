@@ -7,13 +7,10 @@ import EmailTemplatesView from "./EmailTemplatesView";
  */
 export default function TemplatesHubView({ accountId }) {
   return (
-    <div className="space-y-6">
-      <div className="border-b border-border pb-4">
-        <h2 className="text-base font-semibold text-foreground">Email Templates</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Full emails you reuse in campaigns, bulk email and workflows, with merge tags and trigger links. Short replies for conversations are Snippets.
-        </p>
-      </div>
+    <div className="flex flex-col gap-4">
+      <p className="max-w-[80ch] text-[13px] text-ink-3">
+        Full emails you reuse in campaigns, bulk email and workflows, with merge tags and trigger links. Short replies for conversations are Snippets.
+      </p>
       <EmailTemplatesView accountId={accountId} />
     </div>
   );

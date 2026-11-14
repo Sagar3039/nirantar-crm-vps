@@ -47,7 +47,7 @@ export default function TagBadge({
         ...explicitStyle,
       }}
       className={cn(
-        "inline-flex items-center rounded-full border transition-all select-none font-medium leading-none",
+        "inline-flex items-center rounded-full border transition select-none font-medium leading-none",
         sizeClasses[size] || sizeClasses.sm,
         onClick && "cursor-pointer hover:opacity-85",
         className
@@ -70,7 +70,7 @@ export default function TagBadge({
       </span>
 
       {onRemove && (
-        <button
+        <button aria-label={`Remove tag ${tagName}`}
           type="button"
           onClick={(e) => {
             e.stopPropagation();
@@ -79,7 +79,7 @@ export default function TagBadge({
           className="ml-0.5 -mr-1 p-0.5 rounded-full hover:bg-black/10 transition-colors opacity-70 hover:opacity-100"
           title={`Remove tag ${tagName}`}
         >
-          <X className={size === "xs" ? "w-2.5 h-2.5" : "w-3 h-3"} />
+          <X aria-hidden="true" className={size === "xs" ? "w-2.5 h-2.5" : "w-3 h-3"} />
         </button>
       )}
     </span>

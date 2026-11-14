@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
-import { Check, X, Loader2, AlertTriangle, Sparkles, Zap, FlaskConical, Info, Crown } from "lucide-react";
+import { Check, Minus, Loader2, AlertTriangle, Zap, FlaskConical, Info, Plus, RefreshCw, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,9 +15,11 @@ import { useEntitlements } from "@/lib/EntitlementsContext";
 import { MODULE_LABEL } from "@/lib/planAccess";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
 import {
-  PageHeader, Panel, Loading, ErrorBox, StatusBadge, Stat, SubTabs, CardDialog, useAsync,
+  Loading, ErrorBox, Notice, Meter, StatusBadge, CardDialog, useAsync, TH, TD, TR,
   fmtUsd, fmtMicros, fmtDate,
 } from "./shared";
+import { Page, PageHeader as KitPageHeader, PageTabs, Section, Segmented, StatCard, StatusPill, EmptyState } from "@/components/app/kit";
+import { cn } from "@/lib/utils";
 
 const FEATURE_LABELS = {
   white_label: "White-label & custom domain", api_access: "API access", snapshots: "Snapshots & templates",
@@ -38,6 +40,7 @@ function PlanTab({ target, account, methods, catalog, reload }) {
   const [paying, setPaying] = useState(false);
   const [addCard, setAddCard] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [pauseOpen, setPauseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const live = account.status === "active";
 
@@ -61,134 +64,180 @@ function PlanTab({ target, account, methods, catalog, reload }) {
 
   const act = async (action, ok, data) => {
     setBusy(true);
-    try { await bill(target, action, data); toast.success(ok); setCancelOpen(false); await reload(); }
+    try { await bill(target, action, data); toast.success(ok); setCancelOpen(false); setPauseOpen(false); await reload(); }
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
 
   const trialLeft = account.entitlements.trial_days_left;
   const price = account.price_cents + account.addons_cents;
+  const ent = account.entitlements || {};
+  const paused = account.status === "paused" || Boolean(account.pause?.active);
+
+  const intervalLabel = interval === "yearly" ? "year" : "month";
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-6">
       {account.status === "past_due" && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-          <div className="flex-1 text-sm text-amber-900">
-            <p className="font-bold">Your last payment failed</p>
-            <p className="text-xs mt-0.5">{account.last_failure?.message || "We could not charge your card."} We will retry {account.next_retry_at ? `on ${fmtDate(account.next_retry_at)}` : "soon"} (attempt {account.attempt_count} of 3). Update your card or retry now to avoid losing access.</p>
-          </div>
-          <Button size="sm" onClick={() => act("retry_payment", "Payment succeeded")} disabled={busy} className="bg-amber-600 hover:bg-amber-700">Retry payment</Button>
-        </div>
+        <Notice tone="amber" icon={AlertTriangle} title="Your last payment failed"
+          action={<Button size="sm" variant="outline" onClick={() => act("retry_payment", "Payment succeeded")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Retry Payment</Button>}>
+          {account.last_failure?.message || "We could not charge your card."} We will retry {account.next_retry_at ? `on ${fmtDate(account.next_retry_at)}` : "soon"}.{" "}
+          {ent.state === "restricted"
+            ? <b className="font-semibold">Your account is locked until this invoice is paid.</b>
+            : <>You keep full access for <b className="font-semibold">{ent.grace_days_left} more day{ent.grace_days_left === 1 ? "" : "s"}</b>. Update your card or retry now to keep access.</>}
+        </Notice>
       )}
       {["unpaid", "canceled", "trial_expired"].includes(account.status) && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-          <div className="flex-1 text-sm text-red-900">
-            <p className="font-bold">{account.status === "trial_expired" ? "Your free trial has ended" : account.status === "canceled" ? "Your subscription is canceled" : "Your subscription is unpaid"}</p>
-            <p className="text-xs mt-0.5">Your data is safe, but sending and creating new sub-accounts are paused. Choose a plan below to reactivate.</p>
-          </div>
-        </div>
+        <Notice tone="red" icon={AlertTriangle}
+          title={account.status === "trial_expired" ? "Your free trial has ended" : account.status === "canceled" ? "Your subscription is canceled" : "Your subscription is unpaid"}
+          action={account.status === "unpaid" ? <Button size="sm" variant="destructive" onClick={() => act("retry_payment", "Payment succeeded - welcome back")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Pay Invoice</Button> : null}>
+          Your agency and all its sub-accounts are locked.
+          {ent.deletion_at ? <> All data will be <b className="font-semibold">permanently deleted on {fmtDate(ent.deletion_at)}</b> ({ent.deletion_days_left} day{ent.deletion_days_left === 1 ? "" : "s"} left).</> : null}
+          {" "}{account.status === "unpaid" ? "Pay the open invoice, or choose a plan below, to reactivate." : "Choose a plan below to reactivate with all your data."}
+        </Notice>
+      )}
+      {account.status === "suspended" && (
+        <Notice tone="red" icon={AlertTriangle} title="Your account is suspended">
+          Access is blocked while the account is under review. Contact support to restore it.
+        </Notice>
+      )}
+      {paused && (
+        <Notice tone="neutral" icon={Info} title="Your account is paused"
+          action={<Button size="sm" onClick={() => act("resume", "Account reactivated")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Reactivate Account</Button>}>
+          You pay {fmtUsd(account.pause_price_cents || 2700)}/month to keep your data. Nobody in your agency or its sub-accounts can use the app,
+          published workflows were moved to draft and SaaS client subscriptions were cancelled. Reactivating bills your plan and restores access
+          immediately (workflows stay in draft until you publish them again).
+        </Notice>
       )}
 
-      <Panel>
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-slate-900">{account.plan_name ? `${account.plan_name} plan` : "No active plan"}</h2>
+      <Section>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="eyebrow">Current plan</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">{account.plan_name || "No active plan"}</h2>
               <StatusBadge status={account.status} />
             </div>
-            {account.status === "trialing" && <p className="text-sm text-slate-600 mt-1">Free trial · <b>{trialLeft} day{trialLeft === 1 ? "" : "s"}</b> left (ends {fmtDate(account.trial_end)})</p>}
-            {account.status === "active" && (
-              <p className="text-sm text-slate-600 mt-1">
-                {fmtUsd(price)} / {account.interval === "yearly" ? "year" : "month"}
-                {account.addons.length > 0 && <span className="text-slate-400"> (incl. {account.addons.length} add-on{account.addons.length > 1 ? "s" : ""})</span>}
-                {" · "}{account.cancel_at_period_end ? <b className="text-red-600">Cancels on {fmtDate(account.current_period_end)}</b> : <>renews {fmtDate(account.current_period_end)}</>}
-              </p>
-            )}
-            {account.credit_cents > 0 && <p className="text-xs text-emerald-700 mt-1">Account credit {fmtUsd(account.credit_cents)} will be applied to your next invoice.</p>}
           </div>
-          <div className="flex gap-2">
-            {account.cancel_at_period_end && <Button size="sm" variant="outline" disabled={busy} onClick={() => act("resume", "Subscription resumed")}>Resume subscription</Button>}
-            {["active", "trialing", "past_due"].includes(account.status) && !account.cancel_at_period_end && (
-              <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => setCancelOpen(true)}>Cancel {account.status === "trialing" ? "trial" : "subscription"}</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {account.cancel_at_period_end && <Button size="sm" variant="outline" disabled={busy} onClick={() => act("resume", "Subscription resumed")}>Resume Subscription</Button>}
+            {account.status === "active" && !account.cancel_at_period_end && (
+              <Button size="sm" variant="outline" onClick={() => setPauseOpen(true)}>Pause Account</Button>
+            )}
+            {["active", "trialing", "past_due", "paused"].includes(account.status) && !account.cancel_at_period_end && (
+              <Button size="sm" variant="outline" className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200" onClick={() => setCancelOpen(true)}>Cancel {account.status === "trialing" ? "Trial" : "Subscription"}</Button>
             )}
           </div>
         </div>
-      </Panel>
+        {["trialing", "active"].includes(account.status) && (
+          <dl className="mt-4 grid gap-x-8 gap-y-3 border-t border-line pt-4 sm:grid-cols-3">
+            {account.status === "trialing" && (
+              <>
+                <div><dt className="text-[12px] text-ink-3">Trial</dt><dd className="mt-0.5 text-[13.5px] text-ink tabular-nums">{trialLeft} day{trialLeft === 1 ? "" : "s"} left</dd></div>
+                <div><dt className="text-[12px] text-ink-3">Trial ends</dt><dd className="mt-0.5 text-[13.5px] text-ink tabular-nums">{fmtDate(account.trial_end)}</dd></div>
+              </>
+            )}
+            {account.status === "active" && (
+              <>
+                <div>
+                  <dt className="text-[12px] text-ink-3">Price</dt>
+                  <dd className="mt-0.5 text-[13.5px] text-ink tabular-nums">
+                    {fmtUsd(price)} / {account.interval === "yearly" ? "year" : "month"}
+                    {account.addons.length > 0 && <span className="text-ink-3"> · incl. {account.addons.length} add-on{account.addons.length > 1 ? "s" : ""}</span>}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[12px] text-ink-3">{account.cancel_at_period_end ? "Cancels on" : "Renews on"}</dt>
+                  <dd className={cn("mt-0.5 text-[13.5px] tabular-nums", account.cancel_at_period_end ? "text-red-300" : "text-ink")}>{fmtDate(account.current_period_end)}</dd>
+                </div>
+                <div><dt className="text-[12px] text-ink-3">Billing cycle</dt><dd className="mt-0.5 text-[13.5px] text-ink">{account.interval === "yearly" ? "Yearly" : "Monthly"}</dd></div>
+              </>
+            )}
+          </dl>
+        )}
+        {account.credit_cents > 0 && <p className="mt-3 text-[12.5px] text-emerald-300">Account credit of {fmtUsd(account.credit_cents)} applies to your next invoice.</p>}
+      </Section>
 
       <PlanUsage />
 
-      <div>
-        <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <h3 className="text-sm font-bold text-slate-900">{live ? "Change plan" : "Choose a plan"}</h3>
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-            {["monthly", "yearly"].map((i) => (
-              <button key={i} onClick={() => setInterval_(i)} className={`px-3 py-1 text-xs font-semibold rounded-md capitalize ${interval === i ? "bg-[#154D36] text-white" : "text-slate-600"}`}>
-                {i}{i === "yearly" && <span className="ml-1 text-[10px] opacity-90">save {catalog.yearly_discount_months} mo</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid lg:grid-cols-3 gap-4">
+      <Section
+        title={live ? "Change Plan" : "Choose a Plan"}
+        description={account.status === "trialing" ? "Subscribing ends your free trial and charges your default card today." : "Prices exclude usage such as SMS, calls and email, which your wallet pays."}
+        actions={
+          <Segmented
+            value={interval}
+            onChange={setInterval_}
+            items={[{ key: "monthly", label: "Monthly" }, { key: "yearly", label: `Yearly · ${catalog.yearly_discount_months} months free` }]}
+          />
+        }
+      >
+        <div className="grid gap-3 lg:grid-cols-3">
           {catalog.plans.map((plan, idx) => {
             const current = ["active", "past_due"].includes(account.status) && account.plan_id === plan.id && account.interval === interval;
             const p = interval === "yearly" ? plan.price_yearly : plan.price_monthly;
             const popular = plan.id === "unlimited";
             return (
-              <div key={plan.id} className={`relative bg-white rounded-xl border p-5 flex flex-col ${current ? "border-[#154D36] ring-1 ring-[#154D36]" : popular ? "border-emerald-300" : "border-slate-200"}`}>
-                {popular && <span className="absolute -top-2.5 left-4 text-[10px] font-bold bg-[#154D36] text-white rounded-full px-2.5 py-0.5 flex items-center gap-1"><Sparkles className="w-3 h-3" /> MOST POPULAR</span>}
-                <h4 className="text-base font-bold text-slate-900 flex items-center gap-1.5">{plan.id === "agency_pro" && <Crown className="w-4 h-4 text-amber-500" />}{plan.name}</h4>
-                <p className="text-xs text-slate-500 mt-0.5 min-h-8">{plan.tagline}</p>
-                <p className="mt-3"><span className="text-3xl font-bold text-slate-900">{fmtUsd(p).replace(".00", "")}</span><span className="text-xs text-slate-500"> / {interval === "yearly" ? "year" : "month"}</span></p>
-                <ul className="mt-4 space-y-1.5 text-xs text-slate-700 flex-1">
-                  <li className="flex gap-2"><Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />{LIMIT_LABEL(plan.limits.sub_accounts, plan.limits.sub_accounts === 1 ? "sub-account" : "sub-accounts")}</li>
-                  <li className="flex gap-2"><Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />{LIMIT_LABEL(plan.limits.users, "team users")}</li>
-                  <li className="flex gap-2"><Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />{LIMIT_LABEL(plan.limits.contacts, "contacts")}</li>
-                  <li className="flex gap-2 font-semibold text-slate-800"><Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />{idx === 0 ? "Core CRM tools:" : `Everything in ${catalog.plans[idx - 1].name}, plus:`}</li>
-                  <li className="pl-5 text-[11px] text-slate-500 leading-snug -mt-1">{modulesAdded(catalog.plans, idx).map((m) => MODULE_LABEL[m]).join(" · ") || "-"}</li>
+              <div key={plan.id} className={cn("flex flex-col rounded-xl border p-5", popular ? "border-line-2 bg-surface-2" : "border-line bg-surface-1")}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[15px] font-semibold text-ink">{plan.name}</h3>
+                  {current ? <StatusPill tone="blue">Current</StatusPill> : popular ? <StatusPill tone="neutral" dot={false}>Most Popular</StatusPill> : null}
+                </div>
+                <p className="mt-1 min-h-10 text-[12.5px] text-ink-3">{plan.tagline}</p>
+                <p className="mt-4 flex items-baseline gap-1">
+                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtUsd(p).replace(".00", "")}</span>
+                  <span className="text-[12.5px] text-ink-3">/ {intervalLabel}</span>
+                </p>
+                <Button className="mt-4 w-full" variant={!current && popular ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
+                  {quoting === plan.id && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
+                  {current ? "Current Plan" : live ? (p > (account.interval === interval ? account.price_cents : 0) ? `Upgrade to ${plan.name}` : `Switch to ${plan.name}`) : account.status === "trialing" ? "Subscribe Now" : `Choose ${plan.name}`}
+                </Button>
+                <ul className="mt-5 flex-1 space-y-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
+                  <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{LIMIT_LABEL(plan.limits.sub_accounts, plan.limits.sub_accounts === 1 ? "sub-account" : "sub-accounts")}</li>
+                  <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{LIMIT_LABEL(plan.limits.users, "team users")}</li>
+                  <li className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{LIMIT_LABEL(plan.limits.contacts, "contacts")}</li>
+                  <li className="flex gap-2 font-medium text-ink"><Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />{idx === 0 ? "Core CRM tools:" : `Everything in ${catalog.plans[idx - 1].name}, plus:`}</li>
+                  <li className="-mt-1 pl-5 text-[12px] leading-5 text-ink-3">{modulesAdded(catalog.plans, idx).map((m) => MODULE_LABEL[m]).join(" · ") || "-"}</li>
                   {Object.entries(FEATURE_LABELS).map(([k, label]) => (
-                    <li key={k} className={`flex gap-2 ${plan.features[k] ? "" : "text-slate-400"}`}>
-                      {plan.features[k] ? <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <X className="w-3.5 h-3.5 shrink-0" />}{label}
+                    <li key={k} className={cn("flex gap-2", !plan.features[k] && "text-ink-4")}>
+                      {plan.features[k]
+                        ? <Check aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-3" />
+                        : <Minus aria-hidden="true" className="mt-0.5 w-3.5 h-3.5 shrink-0 text-ink-4" />}
+                      <span>{label}{!plan.features[k] && <span className="sr-only"> (not included)</span>}</span>
                     </li>
                   ))}
                 </ul>
-                <Button className={`mt-4 w-full ${current ? "" : "bg-[#154D36] hover:bg-[#0f3a29]"}`} variant={current ? "outline" : "default"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
-                  {quoting === plan.id && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {current ? "Current plan" : live ? (p > (account.interval === interval ? account.price_cents : 0) ? "Upgrade" : "Switch") : account.status === "trialing" ? "Subscribe now" : "Choose plan"}
-                </Button>
               </div>
             );
           })}
         </div>
-        {account.status === "trialing" && <p className="text-[11px] text-slate-500 mt-3 flex items-center gap-1"><Info className="w-3 h-3" /> Subscribing ends your free trial and charges your default card immediately.</p>}
-      </div>
+      </Section>
 
       <Dialog open={Boolean(confirm)} onOpenChange={(v) => !v && !paying && setConfirm(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>{confirm?.quote.mode === "change" ? "Confirm plan change" : "Confirm subscription"}</DialogTitle>
-            <DialogDescription>{confirm?.plan.name} · {interval}</DialogDescription>
+            <DialogTitle>{confirm?.quote.mode === "change" ? "Confirm Plan Change" : "Confirm Subscription"}</DialogTitle>
+            <DialogDescription>{confirm?.plan.name} · {interval === "yearly" ? "Yearly" : "Monthly"}</DialogDescription>
           </DialogHeader>
           {confirm && (
             <div className="space-y-3">
-              <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 text-sm">
+              <div className="divide-y divide-line rounded-lg border border-line text-[13px]">
                 {confirm.quote.lines.map((l, i) => (
-                  <div key={i} className="flex justify-between px-3 py-2"><span className="text-slate-700">{l.description}</span><span className={l.amount_cents < 0 ? "text-emerald-700" : ""}>{fmtUsd(l.amount_cents)}</span></div>
+                  <div key={i} className="flex justify-between gap-3 px-3 py-2"><span className="text-ink-2">{l.description}</span><span className={cn("tabular-nums", l.amount_cents < 0 ? "text-emerald-300" : "text-ink")}>{fmtUsd(l.amount_cents)}</span></div>
                 ))}
-                {confirm.quote.credit_cents > 0 && confirm.quote.net_cents > 0 && <div className="flex justify-between px-3 py-2 text-emerald-700"><span>Account credit applied</span><span>-{fmtUsd(Math.min(confirm.quote.credit_cents, confirm.quote.net_cents))}</span></div>}
-                <div className="flex justify-between px-3 py-2 font-bold"><span>{confirm.quote.net_cents < 0 ? "Credit to account" : "Due today"}</span><span>{fmtUsd(confirm.quote.net_cents < 0 ? -confirm.quote.net_cents : Math.max(confirm.quote.net_cents - (confirm.quote.credit_cents || 0), 0))}</span></div>
+                {confirm.quote.credit_cents > 0 && confirm.quote.net_cents > 0 && <div className="flex justify-between px-3 py-2 text-emerald-300"><span>Account credit applied</span><span className="tabular-nums">-{fmtUsd(Math.min(confirm.quote.credit_cents, confirm.quote.net_cents))}</span></div>}
+                <div className="flex justify-between bg-surface-2 px-3 py-2 font-semibold text-ink"><span>{confirm.quote.net_cents < 0 ? "Credit to account" : "Due today"}</span><span className="tabular-nums">{fmtUsd(confirm.quote.net_cents < 0 ? -confirm.quote.net_cents : Math.max(confirm.quote.net_cents - (confirm.quote.credit_cents || 0), 0))}</span></div>
               </div>
-              <p className="text-xs text-slate-500">Next renewal {fmtDate(confirm.quote.period_end)}.</p>
+              <p className="text-[12.5px] text-ink-3">Next renewal {fmtDate(confirm.quote.period_end)}.</p>
+              {confirm.quote.blocked_reason && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{confirm.quote.blocked_reason}</p>}
               {account.default_payment_method_id ? (
-                <p className="text-xs text-slate-600">Charged to {(() => { const m = methods.find((x) => x.id === account.default_payment_method_id); return m ? `${m.brand} •••• ${m.last4}` : "your default card"; })()}.</p>
+                <p className="text-[12.5px] text-ink-2">Charged to {(() => { const m = methods.find((x) => x.id === account.default_payment_method_id); return m ? `${m.brand} •••• ${m.last4}` : "your default card"; })()}.</p>
               ) : (
-                <Button variant="outline" size="sm" onClick={() => setAddCard(true)}>Add a payment method</Button>
+                <Button variant="outline" size="sm" onClick={() => setAddCard(true)}><Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Payment Method</Button>
               )}
             </div>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(null)} disabled={paying}>Cancel</Button>
-            <Button onClick={doSubscribe} disabled={paying || !account.default_payment_method_id} className="bg-[#154D36] hover:bg-[#0f3a29]">{paying && <Loader2 className="w-4 h-4 animate-spin" />} Confirm</Button>
+            <Button onClick={doSubscribe} disabled={paying || !account.default_payment_method_id || Boolean(confirm?.quote.blocked_reason)}>{paying && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {paying ? "Processing…" : "Confirm and Pay"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -196,14 +245,37 @@ function PlanTab({ target, account, methods, catalog, reload }) {
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Cancel {account.status === "trialing" ? "your trial" : "subscription"}?</DialogTitle>
+            <DialogTitle>Cancel {account.status === "trialing" ? "Your Trial" : "Subscription"}?</DialogTitle>
             <DialogDescription>
-              {account.status === "active" ? `You keep full access until ${fmtDate(account.current_period_end)}. After that your account becomes read-only. You can resume any time before then.` : "Your account will lose access immediately. Your data is kept."}
+              {account.status === "active" ? `You keep full access until ${fmtDate(account.current_period_end)}. After that your agency and all sub-accounts are locked.` : "Your agency and all sub-accounts lose access immediately."}
             </DialogDescription>
           </DialogHeader>
+          <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] leading-5 text-red-200">
+            <b className="font-semibold">Data deletion:</b> 90 days after access ends, your agency, every sub-account and all their data (contacts, conversations, workflows, sites…) are permanently deleted.
+            You can reactivate any time before then. Need a break instead? Pause your account for {fmtUsd(account.pause_price_cents || 2700)}/month to keep everything.
+          </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCancelOpen(false)}>Keep plan</Button>
-            <Button variant="destructive" disabled={busy} onClick={() => act("cancel", account.status === "active" ? "Cancellation scheduled" : "Canceled")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />} Cancel {account.status === "trialing" ? "trial" : "subscription"}</Button>
+            <Button variant="outline" onClick={() => setCancelOpen(false)}>Keep Plan</Button>
+            <Button variant="destructive" disabled={busy} onClick={() => act("cancel", account.status === "active" ? "Cancellation scheduled" : "Canceled")}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Cancel {account.status === "trialing" ? "Trial" : "Subscription"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pauseOpen} onOpenChange={setPauseOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Pause Your Account?</DialogTitle>
+            <DialogDescription>Switch to the Pause plan for {fmtUsd(account.pause_price_cents || 2700)}/month, charged today. Your data is kept.</DialogDescription>
+          </DialogHeader>
+          <ul className="list-disc space-y-1.5 pl-4 text-[12.5px] text-ink-2">
+            <li>You, your team and every sub-account user lose access until you reactivate.</li>
+            <li>All published workflows are moved to draft (republish them after reactivating).</li>
+            <li>SaaS client subscriptions are cancelled and do not restart on their own.</li>
+            <li>Contacts, conversations, sites, media and settings are kept.</li>
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPauseOpen(false)}>Keep My Plan</Button>
+            <Button disabled={busy} onClick={() => act("pause", "Account paused")}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Pause for {fmtUsd(account.pause_price_cents || 2700)}/mo</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -223,21 +295,24 @@ function PlanUsage() {
     { key: "users", label: "Team users", used: ent.usage.users },
   ];
   return (
-    <Panel title="Plan usage" desc="What your plan includes and how much you are using.">
-      <div className="grid sm:grid-cols-2 gap-5">
+    <Section title="Plan Usage" description="What your plan includes and how much you use.">
+      <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
         {rows.map((r) => {
           const lim = ent.limit(r.key);
           const pct = lim === -1 ? 0 : Math.min((r.used / lim) * 100, 100);
           return (
             <div key={r.key}>
-              <div className="flex justify-between text-xs mb-1"><span className="font-semibold text-slate-800">{r.label}</span><span className="text-slate-600">{r.used} of {lim === -1 ? "unlimited" : lim}</span></div>
-              <div className="h-2 bg-slate-100 rounded-full overflow-hidden"><div className={`h-full rounded-full ${pct >= 100 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-[#154D36]"}`} style={{ width: lim === -1 ? "8%" : `${Math.max(pct, 3)}%` }} /></div>
-              {lim !== -1 && r.used >= lim && <p className="text-[11px] text-red-600 mt-1">Limit reached. Upgrade to add more.</p>}
+              <div className="mb-2 flex items-baseline justify-between text-[12.5px]">
+                <span className="font-medium text-ink-2">{r.label}</span>
+                <span className="tabular-nums text-ink-3"><span className="text-ink">{r.used}</span> of {lim === -1 ? "unlimited" : lim}</span>
+              </div>
+              <Meter label={`${r.label} used`} pct={lim === -1 ? 8 : Math.max(pct, 3)} tone={lim === -1 ? "bg-primary" : undefined} />
+              {lim !== -1 && r.used >= lim && <p className="mt-1.5 text-[12px] text-red-300">Limit reached. Upgrade your plan to add more.</p>}
             </div>
           );
         })}
       </div>
-    </Panel>
+    </Section>
   );
 }
 
@@ -254,27 +329,29 @@ export function AddonsList({ target, account, catalog, reload }) {
   };
   const canBuy = ["active", "trialing"].includes(account.status);
   return (
-    <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-      {catalog.addons.map((a) => {
-        const on = account.addons.includes(a.id);
-        const price = a.price_monthly * (account.interval === "yearly" ? 12 : 1);
-        return (
-          <div key={a.id} className={`bg-white border rounded-xl p-5 flex flex-col ${on ? "border-[#154D36]" : "border-slate-200"}`}>
-            <div className="flex items-start justify-between gap-2">
-              <h4 className="font-bold text-slate-900 text-sm">{a.name}</h4>
-              {on && <StatusBadge status="active" />}
+    <div className="flex flex-col gap-3">
+      {!canBuy && <Notice tone="amber" icon={AlertTriangle}>Subscribe to a plan to enable add-ons.</Notice>}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {catalog.addons.map((a) => {
+          const on = account.addons.includes(a.id);
+          const price = a.price_monthly * (account.interval === "yearly" ? 12 : 1);
+          return (
+            <div key={a.id} className={cn("flex flex-col rounded-xl border p-5", on ? "border-line-2 bg-surface-2" : "border-line bg-surface-1")}>
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-[14px] font-semibold text-ink">{a.name}</h3>
+                {on && <StatusBadge status="active" />}
+              </div>
+              <p className="mt-1 flex-1 text-[12.5px] leading-5 text-ink-3">{a.desc}</p>
+              <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
+                <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtUsd(price)}<span className="text-[12px] font-normal text-ink-3"> / {account.interval === "yearly" ? "yr" : "mo"}</span></span>
+                <Button size="sm" variant={on ? "outline" : "default"} disabled={busy === a.id || !canBuy} onClick={() => toggle(a, !on)}>
+                  {busy === a.id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}{on ? "Remove Add-on" : "Enable Add-on"}
+                </Button>
+              </div>
             </div>
-            <p className="text-xs text-slate-500 mt-1 flex-1">{a.desc}</p>
-            <div className="flex items-center justify-between mt-4">
-              <span className="text-sm font-bold text-slate-900">{fmtUsd(price)}<span className="text-xs font-normal text-slate-500">/{account.interval === "yearly" ? "yr" : "mo"}</span></span>
-              <Button size="sm" variant={on ? "outline" : "default"} disabled={busy === a.id || !canBuy} className={on ? "" : "bg-[#154D36] hover:bg-[#0f3a29]"} onClick={() => toggle(a, !on)}>
-                {busy === a.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{on ? "Remove" : "Enable"}
-              </Button>
-            </div>
-          </div>
-        );
-      })}
-      {!canBuy && <p className="md:col-span-2 xl:col-span-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Subscribe to a plan to enable add-ons.</p>}
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -293,46 +370,62 @@ function RebillingTab({ target, account, catalog, reload }) {
   };
   const m = markupAllowed ? Number(markup) || 0 : 0;
   return (
-    <div className="space-y-5">
-      <div className="grid sm:grid-cols-3 gap-4">
-        <Stat label="Rebilling" value={account.rebilling.enabled ? "On" : "Off"} sub={account.rebilling.enabled ? `${account.rebilling.markup_percent}% markup` : "Agency wallet pays all usage"} tone={account.rebilling.enabled ? "text-emerald-700" : undefined} />
-        <Stat label="Rebilling earnings" value={fmtMicros(account.earnings_micros, 2)} sub="Markup collected from sub-account wallets" />
-        <Stat label="Agency wallet" value={fmtMicros(account.wallet.balance_micros, 2)} sub="Used when rebilling is off" />
+    <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatCard label="Rebilling" value={account.rebilling.enabled ? "On" : "Off"} hint={account.rebilling.enabled ? `${account.rebilling.markup_percent}% markup` : "Agency wallet pays all usage"} />
+        <StatCard label="Rebilling earnings" value={fmtMicros(account.earnings_micros, 2)} hint="Markup collected from sub-account wallets" />
+        <StatCard label="Agency wallet" value={fmtMicros(account.wallet.balance_micros, 2)} hint="Used when rebilling is off" />
       </div>
-      <Panel title="SMS, call & email rebilling" desc="When on, each sub-account pays for its own usage from its own wallet at your marked-up price. You keep the difference.">
-        {!allowed && <div className="mb-4 text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">Rebilling is not included in your current plan. Upgrade to Unlimited or Agency Pro.</div>}
-        <div className="flex items-center justify-between mb-4">
-          <div><p className="text-sm font-semibold text-slate-800">Enable rebilling for all sub-accounts</p><p className="text-xs text-slate-500">Sub-accounts will see a wallet and must keep it funded.</p></div>
-          <Switch checked={on} onCheckedChange={setOn} disabled={!allowed} />
+      <Section title="SMS, Call and Email Rebilling" description="When on, each sub-account pays for its own usage from its own wallet at your marked-up price. You keep the difference." flush>
+        <div className="px-5 pb-5">
+          {!allowed && <Notice tone="amber" icon={AlertTriangle} className="mb-4">Rebilling is not in your current plan. Upgrade to Unlimited or Agency Pro to turn it on.</Notice>}
+          <div className="flex items-center justify-between gap-4 border-t border-line py-4">
+            <div>
+              <Label htmlFor="rebilling-enabled" className="text-[13px] font-medium text-ink">Rebill all sub-accounts</Label>
+              <p className="mt-0.5 text-[12.5px] text-ink-3">Sub-accounts see a wallet and must keep it funded.</p>
+            </div>
+            <Switch id="rebilling-enabled" checked={on} onCheckedChange={setOn} disabled={!allowed} />
+          </div>
+          <div className={cn("flex items-center justify-between gap-4 border-t border-line pt-4", !on && "opacity-50 pointer-events-none")}>
+            <div>
+              <Label htmlFor="rebilling-markup" className="text-[13px] font-medium text-ink">Markup on base rates</Label>
+              <p className="mt-0.5 text-[12.5px] text-ink-3">{!markupAllowed && allowed ? "Your plan rebills at cost. Adding a markup requires Agency Pro." : "Percentage added on top of each unit's base rate."}</p>
+            </div>
+            <div className="relative w-32 shrink-0">
+              <Input id="rebilling-markup" type="number" inputMode="decimal" min="0" max="1000" className="pr-7 tabular-nums" value={markupAllowed ? markup : 0} disabled={!markupAllowed} onChange={(e) => setMarkup(e.target.value)} />
+              <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12.5px] text-ink-3">%</span>
+            </div>
+          </div>
         </div>
-        <div className={`max-w-xs ${on ? "" : "opacity-50 pointer-events-none"}`}>
-          <Label className="text-xs">Markup on top of base rates (%)</Label>
-          <Input type="number" min="0" max="1000" value={markupAllowed ? markup : 0} disabled={!markupAllowed} onChange={(e) => setMarkup(e.target.value)} />
-          {!markupAllowed && allowed && <p className="text-[11px] text-amber-700 mt-1">Your plan rebills at cost. Adding a markup requires Agency Pro.</p>}
-        </div>
-        <div className="mt-5 overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200"><th className="py-2">Usage</th><th className="text-right">Base rate</th><th className="text-right">Client pays</th><th className="text-right">You earn</th></tr></thead>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead><tr><th className={TH}>Usage</th><th className={cn(TH, "text-right")}>Base rate</th><th className={cn(TH, "text-right")}>Client pays</th><th className={cn(TH, "text-right")}>You earn</th></tr></thead>
             <tbody>
               {Object.entries(catalog.rate_card).map(([k, r]) => {
                 const client = Math.round(r.micros * (1 + m / 100));
                 return (
-                  <tr key={k} className="border-b border-slate-100"><td className="py-2 text-slate-800">{r.label} <span className="text-slate-400 text-xs">/ {r.unit}</span></td>
-                    <td className="text-right font-mono text-xs">{fmtMicros(r.micros)}</td>
-                    <td className="text-right font-mono text-xs">{on ? fmtMicros(client) : "-"}</td>
-                    <td className="text-right font-mono text-xs text-emerald-700">{on ? `+${fmtMicros(client - r.micros)}` : "-"}</td></tr>
+                  <tr key={k} className={TR}>
+                    <td className={cn(TD, "text-ink")}>{r.label} <span className="text-[12px] text-ink-3">/ {r.unit}</span></td>
+                    <td className={cn(TD, "text-right tabular-nums")}>{fmtMicros(r.micros)}</td>
+                    <td className={cn(TD, "text-right tabular-nums")}>{on ? fmtMicros(client) : "-"}</td>
+                    <td className={cn(TD, "text-right tabular-nums", on && "text-emerald-300")}>{on ? `+${fmtMicros(client - r.micros)}` : "-"}</td>
+                  </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
-        <div className="flex justify-end mt-4"><Button onClick={save} disabled={busy || !allowed} className="bg-[#154D36] hover:bg-[#0f3a29]">{busy && <Loader2 className="w-4 h-4 animate-spin" />} Save rebilling</Button></div>
-      </Panel>
+        <div className="flex justify-end border-t border-line px-5 py-3">
+          <Button onClick={save} disabled={busy || !allowed}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {busy ? "Saving…" : "Save Rebilling"}</Button>
+        </div>
+      </Section>
     </div>
   );
 }
 
 /* ============================================================== sandbox tab */
+const SELECT_CLS = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] text-ink transition-colors hover:border-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
+
 function SandboxTab({ target, account, catalog, reload }) {
   const { user } = useAuth();
   const ent = useEntitlements();
@@ -362,65 +455,74 @@ function SandboxTab({ target, account, catalog, reload }) {
     } catch (e) { toast.error(e.message); } finally { setBusy(""); }
   };
 
-  const Btn = ({ id, children, ...rest }) => <Button variant="outline" size="sm" disabled={busy !== "" || rest.disabled} onClick={rest.onClick}>{busy === id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{children}</Button>;
+  const Btn = ({ id, children, ...rest }) => <Button variant="outline" size="sm" disabled={busy !== "" || rest.disabled} onClick={rest.onClick}>{busy === id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}{children}</Button>;
 
   return (
-    <div className="space-y-5">
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 flex gap-2">
-        <FlaskConical className="w-4 h-4 shrink-0 mt-0.5" />
-        <div><b>Mock payment sandbox.</b> No real money moves. These controls replace what Stripe test clocks, the Stripe CLI and real webhooks would do, so you can exercise every billing state. Remove this tab (and the mock provider) when you go live.</div>
-      </div>
-      <Panel title="Time travel" desc="Force the next renewal or dunning attempt to run now.">
+    <div className="flex flex-col gap-6">
+      <Notice tone="amber" icon={FlaskConical} title="Mock payment sandbox">
+        No real money moves. These controls stand in for Stripe test clocks, the Stripe CLI and real webhooks so you can exercise every billing state. Remove this tab (and the mock provider) when you go live.
+      </Notice>
+      <Section title="Time Travel" description="Force the next renewal or dunning attempt to run now.">
         <div className="flex flex-wrap gap-2">
-          <Btn id="adv" onClick={() => run("adv", { op: "advance_cycle" }, (r) => `Renewal result: ${r.outcome?.result || r.outcome?.skipped || "ok"}`)}>Advance to next renewal / retry</Btn>
-          <Btn id="trial" disabled={account.status !== "trialing"} onClick={() => run("trial", { op: "expire_trial" }, (r) => `Trial ended: ${r.outcome?.result || "ok"}`)}>Expire trial now</Btn>
-          <Btn id="credit" onClick={() => run("credit", { op: "grant_credit", amountCents: 2000 }, "Added $20 wallet credit")}>Grant $20 wallet credit</Btn>
+          <Btn id="adv" onClick={() => run("adv", { op: "advance_cycle" }, (r) => `Renewal result: ${r.outcome?.result || r.outcome?.skipped || "ok"}`)}>Advance to Next Renewal</Btn>
+          <Btn id="trial" disabled={account.status !== "trialing"} onClick={() => run("trial", { op: "expire_trial" }, (r) => `Trial ended: ${r.outcome?.result || "ok"}`)}>Expire Trial Now</Btn>
+          <Btn id="credit" onClick={() => run("credit", { op: "grant_credit", amountCents: 2000 }, "Added $20 wallet credit")}>Grant $20 Wallet Credit</Btn>
         </div>
-        <p className="text-[11px] text-slate-500 mt-2">Tip: add the <b>4000 0000 0000 0341</b> test card as default, then advance to see a failed renewal → past due → retries → unpaid.</p>
-      </Panel>
+        <p className="mt-3 text-[12px] text-ink-3">Tip: make <span className="font-mono text-ink-2">4000 0000 0000 0341</span> your default test card, then advance to see a failed renewal, past due, retries and unpaid.</p>
+      </Section>
       {ent.isPlatformAdmin && (
-        <Panel title="Preview a plan" desc="Platform admin only: see exactly what an agency on a given plan would see (menus, settings, walls). UI preview only; no data changes.">
-          <div className="flex flex-wrap gap-2 items-center">
-            {catalog.plans.map((p) => <Button key={p.id} size="sm" variant={ent.preview === p.id ? "default" : "outline"} className={ent.preview === p.id ? "bg-[#154D36]" : ""} onClick={() => ent.setPreview(p.id)}>{p.name}</Button>)}
-            {ent.preview && <Button size="sm" variant="ghost" onClick={() => ent.setPreview("")}>Exit preview</Button>}
+        <Section title="Preview a Plan" description="Platform admins only: see what an agency on a given plan sees (menus, settings, walls). UI preview only; no data changes.">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented value={ent.preview || ""} onChange={(k) => ent.setPreview(k)} items={catalog.plans.map((p) => ({ key: p.id, label: p.name }))} />
+            {ent.preview && <Button size="sm" variant="ghost" onClick={() => ent.setPreview("")}>Exit Preview</Button>}
           </div>
-        </Panel>
+        </Section>
       )}
-      <Panel title="Simulate usage" desc="Records real wallet debits as if messages / calls were sent (uses your rebilling settings).">
-        <div className="grid sm:grid-cols-4 gap-3 items-end">
-          <div className="sm:col-span-2"><Label className="text-xs">Sub-account</Label>
-            <select value={sim.accountId} onChange={(e) => setSim({ ...sim, accountId: e.target.value })} className="w-full h-9 rounded-md border border-input bg-transparent px-2 text-sm">
+      <Section title="Simulate Usage" description="Records real wallet debits as if messages or calls were sent (uses your rebilling settings).">
+        <div className="grid items-end gap-3 sm:grid-cols-4">
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="sim-account" className="text-[12.5px] font-medium text-ink-2">Sub-account</Label>
+            <select id="sim-account" value={sim.accountId} onChange={(e) => setSim({ ...sim, accountId: e.target.value })} className={SELECT_CLS}>
               {subs.length === 0 && <option value="">No sub-accounts yet</option>}
               {subs.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select></div>
-          <div><Label className="text-xs">Type</Label>
-            <select value={sim.category} onChange={(e) => setSim({ ...sim, category: e.target.value })} className="w-full h-9 rounded-md border border-input bg-transparent px-2 text-sm">
-              {Object.entries(catalog.rate_card).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}
-            </select></div>
-          <div><Label className="text-xs">Units</Label><Input type="number" min="1" value={sim.units} onChange={(e) => setSim({ ...sim, units: e.target.value })} /></div>
-        </div>
-        <div className="mt-3"><Btn id="sim" disabled={!sim.accountId} onClick={() => run("sim", { op: "simulate_usage", ...sim }, (r) => r.skipped ? `Skipped: ${r.skipped}` : `Charged ${fmtMicros(r.charged_micros)} to ${r.pay_key.startsWith("sub_") ? "sub-account" : "agency"} wallet`)}><Zap className="w-3.5 h-3.5" /> Record usage</Btn></div>
-      </Panel>
-      <Panel title="Event log" desc="Stripe-style events your real webhook handler will receive." actions={<Button size="sm" variant="ghost" onClick={events.reload}>Refresh</Button>}>
-        {events.loading ? <Loading /> : events.error ? <ErrorBox message={events.error} onRetry={events.reload} /> : (
-          <div className="font-mono text-[11px] divide-y divide-slate-100 max-h-72 overflow-y-auto">
-            {events.data.events.length === 0 && <p className="text-slate-400 py-4 text-center font-sans text-xs">No events yet.</p>}
-            {events.data.events.map((e) => (
-              <div key={e.id} className="py-1.5 flex gap-3"><span className="text-slate-400 shrink-0">{fmtDate(e.created_at, true)}</span><span className="text-[#154D36] font-semibold shrink-0">{e.type}</span><span className="text-slate-500 truncate">{JSON.stringify(e.data)}</span></div>
-            ))}
+            </select>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sim-type" className="text-[12.5px] font-medium text-ink-2">Type</Label>
+            <select id="sim-type" value={sim.category} onChange={(e) => setSim({ ...sim, category: e.target.value })} className={SELECT_CLS}>
+              {Object.entries(catalog.rate_card).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sim-units" className="text-[12.5px] font-medium text-ink-2">Units</Label>
+            <Input id="sim-units" type="number" inputMode="numeric" min="1" className="tabular-nums" value={sim.units} onChange={(e) => setSim({ ...sim, units: e.target.value })} />
+          </div>
+        </div>
+        <div className="mt-4"><Btn id="sim" disabled={!sim.accountId} onClick={() => run("sim", { op: "simulate_usage", ...sim }, (r) => r.skipped ? `Skipped: ${r.skipped}` : `Charged ${fmtMicros(r.charged_micros)} to ${r.pay_key.startsWith("sub_") ? "sub-account" : "agency"} wallet`)}><Zap aria-hidden="true" className="w-3.5 h-3.5" /> Record Usage</Btn></div>
+      </Section>
+      <Section title="Event Log" description="Stripe-style events your real webhook handler will receive." flush actions={<Button size="sm" variant="ghost" onClick={events.reload}><RefreshCw aria-hidden="true" className="w-3.5 h-3.5" /> Refresh</Button>}>
+        {events.loading ? <Loading /> : events.error ? <div className="px-5 pb-5"><ErrorBox message={events.error} onRetry={events.reload} /></div> : (
+          events.data.events.length === 0 ? (
+            <EmptyState compact icon={Info} title="No events yet" body="Run an action above to generate billing events." />
+          ) : (
+            <div className="max-h-72 divide-y divide-line overflow-y-auto border-t border-line font-mono text-[11.5px]">
+              {events.data.events.map((e) => (
+                <div key={e.id} className="flex gap-3 px-5 py-2"><span className="shrink-0 text-ink-4">{fmtDate(e.created_at, true)}</span><span className="shrink-0 font-medium text-blue-300">{e.type}</span><span className="truncate text-ink-3">{JSON.stringify(e.data)}</span></div>
+              ))}
+            </div>
+          )
         )}
-      </Panel>
+      </Section>
     </div>
   );
 }
 
 /* ================================================================== shell */
 const TABS = [
-  { id: "plan", label: "Plan & Subscription" },
+  { id: "plan", label: "Plan" },
   { id: "payment-methods", label: "Payment Methods" },
-  { id: "history", label: "Billing History" },
-  { id: "wallet", label: "Wallet & Transactions" },
+  { id: "history", label: "Invoices" },
+  { id: "wallet", label: "Wallet" },
   { id: "usage", label: "Usage" },
   { id: "addons", label: "Add-ons" },
   { id: "rebilling", label: "Rebilling" },
@@ -431,29 +533,38 @@ const TABS = [
 export default function AgencyBilling({ initialTab = "plan" }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const target = useMemo(() => agencyTarget(user), [user?.agencyId]);  
+  const target = useMemo(() => agencyTarget(user), [user?.agencyId]);
   const [tab, setTab] = useState(initialTab);
   const { data, loading, error, reload } = useAsync(async () => {
     const [overview, cat] = await Promise.all([bill(target, "overview"), fetchCatalog()]);
     return { overview, cat };
   }, [target.agencyId]);
 
-  if (!target.agencyId && !user?.isPlatformAdmin) return <ErrorBox message="No agency is linked to your account." />;
-  if (!target.agencyId) return <ErrorBox message="Pick an agency from the platform console first to view its billing." />;
-  if (loading && !data) return <Loading label="Loading billing..." />;
-  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  const header = (extra) => (
+    <KitPageHeader title="Billing" description="Your agency subscription, payment methods, wallet and usage." actions={extra?.actions}>
+      {extra?.tabs}
+    </KitPageHeader>
+  );
+
+  if (!target.agencyId && !user?.isPlatformAdmin) return <Page>{header()}<ErrorBox message="No agency is linked to your account." /></Page>;
+  if (!target.agencyId) return <Page>{header()}<ErrorBox message="Pick an agency from the platform console to view its billing." /></Page>;
+  if (loading && !data) return <Page>{header()}<Loading label="Loading billing…" /></Page>;
+  if (error) return <Page>{header()}<ErrorBox message={error} onRetry={reload} /></Page>;
 
   const { overview, cat } = data;
   const account = overview.account;
   const visibleTabs = TABS.filter((t) => t.id !== "rebilling" || account.entitlements.features.rebilling);
   const common = { target, account, methods: overview.payment_methods, catalog: cat, testCards: cat.test_cards, rateCard: cat.rate_card, reload };
+  const activeTab = tab === "rebilling" && !account.entitlements.features.rebilling ? "plan" : tab;
 
   return (
-    <div>
-      <PageHeader title="Billing" desc="Manage your agency subscription, payment methods, wallet and usage." actions={
-        account.entitlements.features.saas_mode ? <Button variant="outline" size="sm" onClick={() => navigate("/reselling")}>SaaS Configurator →</Button> : null
-      } />
-      <SubTabs tabs={visibleTabs} value={tab === "rebilling" && !account.entitlements.features.rebilling ? "plan" : tab} onChange={setTab} />
+    <Page>
+      {header({
+        actions: account.entitlements.features.saas_mode
+          ? <Button variant="outline" size="sm" onClick={() => navigate("/reselling")}>Open SaaS Configurator <ArrowRight aria-hidden="true" className="w-3.5 h-3.5" /></Button>
+          : null,
+        tabs: <PageTabs items={visibleTabs.map((t) => ({ key: t.id, label: t.label }))} value={activeTab} onChange={setTab} />,
+      })}
       {tab === "plan" && <PlanTab {...common} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
       {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} />}
@@ -463,6 +574,6 @@ export default function AgencyBilling({ initialTab = "plan" }) {
       {tab === "rebilling" && account.entitlements.features.rebilling && <RebillingTab {...common} />}
       {tab === "details" && <BillingDetailsPanel target={target} account={account} reload={reload} />}
       {tab === "sandbox" && <SandboxTab {...common} />}
-    </div>
+    </Page>
   );
 }

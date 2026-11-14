@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { cn } from "@/lib/utils";
+import { PageTabs } from "@/components/app/kit";
 
 import ContactsTab from "@/components/contacts/ContactsTab";
 import SmartListsTab from "@/components/contacts/SmartListsTab";
@@ -56,27 +56,17 @@ export default function ContactsLayout() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#f4f6f8] w-full min-h-screen">
-      {/* Top Tabs Header matching exact GHL styling */}
-      <div className="bg-white border-b border-slate-200 px-8 flex items-center gap-1 select-none flex-shrink-0">
-        {TABS.map(tab => (
-          <button
-            key={tab}
-            onClick={() => handleTabChange(tab)}
-            className={cn(
-              "px-4 py-3 text-[14px] font-semibold transition-colors border-b-[3px] -mb-px",
-              activeTab === tab
-                ? "text-[#188bf6] border-[#188bf6]"
-                : "text-slate-600 border-transparent hover:text-slate-900"
-            )}
-          >
-            {tab}
-          </button>
-        ))}
+    <div className="flex h-full min-h-screen w-full flex-col bg-canvas">
+      <div className="flex-shrink-0 border-b border-line px-5 lg:px-8">
+        <PageTabs
+          className="border-b-0"
+          items={TABS.map((t) => ({ key: t, label: t }))}
+          value={activeTab}
+          onChange={handleTabChange}
+        />
       </div>
 
-      {/* Main Content Area */}
-      <div className={cn("flex-1 overflow-auto", activeTab === "Tasks" ? "bg-white" : "bg-[#f4f6f8]")}>
+      <div className="flex-1 overflow-auto">
         {renderTabContent()}
       </div>
     </div>

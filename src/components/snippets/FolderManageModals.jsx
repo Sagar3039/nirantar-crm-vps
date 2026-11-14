@@ -25,20 +25,20 @@ export function NewFolderModal({ open, onClose, onSave }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-2xs animate-in fade-in duration-100">
-      <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <FolderPlus className="w-4 h-4 text-blue-600" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-100">
+      <div className="bg-surface-1 rounded-xl shadow-xl border border-line w-full max-w-md overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-line flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+            <FolderPlus aria-hidden="true" className="w-4 h-4 text-blue-400" />
             Create Folder
           </h3>
-          <button type="button" onClick={onClose} className="p-1 rounded text-slate-400 hover:text-slate-700">
-            <X className="w-4 h-4" />
+          <button aria-label="Close" type="button" onClick={onClose} className="p-1 rounded text-ink-3 hover:text-ink-2">
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label className="block text-xs font-semibold text-ink-2 mb-1">
               Folder Name <span className="text-red-500">*</span>
             </label>
             <input
@@ -46,7 +46,7 @@ export function NewFolderModal({ open, onClose, onSave }) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Sales Follow-ups, Support Canned Replies"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none focus:border-blue-600"
+              className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600"
               autoFocus
               required
             />
@@ -55,7 +55,7 @@ export function NewFolderModal({ open, onClose, onSave }) {
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="px-3.5 py-1.5 border border-line-2 rounded-lg text-xs font-semibold text-ink-2 hover:bg-surface-2"
             >
               Cancel
             </button>
@@ -64,7 +64,7 @@ export function NewFolderModal({ open, onClose, onSave }) {
               disabled={saving}
               className="px-4 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
             >
-              {saving ? "Creating..." : "Create Folder"}
+              {saving ? "Creating…" : "Create Folder"}
             </button>
           </div>
         </form>
@@ -94,24 +94,24 @@ export function MoveToFolderModal({ open, onClose, onMove, folders = [], snippet
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-2xs animate-in fade-in duration-100">
-      <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <Folder className="w-4 h-4 text-blue-600" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-in fade-in duration-100">
+      <div className="bg-surface-1 rounded-xl shadow-xl border border-line w-full max-w-md overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-line flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+            <Folder aria-hidden="true" className="w-4 h-4 text-blue-400" />
             Move {snippetCount} Snippet{snippetCount > 1 ? "s" : ""} to Folder
           </h3>
-          <button type="button" onClick={onClose} className="p-1 rounded text-slate-400 hover:text-slate-700">
-            <X className="w-4 h-4" />
+          <button aria-label="Close" type="button" onClick={onClose} className="p-1 rounded text-ink-3 hover:text-ink-2">
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Select Destination Folder</label>
+            <label className="block text-xs font-semibold text-ink-2 mb-1">Select Destination Folder</label>
             <select
               value={selectedFolder}
               onChange={(e) => setSelectedFolder(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none focus:border-blue-600 bg-white"
+              className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 bg-surface-1"
             >
               <option value="">No Folder (Root level)</option>
               {folders.map((f) => (
@@ -123,7 +123,7 @@ export function MoveToFolderModal({ open, onClose, onMove, folders = [], snippet
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="px-3.5 py-1.5 border border-line-2 rounded-lg text-xs font-semibold text-ink-2 hover:bg-surface-2"
             >
               Cancel
             </button>
@@ -132,7 +132,7 @@ export function MoveToFolderModal({ open, onClose, onMove, folders = [], snippet
               disabled={moving}
               className="px-4 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
             >
-              {moving ? "Moving..." : "Move"}
+              {moving ? "Moving…" : "Move"}
             </button>
           </div>
         </form>

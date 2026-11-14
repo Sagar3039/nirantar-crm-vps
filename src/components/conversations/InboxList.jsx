@@ -11,33 +11,21 @@ import {
   UserCheck,
   Tag,
   Download,
-  CheckSquare,
-  Square,
-  Building2
+  Inbox,
+  SearchX,
+  EyeOff,
+  Workflow,
+  Sparkles
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { unreadBadge } from "@/lib/conversationReadModel";
+import { Segmented, EmptyState } from "@/components/app/kit";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-
-const AVATAR_COLORS = [
-  "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
-  "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300",
-  "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-  "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-  "bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300",
-  "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
-];
-
-function getAvatarColor(name = "") {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h += name.charCodeAt(i);
-  return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
-}
 
 function formatMsgTime(ts) {
   if (!ts) return "";
@@ -57,6 +45,24 @@ const TABS = [
   { id: "Starred", label: "Starred" },
 ];
 
+function ToolbarButton({ label, onClick, className, children }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={label}
+          className={cn("grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-4 hover:text-ink", className)}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="text-xs">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export default function InboxList({
   items,
   selectedId,
@@ -71,7 +77,15 @@ export default function InboxList({
   unreadCount,
   search,
   setSearch,
+  onToggleRead,
   onBulkMarkRead,
+  onBulkMarkUnread,
+  onMarkAllRead,
+  onBulkSms,
+  onBulkEmail,
+  onBulkWorkflow,
+  onOpenGroups,
+  groupCount = 0,
   onBulkStar,
   onBulkDelete,
   onBulkExport,
@@ -85,319 +99,269 @@ export default function InboxList({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className={cn("w-[320px] lg:w-[360px] flex-shrink-0 border-r border-border bg-card flex flex-col min-h-0 h-full select-none", className)}>
-        {/* Header with Title and Search Input */}
-        <div className="p-4 border-b border-border space-y-3 flex-shrink-0">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-extrabold text-foreground tracking-tight">Conversations</h2>
-              {items.length > 0 && (
-                <span className="text-xs font-mono font-bold bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                  {items.length}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Search Bar */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search contacts, messages, phones..."
-              className="w-full bg-muted/60 border border-input rounded-xl pl-9 pr-8 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary focus:bg-background transition-all"
-            />
-            {search && (
+      <div className={cn("w-[320px] lg:w-[360px] flex-shrink-0 border-r border-line bg-surface-1 flex flex-col min-h-0 h-full select-none", className)}>
+        {/* Header: title, search, filter */}
+        <div className="flex-shrink-0 space-y-2.5 border-b border-line px-3 pb-3 pt-3">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-[13px] font-semibold text-ink">
+              Inbox
+              <span className="ml-1.5 font-normal text-ink-4 tabular-nums">{items.length}</span>
+            </h2>
+            {onOpenGroups && (
               <button
                 type="button"
-                onClick={() => setSearch("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 cursor-pointer"
+                onClick={onOpenGroups}
+                className="inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                title="Find contacts who asked the same question"
               >
-                <X className="w-3.5 h-3.5" />
+                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+                Group by Question
+                {groupCount > 0 && <span className="text-ink-4 tabular-nums">{groupCount}</span>}
               </button>
             )}
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
-            {TABS.map((t) => {
-              const isActive = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={cn(
-                    "flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer",
-                    isActive
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <span>{t.label}</span>
-                  {t.id === "Unread" && unreadCount > 0 && (
-                    <span className="text-[10px] font-bold text-white bg-blue-600 rounded-full px-1.5 py-0.2">
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <div className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, message or phone…"
+              aria-label="Search conversations"
+              className="h-8 w-full rounded-lg border border-line-2 bg-surface-2 pl-8 pr-7 text-[13px] text-ink placeholder:text-ink-4 transition-colors focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {search && (
+              <button
+                aria-label="Clear search"
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-ink-4 hover:text-ink"
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
+
+          <Segmented
+            className="flex w-full [&>button]:flex-1"
+            value={tab}
+            onChange={setTab}
+            items={TABS.map((t) => ({
+              key: t.id,
+              label:
+                t.id === "Unread" && unreadCount > 0 ? (
+                  <span className="inline-flex items-center gap-1">
+                    {t.label}
+                    <span className="text-blue-300 tabular-nums">{unreadCount}</span>
+                  </span>
+                ) : (
+                  t.label
+                )
+            }))}
+          />
         </div>
 
-        {/* BULK ACTIONS TOOLBAR (Appears when items are selected) */}
+        {/* Selection bar */}
         {isBulkActive ? (
-          <div className="px-3 py-2 border-b border-primary/30 bg-primary/10 flex items-center justify-between gap-1 flex-shrink-0 animate-in fade-in-0 duration-150">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onToggleCheckAll}
-                className="text-primary hover:opacity-80 transition-opacity cursor-pointer p-0.5"
-                title={allChecked ? "Deselect All" : "Select All"}
-              >
-                {allChecked ? <CheckSquare className="w-4 h-4 text-primary" /> : <Square className="w-4 h-4 text-primary" />}
-              </button>
-              <span className="text-xs font-bold text-primary whitespace-nowrap">
-                {checked.length} Selected
-              </span>
+          <div data-bulk-bar="" className="flex-shrink-0 space-y-2 border-b border-line bg-surface-2 px-3 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={allChecked}
+                  onChange={onToggleCheckAll}
+                  aria-label={allChecked ? "Deselect all" : "Select all"}
+                  className="h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563eb]"
+                />
+                <span className="tabular-nums">{checked.length} selected</span>
+              </label>
+              <ToolbarButton label="Clear selection" onClick={onClearSelection}>
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </ToolbarButton>
             </div>
-
-            {/* Action Icon Buttons */}
-            <div className="flex items-center gap-1">
-              {/* Mark as Read */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onBulkMarkRead}
-                    className="p-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border/80 shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <MailOpen className="w-3.5 h-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="text-xs">Mark as Read</TooltipContent>
-              </Tooltip>
-
-              {/* Star / Unstar */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onBulkStar}
-                    className="p-1.5 rounded-lg bg-card hover:bg-muted text-amber-500 border border-border/80 shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <Star className="w-3.5 h-3.5 fill-amber-500" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="text-xs">Star Selected</TooltipContent>
-              </Tooltip>
-
-              {/* Assign Staff */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onBulkAssign}
-                    className="p-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border/80 shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="text-xs">Assign Staff</TooltipContent>
-              </Tooltip>
-
-              {/* Add Tag */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onBulkAddTag}
-                    className="p-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border/80 shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <Tag className="w-3.5 h-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="text-xs">Add Tag</TooltipContent>
-              </Tooltip>
-
-              {/* Export Selected */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onBulkExport}
-                    className="p-1.5 rounded-lg bg-card hover:bg-muted text-foreground border border-border/80 shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="text-xs">Export CSV</TooltipContent>
-              </Tooltip>
-
-              {/* Delete Selected */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onBulkDelete}
-                    className="p-1.5 rounded-lg bg-card hover:bg-destructive/15 text-destructive border border-border/80 shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="text-xs">Delete Threads</TooltipContent>
-              </Tooltip>
-
-              {/* Clear Selection */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onClearSelection}
-                    className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="text-xs">Deselect All</TooltipContent>
-              </Tooltip>
+            <div className="flex flex-wrap items-center gap-0.5">
+              <ToolbarButton label="Mark as Read" onClick={onBulkMarkRead}><MailOpen aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <ToolbarButton label="Mark as Unread" onClick={onBulkMarkUnread}><EyeOff aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />
+              <ToolbarButton label="Send SMS" onClick={onBulkSms}><MessageCircle aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <ToolbarButton label="Send Email" onClick={onBulkEmail}><Mail aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <ToolbarButton label="Add to Workflow" onClick={onBulkWorkflow}><Workflow aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />
+              <ToolbarButton label="Add Tag" onClick={onBulkAddTag}><Tag aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <ToolbarButton label="Assign Staff" onClick={onBulkAssign}><UserCheck aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <ToolbarButton label="Star Selected" onClick={onBulkStar}><Star aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />
+              <ToolbarButton label="Export CSV" onClick={onBulkExport}><Download aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
+              <ToolbarButton label="Delete Threads" onClick={onBulkDelete} className="hover:bg-red-500/10 hover:text-red-300"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></ToolbarButton>
             </div>
           </div>
         ) : (
-          /* Normal Select All Row */
-          <div className="px-4 py-2 border-b border-border/70 flex items-center justify-between text-xs text-muted-foreground bg-muted/20 flex-shrink-0">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={allChecked}
-                onChange={onToggleCheckAll}
-                className="rounded text-primary h-3.5 w-3.5 border-input cursor-pointer"
-              />
-              <span className="text-xs font-medium">Select All</span>
-            </label>
-            <span className="text-[11px] text-muted-foreground">
-              {items.length} conversation{items.length === 1 ? "" : "s"}
-            </span>
-          </div>
+          items.length > 0 && (
+            <div className="flex flex-shrink-0 items-center justify-between border-b border-line px-4 py-1.5 text-[12px] text-ink-3">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={allChecked}
+                  onChange={onToggleCheckAll}
+                  className="h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563eb]"
+                />
+                Select All
+              </label>
+              {tab === "Unread" && unreadCount > 0 && onMarkAllRead && (
+                <button
+                  type="button"
+                  onClick={onMarkAllRead}
+                  className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                >
+                  <MailOpen aria-hidden="true" className="h-3.5 w-3.5" /> Mark All as Read
+                </button>
+              )}
+            </div>
+          )
         )}
 
-        {/* Contact Conversation List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-border/60">
+        {/* Conversation rows */}
+        <div className="flex-1 overflow-y-auto">
           {items.length === 0 ? (
-            <div className="text-center py-16 px-4 space-y-2 text-muted-foreground">
-              <MessageSquare className="w-8 h-8 mx-auto opacity-30" />
-              <p className="text-sm font-semibold text-foreground">No conversations found</p>
-              <p className="text-xs">Incoming messages and replies will appear here.</p>
-            </div>
+            <EmptyState
+              compact
+              icon={search ? SearchX : Inbox}
+              title={search ? "No Matching Conversations" : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
+              body={
+                search
+                  ? "Try a different name, phone number or message text."
+                  : tab === "Starred"
+                    ? "Star a conversation to keep it here."
+                    : "Messages and replies from your contacts will show up here."
+              }
+              className="px-6"
+            />
           ) : (
-            items.map(({ contact: c, last, isUnread: itemIsUnread }) => {
+            items.map(({ contact: c, last, isUnread: itemIsUnread, unreadMessages }) => {
               const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || "Unnamed Contact";
               const isSelected = selectedId === c.id || (Array.isArray(c._allIds) && c._allIds.includes(selectedId));
               const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
-              const isUnread = isSelected ? false : (itemIsUnread !== undefined ? itemIsUnread : Boolean(last && (last.isIncoming || last.from === "contact") && !last.read));
+              // The read state comes from the shared model (it already handles the open conversation and "held unread").
+              const isUnread = itemIsUnread !== undefined ? itemIsUnread : Boolean(last && (last.isIncoming || last.from === "contact") && !last.read);
               const channelType = last?.type || "sms";
+              const ChannelIcon = channelType === "email" ? Mail : channelType === "whatsapp" ? MessageSquare : MessageCircle;
+              const channelLabel = channelType === "email" ? "Email" : channelType === "whatsapp" ? "WhatsApp" : "SMS";
+              const isChecked = checked.includes(c.id);
+              const isStarred = starred.includes(c.id);
+              const badge = unreadBadge({ isUnread, unreadMessages });
 
               return (
                 <div
+                  role="button"
+                  tabIndex={0}
+                  data-conversation-row=""
+                  data-selected={isSelected ? "true" : "false"}
+                  data-unread={badge ? "true" : "false"}
+                  aria-current={isSelected ? "true" : undefined}
+                  aria-label={`${name}${isUnread ? ", unread" : ""}`}
+                  onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                   key={c.id}
                   onClick={() => onSelect(c)}
                   className={cn(
-                    "flex items-start gap-3 p-3.5 transition-all cursor-pointer group relative",
-                    isSelected
-                      ? "bg-primary/5 border-l-3 border-l-primary shadow-xs"
-                      : "hover:bg-muted/40",
-                    checked.includes(c.id) && "bg-primary/5"
+                    "group relative flex cursor-pointer items-start gap-2.5 border-b border-line/60 py-2.5 pl-2 pr-3 transition-colors",
+                    isSelected ? "bg-surface-3" : isChecked ? "bg-surface-2" : "hover:bg-surface-2"
                   )}
                 >
-                  {/* Selection Checkbox */}
-                  <input
-                    type="checkbox"
-                    checked={checked.includes(c.id)}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={() => onToggleCheck(c.id)}
-                    className="mt-1 rounded text-primary h-3.5 w-3.5 border-input cursor-pointer flex-shrink-0"
-                  />
+                  {isSelected && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-primary" />}
+
+                  {/* Unread dot / checkbox column */}
+                  <div className="relative mt-2 grid h-3.5 w-3.5 shrink-0 place-items-center">
+                    {badge && !isChecked && (
+                      <span
+                        aria-hidden="true"
+                        className={cn("h-2 w-2 rounded-full bg-blue-400", !isBulkActive && "group-hover:opacity-0")}
+                      />
+                    )}
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      aria-label={`Select ${name}`}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => onToggleCheck(c.id)}
+                      className={cn(
+                        "absolute inset-0 h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563eb] transition-opacity",
+                        isChecked || isBulkActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      )}
+                    />
+                  </div>
 
                   {/* Avatar */}
                   <div
-                    className={cn(
-                      "w-10 h-10 rounded-full flex items-center justify-center text-xs font-extrabold flex-shrink-0 shadow-xs",
-                      getAvatarColor(name)
-                    )}
+                    aria-hidden="true"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-4 text-[11px] font-semibold text-ink-2"
                   >
                     {initials}
                   </div>
 
-                  {/* Main Card Content */}
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className={cn("text-xs truncate text-foreground", isUnread ? "font-extrabold text-foreground" : "font-semibold")}>
-                          {name}
-                        </p>
+                  {/* Content */}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className={cn("min-w-0 truncate text-[13px]", isUnread ? "font-semibold text-ink" : "font-medium text-ink-2")}>
+                        {name}
                         {(c.company || c.business_name) && (
-                          <span
-                            className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground/90 bg-muted/60 px-1.5 py-0.2 rounded truncate max-w-[110px]"
-                            title={c.company || c.business_name}
-                          >
-                            <Building2 className="w-2.5 h-2.5 flex-shrink-0 text-muted-foreground/70" />
-                            <span className="truncate">{c.company || c.business_name}</span>
-                          </span>
+                          <span className="ml-1.5 font-normal text-ink-4">{c.company || c.business_name}</span>
                         )}
-                      </div>
-                      <span className="text-[11px] text-muted-foreground font-mono flex-shrink-0">
+                      </p>
+                      <span className={cn("shrink-0 text-[11.5px] tabular-nums", isUnread ? "text-ink-2" : "text-ink-4")}>
                         {formatMsgTime(last?.timestamp)}
                       </span>
                     </div>
 
-                    <p className={cn("text-xs line-clamp-1 leading-snug", isUnread ? "font-semibold text-foreground" : "text-muted-foreground")}>
-                      {last?.text || c.phone || "Click to start conversation"}
-                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      <ChannelIcon aria-label={channelLabel} className="h-3 w-3 shrink-0 text-ink-4" />
+                      <p className={cn("min-w-0 flex-1 truncate text-[12.5px]", isUnread ? "text-ink-2" : "text-ink-3")}>
+                        {last?.text || c.phone || "No messages yet"}
+                      </p>
 
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <div className="flex items-center gap-1.5">
-                        {channelType === "whatsapp" && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950 dark:text-emerald-400 px-1.5 py-0.2 rounded">
-                            <MessageSquare className="w-2.5 h-2.5" /> WhatsApp
-                          </span>
+                      {badge?.kind === "count" && (
+                        <span
+                          className="shrink-0 rounded-full bg-primary px-1.5 text-[10.5px] font-semibold leading-4 text-white tabular-nums group-hover:hidden"
+                          aria-label={`${badge.count} unread messages`}
+                        >
+                          {badge.count}
+                        </span>
+                      )}
+
+                      {/* Row actions (hover) */}
+                      <div className="hidden shrink-0 items-center group-hover:flex group-focus-within:flex">
+                        {onToggleRead && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleRead(c.id);
+                            }}
+                            title={isUnread ? "Mark as read" : "Mark as unread"}
+                            aria-label={isUnread ? "Mark as read" : "Mark as unread"}
+                            className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:bg-surface-4 hover:text-ink"
+                          >
+                            {isUnread ? <MailOpen aria-hidden="true" className="h-3.5 w-3.5" /> : <Mail aria-hidden="true" className="h-3.5 w-3.5" />}
+                          </button>
                         )}
-                        {channelType === "email" && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-600 bg-purple-50 dark:bg-purple-950 dark:text-purple-400 px-1.5 py-0.2 rounded">
-                            <Mail className="w-2.5 h-2.5" /> Email
-                          </span>
-                        )}
-                        {(channelType === "sms" || !channelType) && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 bg-blue-50 dark:bg-blue-950 dark:text-blue-400 px-1.5 py-0.2 rounded">
-                            <MessageCircle className="w-2.5 h-2.5" /> SMS
-                          </span>
-                        )}
+                        <button
+                          aria-label={isStarred ? "Unstar conversation" : "Star conversation"}
+                          aria-pressed={isStarred}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleStar(c.id);
+                          }}
+                          className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:bg-surface-4 hover:text-ink"
+                        >
+                          <Star aria-hidden="true" className={cn("h-3.5 w-3.5", isStarred && "fill-amber-400 text-amber-400")} />
+                        </button>
                       </div>
-
-                      {/* Star Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleStar(c.id);
-                        }}
-                        className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-amber-500 transition-colors"
-                      >
-                        <Star
-                          className={cn(
-                            "w-3.5 h-3.5",
-                            starred.includes(c.id) ? "text-amber-500 fill-amber-500" : "text-muted-foreground/40"
-                          )}
-                        />
-                      </button>
+                      {isStarred && (
+                        <Star aria-label="Starred" className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400 group-hover:hidden group-focus-within:hidden" />
+                      )}
                     </div>
                   </div>
-
-                  {/* Unread Blue Dot Indicator */}
-                  {isUnread && (
-                    <span className="w-2 h-2 rounded-full bg-blue-600 absolute right-3 top-3.5 ring-2 ring-card" />
-                  )}
                 </div>
               );
             })

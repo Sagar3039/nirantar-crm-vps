@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@v4   # the Firestore emulator (rules tests) needs Java
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm --prefix functions ci
+      - name: Lint (unused imports, hooks rules)
+        run: npm run lint
+      - name: Unit + model tests
+        run: npm test
+      - name: Page-level tests (jsdom: sidebar on every route, read/unread, crash panels)
+        run: npm run test:pages
+      - name: Security rules (real firestore.rules in the Firestore emulator)
+        run: npm run test:rules
+      - name: Backend (Cloud Functions) tests
+        run: npm run test:functions
+      - name: Production build
+        run: npm run build

@@ -78,7 +78,7 @@ export const MAX_RECIPIENTS = 5000;
 
 export function defaultDelivery() {
   let timezone = "UTC";
-  try { timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { /* keep UTC */ }
+  try { timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (err) { console.debug("bulkMessagingModel timezone fallback to UTC:", err); }
   return { mode: "now", scheduledAt: "", batchQuantity: 50, repeatAfter: 1, repeatUnit: "hours", limitDays: false, sendOnDays: [1, 2, 3, 4, 5], limitHours: false, windowStart: "09:00", windowEnd: "18:00", timezone };
 }
 

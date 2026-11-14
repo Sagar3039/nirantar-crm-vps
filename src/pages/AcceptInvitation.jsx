@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { httpsCallable } from "firebase/functions";
-import { doc, getDoc } from "firebase/firestore";
+import { sendEmailVerification } from "firebase/auth";
 import {
   Building2,
   ShieldCheck,
@@ -13,17 +13,20 @@ import {
   Mail,
   Lock,
   User,
-  ExternalLink,
-  Sparkles
+  RefreshCw
 } from "lucide-react";
-import { functions, db, auth } from "@/lib/firebase";
-import { useAuth } from "@/lib/AuthContext";
+import { functions, auth } from "@/lib/firebase";
+import { useAuth, PENDING_INVITE_KEY } from "@/lib/AuthContext";
 import { toast } from "sonner";
 
 export default function AcceptInvitation() {
   const { token } = useParams();
   const navigate = useNavigate();
-  const { user, isAuthenticated, loginWithGoogle, loginWithEmail, signupWithEmail, refreshUserProfile } = useAuth();
+  const { user, isAuthenticated, loginWithGoogle, loginWithEmail, signupWithEmail, refreshUserProfile, logout } = useAuth();
+  // Tell the server, on the very first sign-in, that this person is joining via an invite - so the
+  // sign-up joins the inviting agency instead of creating a brand-new agency for them.
+  const rememberInvite = () => { try { if (token) sessionStorage.setItem(PENDING_INVITE_KEY, token); } catch { /* ignore */ } };
+  const forgetInvite = () => { try { sessionStorage.removeItem(PENDING_INVITE_KEY); } catch { /* ignore */ } };
 
   const [loading, setLoading] = useState(true);
   const [invite, setInvite] = useState(null);
@@ -36,6 +39,10 @@ export default function AcceptInvitation() {
   const [authPassword, setAuthPassword] = useState("");
   const [authName, setAuthName] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
+  // Restricted invites need a verified email: after a password sign-up we email a verification link and wait here.
+  const [needsVerify, setNeedsVerify] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyMailSent, setVerifyMailSent] = useState(false);
 
   // 1. Fetch and validate invitation details
   const fetchInvite = useCallback(async () => {
@@ -53,9 +60,6 @@ export default function AcceptInvitation() {
         const res = await getInviteFn({ token });
         if (res.data?.valid) {
           setInvite(res.data);
-          if (res.data.restrict_email) {
-            setAuthEmail(res.data.restrict_email);
-          }
           setLoading(false);
           return;
         } else if (res.data?.reason) {
@@ -64,42 +68,10 @@ export default function AcceptInvitation() {
           return;
         }
       } catch (fnErr) {
-        console.warn("Callable getSubAccountInvite error, trying direct read fallback:", fnErr);
+        // Invitations are server-only (Firestore rules deny client reads), so there is no direct-read fallback.
+        console.warn("Callable getSubAccountInvite error:", fnErr);
       }
-
-      // Direct Firestore fallback
-      const { collection, query, where, getDocs } = await import("firebase/firestore");
-      const snap = await getDocs(query(collection(db, "SubAccountInvitations"), where("token", "==", token)));
-      if (snap.empty) {
-        setErrorReason("not-found");
-      } else {
-        const data = snap.docs[0].data();
-        if (data.status === "revoked") {
-          setErrorReason("revoked");
-        } else if (data.status === "exhausted" || (data.max_uses > 0 && data.used_count >= data.max_uses)) {
-          setErrorReason("exhausted");
-        } else if (data.expires_at && new Date() > new Date(data.expires_at)) {
-          setErrorReason("expired");
-        } else {
-          setInvite({
-            valid: true,
-            inviteId: snap.docs[0].id,
-            sub_account_id: data.sub_account_id,
-            sub_account_name: data.sub_account_name,
-            role: data.role,
-            role_label: data.role === "sub_account_admin" ? "Sub-Account Admin" : data.role === "viewer" ? "Viewer" : "Staff",
-            created_by_name: data.created_by_name,
-            expires_at: data.expires_at,
-            restrict_email: data.restrict_email,
-            max_uses: data.max_uses,
-            used_count: data.used_count,
-            label: data.label
-          });
-          if (data.restrict_email) {
-            setAuthEmail(data.restrict_email);
-          }
-        }
-      }
+      setErrorReason("error");
     } catch (err) {
       console.error("Failed to load invitation:", err);
       setErrorReason("error");
@@ -112,6 +84,46 @@ export default function AcceptInvitation() {
     fetchInvite();
   }, [fetchInvite]);
 
+  const sendVerificationMail = async () => {
+    if (!auth.currentUser || verifyMailSent) return;
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setVerifyMailSent(true);
+    } catch (err) {
+      console.warn("Could not send verification email:", err);
+      toast.error("Could not send the verification email. Please try again in a minute.");
+    }
+  };
+
+  const resendVerification = async () => {
+    if (!auth.currentUser) return;
+    setVerifyBusy(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      toast.success("Verification email sent again");
+    } catch (err) {
+      toast.error(err?.code === "auth/too-many-requests" ? "Too many requests - wait a minute and try again." : "Could not send the verification email.");
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const continueAfterVerify = async () => {
+    setVerifyBusy(true);
+    try {
+      await auth.currentUser?.reload();
+      if (!auth.currentUser?.emailVerified) {
+        toast.error("Your email is not verified yet. Open the link in the email we sent, then try again.");
+        return;
+      }
+      await auth.currentUser.getIdToken(true);
+      setNeedsVerify(false);
+      await handleAcceptInvite();
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
   // 2. Accept the invitation
   const handleAcceptInvite = async () => {
     if (!token || !invite) return;
@@ -122,10 +134,21 @@ export default function AcceptInvitation() {
 
     setAccepting(true);
     try {
+      // Restricted links only accept a verified address. Check first so the person gets a clear next step.
+      if (invite.email_restricted && !auth.currentUser.emailVerified) {
+        await auth.currentUser.reload();
+        if (!auth.currentUser.emailVerified) {
+          await sendVerificationMail();
+          setNeedsVerify(true);
+          return;
+        }
+        await auth.currentUser.getIdToken(true); // refresh the token so the server sees email_verified
+      }
       const acceptFn = httpsCallable(functions, "acceptSubAccountInvite");
       const res = await acceptFn({ token });
 
       if (res.data?.success) {
+        forgetInvite();
         toast.success(`Welcome to ${invite.sub_account_name || "the sub-account"}!`);
         await refreshUserProfile?.();
         // Redirect to launchpad or dashboard
@@ -136,6 +159,10 @@ export default function AcceptInvitation() {
       }
     } catch (err) {
       console.error("Accept invite error:", err);
+      if (err?.details?.reason === "email-not-verified") {
+        setNeedsVerify(true);
+        return;
+      }
       toast.error(err?.message || "Could not accept invitation link");
     } finally {
       setAccepting(false);
@@ -150,12 +177,8 @@ export default function AcceptInvitation() {
       return;
     }
 
-    if (invite?.restrict_email && authEmail.trim().toLowerCase() !== invite.restrict_email.toLowerCase()) {
-      toast.error(`This invitation is strictly restricted to ${invite.restrict_email}`);
-      return;
-    }
-
     setAuthSubmitting(true);
+    rememberInvite();
     try {
       if (authMode === "signup") {
         await signupWithEmail(authEmail, authPassword, authName || authEmail.split("@")[0]);
@@ -174,6 +197,7 @@ export default function AcceptInvitation() {
 
   const handleGoogleSignIn = async () => {
     setAuthSubmitting(true);
+    rememberInvite();
     try {
       await loginWithGoogle();
       await handleAcceptInvite();
@@ -188,10 +212,10 @@ export default function AcceptInvitation() {
   // Render Loading
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center max-w-sm w-full space-y-4">
-          <Loader2 className="w-8 h-8 animate-spin text-blue-600 mx-auto" />
-          <p className="text-sm font-medium text-slate-700">Verifying invitation link...</p>
+      <div className="min-h-screen bg-[#0b0c0d] flex flex-col items-center justify-center p-4">
+        <div className="bg-[#0f1011] p-8 rounded-[8px] shadow-sm border border-[#23252a] text-center max-w-sm w-full space-y-4">
+          <Loader2 className="w-8 h-8 animate-spin text-[#5b8dff] mx-auto" />
+          <p className="text-sm font-medium text-[#d0d6e0]">Verifying invitation link…</p>
         </div>
       </div>
     );
@@ -226,19 +250,19 @@ export default function AcceptInvitation() {
     };
 
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center max-w-md w-full space-y-5">
-          <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+      <div className="min-h-screen bg-[#0b0c0d] flex flex-col items-center justify-center p-4">
+        <div className="bg-[#0f1011] p-8 rounded-[8px] shadow-sm border border-[#23252a] text-center max-w-md w-full space-y-5">
+          <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-400 flex items-center justify-center mx-auto">
             <AlertTriangle className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <h1 className="text-lg font-bold text-slate-900">{errorDetails.title}</h1>
-            <p className="text-xs text-slate-500 leading-relaxed">{errorDetails.desc}</p>
+            <h1 className="text-lg font-bold text-[#f7f8f8]">{errorDetails.title}</h1>
+            <p className="text-xs text-[#8a8f98] leading-relaxed">{errorDetails.desc}</p>
           </div>
           <div className="pt-2">
             <Link
               to="/login"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-surface-2 hover:bg-[#3b76f6] text-white text-xs font-semibold rounded-[8px] transition-colors"
             >
               Go to Login <ArrowRight className="w-3.5 h-3.5" />
             </Link>
@@ -250,11 +274,11 @@ export default function AcceptInvitation() {
 
   // Render Valid Invitation Card
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 flex flex-col items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-surface-2 to-[#0b0c0d] flex flex-col items-center justify-center p-4">
+      <div className="max-w-md w-full bg-[#0f1011] rounded-[8px] shadow-md border border-[#23252a] overflow-hidden">
         {/* Top Header Banner */}
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-8 text-white text-center space-y-2">
-          <div className="w-14 h-14 bg-white/10 backdrop-blur-xs rounded-2xl border border-white/20 flex items-center justify-center mx-auto shadow-inner">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-600 px-6 py-8 text-white text-center space-y-2">
+          <div className="w-14 h-14 bg-[#0f1011]/10 backdrop-blur-xs rounded-[8px] border border-line/20 flex items-center justify-center mx-auto shadow-inner">
             <Building2 className="w-7 h-7 text-white" />
           </div>
           <h1 className="text-xl font-bold tracking-tight">You&apos;re Invited!</h1>
@@ -265,39 +289,39 @@ export default function AcceptInvitation() {
 
         {/* Invitation Metadata */}
         <div className="p-6 space-y-6">
-          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-3">
+          <div className="bg-[#0b0c0d] border border-[#23252a] rounded-[12px] p-4 space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-500 font-medium">Target Sub-Account:</span>
-              <span className="text-slate-900 font-semibold">{invite.sub_account_name || "Location"}</span>
+              <span className="text-[#8a8f98] font-medium">Target Sub-Account:</span>
+              <span className="text-[#f7f8f8] font-semibold">{invite.sub_account_name || "Location"}</span>
             </div>
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-500 font-medium">Assigned Role:</span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700">
+              <span className="text-[#8a8f98] font-medium">Assigned Role:</span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#2563eb]/15 text-[#7aa2ff]">
                 <ShieldCheck className="w-3 h-3" />
                 {invite.role_label || invite.role}
               </span>
             </div>
             {invite.created_by_name && (
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-medium">Invited By:</span>
-                <span className="text-slate-700">{invite.created_by_name}</span>
+                <span className="text-[#8a8f98] font-medium">Invited By:</span>
+                <span className="text-[#d0d6e0]">{invite.created_by_name}</span>
               </div>
             )}
             {invite.expires_at && (
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-medium">Expires On:</span>
-                <span className="text-slate-600 flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-slate-400" />
+                <span className="text-[#8a8f98] font-medium">Expires On:</span>
+                <span className="text-[#d0d6e0] flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-[#8a8f98]" />
                   {new Date(invite.expires_at).toLocaleDateString()}
                 </span>
               </div>
             )}
-            {invite.restrict_email && (
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200">
-                <span className="text-amber-600 font-medium flex items-center gap-1">
+            {invite.email_restricted && (
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-[#23252a]">
+                <span className="text-amber-400 font-medium flex items-center gap-1">
                   <Lock className="w-3 h-3" /> Restricted to:
                 </span>
-                <span className="text-amber-900 font-mono text-[11px] font-semibold">{invite.restrict_email}</span>
+                <span className="text-amber-200 font-mono text-[11px] font-semibold">{invite.restrict_email_hint || "one email address"}</span>
               </div>
             )}
           </div>
@@ -306,22 +330,41 @@ export default function AcceptInvitation() {
           {isAuthenticated && user ? (
             <div className="space-y-4">
               <div className="text-center space-y-1">
-                <p className="text-xs text-slate-500">Currently logged in as:</p>
-                <p className="text-xs font-semibold text-slate-900 bg-slate-100 py-1.5 px-3 rounded-lg inline-block">
+                <p className="text-xs text-[#8a8f98]">Currently logged in as:</p>
+                <p className="text-xs font-semibold text-[#f7f8f8] bg-[#141516] py-1.5 px-3 rounded-[8px] inline-block">
                   {user.email || user.displayName}
                 </p>
               </div>
 
+              {needsVerify && (
+                <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/10 p-4 space-y-3 text-center" role="status">
+                  <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-amber-500/15 text-amber-200"><Mail className="h-4 w-4" /></div>
+                  <p className="text-xs font-semibold text-amber-200">Verify your email to join</p>
+                  <p className="text-[11px] leading-relaxed text-amber-200">
+                    This invitation is restricted to one address, so we need to confirm it is yours. Open the verification link we emailed to{" "}
+                    <strong>{user.email}</strong>, then come back and continue.
+                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    <button type="button" onClick={continueAfterVerify} disabled={verifyBusy} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] bg-blue-600 px-3 text-[11px] font-semibold text-white hover:bg-[#3b76f6] disabled:opacity-50">
+                      {verifyBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />} I&apos;ve verified - continue
+                    </button>
+                    <button type="button" onClick={resendVerification} disabled={verifyBusy} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[8px] border border-amber-500/30 bg-[#0f1011] px-3 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50">
+                      <RefreshCw className="h-3 w-3" /> Resend email
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={handleAcceptInvite}
-                disabled={accepting}
-                className="w-full h-11 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm rounded-xl transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                disabled={accepting || needsVerify}
+                className="w-full h-11 bg-blue-600 hover:bg-[#3b76f6] disabled:opacity-50 text-white font-semibold text-sm rounded-[12px] transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 {accepting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Joining Sub-Account...</span>
+                    <span>Joining Sub-Account…</span>
                   </>
                 ) : (
                   <>
@@ -332,16 +375,20 @@ export default function AcceptInvitation() {
               </button>
 
               <div className="text-center">
-                <Link to="/login" className="text-[11px] text-slate-500 hover:text-slate-800">
-                  Switch Account
-                </Link>
+                <button
+                  type="button"
+                  onClick={async () => { await logout?.(false); navigate(`/join/${token}`, { replace: true }); }}
+                  className="text-[11px] text-[#8a8f98] hover:text-white"
+                >
+                  Not you? Use a different account
+                </button>
               </div>
             </div>
           ) : (
             /* Action area: If NOT Logged In */
             <div className="space-y-4">
               <div className="text-center space-y-1">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8a8f98]">
                   {authMode === "signup" ? "Create an account to join" : "Sign in to accept invite"}
                 </h3>
               </div>
@@ -351,7 +398,7 @@ export default function AcceptInvitation() {
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={authSubmitting}
-                className="w-full h-10 border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium text-xs rounded-xl transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer"
+                className="w-full h-10 border border-[#23252a] hover:bg-[#141516] text-[#d0d6e0] font-medium text-xs rounded-[12px] transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -363,49 +410,48 @@ export default function AcceptInvitation() {
               </button>
 
               <div className="relative flex items-center justify-center">
-                <div className="border-t border-slate-200 w-full" />
-                <span className="bg-white px-2 text-[10px] uppercase font-semibold text-slate-400 absolute">or</span>
+                <div className="border-t border-[#23252a] w-full" />
+                <span className="bg-[#0f1011] px-2 text-[10px] uppercase font-semibold text-[#8a8f98] absolute">or</span>
               </div>
 
               {/* Form */}
               <form onSubmit={handleAuthSubmit} className="space-y-3">
                 {authMode === "signup" && (
                   <div>
-                    <label className="text-[11px] font-medium text-slate-700 block mb-1">Your Full Name</label>
+                    <label className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Your Full Name</label>
                     <div className="relative">
-                      <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+                      <User className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                       <input
                         type="text"
                         value={authName}
                         onChange={(e) => setAuthName(e.target.value)}
                         placeholder="John Doe"
                         required={authMode === "signup"}
-                        className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-slate-900"
+                        className="w-full h-9 pl-9 pr-3 text-xs bg-[#0f1011] border border-[#23252a] rounded-[8px] outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-[#f7f8f8]"
                       />
                     </div>
                   </div>
                 )}
 
                 <div>
-                  <label className="text-[11px] font-medium text-slate-700 block mb-1">Email Address</label>
+                  <label className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Email Address</label>
                   <div className="relative">
-                    <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+                    <Mail className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                     <input
                       type="email"
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
-                      placeholder="you@company.com"
-                      disabled={Boolean(invite.restrict_email)}
-                      required
-                      className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-slate-900 disabled:bg-slate-50"
+                      placeholder={invite.email_restricted ? `Use the invited address (${invite.restrict_email_hint || ""})` : "you@company.com"}
+                                            required
+                      className="w-full h-9 pl-9 pr-3 text-xs bg-[#0f1011] border border-[#23252a] rounded-[8px] outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-[#f7f8f8] disabled:bg-[#0b0c0d]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-slate-700 block mb-1">Password</label>
+                  <label className="text-[11px] font-medium text-[#d0d6e0] block mb-1">Password</label>
                   <div className="relative">
-                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+                    <Lock className="w-3.5 h-3.5 text-[#8a8f98] absolute left-3 top-3" />
                     <input
                       type="password"
                       value={authPassword}
@@ -413,7 +459,7 @@ export default function AcceptInvitation() {
                       placeholder="••••••••"
                       required
                       minLength={6}
-                      className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-slate-900"
+                      className="w-full h-9 pl-9 pr-3 text-xs bg-[#0f1011] border border-[#23252a] rounded-[8px] outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-[#f7f8f8]"
                     />
                   </div>
                 </div>
@@ -421,12 +467,12 @@ export default function AcceptInvitation() {
                 <button
                   type="submit"
                   disabled={authSubmitting}
-                  className="w-full h-10 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-xs rounded-lg transition-colors shadow-xs flex items-center justify-center gap-1.5 cursor-pointer mt-2"
+                  className="w-full h-10 bg-blue-600 hover:bg-[#3b76f6] disabled:opacity-50 text-white font-semibold text-xs rounded-[8px] transition-colors shadow-xs flex items-center justify-center gap-1.5 cursor-pointer mt-2"
                 >
                   {authSubmitting ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Processing...</span>
+                      <span>Processing…</span>
                     </>
                   ) : (
                     <span>{authMode === "signup" ? "Create Account & Join" : "Sign In & Join"}</span>
@@ -438,7 +484,7 @@ export default function AcceptInvitation() {
                 <button
                   type="button"
                   onClick={() => setAuthMode(authMode === "signup" ? "login" : "signup")}
-                  className="text-[11px] text-blue-600 hover:underline font-medium cursor-pointer"
+                  className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer"
                 >
                   {authMode === "signup" ? "Already have an account? Sign In" : "Need an account? Sign Up"}
                 </button>

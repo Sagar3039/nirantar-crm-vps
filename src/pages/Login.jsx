@@ -13,7 +13,7 @@ import { Loader2, RotateCw, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, L
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { sendPasswordResetEmail } from 'firebase/auth';
+import { sendPasswordResetEmail, sendEmailVerification } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 
@@ -32,11 +32,15 @@ export default function Login({ defaultMode = 'login' }) {
     sendOtp,
     loginWithOtp,
     loginWithEmail,
+    signupWithEmail,
     linkUserPhoneNumber,
     isAuthenticated,
     user,
     logout,
+    authConfig,
   } = useAuth();
+  // Without SMS configured there is no OTP: everything happens with email + password.
+  const smsEnabled = authConfig?.smsEnabled === true;
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -48,6 +52,7 @@ export default function Login({ defaultMode = 'login' }) {
   // Method for login: 'password' | 'otp'
   const [loginMethod, setLoginMethod] = useState('password');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
@@ -67,6 +72,8 @@ export default function Login({ defaultMode = 'login' }) {
   const [error, setError] = useState(null);
   const [countdown, setCountdown] = useState(0);
   const [formattedPhone, setFormattedPhone] = useState('');
+  // What we show: the server only returns a masked number when the user typed just an e-mail.
+  const [phoneHint, setPhoneHint] = useState('');
 
   const timerRef = useRef(null);
 
@@ -106,12 +113,44 @@ export default function Login({ defaultMode = 'login' }) {
     };
   }, [countdown]);
 
-  // If user is authenticated and phone number is already verified, navigate to dashboard
+  // Signed in: go back to where they were heading (e.g. an invite link), otherwise to their home -
+  // the platform console for platform admins, Agency View for everyone else (AgencyGuard then sends
+  // sub-account users straight into their sub-account).
   if (isAuthenticated && !user?.needsPhoneVerification) {
-    return <Navigate to="/dashboard" replace />;
+    const next = new URLSearchParams(location.search).get('next') || location.state?.from || '';
+    const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '';
+    return <Navigate to={safeNext || (user?.isPlatformAdmin ? '/platform' : '/dashboard')} replace />;
   }
 
   const isSignUp = authMode === 'signup';
+  const method = smsEnabled ? loginMethod : 'password';
+
+  /** GHL-style sign-up: name, email, password -> new agency (card + trial come next in the app). */
+  const handlePasswordSignup = async (e) => {
+    if (e) e.preventDefault();
+    setError(null);
+    const cleanEmail = email.trim().toLowerCase();
+    if (!firstName.trim()) { setError('Please enter your first name.'); return; }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Please enter a valid email address.'); return; }
+    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
+    if (password !== confirmPassword) { setError('The two passwords do not match.'); return; }
+    setLoading(true);
+    try {
+      const created = await signupWithEmail(cleanEmail, password, `${firstName.trim()} ${lastName.trim()}`.trim());
+      // Confirm the address (needed later for invites restricted to it); never blocks sign-up.
+      if (created) sendEmailVerification(created).catch(() => {});
+    } catch (err) {
+      const code = err?.code || '';
+      setError(
+        code === 'auth/email-already-in-use' ? 'An account with this email already exists. Sign in instead, or reset your password.'
+          : code === 'auth/weak-password' ? 'That password is too weak. Use at least 8 characters with letters and numbers.'
+          : code === 'auth/operation-not-allowed' ? 'Email sign-up is turned off for this app. Ask the administrator to enable Email/Password in Firebase Authentication.'
+          : err?.message || 'Could not create your account.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const toggleAuthMode = (mode) => {
     setAuthMode(mode);
@@ -171,6 +210,7 @@ export default function Login({ defaultMode = 'login' }) {
         mode: isGoogleLinking ? 'login' : authMode,
       });
       setFormattedPhone(res?.phoneNumber || fullPhone || '');
+      setPhoneHint(res?.phoneHint || res?.phoneNumber || fullPhone || '');
       setStep('otp');
       setOtp('');
       setCountdown(60);
@@ -215,6 +255,8 @@ export default function Login({ defaultMode = 'login' }) {
             firstName: firstName.trim(),
             lastName: lastName.trim(),
             displayName: `${firstName.trim()} ${lastName.trim()}`.trim() || targetEmail,
+            // "Sign in" never creates an account; only "Sign up" does.
+            mode: authMode,
           }
         );
       }
@@ -312,24 +354,24 @@ export default function Login({ defaultMode = 'login' }) {
   };
 
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-[#F4F5F7] p-4 md:p-8 font-sans antialiased text-slate-900 selection:bg-blue-600 selection:text-white">
+    <div className="flex min-h-screen w-screen items-center justify-center bg-[#08090a] p-4 md:p-8 font-sans antialiased text-[#f7f8f8] selection:bg-blue-600 selection:text-white">
       {/* Main Container Card matching clean SaaS design */}
-      <div className="relative mx-auto flex w-full max-w-[980px] flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-2xl shadow-slate-200/60 md:flex-row md:min-h-[580px]">
+      <div className="relative mx-auto flex w-full max-w-[980px] flex-col overflow-hidden rounded-2xl border border-[#23252a]/90 bg-[#0f1011] shadow-2xl shadow-black/40 md:flex-row md:min-h-[580px]">
         
         {/* Left Column: Solid Slate-50 Hero Banner */}
-        <div className="relative flex flex-col justify-between overflow-hidden bg-slate-50 p-8 md:w-[48%] md:p-10 border-b md:border-b-0 md:border-r border-slate-100">
+        <div className="relative flex flex-col justify-between overflow-hidden bg-[#0b0c0d] p-8 md:w-[48%] md:p-10 border-b md:border-b-0 md:border-r border-[#23252a]">
           
           {/* Radial Ambient Glows */}
           <div className="pointer-events-none absolute -left-20 -top-20 h-72 w-72 rounded-full bg-blue-400/15 blur-[100px]" />
-          <div className="pointer-events-none absolute bottom-0 right-0 h-80 w-80 rounded-full bg-indigo-400/10 blur-[120px]" />
+          <div className="pointer-events-none absolute bottom-0 right-0 h-80 w-80 rounded-full bg-blue-400/10 blur-[120px]" />
 
           {/* Heading and Subtitle */}
           <div className="relative z-10 pt-4">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-100/80 border border-blue-200 text-blue-700 text-[11px] font-bold mb-4 tracking-wide uppercase">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2563eb]/15 border border-[#2563eb]/30 text-[#7aa2ff] text-[11px] font-bold mb-4 tracking-wide uppercase">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Nirantar CRM Cloud</span>
             </div>
-            <h2 className="text-3xl font-black tracking-tight text-slate-950 md:text-4xl leading-tight">
+            <h2 className="text-3xl font-semibold tracking-tight tracking-tight text-[#f7f8f8] md:text-4xl leading-tight">
               {isGoogleLinking ? (
                 <>Link Your<br />Phone Number</>
               ) : isSignUp ? (
@@ -338,65 +380,65 @@ export default function Login({ defaultMode = 'login' }) {
                 <>Welcome<br />Back to CRM</>
               )}
             </h2>
-            <p className="mt-3 text-xs font-medium text-slate-600 leading-relaxed max-w-[300px]">
+            <p className="mt-3 text-xs font-medium text-[#d0d6e0] leading-relaxed max-w-[300px]">
               {isGoogleLinking
                 ? 'Please verify and link your phone number to secure your account and access your CRM.'
                 : isSignUp
                 ? 'Complete these easy steps to register and launch your multi-agency workspace.'
-                : 'Sign in passwordlessly to access your agency and sub-accounts.'}
+                : 'Sign in to access your agency and sub-accounts.'}
             </p>
           </div>
 
           {/* 3 Step Cards at Bottom */}
           <div className="relative z-10 grid grid-cols-3 gap-2.5 pt-12 md:pt-16">
             {/* Step 1 */}
-            <div className={`flex flex-col justify-between rounded-2xl p-3.5 transition-all ${
+            <div className={`flex flex-col justify-between rounded-[8px] p-3.5 transition-[color,background-color,border-color,opacity,transform,width] ${
               step === 'form'
-                ? 'bg-white text-slate-950 border border-slate-200/80 shadow-md ring-2 ring-blue-500/20'
-                : 'bg-white/60 text-slate-600 border border-slate-200/60'
+                ? 'bg-[#0f1011] text-[#f7f8f8] border border-[#23252a] shadow-md ring-2 ring-blue-500/20'
+                : 'bg-[#0f1011]/60 text-[#d0d6e0] border border-[#23252a]'
             }`}>
               <div className="flex items-center justify-between">
                 <div className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
-                  step === 'form' ? 'bg-slate-950 text-white' : 'bg-blue-100 text-blue-700'
+                  step === 'form' ? 'bg-[#2563eb] text-white' : 'bg-[#2563eb]/15 text-[#7aa2ff]'
                 }`}>
-                  {step === 'otp' ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : '1'}
+                  {step === 'otp' ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : '1'}
                 </div>
               </div>
               <p className={`mt-5 text-[11px] font-bold leading-snug ${
-                step === 'form' ? 'text-slate-950' : 'text-slate-700'
+                step === 'form' ? 'text-[#f7f8f8]' : 'text-[#d0d6e0]'
               }`}>
                 {isGoogleLinking ? 'Google Account' : isSignUp ? 'Sign up account' : 'Enter details'}
               </p>
             </div>
 
             {/* Step 2 */}
-            <div className={`flex flex-col justify-between rounded-2xl p-3.5 transition-all ${
+            <div className={`flex flex-col justify-between rounded-[8px] p-3.5 transition-[color,background-color,border-color,opacity,transform,width] ${
               step === 'otp'
-                ? 'bg-white text-slate-950 border border-slate-200/80 shadow-md ring-2 ring-blue-500/20'
-                : 'bg-white/60 text-slate-400 border border-slate-200/60'
+                ? 'bg-[#0f1011] text-[#f7f8f8] border border-[#23252a] shadow-md ring-2 ring-blue-500/20'
+                : 'bg-[#0f1011]/60 text-[#8a8f98] border border-[#23252a]'
             }`}>
               <div className="flex items-center justify-between">
                 <div className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
-                  step === 'otp' ? 'bg-slate-950 text-white' : 'bg-slate-200 text-slate-600'
+                  step === 'otp' ? 'bg-[#2563eb] text-white' : 'bg-[#23252a] text-[#d0d6e0]'
                 }`}>
                   2
                 </div>
               </div>
               <p className={`mt-5 text-[11px] font-semibold leading-snug ${
-                step === 'otp' ? 'text-slate-950 font-bold' : 'text-slate-500'
+                step === 'otp' ? 'text-[#f7f8f8] font-bold' : 'text-[#8a8f98]'
               }`}>
                 {isGoogleLinking ? 'Verify Phone' : step === 'otp' ? 'Verify OTP' : isSignUp ? 'Set up account' : 'Verify code'}
               </p>
             </div>
 
             {/* Step 3 */}
-            <div className="flex flex-col justify-between rounded-2xl bg-white/60 p-3.5 text-slate-400 border border-slate-200/60">
+            <div className="flex flex-col justify-between rounded-[8px] bg-[#0f1011]/60 p-3.5 text-[#8a8f98] border border-[#23252a]">
               <div className="flex items-center justify-between">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-600">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#23252a] text-[11px] font-bold text-[#d0d6e0]">
                   3
                 </div>
               </div>
-              <p className="mt-5 text-[11px] font-semibold text-slate-500 leading-snug">
+              <p className="mt-5 text-[11px] font-semibold text-[#8a8f98] leading-snug">
                 Access CRM
               </p>
             </div>
@@ -404,11 +446,11 @@ export default function Login({ defaultMode = 'login' }) {
         </div>
 
         {/* Right Column: Clean Light Form */}
-        <div className="relative flex flex-col justify-center bg-white p-8 md:w-[52%] md:p-10">
+        <div className="relative flex flex-col justify-center bg-[#0f1011] p-8 md:w-[52%] md:p-10">
           
           {/* Header Title & Subtitle */}
           <div className="mb-6">
-            <h1 className="text-xl font-bold tracking-tight text-slate-950 md:text-2xl">
+            <h1 className="text-xl font-bold tracking-tight text-[#f7f8f8] md:text-2xl">
               {step === 'otp'
                 ? 'Enter Verification Code'
                 : isGoogleLinking
@@ -417,28 +459,28 @@ export default function Login({ defaultMode = 'login' }) {
                 ? 'Sign Up Account'
                 : 'Log In to Account'}
             </h1>
-            <p className="mt-1 text-xs text-slate-500 font-medium">
+            <p className="mt-1 text-xs text-[#8a8f98] font-medium">
               {step === 'otp'
-                ? `Enter the 6-digit SMS code sent to ${formattedPhone}`
+                ? `Enter the 6-digit SMS code sent to ${phoneHint || formattedPhone}`
                 : isGoogleLinking
                 ? `Connected as ${user?.email}. Enter your phone number to complete verification.`
                 : isSignUp
                 ? 'Enter your details to create your account.'
-                : 'Enter your email & phone number to sign in passwordlessly.'}
+                : method === 'otp' ? 'Enter your email or phone and we will text you a code.' : 'Sign in with your email and password.'}
             </p>
           </div>
 
           {error && (
-            <div className="mb-4 rounded-2xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 animate-in fade-in">
+            <div className="mb-4 rounded-[8px] bg-red-500/10 border border-red-500/30 p-3 text-xs text-red-300 animate-in fade-in">
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-500" />
                 <div className="flex-1 space-y-1.5">
                   <p>{error}</p>
-                  {!isSignUp && !isGoogleLinking && loginMethod === 'otp' && (
+                  {!isSignUp && !isGoogleLinking && method === 'otp' && (
                     <button
                       type="button"
                       onClick={() => { setLoginMethod('password'); setError(null); }}
-                      className="font-bold text-blue-700 hover:text-blue-900 underline cursor-pointer text-[11px] block mt-1"
+                      className="font-bold text-[#7aa2ff] hover:text-[#9cbaff] underline cursor-pointer text-[11px] block mt-1"
                     >
                       Sign in with Password instead →
                     </button>
@@ -449,11 +491,11 @@ export default function Login({ defaultMode = 'login' }) {
           )}
 
           {isGoogleLinking && step === 'form' && (
-            <div className="mb-4 flex items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 p-3 text-xs text-blue-800">
-              <ShieldCheck className="h-5 w-5 text-blue-600 shrink-0" />
+            <div className="mb-4 flex items-center gap-3 rounded-[8px] border border-[#2563eb]/30 bg-[#2563eb]/10 p-3 text-xs text-[#7aa2ff]">
+              <ShieldCheck className="h-5 w-5 text-[#5b8dff] shrink-0" />
               <div>
-                <p className="font-bold text-blue-900">Phone Verification Required</p>
-                <p className="text-[11px] text-blue-700">Every account must link a verified phone number before accessing the CRM.</p>
+                <p className="font-bold text-[#7aa2ff]">Phone Verification Required</p>
+                <p className="text-[11px] text-[#7aa2ff]">Verify your phone once to protect your agency. We will text you a 6-digit code.</p>
               </div>
             </div>
           )}
@@ -463,12 +505,12 @@ export default function Login({ defaultMode = 'login' }) {
               {/* Social Login Buttons Row (hidden when already logged in with Google and linking phone) */}
               {!isGoogleLinking && (
                 <>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3">
                     <button
                       type="button"
                       onClick={handleGoogleLogin}
                       disabled={loading}
-                      className="flex h-11 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100 px-4 text-xs font-bold text-slate-800 hover:text-slate-950 transition-all disabled:opacity-50 shadow-2xs cursor-pointer"
+                      className="flex h-11 items-center justify-center gap-2 rounded-[8px] border border-[#23252a] bg-[#141516] hover:bg-[#18191a] px-4 text-xs font-bold text-[#f7f8f8] hover:text-white transition-[color,background-color,border-color,opacity,transform,width] disabled:opacity-50 shadow-2xs cursor-pointer"
                     >
                       <svg className="h-4 w-4" viewBox="0 0 24 24">
                         <path
@@ -490,67 +532,57 @@ export default function Login({ defaultMode = 'login' }) {
                       </svg>
                       <span>Google</span>
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={handleGoogleLogin}
-                      disabled={loading}
-                      className="flex h-11 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100 px-4 text-xs font-bold text-slate-800 hover:text-slate-950 transition-all disabled:opacity-50 shadow-2xs cursor-pointer"
-                    >
-                      <svg className="h-4 w-4 fill-current" viewBox="0 0 24 24">
-                        <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-                      </svg>
-                      <span>GitHub</span>
-                    </button>
                   </div>
 
                   {/* Or Divider */}
                   <div className="relative my-4">
                     <div className="absolute inset-0 flex items-center">
-                      <span className="w-full border-t border-slate-200" />
+                      <span className="w-full border-t border-[#23252a]" />
                     </div>
                     <div className="relative flex justify-center text-[10px] uppercase font-bold">
-                      <span className="bg-white px-3 text-slate-400">Or continue with credentials</span>
+                      <span className="bg-[#0f1011] px-3 text-[#8a8f98]">Or continue with credentials</span>
                     </div>
                   </div>
 
-                  {/* Login Method Switcher */}
-                  <div className="flex p-1 bg-slate-100/90 rounded-2xl mb-4 border border-slate-200">
+                  {/* Method Switcher (only when SMS codes can actually be sent) */}
+                  {smsEnabled && (
+                  <div className="flex p-1 bg-[#141516]/90 rounded-[8px] mb-4 border border-[#23252a]">
                     <button
                       type="button"
                       onClick={() => { setLoginMethod('password'); setError(null); }}
                       className={cn(
-                        "flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                        "flex-1 py-2 text-xs font-bold rounded-[12px] transition-[color,background-color,border-color,opacity,transform,width] flex items-center justify-center gap-1.5 cursor-pointer",
                         loginMethod === 'password'
-                          ? "bg-white text-slate-900 shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
+                          ? "bg-[#0f1011] text-[#f7f8f8] shadow-2xs"
+                          : "text-[#8a8f98] hover:text-white"
                       )}
                     >
-                      <Lock className="w-3.5 h-3.5 text-blue-600" />
-                      Sign in with Password
+                      <Lock className="w-3.5 h-3.5 text-[#5b8dff]" />
+                      {isSignUp ? 'Sign up with Password' : 'Sign in with Password'}
                     </button>
                     <button
                       type="button"
                       onClick={() => { setLoginMethod('otp'); setError(null); }}
                       className={cn(
-                        "flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                        "flex-1 py-2 text-xs font-bold rounded-[12px] transition-[color,background-color,border-color,opacity,transform,width] flex items-center justify-center gap-1.5 cursor-pointer",
                         loginMethod === 'otp'
-                          ? "bg-white text-slate-900 shadow-2xs"
-                          : "text-slate-500 hover:text-slate-800"
+                          ? "bg-[#0f1011] text-[#f7f8f8] shadow-2xs"
+                          : "text-[#8a8f98] hover:text-white"
                       )}
                     >
-                      <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                      Sign in with OTP
+                      <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                      {isSignUp ? 'Sign up with OTP' : 'Sign in with OTP'}
                     </button>
                   </div>
+                  )}
                 </>
               )}
 
               {/* Password Login Form */}
-              {!isSignUp && !isGoogleLinking && loginMethod === 'password' ? (
+              {!isSignUp && !isGoogleLinking && method === 'password' ? (
                 <form onSubmit={handlePasswordLogin} className="space-y-3.5">
                   <div className="space-y-1.5">
-                    <Label htmlFor="email" className="text-[11px] font-bold text-slate-700">
+                    <Label htmlFor="email" className="text-[11px] font-bold text-[#d0d6e0]">
                       Email Address
                     </Label>
                     <div className="relative">
@@ -562,15 +594,15 @@ export default function Login({ defaultMode = 'login' }) {
                         onChange={(e) => setEmail(e.target.value)}
                         required
                         disabled={loading}
-                        className="h-10 rounded-2xl border-slate-200 bg-slate-50/80 pl-9 px-3.5 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-white"
+                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                      <Mail className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3 pointer-events-none" />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label htmlFor="password" className="text-[11px] font-bold text-slate-700">
+                      <Label htmlFor="password" className="text-[11px] font-bold text-[#d0d6e0]">
                         Password
                       </Label>
                       <button
@@ -579,7 +611,7 @@ export default function Login({ defaultMode = 'login' }) {
                           setForgotPasswordEmail(email);
                           setForgotPasswordOpen(true);
                         }}
-                        className="text-[11px] text-blue-600 hover:underline font-medium cursor-pointer"
+                        className="text-[11px] text-[#5b8dff] hover:underline font-medium cursor-pointer"
                       >
                         Forgot password?
                       </button>
@@ -593,13 +625,13 @@ export default function Login({ defaultMode = 'login' }) {
                         onChange={(e) => setPassword(e.target.value)}
                         required
                         disabled={loading}
-                        className="h-10 rounded-2xl border-slate-200 bg-slate-50/80 pl-9 pr-10 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-white"
+                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] pl-9 pr-10 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                      <Lock className="w-4 h-4 text-[#8a8f98] absolute left-3 top-3 pointer-events-none" />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        className="absolute right-3 top-2.5 text-[#8a8f98] hover:text-[#d0d6e0] cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -609,7 +641,7 @@ export default function Login({ defaultMode = 'login' }) {
                   <button
                     type="submit"
                     disabled={loading || !email.trim() || !password}
-                    className="mt-3 flex h-11 w-full items-center justify-center rounded-2xl bg-slate-950 hover:bg-slate-800 font-bold text-xs text-white shadow-lg shadow-slate-950/10 transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
                       <span className="flex items-center gap-2">
@@ -621,6 +653,47 @@ export default function Login({ defaultMode = 'login' }) {
                     )}
                   </button>
                 </form>
+              ) : isSignUp && !isGoogleLinking && method === 'password' ? (
+                /* Email + password sign-up */
+                <form onSubmit={handlePasswordSignup} className="space-y-3.5">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="su-first" className="text-[11px] font-bold text-[#d0d6e0]">First Name *</Label>
+                      <Input id="su-first" type="text" autoComplete="given-name" placeholder="eg. John" value={firstName} onChange={(e) => setFirstName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="su-last" className="text-[11px] font-bold text-[#d0d6e0]">Last Name</Label>
+                      <Input id="su-last" type="text" autoComplete="family-name" placeholder="eg. Francisco" value={lastName} onChange={(e) => setLastName(e.target.value)} disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="su-email" className="text-[11px] font-bold text-[#d0d6e0]">Work Email *</Label>
+                    <Input id="su-email" type="email" autoComplete="email" placeholder="eg. john@youragency.com" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="su-pass" className="text-[11px] font-bold text-[#d0d6e0]">Password *</Label>
+                      <Input id="su-pass" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="At least 8 characters" value={password} onChange={(e) => setPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="su-pass2" className="text-[11px] font-bold text-[#d0d6e0]">Confirm Password *</Label>
+                      <Input id="su-pass2" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="Repeat it" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required disabled={loading} className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]" />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] text-[#8a8f98] cursor-pointer">
+                    <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} /> Show password
+                  </label>
+                  <p className="text-[10px] text-[#8a8f98]">You'll pick a plan and start your 14-day free trial next. Nothing is charged today.</p>
+                  <button
+                    type="submit"
+                    disabled={loading || !firstName.trim() || !email.trim() || !password || !confirmPassword}
+                    className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  >
+                    {loading ? (
+                      <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-white" />Creating your account…</span>
+                    ) : 'Create Account'}
+                  </button>
+                </form>
               ) : (
                 /* Main OTP Form */
                 <form onSubmit={handleSendOtp} className="space-y-3.5">
@@ -628,7 +701,7 @@ export default function Login({ defaultMode = 'login' }) {
                 {isSignUp && !isGoogleLinking && (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="firstName" className="text-[11px] font-bold text-slate-700">
+                      <Label htmlFor="firstName" className="text-[11px] font-bold text-[#d0d6e0]">
                         First Name
                       </Label>
                       <Input
@@ -638,11 +711,11 @@ export default function Login({ defaultMode = 'login' }) {
                         value={firstName}
                         onChange={(e) => setFirstName(e.target.value)}
                         disabled={loading}
-                        className="h-10 rounded-2xl border-slate-200 bg-slate-50/80 px-3.5 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-white"
+                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="lastName" className="text-[11px] font-bold text-slate-700">
+                      <Label htmlFor="lastName" className="text-[11px] font-bold text-[#d0d6e0]">
                         Last Name
                       </Label>
                       <Input
@@ -652,7 +725,7 @@ export default function Login({ defaultMode = 'login' }) {
                         value={lastName}
                         onChange={(e) => setLastName(e.target.value)}
                         disabled={loading}
-                        className="h-10 rounded-2xl border-slate-200 bg-slate-50/80 px-3.5 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-white"
+                        className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                       />
                     </div>
                   </div>
@@ -661,7 +734,7 @@ export default function Login({ defaultMode = 'login' }) {
                 {/* Email Field */}
                 {!isGoogleLinking && (
                   <div className="space-y-1.5">
-                    <Label htmlFor="email" className="text-[11px] font-bold text-slate-700">
+                    <Label htmlFor="email" className="text-[11px] font-bold text-[#d0d6e0]">
                       {isSignUp ? 'Email Address *' : 'Email Address'}
                     </Label>
                     <Input
@@ -672,14 +745,14 @@ export default function Login({ defaultMode = 'login' }) {
                       onChange={(e) => setEmail(e.target.value)}
                       required={isSignUp}
                       disabled={loading}
-                      className="h-10 rounded-2xl border-slate-200 bg-slate-50/80 px-3.5 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-white"
+                      className="h-10 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                     />
                   </div>
                 )}
 
                 {/* Phone Number Field (with Country Selector) */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="phone" className="text-[11px] font-bold text-slate-700">
+                  <Label htmlFor="phone" className="text-[11px] font-bold text-[#d0d6e0]">
                     {isSignUp || isGoogleLinking ? 'Phone Number *' : 'Phone Number'}
                   </Label>
                   <div className="flex items-center gap-2">
@@ -688,10 +761,10 @@ export default function Login({ defaultMode = 'login' }) {
                       onChange={(e) => setCountryCode(e.target.value)}
                       disabled={loading}
                       aria-label="Country Code"
-                      className="h-10 w-32 rounded-2xl border border-slate-200 bg-slate-50/80 px-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
+                      className="h-10 w-32 rounded-[8px] border border-[#23252a] bg-[#141516] px-2 text-xs font-bold text-[#f7f8f8] focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
                     >
                       {COUNTRY_CODES.map((item) => (
-                        <option key={item.country} value={item.code} className="bg-white text-slate-900">
+                        <option key={item.country} value={item.code} className="bg-[#0f1011] text-[#f7f8f8]">
                           {item.label}
                         </option>
                       ))}
@@ -706,12 +779,12 @@ export default function Login({ defaultMode = 'login' }) {
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       required={isSignUp || isGoogleLinking}
                       disabled={loading}
-                      className="h-10 flex-1 rounded-2xl border-slate-200 bg-slate-50/80 px-3.5 text-xs text-slate-900 placeholder:text-slate-400 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-white"
+                      className="h-10 flex-1 rounded-[8px] border-[#23252a] bg-[#141516] px-3.5 text-xs text-[#f7f8f8] placeholder:text-ink-2 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 focus-visible:bg-[#141516]"
                     />
                   </div>
                 </div>
 
-                <p className="text-[10px] text-slate-500 pt-0.5">
+                <p className="text-[10px] text-[#8a8f98] pt-0.5">
                   A 6-digit SMS verification OTP code will be sent to your registered phone.
                 </p>
 
@@ -726,7 +799,7 @@ export default function Login({ defaultMode = 'login' }) {
                       ? !email.trim() || !phoneNumber.trim() || !firstName.trim()
                       : !email.trim() && !phoneNumber.trim())
                   }
-                  className="mt-3 flex h-11 w-full items-center justify-center rounded-2xl bg-slate-950 hover:bg-slate-800 font-bold text-xs text-white shadow-lg shadow-slate-950/10 transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  className="mt-3 flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">
@@ -746,7 +819,7 @@ export default function Login({ defaultMode = 'login' }) {
                   <button
                     type="button"
                     onClick={() => logout(false)}
-                    className="mt-2 flex items-center justify-center gap-1.5 w-full text-xs text-slate-500 hover:text-slate-800 py-1"
+                    className="mt-2 flex items-center justify-center gap-1.5 w-full text-xs text-[#8a8f98] hover:text-white py-1"
                   >
                     <LogOut className="h-3 w-3" />
                     Sign out / use another account
@@ -758,23 +831,23 @@ export default function Login({ defaultMode = 'login' }) {
         ) : (
             /* OTP Verification Step */
             <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs text-slate-700 flex items-center justify-between">
+              <div className="rounded-[8px] border border-[#23252a] bg-[#141516] p-3.5 text-xs text-[#d0d6e0] flex items-center justify-between">
                 <div>
-                  <p className="font-bold text-slate-950">{formattedPhone}</p>
-                  <p className="text-[11px] text-slate-500">{isGoogleLinking ? user?.email : email}</p>
+                  <p className="font-bold text-[#f7f8f8]">{phoneHint || formattedPhone}</p>
+                  <p className="text-[11px] text-[#8a8f98]">{isGoogleLinking ? user?.email : email}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => { setStep('form'); setError(null); }}
                   disabled={loading}
-                  className="text-xs font-bold text-blue-600 hover:text-blue-700 underline disabled:opacity-50 cursor-pointer"
+                  className="text-xs font-bold text-[#5b8dff] hover:text-[#9cbaff] underline disabled:opacity-50 cursor-pointer"
                 >
                   Edit
                 </button>
               </div>
 
               <div className="space-y-2 text-center py-2">
-                <Label htmlFor="otp-input" className="text-xs font-bold text-slate-700 block">
+                <Label htmlFor="otp-input" className="text-xs font-bold text-[#d0d6e0] block">
                   Enter 6-digit verification code
                 </Label>
                 <div className="flex justify-center pt-2">
@@ -787,15 +860,15 @@ export default function Login({ defaultMode = 'login' }) {
                     autoFocus
                   >
                     <InputOTPGroup>
-                      <InputOTPSlot index={0} className="h-12 w-12 rounded-xl border-slate-200 bg-slate-50 text-base font-black text-slate-900 focus:border-blue-500 focus:bg-white shadow-2xs" />
-                      <InputOTPSlot index={1} className="h-12 w-12 rounded-xl border-slate-200 bg-slate-50 text-base font-black text-slate-900 focus:border-blue-500 focus:bg-white shadow-2xs" />
-                      <InputOTPSlot index={2} className="h-12 w-12 rounded-xl border-slate-200 bg-slate-50 text-base font-black text-slate-900 focus:border-blue-500 focus:bg-white shadow-2xs" />
+                      <InputOTPSlot index={0} className="h-12 w-12 rounded-[12px] border-[#23252a] bg-[#0b0c0d] text-base font-semibold tracking-tight text-[#f7f8f8] focus:border-blue-500 focus:bg-[#141516] shadow-2xs" />
+                      <InputOTPSlot index={1} className="h-12 w-12 rounded-[12px] border-[#23252a] bg-[#0b0c0d] text-base font-semibold tracking-tight text-[#f7f8f8] focus:border-blue-500 focus:bg-[#141516] shadow-2xs" />
+                      <InputOTPSlot index={2} className="h-12 w-12 rounded-[12px] border-[#23252a] bg-[#0b0c0d] text-base font-semibold tracking-tight text-[#f7f8f8] focus:border-blue-500 focus:bg-[#141516] shadow-2xs" />
                     </InputOTPGroup>
-                    <InputOTPSeparator className="text-slate-300" />
+                    <InputOTPSeparator className="text-[#d0d6e0]" />
                     <InputOTPGroup>
-                      <InputOTPSlot index={3} className="h-12 w-12 rounded-xl border-slate-200 bg-slate-50 text-base font-black text-slate-900 focus:border-blue-500 focus:bg-white shadow-2xs" />
-                      <InputOTPSlot index={4} className="h-12 w-12 rounded-xl border-slate-200 bg-slate-50 text-base font-black text-slate-900 focus:border-blue-500 focus:bg-white shadow-2xs" />
-                      <InputOTPSlot index={5} className="h-12 w-12 rounded-xl border-slate-200 bg-slate-50 text-base font-black text-slate-900 focus:border-blue-500 focus:bg-white shadow-2xs" />
+                      <InputOTPSlot index={3} className="h-12 w-12 rounded-[12px] border-[#23252a] bg-[#0b0c0d] text-base font-semibold tracking-tight text-[#f7f8f8] focus:border-blue-500 focus:bg-[#141516] shadow-2xs" />
+                      <InputOTPSlot index={4} className="h-12 w-12 rounded-[12px] border-[#23252a] bg-[#0b0c0d] text-base font-semibold tracking-tight text-[#f7f8f8] focus:border-blue-500 focus:bg-[#141516] shadow-2xs" />
+                      <InputOTPSlot index={5} className="h-12 w-12 rounded-[12px] border-[#23252a] bg-[#0b0c0d] text-base font-semibold tracking-tight text-[#f7f8f8] focus:border-blue-500 focus:bg-[#141516] shadow-2xs" />
                     </InputOTPGroup>
                   </InputOTP>
                 </div>
@@ -804,7 +877,7 @@ export default function Login({ defaultMode = 'login' }) {
               <button
                 type="submit"
                 disabled={loading || otp.length !== 6}
-                className="flex h-11 w-full items-center justify-center rounded-2xl bg-slate-950 hover:bg-slate-800 font-bold text-xs text-white shadow-lg shadow-slate-950/10 transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                className="flex h-11 w-full items-center justify-center rounded-[8px] bg-[#2563eb] hover:bg-[#3b76f6] font-bold text-xs text-white shadow-lg shadow-black/40 transition-[color,background-color,border-color,opacity,transform,width] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
               >
                 {loading ? (
                   <span className="flex items-center gap-2">
@@ -816,19 +889,19 @@ export default function Login({ defaultMode = 'login' }) {
                 )}
               </button>
 
-              <div className="flex flex-col items-center gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-col items-center gap-2 pt-2 border-t border-[#23252a]">
                 {countdown > 0 ? (
-                  <p className="text-xs text-slate-500 font-medium">
-                    Resend code in <span className="font-bold text-blue-600">{countdown}s</span>
+                  <p className="text-xs text-[#8a8f98] font-medium">
+                    Resend code in <span className="font-bold text-[#5b8dff]">{countdown}s</span>
                   </p>
                 ) : (
-                  <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                  <div className="flex items-center gap-1.5 text-xs text-[#d0d6e0]">
                     <span>Didn't receive the code?</span>
                     <button
                       type="button"
                       onClick={handleResendOtp}
                       disabled={loading}
-                      className="font-bold text-blue-600 hover:text-blue-700 underline flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      className="font-bold text-[#5b8dff] hover:text-[#9cbaff] underline flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                     >
                       <RotateCw className="h-3 w-3" />
                       Resend OTP
@@ -840,7 +913,7 @@ export default function Login({ defaultMode = 'login' }) {
                   type="button"
                   onClick={() => { setStep('form'); setError(null); }}
                   disabled={loading}
-                  className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1 mt-1 disabled:opacity-50 cursor-pointer"
+                  className="text-xs text-[#8a8f98] hover:text-white flex items-center gap-1 mt-1 disabled:opacity-50 cursor-pointer"
                 >
                   <ArrowLeft className="h-3 w-3" />
                   Change phone number
@@ -853,23 +926,23 @@ export default function Login({ defaultMode = 'login' }) {
           {!isGoogleLinking && (
             <div className="mt-6 text-center">
               {isSignUp ? (
-                <p className="text-[11px] text-slate-500 font-medium">
+                <p className="text-[11px] text-[#8a8f98] font-medium">
                   Already have an account?{' '}
                   <button
                     type="button"
                     onClick={() => toggleAuthMode('login')}
-                    className="font-bold text-slate-950 hover:text-blue-600 hover:underline cursor-pointer transition-colors"
+                    className="font-bold text-[#f7f8f8] hover:text-[#9cbaff] hover:underline cursor-pointer transition-colors"
                   >
                     Log in
                   </button>
                 </p>
               ) : (
-                <p className="text-[11px] text-slate-500 font-medium">
+                <p className="text-[11px] text-[#8a8f98] font-medium">
                   Don't have an account?{' '}
                   <button
                     type="button"
                     onClick={() => toggleAuthMode('signup')}
-                    className="font-bold text-slate-950 hover:text-blue-600 hover:underline cursor-pointer transition-colors"
+                    className="font-bold text-[#f7f8f8] hover:text-[#9cbaff] hover:underline cursor-pointer transition-colors"
                   >
                     Sign up
                   </button>
@@ -883,22 +956,22 @@ export default function Login({ defaultMode = 'login' }) {
 
       {/* Forgot Password Dialog */}
       <Dialog open={forgotPasswordOpen} onOpenChange={setForgotPasswordOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 shadow-2xl">
+        <DialogContent className="max-w-md rounded-[8px] p-6 shadow-2xl">
           <DialogHeader>
-            <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mb-2">
+            <div className="w-10 h-10 rounded-[8px] bg-[#2563eb]/15 text-[#5b8dff] flex items-center justify-center mb-2">
               <Key className="w-5 h-5" />
             </div>
-            <DialogTitle className="text-lg font-bold text-slate-900">
+            <DialogTitle className="text-lg font-bold text-[#f7f8f8]">
               Reset Your Password
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
+            <DialogDescription className="text-xs text-[#8a8f98]">
               Enter your registered email address and we'll send you instructions to set a new password.
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleForgotPassword} className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label htmlFor="resetEmail" className="text-xs font-bold text-slate-700">
+              <Label htmlFor="resetEmail" className="text-xs font-bold text-[#d0d6e0]">
                 Email Address
               </Label>
               <Input
@@ -908,7 +981,7 @@ export default function Login({ defaultMode = 'login' }) {
                 value={forgotPasswordEmail}
                 onChange={(e) => setForgotPasswordEmail(e.target.value)}
                 required
-                className="h-10 rounded-2xl border-slate-200 text-xs"
+                className="h-10 rounded-[8px] border-[#23252a] text-xs"
               />
             </div>
 
@@ -917,16 +990,16 @@ export default function Login({ defaultMode = 'login' }) {
                 type="button"
                 variant="outline"
                 onClick={() => setForgotPasswordOpen(false)}
-                className="rounded-xl text-xs"
+                className="rounded-[12px] text-xs"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={sendingReset || !forgotPasswordEmail.trim()}
-                className="rounded-xl text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                className="rounded-[12px] text-xs bg-blue-600 hover:bg-[#3b76f6] text-white font-bold"
               >
-                {sendingReset ? "Sending..." : "Send Reset Link"}
+                {sendingReset ? "Sending…" : "Send Reset Link"}
               </Button>
             </DialogFooter>
           </form>

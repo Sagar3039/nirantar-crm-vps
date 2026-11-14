@@ -22,7 +22,10 @@
 - **Test runner**: `tests/run-tests.js` invoking Node.js native test runner (`node --test`).
 - **Marketing Suite**: `tests/ghl-marketing-hub.test.js`.
 - **Pass/Fail Semantics**: All suites and tests must pass with 0 unhandled rejections, 0 assertion failures, and exit code 0.
-- **Backend Runner**: `npm test` in `functions/` (53 tests).
+- **Backend Runner**: `npm run test:functions` (or `npm test` in `functions/`).
+- **Page-level tests** (jsdom, real `<App/>`): `npm run test:pages` - sidebar on every route, read/unread, crash panels.
+- **Security rules**: `tests/firestore-rules-static.test.js` (part of `npm test`, no emulator) audits `firestore.rules` for the mistakes that caused past holes; `npm run test:rules` runs the REAL rules against the Firestore emulator (`tests/rules/firestore.rules.test.mjs`, needs Java 11+). Deploy rule changes with `firebase deploy --only firestore:rules`.
+- **Everything CI runs**: `npm run test:all` (lint, unit, page, backend, build). CI: `.github/workflows/ci.yml`.
 - **Build Engine**: `npm run build` in root (Vite 6 production build).
 
 ## Real-World Application Scenarios (Tier 4)

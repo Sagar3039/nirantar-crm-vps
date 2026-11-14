@@ -1,7 +1,17 @@
-import { Search } from "lucide-react";
+import { Search, Mail, MessageSquare, LayoutTemplate, Workflow, Share2, FileText } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Page, PageHeader, PageTabs, Toolbar, EmptyState } from "@/components/app/kit";
 
 const categories = ["All", "Email", "SMS", "Funnels", "Automations", "Social"];
+
+const CATEGORY_ICON = {
+  Email: Mail,
+  SMS: MessageSquare,
+  Funnels: LayoutTemplate,
+  Automations: Workflow,
+  Social: Share2,
+};
 
 const templates = [
   { name: "Welcome Email Sequence", category: "Email", uses: 2340 },
@@ -16,39 +26,67 @@ export default function TemplateLibrary() {
   const [activeCategory, setActiveCategory] = useState("All");
   const filtered = activeCategory === "All" ? templates : templates.filter(t => t.category === activeCategory);
 
+  const tabs = categories.map((c) => ({
+    key: c,
+    label: c,
+    count: c === "All" ? templates.length : templates.filter((t) => t.category === c).length,
+  }));
+
   return (
-    <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Template Library</h1>
-        <p className="text-sm text-muted-foreground mt-1">Ready-to-use templates for your campaigns and automations</p>
-      </div>
+    <Page>
+      <PageHeader
+        title="Template Library"
+        description="Ready-made emails, texts, funnels and automations you can copy into any sub-account."
+      >
+        <PageTabs items={tabs} value={activeCategory} onChange={setActiveCategory} />
+      </PageHeader>
 
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-2 bg-muted rounded-xl px-3 py-2 w-56">
-          <Search className="w-4 h-4 text-muted-foreground" />
-          <input placeholder="Search templates..." className="bg-transparent text-sm outline-none w-full placeholder:text-muted-foreground" />
+      <Toolbar>
+        <div className="flex h-8 w-full items-center gap-2 rounded-lg border border-line-2 bg-surface-2 px-2.5 transition-colors focus-within:border-primary/60 sm:w-72">
+          <Search className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
+          <input
+            type="search"
+            name="template-search"
+            aria-label="Search templates"
+            autoComplete="off"
+            placeholder="Search templates…"
+            className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
+          />
         </div>
-        {categories.map(c => (
-          <button
-            key={c}
-            onClick={() => setActiveCategory(c)}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${activeCategory === c ? "bg-primary text-white" : "bg-card border border-border text-muted-foreground hover:text-foreground"}`}
-          >{c}</button>
-        ))}
-      </div>
+        <p className="ml-auto text-[12.5px] text-ink-3 tabular-nums">
+          {filtered.length} {filtered.length === 1 ? "template" : "templates"}
+        </p>
+      </Toolbar>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {filtered.map(t => (
-          <div key={t.name} className="bg-card border border-border rounded-2xl p-5 hover:shadow-md transition-all">
-            <div className="flex items-start justify-between mb-3">
-              <span className="text-xs bg-accent text-accent-foreground px-2.5 py-1 rounded-full font-medium">{t.category}</span>
-            </div>
-            <h3 className="font-semibold text-foreground">{t.name}</h3>
-            <p className="text-xs text-muted-foreground mt-1 mb-4">{t.uses.toLocaleString()} uses</p>
-            <button className="w-full text-center text-sm font-medium text-primary hover:underline">Use Template</button>
-          </div>
-        ))}
-      </div>
-    </div>
+      {filtered.length === 0 ? (
+        <div className="panel">
+          <EmptyState
+            icon={FileText}
+            title={`No ${activeCategory} templates yet`}
+            body="New templates are added regularly. Pick another category for now."
+            action={<Button variant="outline" size="sm" onClick={() => setActiveCategory("All")}>Show All Templates</Button>}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((t) => {
+            const Icon = CATEGORY_ICON[t.category] || FileText;
+            return (
+              <article key={t.name} className="panel panel-hover flex flex-col p-4">
+                <div className="flex items-center gap-2 text-[12px] font-medium text-ink-3">
+                  <Icon className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />
+                  {t.category}
+                </div>
+                <h3 className="mt-3 text-[14px] font-semibold text-ink">{t.name}</h3>
+                <p className="mt-1 text-[12.5px] text-ink-3 tabular-nums">Used {t.uses.toLocaleString()} times</p>
+                <div className="mt-4 border-t border-line pt-3">
+                  <Button variant="outline" size="sm" className="w-full">Use Template</Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </Page>
   );
 }

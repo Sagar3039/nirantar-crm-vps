@@ -15,12 +15,8 @@ import {
   Search,
   X,
   Copy,
-  Link2,
   Sparkles,
-  ListFilter,
-  CalendarCheck,
   ExternalLink,
-  Code,
   Globe,
   Settings,
   SlidersHorizontal,
@@ -28,14 +24,12 @@ import {
   Filter,
   ArrowUpDown,
   Columns,
-  CheckCircle2,
-  CalendarDays,
-  Layers
+  CheckCircle2
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import CalendarIntegrations from "@/components/calendar/CalendarIntegrations";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
+import { Page, PageHeader, PageTabs, Segmented, Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
 
 // Calendly / Cal.com bookings are imported read-only (edits would not sync back and would be overwritten).
 const isReadOnlySource = (src) => src === "calendly" || src === "calcom";
@@ -56,7 +50,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
-import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -118,25 +111,25 @@ const _deleteDoc = async (coll, id) => {
 };
 
 const EVENT_TYPES = [
-  { id: "meeting", label: "Video Meeting", icon: Video, color: "bg-blue-500/10 text-blue-600 border-blue-500/30 dark:bg-blue-500/20 dark:text-blue-400" },
-  { id: "call", label: "Phone Call", icon: Phone, color: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-400" },
-  { id: "in_person", label: "In-Person", icon: MapPin, color: "bg-purple-500/10 text-purple-600 border-purple-500/30 dark:bg-purple-500/20 dark:text-purple-400" },
-  { id: "demo", label: "Product Demo", icon: Sparkles, color: "bg-amber-500/10 text-amber-600 border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-400" },
-  { id: "other", label: "General Event", icon: CalendarIcon, color: "bg-slate-500/10 text-slate-600 border-slate-500/30 dark:bg-slate-500/20 dark:text-slate-300" },
+  { id: "meeting", label: "Video Meeting", icon: Video, color: "bg-surface-3 text-ink-2 border-line-2" },
+  { id: "call", label: "Phone Call", icon: Phone, color: "bg-surface-3 text-ink-2 border-line-2" },
+  { id: "in_person", label: "In-Person", icon: MapPin, color: "bg-surface-3 text-ink-2 border-line-2" },
+  { id: "demo", label: "Product Demo", icon: Sparkles, color: "bg-surface-3 text-ink-2 border-line-2" },
+  { id: "other", label: "General Event", icon: CalendarIcon, color: "bg-surface-3 text-ink-2 border-line-2" },
 ];
 
 // GHL-style rendering: one-way calendar imports show grey; events marked "Free" upstream are dashed (they never block availability).
 const eventColor = (ev, typeObj) =>
   ev?.sync_display === "muted"
-    ? "bg-slate-500/10 text-slate-500 border-slate-400/40 dark:bg-slate-500/15 dark:text-slate-400"
+    ? "bg-surface-2 text-ink-3 border-line"
     : cn(typeObj.color, ev?.busy === false && "border-dashed");
 
 const STATUS_CONFIG = {
-  scheduled: { label: "Scheduled", color: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200" },
-  completed: { label: "Completed", color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200" },
-  rescheduled: { label: "Rescheduled", color: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border-amber-200" },
-  cancelled: { label: "Cancelled", color: "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border-rose-200" },
-  no_show: { label: "No Show", color: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-300" },
+  scheduled: { label: "Scheduled", tone: "blue", color: "border-primary/30 bg-primary/10 text-blue-300" },
+  completed: { label: "Completed", tone: "green", color: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" },
+  rescheduled: { label: "Rescheduled", tone: "amber", color: "border-amber-500/25 bg-amber-500/10 text-amber-300" },
+  cancelled: { label: "Cancelled", tone: "red", color: "border-red-500/25 bg-red-500/10 text-red-300" },
+  no_show: { label: "No Show", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-2" },
 };
 
 const QUICK_TEMPLATES = [
@@ -590,1111 +583,780 @@ export default function AccountCalendars() {
     return list;
   }, [appointments, apptListFilter, filterSearch, apptSortBy]);
 
+  // Month grid: whole weeks, leading/trailing days from the neighbouring months shown dimmed.
+  const monthCells = (() => {
+    const total = Math.ceil((firstDayOfWeek + daysInMonth) / 7) * 7;
+    return Array.from({ length: total }, (_, i) => new Date(year, month, 1 - firstDayOfWeek + i));
+  })();
+  const sameDay = (a, b) =>
+    a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+  const eventsOn = (dateObj) => allEvents.filter((ev) => sameDay(new Date(ev.start_time), dateObj));
+  const openEvent = (ev) => {
+    setSelectedEvent(ev);
+    setIsDetailOpen(true);
+  };
+  const keyActivate = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.currentTarget.click();
+    }
+  };
+  const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const calendarSettingsPath = `/account/${accountId}/settings-account?tab=calendars`;
+  const goPrev = () => {
+    if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() - 7 * 86400000));
+    else if (viewMode === "day") setCurrentDate(new Date(currentDate.getTime() - 86400000));
+    else setCurrentDate(new Date(year, month - 1, 1));
+  };
+  const goNext = () => {
+    if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() + 7 * 86400000));
+    else if (viewMode === "day") setCurrentDate(new Date(currentDate.getTime() + 86400000));
+    else setCurrentDate(new Date(year, month + 1, 1));
+  };
+  const periodLabel =
+    viewMode === "day"
+      ? currentDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+      : currentDate.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const hourLabel = (hour) => `${hour > 12 ? hour - 12 : hour} ${hour >= 12 ? "PM" : "AM"}`;
+  const SORT_LABELS = { time_asc: "Soonest first", time_desc: "Latest first", title: "Title A–Z" };
+  const TYPE_LABELS = { all: "All types", appointments: "Appointments", blocked: "Blocked time" };
+
+  // Compact event chip used by month and week grids.
+  const renderChip = (ev) => {
+    const muted = ev?.sync_display === "muted";
+    return (
+      <button
+        key={ev.id}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          openEvent(ev);
+        }}
+        className={cn(
+          "flex w-full items-center gap-1.5 rounded-md border px-1.5 py-[3px] text-left text-[11.5px] leading-4 transition-colors",
+          muted ? "border-line bg-surface-2 text-ink-3 hover:bg-surface-3" : "border-line-2 bg-surface-3 text-ink-2 hover:bg-surface-4 hover:text-ink",
+          ev?.busy === false && "border-dashed"
+        )}
+      >
+        <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", muted ? "bg-ink-4" : ev.status === "cancelled" ? "bg-red-400" : "bg-blue-400")} />
+        {ev.start_time && <span className="shrink-0 tabular-nums text-ink-3">{fmtTime(ev.start_time)}</span>}
+        <span className="truncate">{ev.title}</span>
+      </button>
+    );
+  };
+
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="flex flex-col h-full min-h-0 bg-background overflow-hidden select-none">
-        {/* ================= 1. GHL TOP TAB NAVIGATION (Matching FranNest LLC) ================= */}
-        <div className="h-12 px-6 border-b border-border bg-card flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-8">
-            <h1 className="text-base font-bold text-foreground">Calendars</h1>
-            <div className="flex items-center gap-6 text-xs sm:text-sm font-medium">
-              <button
-                type="button"
-                onClick={() => setGhlTab("calendar_view")}
-                className={cn(
-                  "py-3 border-b-2 font-semibold transition-all cursor-pointer flex items-center gap-1.5",
-                  ghlTab === "calendar_view"
-                    ? "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <span>Calendar view</span>
-              </button>
+      <Page>
+        <PageHeader
+          title="Calendars"
+          description="See your schedule, manage appointments and share booking pages."
+        >
+          <PageTabs
+            items={[
+              { key: "calendar_view", label: "Calendar View" },
+              { key: "appointment_list", label: "Appointment List", count: appointments.length || null },
+              { key: "calendar_settings", label: "Calendar Settings", to: calendarSettingsPath },
+            ]}
+            value={ghlTab}
+            onChange={setGhlTab}
+          />
+        </PageHeader>
 
-              <button
-                type="button"
-                onClick={() => setGhlTab("appointment_list")}
-                className={cn(
-                  "py-3 border-b-2 font-semibold transition-all cursor-pointer flex items-center gap-1.5",
-                  ghlTab === "appointment_list"
-                    ? "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <span>Appointment list view</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}
-                className="py-3 border-b-2 font-semibold transition-all cursor-pointer flex items-center gap-1.5 border-transparent text-muted-foreground hover:text-foreground"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                <span>Calendar settings</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* ================= CALENDAR VIEW TOOLBAR (Screenshot 1) ================= */}
+        {/* ================= TAB 1: CALENDAR VIEW ================= */}
         {ghlTab === "calendar_view" && (
-          <div className="h-12 px-6 border-b border-border/80 bg-muted/20 flex items-center justify-between flex-shrink-0">
-            <div className="flex items-center gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentDate(new Date())}
-                className="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer"
-              >
-                Today
-              </Button>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() - 7 * 86400000));
-                    else if (viewMode === "day") setCurrentDate(new Date(currentDate.getTime() - 86400000));
-                    else setCurrentDate(new Date(year, month - 1, 1));
-                  }}
-                  className="p-1.5 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="text-xs sm:text-sm font-bold text-foreground px-1.5 min-w-[130px] text-center">
-                  {viewMode === "day"
-                    ? currentDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
-                    : currentDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (viewMode === "week") setCurrentDate(new Date(currentDate.getTime() + 7 * 86400000));
-                    else if (viewMode === "day") setCurrentDate(new Date(currentDate.getTime() + 86400000));
-                    else setCurrentDate(new Date(year, month + 1, 1));
-                  }}
-                  className="p-1.5 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* View Mode Dropdown: Month view v */}
-              <Select value={viewMode} onValueChange={setViewMode}>
-                <SelectTrigger className="w-32 h-8 text-xs font-semibold rounded-lg bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="month">Month view</SelectItem>
-                  <SelectItem value="week">Week view</SelectItem>
-                  <SelectItem value="day">Day view</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* Manage view button (Screenshot 1) */}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setManageViewOpen(!manageViewOpen)}
-                className={cn("h-8 px-3 rounded-lg text-xs font-medium gap-1.5 cursor-pointer", manageViewOpen && "bg-muted border-primary text-primary")}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Manage view</span>
-              </Button>
-
-              {/* 3-dots dropdown menu (Screenshot 1) */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-8 w-8 p-0 rounded-lg cursor-pointer">
-                    <MoreVertical className="w-4 h-4" />
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+            <section className="panel min-w-0 overflow-hidden">
+              <Toolbar className="border-b border-line px-4 py-3">
+                <Button variant="outline" size="sm" onClick={() => setCurrentDate(new Date())}>
+                  Today
+                </Button>
+                <div className="flex items-center">
+                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Previous period" onClick={goPrev}>
+                    <ChevronLeft aria-hidden="true" />
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 text-xs">
-                  <DropdownMenuItem onClick={() => {
-                    const origin = typeof window !== "undefined" ? window.location.origin : "";
-                    window.open(`${origin}/book/${accountId || "default"}/30-min-demo`, "_blank");
-                  }}>
-                    <ExternalLink className="w-3.5 h-3.5 mr-2" />
-                    <span>Open Public Booking Page</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => {
-                    const origin = typeof window !== "undefined" ? window.location.origin : "";
-                    navigator.clipboard.writeText(`${origin}/book/${accountId || "default"}/30-min-demo`);
-                    toast.success("Public booking link copied!");
-                  }}>
-                    <Copy className="w-3.5 h-3.5 mr-2" />
-                    <span>Copy Booking Link</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}>
-                    <Settings className="w-3.5 h-3.5 mr-2" />
-                    <span>Calendar Settings</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              {/* Blue + New Button (Screenshot 1) */}
-              <Button
-                size="sm"
-                onClick={() => handleOpenNewEvent()}
-                className="h-8 px-3.5 rounded-lg text-xs font-bold gap-1 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New</span>
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* ================= 2. MAIN GHL TAB VIEWS ================= */}
-
-        {/* TAB 1: CALENDAR VIEW (Screenshot 1) */}
-        {ghlTab === "calendar_view" && (
-          <div className="flex-1 flex overflow-hidden">
-            {/* Main Calendar Scrollable Grid */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* VIEW 1: MONTH VIEW */}
-              {viewMode === "month" && (
-            <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
-              {/* Month Grid Card */}
-              <div className="xl:col-span-3 bg-card border border-border rounded-2xl shadow-xs p-5 flex flex-col min-h-[640px]">
-                {/* Weekday Header */}
-                <div className="grid grid-cols-7 gap-2 mb-2">
-                  {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => (
-                    <div
-                      key={d}
-                      className={cn(
-                        "text-center text-xs font-bold uppercase tracking-wider py-1.5",
-                        i === 0 || i === 6 ? "text-muted-foreground/60" : "text-muted-foreground"
-                      )}
-                    >
-                      {d}
-                    </div>
-                  ))}
+                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Next period" onClick={goNext}>
+                    <ChevronRight aria-hidden="true" />
+                  </Button>
                 </div>
+                <h2 className="min-w-[132px] text-[15px] font-semibold tracking-[-0.01em] text-ink" aria-live="polite">
+                  {periodLabel}
+                </h2>
 
-                {/* Day Cells Grid */}
-                <div className="grid grid-cols-7 gap-2 flex-1">
-                  {/* Empty cells before month start */}
-                  {Array.from({ length: firstDayOfWeek }).map((_, idx) => (
-                    <div
-                      key={`empty-${idx}`}
-                      className="min-h-[100px] rounded-xl border border-transparent bg-muted/10 opacity-30"
-                    />
-                  ))}
-
-                  {/* Days in current month */}
-                  {days.map((dayNum) => {
-                    const dayEvents = getEventsForMonthDay(dayNum);
-                    const isCurrentDay =
-                      dayNum === today.getDate() &&
-                      month === today.getMonth() &&
-                      year === today.getFullYear();
-
-                    return (
-                      <div
-                        key={dayNum}
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  <Segmented
+                    items={[
+                      { key: "month", label: "Month" },
+                      { key: "week", label: "Week" },
+                      { key: "day", label: "Day" },
+                    ]}
+                    value={viewMode}
+                    onChange={setViewMode}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-pressed={manageViewOpen}
+                    onClick={() => setManageViewOpen(!manageViewOpen)}
+                    title="Filter view"
+                    className={cn("px-2.5 2xl:px-3", manageViewOpen && "bg-surface-3 border-[#3e3e44]")}
+                  >
+                    <SlidersHorizontal aria-hidden="true" className="!size-3.5" />
+                    <span className="hidden 2xl:inline">Filter View</span>
+                    <span className="sr-only 2xl:hidden">Filter View</span>
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button aria-label="More calendar actions" variant="outline" size="icon" className="h-8 w-8">
+                        <MoreVertical aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuItem
                         onClick={() => {
-                          const target = new Date(year, month, dayNum);
-                          handleOpenNewEvent(target);
+                          const origin = typeof window !== "undefined" ? window.location.origin : "";
+                          window.open(`${origin}/book/${accountId || "default"}/30-min-demo`, "_blank");
                         }}
-                        className={cn(
-                          "min-h-[105px] rounded-2xl p-2 border transition-all cursor-pointer flex flex-col justify-between group",
-                          isCurrentDay
-                            ? "bg-primary/5 border-primary/40 shadow-xs ring-1 ring-primary/20"
-                            : "border-border/70 hover:border-primary/40 hover:bg-muted/30 bg-card"
-                        )}
                       >
-                        {/* Top day number & quick add */}
-                        <div className="flex items-center justify-between">
-                          <span
+                        <ExternalLink aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
+                        Open Booking Page
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          const origin = typeof window !== "undefined" ? window.location.origin : "";
+                          navigator.clipboard.writeText(`${origin}/book/${accountId || "default"}/30-min-demo`);
+                          toast.success("Booking link copied");
+                        }}
+                      >
+                        <Copy aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
+                        Copy Booking Link
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => navigate(calendarSettingsPath)}>
+                        <Settings aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
+                        Calendar Settings
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <Button size="sm" onClick={() => handleOpenNewEvent()}>
+                    <Plus aria-hidden="true" />
+                    New Appointment
+                  </Button>
+                </div>
+              </Toolbar>
+
+              {/* MONTH VIEW: one hairline grid */}
+              {viewMode === "month" && (
+                <div className="overflow-x-auto">
+                  <div className="min-w-[680px]">
+                    <div className="grid grid-cols-7 border-b border-line">
+                      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+                        <div key={d} className="px-2.5 py-2 text-[12px] font-medium text-ink-3">
+                          {d}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7">
+                      {monthCells.map((dateObj, idx) => {
+                        const inMonth = dateObj.getMonth() === month;
+                        const isToday = sameDay(dateObj, today);
+                        const dayEvents = eventsOn(dateObj);
+                        const lastRow = idx >= monthCells.length - 7;
+                        return (
+                          <div
+                            key={dateObj.toISOString()}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`Add appointment on ${dateObj.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`}
+                            onKeyDown={keyActivate}
+                            onClick={() => handleOpenNewEvent(new Date(dateObj))}
                             className={cn(
-                              "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold",
-                              isCurrentDay
-                                ? "bg-primary text-primary-foreground shadow-xs"
-                                : "text-foreground group-hover:text-primary transition-colors"
+                              "group flex min-h-[112px] cursor-pointer flex-col gap-1 p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
+                              (idx + 1) % 7 !== 0 && "border-r border-line",
+                              !lastRow && "border-b border-line",
+                              inMonth ? "hover:bg-surface-2" : "bg-canvas/50 hover:bg-surface-2"
                             )}
                           >
-                            {dayNum}
-                          </span>
-
-                          <span className="opacity-0 group-hover:opacity-100 text-[10px] text-muted-foreground font-semibold flex items-center gap-0.5 transition-opacity">
-                            <Plus className="w-3 h-3 text-primary" />
-                          </span>
-                        </div>
-
-                        {/* Events list inside cell */}
-                        <div className="space-y-1 my-1 flex-1">
-                          {dayEvents.slice(0, 3).map((ev) => {
-                            const typeObj = EVENT_TYPES.find((t) => t.id === ev.type) || EVENT_TYPES[0];
-                            const Icon = typeObj.icon;
-
-                            return (
-                              <div
-                                key={ev.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedEvent(ev);
-                                  setIsDetailOpen(true);
-                                }}
+                            <div className="flex items-center justify-between">
+                              <span
                                 className={cn(
-                                  "px-2 py-1 rounded-lg text-[11px] font-semibold border truncate flex items-center gap-1.5 transition-all shadow-2xs hover:scale-[1.02]",
-                                  eventColor(ev, typeObj)
+                                  "grid h-6 min-w-6 place-items-center rounded-full px-1 text-[12px] tabular-nums",
+                                  isToday
+                                    ? "bg-primary font-semibold text-white"
+                                    : inMonth
+                                    ? "text-ink-3 group-hover:text-ink-2"
+                                    : "text-ink-4/70"
                                 )}
                               >
-                                <Icon className="w-3 h-3 flex-shrink-0" />
-                                <span className="truncate">{ev.title}</span>
-                              </div>
-                            );
-                          })}
-
-                          {dayEvents.length > 3 && (
-                            <p className="text-[10px] font-bold text-muted-foreground text-center">
-                              +{dayEvents.length - 3} more
-                            </p>
-                          )}
-                        </div>
-
-                        <div />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Right Sidebar: Upcoming & Quick Actions */}
-              <div className="space-y-6">
-                {/* Upcoming Schedule Card */}
-                <div className="bg-card border border-border rounded-2xl p-5 shadow-xs flex flex-col">
-                  <div className="flex items-center justify-between pb-3 border-b border-border mb-3">
-                    <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-primary" />
-                      <span>Upcoming Appointments</span>
-                    </h3>
-                    <span className="text-xs font-mono font-bold bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
-                      {upcomingEvents.length}
-                    </span>
-                  </div>
-
-                  <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
-                    {upcomingEvents.length === 0 ? (
-                      <div className="text-center py-10 text-muted-foreground space-y-2">
-                        <CalendarIcon className="w-8 h-8 mx-auto opacity-30" />
-                        <p className="text-xs font-semibold">No upcoming appointments</p>
-                      </div>
-                    ) : (
-                      upcomingEvents.map((ev) => {
-                        const typeObj = EVENT_TYPES.find((t) => t.id === ev.type) || EVENT_TYPES[0];
-                        const Icon = typeObj.icon;
-
-                        return (
-                          <div
-                            key={ev.id}
-                            onClick={() => {
-                              setSelectedEvent(ev);
-                              setIsDetailOpen(true);
-                            }}
-                            className="p-3 rounded-xl border border-border hover:border-primary/50 hover:bg-muted/30 transition-all cursor-pointer space-y-2 group relative shadow-2xs"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <div className={cn("p-1 rounded-md border", eventColor(ev, typeObj))}>
-                                  <Icon className="w-3.5 h-3.5" />
-                                </div>
-                                <h4 className="text-xs font-bold text-foreground truncate group-hover:text-primary transition-colors">
-                                  {ev.title}
-                                </h4>
-                              </div>
-
-                              {ev.status && (
-                                <span className={cn("text-[9px] font-bold px-1.5 py-0.2 rounded border", STATUS_CONFIG[ev.status]?.color || "bg-muted text-muted-foreground")}>
-                                  {STATUS_CONFIG[ev.status]?.label || ev.status}
-                                </span>
+                                {dateObj.getDate() === 1 && !isToday
+                                  ? dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+                                  : dateObj.getDate()}
+                              </span>
+                              <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-4 opacity-0 transition-opacity group-hover:opacity-100" />
+                            </div>
+                            <div className={cn("flex flex-col gap-0.5", !inMonth && "opacity-60")}>
+                              {dayEvents.slice(0, 3).map((ev) => (
+                                renderChip(ev)
+                              ))}
+                              {dayEvents.length > 3 && (
+                                <span className="px-1.5 text-[11px] text-ink-3">{dayEvents.length - 3} more</span>
                               )}
                             </div>
-
-                            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                              <Clock className="w-3 h-3" />
-                              <span>{new Date(ev.start_time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
-                            </div>
-
-                            {ev.contact_name && (
-                              <div className="flex items-center gap-1 text-[11px] text-foreground font-semibold">
-                                <User className="w-3 h-3 text-muted-foreground" />
-                                <span>{ev.contact_name}</span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-
-                {/* Quick Booking Templates & Public Booking Links */}
-                <div className="bg-card border border-border rounded-2xl p-5 shadow-xs space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-500" />
-                      <span>Quick Booking Presets</span>
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}
-                      className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>Manage All</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Predefined 1-click booking templates with shareable public pages:
-                  </p>
-
-                  <div className="grid grid-cols-1 gap-2.5">
-                    {QUICK_TEMPLATES.map((tmpl, idx) => {
-                      const origin = typeof window !== "undefined" ? window.location.origin : "";
-                      const publicUrl = `${origin}/book/${accountId}/${tmpl.slug}`;
-
-                      return (
-                        <div
-                          key={idx}
-                          className="p-3 rounded-xl border border-border/80 bg-muted/20 hover:border-primary/40 text-left transition-all flex flex-col justify-between gap-2 group"
-                        >
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
-                                {tmpl.title}
-                              </p>
-                              <p className="text-[10px] text-muted-foreground">
-                                {tmpl.duration} mins • {tmpl.type === "call" ? "Phone Call" : "Video Meeting"}
-                              </p>
-                            </div>
-                            <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border/50">
-                              /{tmpl.slug}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const start = new Date();
-                                start.setHours(start.getHours() + 1, 0, 0, 0);
-                                const end = new Date(start.getTime() + tmpl.duration * 60000);
-
-                                const formatForInput = (d) => {
-                                  const pad = (n) => String(n).padStart(2, "0");
-                                  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                                };
-
-                                setForm({
-                                  id: null,
-                                  title: tmpl.title,
-                                  description: tmpl.desc,
-                                  contact_id: "",
-                                  start_time: formatForInput(start),
-                                  end_time: formatForInput(end),
-                                  location: "",
-                                  type: tmpl.type,
-                                  status: "scheduled",
-                                  assigned_to: auth.currentUser?.email || ""
-                                });
-                                setIsEditMode(false);
-                                setIsModalOpen(true);
-                              }}
-                              className="text-[11px] font-bold text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer"
-                              title="Schedule internally inside CRM"
-                            >
-                              <Plus className="w-3.5 h-3.5 text-primary" />
-                              <span>Schedule</span>
-                            </button>
-
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(publicUrl);
-                                  toast.success(`Copied public link for ${tmpl.title}!`);
-                                }}
-                                className="p-1 text-muted-foreground hover:text-primary rounded hover:bg-muted/60 transition-colors cursor-pointer"
-                                title="Copy Public Booking Link"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => window.open(publicUrl, "_blank")}
-                                className="p-1 text-primary hover:text-primary/80 rounded hover:bg-primary/10 transition-colors cursor-pointer flex items-center gap-0.5"
-                                title="Open Public Booking Page"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* VIEW 2: WEEK VIEW (7 Column Hourly Time Grid) */}
-          {viewMode === "week" && (
-            <div className="bg-card border border-border rounded-2xl shadow-xs p-5 overflow-x-auto min-w-[800px]">
-              {/* Header row with 7 days */}
-              <div className="grid grid-cols-8 gap-2 border-b border-border pb-3 mb-3 text-center">
-                <div className="text-xs font-bold text-muted-foreground flex items-center justify-center">Time</div>
-                {currentWeekDays.map((dateObj, idx) => {
-                  const isCurrent =
-                    dateObj.getDate() === today.getDate() &&
-                    dateObj.getMonth() === today.getMonth() &&
-                    dateObj.getFullYear() === today.getFullYear();
-
-                  return (
-                    <div
-                      key={idx}
-                      className={cn(
-                        "p-2 rounded-xl text-center space-y-0.5",
-                        isCurrent ? "bg-primary/10 border border-primary/30" : "bg-muted/30"
-                      )}
-                    >
-                      <p className="text-[11px] font-bold text-muted-foreground uppercase">
-                        {dateObj.toLocaleDateString("en-US", { weekday: "short" })}
-                      </p>
-                      <p className={cn("text-base font-extrabold", isCurrent ? "text-primary" : "text-foreground")}>
-                        {dateObj.getDate()}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Time grid rows */}
-              <div className="space-y-2">
-                {HOURS.map((hour) => {
-                  const timeLabel = `${hour > 12 ? hour - 12 : hour}:00 ${hour >= 12 ? "PM" : "AM"}`;
-
-                  return (
-                    <div key={hour} className="grid grid-cols-8 gap-2 min-h-[64px] items-start border-b border-border/40 pb-2">
-                      <span className="text-[11px] font-mono text-muted-foreground pt-1 text-right pr-2">
-                        {timeLabel}
-                      </span>
-
-                      {currentWeekDays.map((dateObj, dayIdx) => {
-                        const cellEvents = allEvents.filter((ev) => {
-                          const d = new Date(ev.start_time);
-                          return (
-                            d.getDate() === dateObj.getDate() &&
-                            d.getMonth() === dateObj.getMonth() &&
-                            d.getFullYear() === dateObj.getFullYear() &&
-                            d.getHours() === hour
-                          );
-                        });
-
-                        return (
-                          <div
-                            key={dayIdx}
-                            onClick={() => {
-                              const target = new Date(dateObj);
-                              target.setHours(hour, 0, 0, 0);
-                              handleOpenNewEvent(target);
-                            }}
-                            className="min-h-[58px] rounded-xl border border-dashed border-border/50 hover:border-primary/50 hover:bg-muted/40 p-1.5 transition-all cursor-pointer space-y-1"
-                          >
-                            {cellEvents.map((ev) => {
-                              const typeObj = EVENT_TYPES.find((t) => t.id === ev.type) || EVENT_TYPES[0];
-                              const Icon = typeObj.icon;
-
-                              return (
-                                <div
-                                  key={ev.id}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedEvent(ev);
-                                    setIsDetailOpen(true);
-                                  }}
-                                  className={cn(
-                                    "p-1.5 rounded-lg text-xs font-bold border truncate flex items-center gap-1.5 shadow-2xs",
-                                    eventColor(ev, typeObj)
-                                  )}
-                                >
-                                  <Icon className="w-3 h-3 flex-shrink-0" />
-                                  <span className="truncate">{ev.title}</span>
-                                </div>
-                              );
-                            })}
                           </div>
                         );
                       })}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* VIEW 3: DAY VIEW (Focused Agenda) */}
-          {viewMode === "day" && (
-            <div className="bg-card border border-border rounded-2xl shadow-xs p-6 max-w-4xl mx-auto space-y-4">
-              <div className="flex items-center justify-between pb-4 border-b border-border">
-                <div>
-                  <h3 className="text-lg font-bold text-foreground">
-                    {currentDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">Detailed daily appointment agenda</p>
+                  </div>
                 </div>
-                <Button onClick={() => handleOpenNewEvent(currentDate)} className="rounded-xl text-xs font-bold gap-1.5">
-                  <Plus className="w-4 h-4" /> Add Event for Today
-                </Button>
-              </div>
+              )}
 
-              <div className="space-y-3">
-                {HOURS.map((hour) => {
-                  const timeLabel = `${hour > 12 ? hour - 12 : hour}:00 ${hour >= 12 ? "PM" : "AM"}`;
-                  const hourEvents = allEvents.filter((ev) => {
-                    const d = new Date(ev.start_time);
-                    return (
-                      d.getDate() === currentDate.getDate() &&
-                      d.getMonth() === currentDate.getMonth() &&
-                      d.getFullYear() === currentDate.getFullYear() &&
-                      d.getHours() === hour
-                    );
-                  });
-
-                  return (
-                    <div key={hour} className="flex gap-4 p-3 rounded-xl border border-border/60 hover:bg-muted/30 transition-all items-start">
-                      <span className="w-20 font-mono text-xs font-bold text-muted-foreground pt-1">
-                        {timeLabel}
-                      </span>
-
-                      <div className="flex-1 space-y-2">
-                        {hourEvents.length === 0 ? (
-                          <div
-                            onClick={() => {
-                              const target = new Date(currentDate);
-                              target.setHours(hour, 0, 0, 0);
-                              handleOpenNewEvent(target);
-                            }}
-                            className="text-xs text-muted-foreground/50 hover:text-primary cursor-pointer py-1 font-medium flex items-center gap-1"
-                          >
-                            <Plus className="w-3.5 h-3.5" /> Click to schedule at {timeLabel}
+              {/* WEEK VIEW: hourly hairline grid */}
+              {viewMode === "week" && (
+                <div className="overflow-x-auto">
+                  <div className="min-w-[760px]">
+                    <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] border-b border-line">
+                      <div />
+                      {currentWeekDays.map((dateObj) => {
+                        const isCurrent = sameDay(dateObj, today);
+                        return (
+                          <div key={dateObj.toISOString()} className="flex items-center gap-1.5 border-l border-line px-2.5 py-2">
+                            <span className="text-[12px] font-medium text-ink-3">
+                              {dateObj.toLocaleDateString("en-US", { weekday: "short" })}
+                            </span>
+                            <span
+                              className={cn(
+                                "grid h-6 min-w-6 place-items-center rounded-full px-1 text-[12px] tabular-nums",
+                                isCurrent ? "bg-primary font-semibold text-white" : "text-ink-2"
+                              )}
+                            >
+                              {dateObj.getDate()}
+                            </span>
                           </div>
-                        ) : (
-                          hourEvents.map((ev) => {
-                            const typeObj = EVENT_TYPES.find((t) => t.id === ev.type) || EVENT_TYPES[0];
-                            const Icon = typeObj.icon;
-
-                            return (
-                              <div
-                                key={ev.id}
-                                onClick={() => {
-                                  setSelectedEvent(ev);
-                                  setIsDetailOpen(true);
-                                }}
-                                className={cn(
-                                  "p-4 rounded-xl border flex items-center justify-between gap-4 cursor-pointer shadow-xs",
-                                  eventColor(ev, typeObj)
-                                )}
-                              >
-                                <div className="space-y-1">
-                                  <div className="flex items-center gap-2">
-                                    <Icon className="w-4 h-4" />
-                                    <h4 className="text-sm font-bold">{ev.title}{SOURCE_LABELS[ev.source] && <span className="ml-2 text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full align-middle">{SOURCE_LABELS[ev.source]}</span>}</h4>
-                                  </div>
-                                  <p className="text-xs opacity-80">
-                                    {new Date(ev.start_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} - {new Date(ev.end_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} {ev.contact_name ? `• Contact: ${ev.contact_name}` : ""}
-                                  </p>
-                                </div>
-
-                                <Button size="sm" variant="outline" className="rounded-lg text-xs font-bold bg-card">
-                                  View Details
-                                </Button>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-            </div>
-
-            {/* Manage View Right Drawer (Screenshot 1) */}
-            {manageViewOpen && (
-              <div className="w-80 border-l border-border bg-card p-5 overflow-y-auto flex-shrink-0 animate-in slide-in-from-right-3 duration-150 space-y-6">
-                <div className="flex items-center justify-between pb-3 border-b border-border">
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <SlidersHorizontal className="w-4 h-4 text-primary" />
-                    <span>Manage view</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setManageViewOpen(false)}
-                    className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* View by type */}
-                <div className="space-y-2">
-                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    View by type
-                  </Label>
-                  <div className="grid grid-cols-3 gap-1 bg-muted/50 p-1 rounded-xl text-xs">
-                    {[
-                      { id: "all", label: "All" },
-                      { id: "appointments", label: "Appts" },
-                      { id: "blocked", label: "Blocked" }
-                    ].map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setViewByType(t.id)}
+                    {HOURS.map((hour, rowIdx) => (
+                      <div
+                        key={hour}
                         className={cn(
-                          "py-1.5 rounded-lg font-semibold text-center transition-all cursor-pointer text-[11px]",
-                          viewByType === t.id
-                            ? "bg-card text-foreground shadow-2xs font-bold"
-                            : "text-muted-foreground hover:text-foreground"
+                          "grid grid-cols-[64px_repeat(7,minmax(0,1fr))]",
+                          rowIdx < HOURS.length - 1 && "border-b border-line"
                         )}
                       >
-                        {t.label}
-                      </button>
+                        <span className="px-2 pt-1.5 text-right text-[11.5px] tabular-nums text-ink-4">{hourLabel(hour)}</span>
+                        {currentWeekDays.map((dateObj) => {
+                          const cellEvents = allEvents.filter((ev) => {
+                            const d = new Date(ev.start_time);
+                            return sameDay(d, dateObj) && d.getHours() === hour;
+                          });
+                          return (
+                            <div
+                              key={dateObj.toISOString()}
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Add appointment ${dateObj.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} at ${hourLabel(hour)}`}
+                              onKeyDown={keyActivate}
+                              onClick={() => {
+                                const target = new Date(dateObj);
+                                target.setHours(hour, 0, 0, 0);
+                                handleOpenNewEvent(target);
+                              }}
+                              className="flex min-h-[52px] cursor-pointer flex-col gap-0.5 border-l border-line p-1 transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+                            >
+                              {cellEvents.map((ev) => (
+                                renderChip(ev)
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
                     ))}
                   </div>
                 </div>
+              )}
 
-                {/* Filter Calendars Checklist */}
-                <div className="space-y-2">
-                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Calendars
-                  </Label>
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      placeholder="Search calendars..."
-                      value={filterSearch}
-                      onChange={(e) => setFilterSearch(e.target.value)}
-                      className="w-full bg-muted/50 border border-input rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary"
+              {/* DAY VIEW: agenda rows */}
+              {viewMode === "day" && (
+                <ul className="divide-y divide-line">
+                  {HOURS.map((hour) => {
+                    const hourEvents = allEvents.filter((ev) => {
+                      const d = new Date(ev.start_time);
+                      return sameDay(d, currentDate) && d.getHours() === hour;
+                    });
+                    return (
+                      <li key={hour} className="flex items-start gap-4 px-4 py-2">
+                        <span className="w-14 shrink-0 pt-1.5 text-right text-[12px] tabular-nums text-ink-4">{hourLabel(hour)}</span>
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                          {hourEvents.length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const target = new Date(currentDate);
+                                target.setHours(hour, 0, 0, 0);
+                                handleOpenNewEvent(target);
+                              }}
+                              className="group flex h-8 items-center gap-1.5 rounded-md px-2 text-left text-[12.5px] text-ink-4 transition-colors hover:bg-surface-2 hover:text-ink-2"
+                            >
+                              <Plus aria-hidden="true" className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+                              <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                                Add at {hourLabel(hour)}
+                              </span>
+                            </button>
+                          ) : (
+                            hourEvents.map((ev) => {
+                              const statusObj = STATUS_CONFIG[ev.status];
+                              return (
+                                <button
+                                  type="button"
+                                  key={ev.id}
+                                  onClick={() => openEvent(ev)}
+                                  className={cn(
+                                    "flex items-center justify-between gap-4 rounded-lg border border-line-2 bg-surface-2 px-3 py-2.5 text-left transition-colors hover:bg-surface-3",
+                                    ev?.busy === false && "border-dashed"
+                                  )}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-[13.5px] font-medium text-ink">
+                                      {ev.title}
+                                      {SOURCE_LABELS[ev.source] && (
+                                        <span className="ml-2 text-[11.5px] font-normal text-ink-3">via {SOURCE_LABELS[ev.source]}</span>
+                                      )}
+                                    </p>
+                                    <p className="mt-0.5 text-[12px] tabular-nums text-ink-3">
+                                      {fmtTime(ev.start_time)}
+                                      {ev.end_time ? ` – ${fmtTime(ev.end_time)}` : ""}
+                                      {ev.contact_name ? ` · ${ev.contact_name}` : ""}
+                                    </p>
+                                  </div>
+                                  {statusObj && <StatusPill tone={statusObj.tone}>{statusObj.label}</StatusPill>}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* Right rail */}
+            <aside className="flex min-w-0 flex-col gap-6">
+              {manageViewOpen && (
+                <Section
+                  title="Filter View"
+                  actions={
+                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Close filters" onClick={() => setManageViewOpen(false)}>
+                      <X aria-hidden="true" />
+                    </Button>
+                  }
+                  bodyClassName="flex flex-col gap-4"
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[12px] font-medium text-ink-3">Show</span>
+                    <Segmented
+                      className="w-full [&>button]:flex-1"
+                      items={[
+                        { key: "all", label: "All" },
+                        { key: "appointments", label: "Appointments" },
+                        { key: "blocked", label: "Blocked" },
+                      ]}
+                      value={viewByType}
+                      onChange={setViewByType}
                     />
                   </div>
-
-                  <div className="space-y-1.5 pt-2">
-                    <div
-                      onClick={() => setSelectedCalendarFilter("all")}
-                      className={cn(
-                        "p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all",
-                        selectedCalendarFilter === "all"
-                          ? "bg-primary/5 border-primary/40 text-primary font-bold"
-                          : "border-border/60 hover:bg-muted/40 text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                        <span className="text-xs">All Calendars</span>
-                      </div>
-                      {selectedCalendarFilter === "all" && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="cal-filter-search" className="text-[12px] font-medium text-ink-3">Calendars</label>
+                    <div className="relative">
+                      <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+                      <Input
+                        id="cal-filter-search"
+                        autoComplete="off"
+                        placeholder="Search calendars…"
+                        value={filterSearch}
+                        onChange={(e) => setFilterSearch(e.target.value)}
+                        className="h-8 pl-8 text-[13px]"
+                      />
                     </div>
-
-                    {allCalendarsList
-                      .filter((c) => !filterSearch || c.title.toLowerCase().includes(filterSearch.toLowerCase()))
-                      .map((cal) => (
-                        <div
-                          key={cal.slug}
-                          onClick={() => setSelectedCalendarFilter(selectedCalendarFilter === cal.slug ? "all" : cal.slug)}
-                          className={cn(
-                            "p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all",
-                            selectedCalendarFilter === cal.slug
-                              ? "bg-primary/5 border-primary/40 text-primary font-bold"
-                              : "border-border/60 hover:bg-muted/40 text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-                            <div className="truncate text-left">
-                              <p className="text-xs font-semibold truncate text-foreground">{cal.title}</p>
-                              <p className="text-[10px] text-muted-foreground font-mono truncate">/{cal.slug}</p>
-                            </div>
-                          </div>
-                          {selectedCalendarFilter === cal.slug && <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />}
-                        </div>
-                      ))}
+                    <div className="-mx-1 flex flex-col">
+                      {[{ slug: "all", title: "All Calendars" }, ...allCalendarsList.filter((c) => !filterSearch || c.title.toLowerCase().includes(filterSearch.toLowerCase()))].map((cal) => {
+                        const active = selectedCalendarFilter === cal.slug;
+                        return (
+                          <button
+                            key={cal.slug}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setSelectedCalendarFilter(cal.slug === "all" ? "all" : active ? "all" : cal.slug)}
+                            className={cn(
+                              "flex h-9 items-center justify-between gap-2 rounded-md px-2 text-left text-[13px] transition-colors",
+                              active ? "bg-surface-3 text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink"
+                            )}
+                          >
+                            <span className="truncate">{cal.title}</span>
+                            {active ? (
+                              <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-400" />
+                            ) : cal.slug !== "all" ? (
+                              <span className="shrink-0 truncate font-mono text-[11px] text-ink-4">/{cal.slug}</span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                </Section>
+              )}
 
-                <div className="pt-3 border-t border-border flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground font-medium">Calendar Settings</span>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/account/${accountId}/settings-account?tab=calendars`)}
-                    className="text-primary font-bold hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Configure</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
+              <Section
+                title="Upcoming"
+                description={upcomingEvents.length ? `${upcomingEvents.length} scheduled` : undefined}
+                flush
+              >
+                {upcomingEvents.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={CalendarIcon}
+                    title="No upcoming appointments"
+                    body="Click a day on the calendar or use New Appointment to book one."
+                  />
+                ) : (
+                  <ul className="max-h-[360px] overflow-y-auto border-t border-line">
+                    {upcomingEvents.map((ev) => {
+                      const statusObj = STATUS_CONFIG[ev.status];
+                      return (
+                        <li key={ev.id} className="border-b border-line last:border-b-0">
+                          <button
+                            type="button"
+                            onClick={() => openEvent(ev)}
+                            className="flex w-full items-start justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] font-medium text-ink">{ev.title}</p>
+                              <p className="mt-0.5 truncate text-[12px] tabular-nums text-ink-3">
+                                {new Date(ev.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                                {ev.contact_name ? ` · ${ev.contact_name}` : ""}
+                              </p>
+                            </div>
+                            {statusObj && ev.status !== "scheduled" && (
+                              <StatusPill tone={statusObj.tone} className="shrink-0">{statusObj.label}</StatusPill>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Section>
+
+              <Section
+                title="Booking Pages"
+                actions={
+                  <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => navigate(calendarSettingsPath)}>
+                    Manage
+                  </Button>
+                }
+                flush
+              >
+                <ul className="border-t border-line">
+                  {QUICK_TEMPLATES.map((tmpl) => {
+                    const origin = typeof window !== "undefined" ? window.location.origin : "";
+                    const publicUrl = `${origin}/book/${accountId}/${tmpl.slug}`;
+                    return (
+                      <li key={tmpl.slug} className="group flex items-center gap-2 border-b border-line px-5 py-2.5 last:border-b-0">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-medium text-ink">{tmpl.title}</p>
+                          <p className="mt-0.5 truncate text-[12px] text-ink-3">
+                            {tmpl.duration} min · <span className="font-mono text-[11px] text-ink-4">/{tmpl.slug}</span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-ink-3"
+                            aria-label={`Schedule ${tmpl.title}`}
+                            title="Schedule in the CRM"
+                            onClick={() => {
+                              const start = new Date();
+                              start.setHours(start.getHours() + 1, 0, 0, 0);
+                              const end = new Date(start.getTime() + tmpl.duration * 60000);
+                              const formatForInput = (d) => {
+                                const pad = (n) => String(n).padStart(2, "0");
+                                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                              };
+                              setForm({
+                                id: null,
+                                title: tmpl.title,
+                                description: tmpl.desc,
+                                contact_id: "",
+                                start_time: formatForInput(start),
+                                end_time: formatForInput(end),
+                                location: "",
+                                type: tmpl.type,
+                                status: "scheduled",
+                                assigned_to: auth.currentUser?.email || ""
+                              });
+                              setIsEditMode(false);
+                              setIsModalOpen(true);
+                            }}
+                          >
+                            <Plus aria-hidden="true" className="!size-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-ink-3"
+                            aria-label={`Copy booking link for ${tmpl.title}`}
+                            title="Copy booking link"
+                            onClick={() => {
+                              navigator.clipboard.writeText(publicUrl);
+                              toast.success(`Link copied for ${tmpl.title}`);
+                            }}
+                          >
+                            <Copy aria-hidden="true" className="!size-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-ink-3"
+                            aria-label={`Open booking page for ${tmpl.title}`}
+                            title="Open booking page"
+                            onClick={() => window.open(publicUrl, "_blank")}
+                          >
+                            <ExternalLink aria-hidden="true" className="!size-3.5" />
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Section>
+            </aside>
           </div>
         )}
 
-        {/* TAB 2: APPOINTMENT LIST VIEW (Matching FranNest LLC Screenshot) */}
+        {/* ================= TAB 2: APPOINTMENT LIST ================= */}
         {ghlTab === "appointment_list" && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            {/* Top Heading & + New appointment Button */}
-            <div className="flex items-center justify-between">
-              <h2 className="text-2xl font-bold text-foreground tracking-tight">Appointments</h2>
-              <Button
-                onClick={() => handleOpenNewEvent()}
-                className="h-9 px-4 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New appointment</span>
-              </Button>
-            </div>
-
-            {/* Sub-tabs Row: Upcoming | Cancelled | All | + Smart list ... Customize list */}
-            <div className="flex items-center justify-between border-b border-border">
-              <div className="flex items-center gap-6">
-                {[
-                  { id: "upcoming", label: "Upcoming" },
-                  { id: "cancelled", label: "Cancelled" },
-                  { id: "all", label: "All" }
-                ].map((f) => (
+          <Section flush className="overflow-hidden">
+            <Toolbar className="border-b border-line px-4 py-3">
+              <Segmented
+                items={[
+                  { key: "upcoming", label: "Upcoming" },
+                  { key: "cancelled", label: "Cancelled" },
+                  { key: "all", label: "All" },
+                ]}
+                value={apptListFilter}
+                onChange={setApptListFilter}
+              />
+              <div className="relative w-full sm:w-64">
+                <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+                <Input
+                  autoComplete="off"
+                  aria-label="Search appointments"
+                  value={filterSearch}
+                  onChange={(e) => setFilterSearch(e.target.value)}
+                  placeholder="Search appointments…"
+                  className="h-8 pl-8 pr-7 text-[13px]"
+                />
+                {filterSearch && (
                   <button
-                    key={f.id}
+                    aria-label="Clear search"
                     type="button"
-                    onClick={() => setApptListFilter(f.id)}
-                    className={cn(
-                      "pb-2.5 text-sm font-medium transition-all cursor-pointer border-b-2 -mb-[1px]",
-                      apptListFilter === f.id
-                        ? "border-blue-600 text-blue-600 font-semibold"
-                        : "border-transparent text-muted-foreground hover:text-foreground"
-                    )}
+                    onClick={() => setFilterSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded text-ink-4 hover:text-ink"
                   >
-                    {f.label}
+                    <X aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={() => toast.info("Smart list created from current filter")}
-                  className="pb-2.5 text-sm font-medium text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Smart list</span>
-                </button>
+                )}
               </div>
-
-              <button
-                type="button"
-                onClick={() => toast.info("Customize list view")}
-                className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer transition-colors pb-2.5"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Customize list</span>
-              </button>
-            </div>
-
-            {/* Actions & Filters Row */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-2">
-                {/* Advanced filters ( 1 ) */}
+              <div className="ml-auto flex flex-wrap items-center gap-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-8 px-3 rounded-md text-xs font-medium gap-1.5 bg-background border-border text-foreground hover:bg-muted cursor-pointer shadow-2xs">
-                      <Filter className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span>Advanced filters ( 1 )</span>
+                    <Button variant="outline" size="sm">
+                      <Filter aria-hidden="true" className="!size-3.5 text-ink-3" />
+                      {TYPE_LABELS[viewByType]}
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-52 text-xs">
-                    <DropdownMenuItem onClick={() => setViewByType("all")}>All Appointment Types</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setViewByType("appointments")}>Scheduled Meetings Only</DropdownMenuItem>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem onClick={() => setViewByType("all")}>All Types</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setViewByType("appointments")}>Appointments Only</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setViewByType("blocked")}>Blocked Time Only</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-
-                {/* Sort by ( 1 ) */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-8 px-3 rounded-md text-xs font-medium gap-1.5 bg-background border-border text-foreground hover:bg-muted cursor-pointer shadow-2xs">
-                      <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span>Sort by ( 1 )</span>
+                    <Button variant="outline" size="sm">
+                      <ArrowUpDown aria-hidden="true" className="!size-3.5 text-ink-3" />
+                      {SORT_LABELS[apptSortBy]}
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-52 text-xs">
-                    <DropdownMenuItem onClick={() => setApptSortBy("time_asc")}>Appointment time (Soonest)</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setApptSortBy("time_desc")}>Appointment time (Latest)</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setApptSortBy("title")}>Title (A to Z)</DropdownMenuItem>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem onClick={() => setApptSortBy("time_asc")}>Soonest First</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setApptSortBy("time_desc")}>Latest First</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setApptSortBy("title")}>Title A–Z</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {/* Search input: Search by title */}
-                <div className="relative w-64 sm:w-72">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={filterSearch}
-                    onChange={(e) => setFilterSearch(e.target.value)}
-                    placeholder="Search by title"
-                    className="w-full h-8 bg-background border border-input rounded-md pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-blue-600 shadow-2xs"
-                  />
-                  {filterSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setFilterSearch("")}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Manage columns */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-8 px-3 rounded-md text-xs font-medium gap-1.5 bg-background border-border text-foreground hover:bg-muted cursor-pointer shadow-2xs">
-                      <Columns className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span>Manage columns</span>
+                    <Button aria-label="List options" variant="outline" size="icon" className="h-8 w-8">
+                      <Columns aria-hidden="true" className="!size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48 text-xs">
-                    <DropdownMenuItem className="font-semibold text-muted-foreground">Visible Columns</DropdownMenuItem>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem onClick={() => toast.info("Smart list created from current filter")}>
+                      <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
+                      Save as Smart List
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => toast.info("Customize list view")}>
+                      <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
+                      Customize List
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem>✓ Title</DropdownMenuItem>
-                    <DropdownMenuItem>✓ Contact</DropdownMenuItem>
-                    <DropdownMenuItem>✓ Status</DropdownMenuItem>
-                    <DropdownMenuItem>✓ Appointment time</DropdownMenuItem>
-                    <DropdownMenuItem>✓ Calendar</DropdownMenuItem>
-                    <DropdownMenuItem>✓ Appointment owner</DropdownMenuItem>
+                    <DropdownMenuItem disabled className="text-[12px] text-ink-3">
+                      Columns: Title, Contact, Status, Time, Calendar, Owner
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
+                <Button size="sm" onClick={() => handleOpenNewEvent()}>
+                  <Plus aria-hidden="true" />
+                  New Appointment
+                </Button>
               </div>
-            </div>
+            </Toolbar>
 
-            {/* Table & Exact GHL Empty State */}
-            <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
+            {filteredAppts.length === 0 ? (
+              <EmptyState
+                icon={CalendarIcon}
+                title={
+                  apptListFilter === "upcoming"
+                    ? "No upcoming appointments"
+                    : apptListFilter === "cancelled"
+                    ? "No cancelled appointments"
+                    : "No appointments yet"
+                }
+                body={
+                  filterSearch
+                    ? "Nothing matches your search. Try a different title or contact."
+                    : apptListFilter === "all"
+                    ? "Book your first appointment, or share a booking page so clients can book themselves."
+                    : "Switch to All to see every appointment on this account."
+                }
+                action={
+                  apptListFilter !== "all" ? (
+                    <Button variant="outline" size="sm" onClick={() => setApptListFilter("all")}>
+                      Show All Appointments
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={() => handleOpenNewEvent()}>
+                      <Plus aria-hidden="true" />
+                      New Appointment
+                    </Button>
+                  )
+                }
+              />
+            ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/40 border-b border-border text-muted-foreground font-semibold text-[11px]">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-line text-[12px] text-ink-3">
                     <tr>
-                      <th className="px-5 py-3 w-12 font-medium">#</th>
-                      <th className="px-5 py-3 font-medium">Title</th>
-                      <th className="px-5 py-3 font-medium">Contact</th>
-                      <th className="px-5 py-3 font-medium">Status</th>
-                      <th className="px-5 py-3 font-medium">Appointment time</th>
-                      <th className="px-5 py-3 font-medium">Calendar</th>
-                      <th className="px-5 py-3 font-medium">Appointment owner</th>
-                      <th className="px-4 py-3 text-right font-medium">Actions</th>
+                      <th scope="col" className="h-9 px-5 font-medium">Title</th>
+                      <th scope="col" className="h-9 px-4 font-medium">Contact</th>
+                      <th scope="col" className="h-9 px-4 font-medium">Status</th>
+                      <th scope="col" className="h-9 px-4 font-medium">Time</th>
+                      <th scope="col" className="h-9 px-4 font-medium">Calendar</th>
+                      <th scope="col" className="h-9 px-4 font-medium">Owner</th>
+                      <th scope="col" className="h-9 px-4"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {filteredAppts.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-24 text-center">
-                          <div className="max-w-md mx-auto space-y-4">
-                            {/* Exact GHL Desk Calendar Illustration */}
-                            <div className="w-44 h-28 mx-auto flex items-center justify-center">
-                              <svg viewBox="0 0 160 120" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-xs">
-                                {/* Pen cup on left */}
-                                <rect x="24" y="55" width="22" height="34" rx="3" stroke="#94a3b8" strokeWidth="1.5" fill="#f8fafc" />
-                                <line x1="29" y1="55" x2="29" y2="89" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="2 2" />
-                                <line x1="39" y1="55" x2="39" y2="89" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="2 2" />
-                                {/* Pens / pencils */}
-                                <path d="M28 55 L24 35 L28 35 L30 55" stroke="#64748b" strokeWidth="1.5" fill="#e2e8f0" />
-                                <path d="M34 55 L38 28 L42 30 L37 55" stroke="#64748b" strokeWidth="1.5" fill="#e2e8f0" />
-                                <path d="M40 55 L46 40 L44 38 L38 55" stroke="#64748b" strokeWidth="1.5" fill="#e2e8f0" />
-                                {/* Desk Calendar Stand Base */}
-                                <polygon points="54,92 126,92 132,97 48,97" fill="#0f172a" />
-                                {/* Desk Calendar Body */}
-                                <rect x="54" y="34" width="72" height="58" rx="4" stroke="#0f172a" strokeWidth="2" fill="#ffffff" />
-                                {/* Spiral rings */}
-                                <circle cx="68" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
-                                <circle cx="80" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
-                                <circle cx="92" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
-                                <circle cx="104" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
-                                <circle cx="116" cy="34" r="3.5" stroke="#0f172a" strokeWidth="1.5" fill="#f1f5f9" />
-                                {/* Calendar grid lines / marks */}
-                                <line x1="62" y1="50" x2="118" y2="50" stroke="#e2e8f0" strokeWidth="1.2" />
-                                <line x1="62" y1="63" x2="118" y2="63" stroke="#e2e8f0" strokeWidth="1.2" />
-                                <line x1="62" y1="76" x2="118" y2="76" stroke="#e2e8f0" strokeWidth="1.2" />
-                                <line x1="80" y1="42" x2="80" y2="86" stroke="#e2e8f0" strokeWidth="1.2" />
-                                <line x1="100" y1="42" x2="100" y2="86" stroke="#e2e8f0" strokeWidth="1.2" />
-                                {/* Cross mark */}
-                                <path d="M70 56 L76 62 M76 56 L70 62" stroke="#94a3b8" strokeWidth="1.2" />
-                                {/* Sticky note on right */}
-                                <rect x="132" y="46" width="16" height="22" rx="1.5" stroke="#94a3b8" strokeWidth="1.2" fill="#fef08a" />
-                                <line x1="135" y1="53" x2="145" y2="53" stroke="#d97706" strokeWidth="1" />
-                                <line x1="135" y1="58" x2="143" y2="58" stroke="#d97706" strokeWidth="1" />
-                              </svg>
-                            </div>
-
-                            <div className="space-y-1">
-                              <p className="text-base font-bold text-foreground">
-                                {apptListFilter === "upcoming"
-                                  ? "No upcoming appointments"
-                                  : apptListFilter === "cancelled"
-                                  ? "No cancelled appointments"
-                                  : "No appointments found"}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {apptListFilter === "upcoming"
-                                  ? "You don't have any upcoming appointments right now."
-                                  : apptListFilter === "cancelled"
-                                  ? "You don't have any cancelled appointments right now."
-                                  : "You don't have any appointments right now."}
-                              </p>
-                            </div>
-
-                            {apptListFilter !== "all" ? (
-                              <Button
-                                size="sm"
-                                onClick={() => setApptListFilter("all")}
-                                className="h-9 px-4 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
-                              >
-                                See all appointments
-                              </Button>
+                  <tbody className="divide-y divide-line">
+                    {filteredAppts.map((appt, idx) => {
+                      const statusObj = STATUS_CONFIG[appt.status] || STATUS_CONFIG.scheduled;
+                      const startTime = appt.start_time ? new Date(appt.start_time) : null;
+                      const calendarName = appt.calendar_title || appt.calendar_slug || (appt.source ? SOURCE_LABELS[appt.source] : "General");
+                      const ownerEmail = appt.assigned_to || auth.currentUser?.email || "Host";
+                      return (
+                        <tr
+                          key={appt.id || idx}
+                          onClick={() => openEvent(appt)}
+                          className="group cursor-pointer transition-colors hover:bg-surface-2"
+                        >
+                          <td className="px-5 py-2.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEvent(appt);
+                              }}
+                              className="block max-w-[280px] truncate text-left font-medium text-ink hover:underline underline-offset-2"
+                            >
+                              {appt.title}
+                            </button>
+                            {appt.location && <p className="max-w-[280px] truncate text-[12px] text-ink-3">{appt.location}</p>}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <p className="text-ink-2">{appt.contact_name || "—"}</p>
+                            {appt.contact_email && <p className="text-[12px] text-ink-3">{appt.contact_email}</p>}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <StatusPill tone={statusObj.tone}>{statusObj.label}</StatusPill>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-ink-2">
+                            {startTime ? (
+                              <>
+                                {startTime.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                                <span className="ml-1.5 text-ink-3">{startTime.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                              </>
                             ) : (
-                              <Button
-                                size="sm"
-                                onClick={() => handleOpenNewEvent()}
-                                className="h-9 px-4 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
-                              >
-                                + New appointment
-                              </Button>
+                              "—"
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredAppts.map((appt, idx) => {
-                        const typeObj = EVENT_TYPES.find((t) => t.id === appt.type) || EVENT_TYPES[0];
-                        const Icon = typeObj.icon;
-                        const statusObj = STATUS_CONFIG[appt.status] || STATUS_CONFIG.scheduled;
-                        const startTime = appt.start_time ? new Date(appt.start_time) : null;
-                        const calendarName = appt.calendar_title || appt.calendar_slug || (appt.source ? SOURCE_LABELS[appt.source] : "General Calendar");
-                        const ownerEmail = appt.assigned_to || auth.currentUser?.email || "FranNest Host";
-                        const ownerInitial = ownerEmail.charAt(0).toUpperCase();
-
-                        return (
-                          <tr
-                            key={appt.id || idx}
-                            onClick={() => {
-                              setSelectedEvent(appt);
-                              setIsDetailOpen(true);
-                            }}
-                            className="hover:bg-muted/30 transition-colors cursor-pointer group"
-                          >
-                            <td className="px-5 py-3.5 font-mono text-[11px] text-muted-foreground">
-                              {idx + 1}
-                            </td>
-                            <td className="px-5 py-3.5 font-bold text-foreground">
-                              <div className="flex items-center gap-2">
-                                <span className={cn("p-1.5 rounded-lg border shrink-0", eventColor(appt, typeObj))}>
-                                  <Icon className="w-3.5 h-3.5" />
-                                </span>
-                                <div>
-                                  <p className="font-semibold text-foreground group-hover:text-primary transition-colors">{appt.title}</p>
-                                  {appt.location && <p className="text-[10px] text-muted-foreground">{appt.location}</p>}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <div>
-                                <p className="font-bold text-foreground">{appt.contact_name || "—"}</p>
-                                {appt.contact_email && <p className="text-[10px] text-muted-foreground font-mono">{appt.contact_email}</p>}
-                              </div>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-bold border inline-block", statusObj.color)}>
-                                {statusObj.label}
+                          </td>
+                          <td className="px-4 py-2.5 text-ink-3">{calendarName}</td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[11px] font-medium text-ink-2">
+                                {ownerEmail.charAt(0).toUpperCase()}
                               </span>
-                            </td>
-                            <td className="px-5 py-3.5 text-foreground font-medium">
-                              {startTime ? (
-                                <div>
-                                  <p className="font-semibold">{startTime.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
-                                  <p className="text-[10px] text-muted-foreground font-mono">
-                                    {startTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                                  </p>
-                                </div>
-                              ) : (
-                                "—"
-                              )}
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <span className="px-2 py-0.5 rounded-lg bg-muted text-[11px] font-medium border border-border/60 text-muted-foreground">
-                                {calendarName}
+                              <span className="max-w-[140px] truncate text-ink-3" title={ownerEmail}>
+                                {ownerEmail.split("@")[0]}
                               </span>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <div className="flex items-center gap-2">
-                                <span className="w-6 h-6 rounded-full bg-primary/10 text-primary font-bold text-[10px] flex items-center justify-center shrink-0 border border-primary/20">
-                                  {ownerInitial}
-                                </span>
-                                <span className="text-xs text-muted-foreground truncate max-w-[140px]" title={ownerEmail}>
-                                  {ownerEmail.split("@")[0]}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleEditEvent(appt)}
-                                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                                  title="Edit appointment"
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-ink-3" aria-label={`Edit ${appt.title}`} onClick={() => handleEditEvent(appt)}>
+                                <Edit2 aria-hidden="true" className="!size-3.5" />
+                              </Button>
+                              {!isReadOnlySource(appt.source) && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-ink-3 hover:bg-red-500/10 hover:text-red-300"
+                                  aria-label={`Delete ${appt.title}`}
+                                  onClick={() => handleDeleteAppointment(appt.id)}
                                 >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                {!isReadOnlySource(appt.source) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteAppointment(appt.id)}
-                                    className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
-                                    title="Delete appointment"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
+                                  <Trash2 aria-hidden="true" className="!size-3.5" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-            </div>
-          </div>
+            )}
+          </Section>
         )}
 
-        {/* TAB 3: CALENDAR SETTINGS (Fallback if accessed directly) */}
-        {ghlTab === "calendar_settings" && (
-          <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
-            <CalendarSettingsTab accountId={accountId} />
-          </div>
-        )}
+        {/* ================= TAB 3: CALENDAR SETTINGS (fallback if accessed directly) ================= */}
+        {ghlTab === "calendar_settings" && <CalendarSettingsTab accountId={accountId} />}
 
         {/* ================= MODAL: EMBED CALENDAR WIDGET ================= */}
         <Dialog open={embedModalOpen} onOpenChange={setEmbedModalOpen}>
-          <DialogContent className="sm:max-w-[550px] rounded-2xl">
+          <DialogContent className="sm:max-w-[550px] rounded-xl">
             <DialogHeader>
-              <DialogTitle className="text-base font-bold flex items-center gap-2">
-                <Code className="w-5 h-5 text-primary" />
+              <DialogTitle className="text-[15px] font-semibold">
                 <span>Embed Booking Calendar</span>
               </DialogTitle>
               <DialogDescription className="text-xs">
@@ -1705,9 +1367,9 @@ export default function AccountCalendars() {
             {selectedEmbedCal && (
               <div className="space-y-4 py-2">
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold">1. Inline iFrame Embed Code</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">1. Inline iFrame Embed Code</Label>
                   <div className="relative">
-                    <pre className="p-3 rounded-xl bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
+                    <pre className="p-3 rounded-xl bg-surface-2 text-ink font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
                       {`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`}
                     </pre>
                     <Button
@@ -1717,27 +1379,27 @@ export default function AccountCalendars() {
                         navigator.clipboard.writeText(`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`);
                         toast.success("iFrame code copied to clipboard!");
                       }}
-                      className="absolute top-2 right-2 h-7 px-2.5 rounded-lg text-xs font-bold gap-1"
+                      className="absolute top-2 right-2 h-7 px-2.5 rounded-lg text-xs font-semibold gap-1"
                     >
-                      <Copy className="w-3 h-3" /> Copy
+                      <Copy aria-hidden="true" className="w-3 h-3" /> Copy
                     </Button>
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold">2. Direct Booking URL</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">2. Direct Booking URL</Label>
                   <div className="flex items-center gap-2">
                     <Input readOnly value={selectedEmbedCal.shareUrl} className="h-9 text-xs font-mono" />
-                    <Button
+                    <Button aria-label="Copy share link"
                       size="sm"
                       variant="outline"
                       onClick={() => {
                         navigator.clipboard.writeText(selectedEmbedCal.shareUrl);
                         toast.success("Link copied!");
                       }}
-                      className="h-9 rounded-xl text-xs font-bold shrink-0"
+                      className="h-9 rounded-lg text-[13px] font-semibold shrink-0"
                     >
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                     </Button>
                   </div>
                 </div>
@@ -1754,11 +1416,10 @@ export default function AccountCalendars() {
 
         {/* ================= MODAL: CREATE CUSTOM BOOKING CALENDAR ================= */}
         <Dialog open={createCalModalOpen} onOpenChange={setCreateCalModalOpen}>
-          <DialogContent className="sm:max-w-[500px] rounded-2xl">
+          <DialogContent className="sm:max-w-[500px] rounded-xl">
             <form onSubmit={handleCreateCustomCalendar}>
               <DialogHeader>
-                <DialogTitle className="text-base font-bold flex items-center gap-2">
-                  <CalendarCheck className="w-5 h-5 text-primary" />
+                <DialogTitle className="text-[15px] font-semibold">
                   <span>Create Booking Calendar</span>
                 </DialogTitle>
                 <DialogDescription className="text-xs">
@@ -1768,7 +1429,7 @@ export default function AccountCalendars() {
 
               <div className="grid gap-4 py-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Calendar Name *</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Calendar Name *</Label>
                   <Input
                     required
                     placeholder="e.g. VIP Client Consultation"
@@ -1783,9 +1444,9 @@ export default function AccountCalendars() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">URL Slug *</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">URL Slug *</Label>
                   <div className="flex items-center">
-                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-border text-[11px] font-mono text-muted-foreground flex items-center">
+                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-line text-[11px] font-mono text-ink-3 flex items-center">
                       /book/{accountId}/
                     </span>
                     <Input
@@ -1800,7 +1461,7 @@ export default function AccountCalendars() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-bold">Duration (Minutes)</Label>
+                    <Label className="text-[12.5px] font-medium text-ink-2">Duration (Minutes)</Label>
                     <Select
                       value={String(calForm.duration_minutes)}
                       onValueChange={(v) => setCalForm({ ...calForm, duration_minutes: Number(v) })}
@@ -1819,7 +1480,7 @@ export default function AccountCalendars() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-bold">Meeting Type</Label>
+                    <Label className="text-[12.5px] font-medium text-ink-2">Meeting Type</Label>
                     <Select
                       value={calForm.appointment_type}
                       onValueChange={(v) => {
@@ -1840,7 +1501,7 @@ export default function AccountCalendars() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Location Details</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Location Details</Label>
                   <Input
                     placeholder="e.g. Google Meet link or phone number"
                     value={calForm.location}
@@ -1850,10 +1511,10 @@ export default function AccountCalendars() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Description</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Description</Label>
                   <Textarea
                     rows={2}
-                    placeholder="Provide context for attendees about what this meeting will cover..."
+                    placeholder="Provide context for attendees about what this meeting will cover…"
                     value={calForm.description}
                     onChange={(e) => setCalForm({ ...calForm, description: e.target.value })}
                     className="text-xs rounded-xl resize-none"
@@ -1875,9 +1536,9 @@ export default function AccountCalendars() {
                   type="submit"
                   size="sm"
                   disabled={savingCal}
-                  className="rounded-xl font-bold bg-primary text-primary-foreground"
+                  className="rounded-xl font-semibold bg-primary text-primary-foreground"
                 >
-                  {savingCal ? "Creating..." : "Create Calendar"}
+                  {savingCal ? "Creating…" : "Create Calendar"}
                 </Button>
               </DialogFooter>
             </form>
@@ -1886,7 +1547,7 @@ export default function AccountCalendars() {
 
         {/* ================= MODAL: CREATE CALENDAR GROUP ================= */}
         <Dialog open={createGroupModalOpen} onOpenChange={setCreateGroupModalOpen}>
-          <DialogContent className="sm:max-w-[500px] rounded-2xl">
+          <DialogContent className="sm:max-w-[500px] rounded-xl">
             <form onSubmit={(e) => {
               e.preventDefault();
               if (!groupForm.name.trim()) return;
@@ -1903,8 +1564,7 @@ export default function AccountCalendars() {
               setGroupForm({ name: "", slug: "", description: "", calendars: ["30-min-demo"] });
             }}>
               <DialogHeader>
-                <DialogTitle className="text-base font-bold flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-primary" />
+                <DialogTitle className="text-[15px] font-semibold">
                   <span>Create Calendar Group</span>
                 </DialogTitle>
                 <DialogDescription className="text-xs">
@@ -1914,7 +1574,7 @@ export default function AccountCalendars() {
 
               <div className="grid gap-4 py-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Group Name *</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Group Name *</Label>
                   <Input
                     required
                     placeholder="e.g. Sales & Consultation Team"
@@ -1929,9 +1589,9 @@ export default function AccountCalendars() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">URL Slug *</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">URL Slug *</Label>
                   <div className="flex items-center">
-                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-border text-[11px] font-mono text-muted-foreground flex items-center">
+                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-line text-[11px] font-mono text-ink-3 flex items-center">
                       /book/{accountId}?group=
                     </span>
                     <Input
@@ -1945,10 +1605,10 @@ export default function AccountCalendars() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Description</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Description</Label>
                   <Textarea
                     rows={2}
-                    placeholder="Describe the purpose of this group..."
+                    placeholder="Describe the purpose of this group…"
                     value={groupForm.description}
                     onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
                     className="text-xs rounded-xl resize-none"
@@ -1969,7 +1629,7 @@ export default function AccountCalendars() {
                 <Button
                   type="submit"
                   size="sm"
-                  className="rounded-xl font-bold bg-primary text-primary-foreground"
+                  className="rounded-xl font-semibold bg-primary text-primary-foreground"
                 >
                   Create Group
                 </Button>
@@ -1978,10 +1638,9 @@ export default function AccountCalendars() {
           </DialogContent>
         </Dialog>
         <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-          <DialogContent className="sm:max-w-[500px] rounded-2xl">
+          <DialogContent className="sm:max-w-[500px] rounded-xl">
             <DialogHeader>
-              <DialogTitle className="text-base font-bold flex items-center gap-2">
-                <CalendarCheck className="w-5 h-5 text-primary" />
+              <DialogTitle className="text-[15px] font-semibold">
                 <span>{isEditMode ? "Edit Appointment" : "New Appointment"}</span>
               </DialogTitle>
               <DialogDescription className="text-xs">
@@ -1990,10 +1649,10 @@ export default function AccountCalendars() {
             </DialogHeader>
 
             {/* Quick Public Link Helper Banner */}
-            <div className="p-2.5 rounded-xl bg-primary/5 border border-primary/20 flex items-center justify-between gap-2 text-xs">
+            <div className="p-2.5 rounded-lg bg-surface-2 border border-line flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5 truncate">
-                <Globe className="w-3.5 h-3.5 text-primary shrink-0" />
-                <span className="text-[11px] text-muted-foreground truncate font-mono">
+                <Globe aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 shrink-0" />
+                <span className="text-[11px] text-ink-3 truncate font-mono">
                   /book/{accountId || "default"}/30-min-demo
                 </span>
               </div>
@@ -2006,55 +1665,55 @@ export default function AccountCalendars() {
                   const url = `${origin}/book/${accountId || "default"}/30-min-demo`;
                   window.open(url, "_blank");
                 }}
-                className="h-7 px-2 text-[11px] font-bold text-primary hover:bg-primary/10 gap-1 cursor-pointer shrink-0"
+                className="h-7 px-2 text-[12px] gap-1 shrink-0"
               >
-                <ExternalLink className="w-3 h-3" /> View Public Page
+                <ExternalLink aria-hidden="true" className="!size-3" /> Open Booking Page
               </Button>
             </div>
 
             <div className="grid gap-4 py-2">
               {/* Event Title */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold">Appointment Title *</Label>
+                <Label className="text-[12.5px] font-medium text-ink-2">Appointment Title *</Label>
                 <Input
                   value={form.title}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
                   placeholder="e.g. Discovery Call with Sagar"
-                  className="rounded-xl text-xs font-medium"
+                  className="rounded-lg text-[13px] font-medium"
                 />
               </div>
 
               {/* Start & End Times */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Start Time *</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Start Time *</Label>
                   <Input
                     type="datetime-local"
                     value={form.start_time}
                     onChange={(e) => setForm({ ...form, start_time: e.target.value })}
-                    className="rounded-xl text-xs font-mono"
+                    className="rounded-lg text-[13px] font-mono"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">End Time</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">End Time</Label>
                   <Input
                     type="datetime-local"
                     value={form.end_time}
                     onChange={(e) => setForm({ ...form, end_time: e.target.value })}
-                    className="rounded-xl text-xs font-mono"
+                    className="rounded-lg text-[13px] font-mono"
                   />
                 </div>
               </div>
 
               {/* Contact Link */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold">Contact (CRM Lead / Client)</Label>
+                <Label className="text-[12.5px] font-medium text-ink-2">Contact (CRM Lead / Client)</Label>
                 <Select
                   value={form.contact_id || "none"}
                   onValueChange={(val) => setForm({ ...form, contact_id: val === "none" ? "" : val })}
                 >
-                  <SelectTrigger className="rounded-xl text-xs">
-                    <SelectValue placeholder="Select contact..." />
+                  <SelectTrigger className="rounded-lg text-[13px]">
+                    <SelectValue placeholder="Select contact…" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None (Internal Event)</SelectItem>
@@ -2070,12 +1729,12 @@ export default function AccountCalendars() {
               {/* Event Type & Status */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Event Type</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Event Type</Label>
                   <Select
                     value={form.type}
                     onValueChange={(val) => setForm({ ...form, type: val })}
                   >
-                    <SelectTrigger className="rounded-xl text-xs">
+                    <SelectTrigger className="rounded-lg text-[13px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -2087,12 +1746,12 @@ export default function AccountCalendars() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold">Status</Label>
+                  <Label className="text-[12.5px] font-medium text-ink-2">Status</Label>
                   <Select
                     value={form.status}
                     onValueChange={(val) => setForm({ ...form, status: val })}
                   >
-                    <SelectTrigger className="rounded-xl text-xs">
+                    <SelectTrigger className="rounded-lg text-[13px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -2106,37 +1765,37 @@ export default function AccountCalendars() {
 
               {/* Location or Video Meeting Link */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold">Location or Meeting Link</Label>
+                <Label className="text-[12.5px] font-medium text-ink-2">Location or Meeting Link</Label>
                 <Input
                   value={form.location}
                   onChange={(e) => setForm({ ...form, location: e.target.value })}
                   placeholder="e.g. Google Meet, Zoom link, or Office address"
-                  className="rounded-xl text-xs"
+                  className="rounded-lg text-[13px]"
                 />
               </div>
 
               {/* Agenda / Description */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold">Agenda & Description</Label>
+                <Label className="text-[12.5px] font-medium text-ink-2">Agenda & Description</Label>
                 <Textarea
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Meeting agenda, discussion topics, preparation notes..."
+                  placeholder="Meeting agenda, discussion topics, preparation notes…"
                   rows={2}
-                  className="rounded-xl text-xs resize-none"
+                  className="rounded-lg text-[13px] resize-none"
                 />
               </div>
 
               {/* Google Calendar Sync Option */}
               {gcalConnected && (
-                <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer select-none bg-blue-50/60 dark:bg-blue-950/40 p-2.5 rounded-xl border border-blue-100 dark:border-blue-900">
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer select-none bg-surface-2 p-2.5 rounded-lg border border-line">
                   <input
                     type="checkbox"
                     checked={syncToGoogle}
                     onChange={(e) => setSyncToGoogle(e.target.checked)}
                     className="rounded text-primary h-4 w-4 border-input cursor-pointer"
                   />
-                  <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />
+                  <CalendarIcon aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   <span>Write this appointment to your connected calendar</span>
                 </label>
               )}
@@ -2146,137 +1805,118 @@ export default function AccountCalendars() {
               <Button
                 variant="outline"
                 onClick={() => setIsModalOpen(false)}
-                className="rounded-xl text-xs font-semibold"
+                className="rounded-lg text-[13px] font-semibold"
               >
                 Cancel
               </Button>
               <Button
                 onClick={handleSaveAppointment}
                 disabled={saving || !form.title.trim() || !form.start_time}
-                className="rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90"
+                
               >
-                {saving ? "Saving..." : isEditMode ? "Update Appointment" : "Confirm & Schedule"}
+                {saving ? "Saving…" : isEditMode ? "Update Appointment" : "Schedule Appointment"}
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
 
-        {/* ================= 4. MODAL: APPOINTMENT DETAILS DRAWER ================= */}
+        {/* ================= APPOINTMENT DETAILS ================= */}
         {isDetailOpen && selectedEvent && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-            <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
-              <div className="flex items-start justify-between pb-3 border-b border-border">
-                <div className="space-y-1 min-w-0">
-                  <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full border", EVENT_TYPES.find((t) => t.id === selectedEvent.type)?.color || "bg-muted")}>
-                    {EVENT_TYPES.find((t) => t.id === selectedEvent.type)?.label || selectedEvent.type}
-                  </span>
-                  <h3 className="text-base font-extrabold text-foreground truncate">{selectedEvent.title}</h3>
-                </div>
-                <button
-                  onClick={() => setIsDetailOpen(false)}
-                  className="p-1 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Date, Time & Location */}
-              <div className="space-y-2.5 bg-muted/20 p-3.5 rounded-xl border border-border/60 text-xs">
-                <div className="flex items-center gap-2 text-foreground font-semibold">
-                  <Clock className="w-4 h-4 text-primary" />
-                  <span>
-                    {new Date(selectedEvent.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                </div>
-
-                {selectedEvent.location && (
-                  <div className="flex items-center gap-2 text-foreground">
-                    <MapPin className="w-4 h-4 text-purple-500" />
-                    <span>{selectedEvent.location}</span>
-                  </div>
-                )}
-
-                {selectedEvent.contact_name && (
-                  <div className="flex items-center gap-2 text-foreground">
-                    <User className="w-4 h-4 text-blue-500" />
-                    <span>Contact: <strong>{selectedEvent.contact_name}</strong></span>
-                  </div>
-                )}
-              </div>
-
-              {/* Description */}
-              {selectedEvent.description && (
-                <div className="space-y-1">
-                  <Label className="text-[11px] font-bold text-muted-foreground">Agenda / Notes</Label>
-                  <p className="text-xs text-foreground bg-muted/40 p-3 rounded-xl whitespace-pre-wrap leading-relaxed">
-                    {selectedEvent.description}
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="appt-detail-title">
+            <div className="w-full max-w-md rounded-xl border border-line-2 bg-surface-1 animate-in zoom-in-95 duration-150">
+              <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+                <div className="min-w-0">
+                  <p className="text-[12px] text-ink-3">
+                    {EVENT_TYPES.find((t) => t.id === selectedEvent.type)?.label || selectedEvent.type || "Appointment"}
+                    {SOURCE_LABELS[selectedEvent.source] ? ` · via ${SOURCE_LABELS[selectedEvent.source]}` : ""}
                   </p>
+                  <h3 id="appt-detail-title" className="mt-0.5 truncate text-[15px] font-semibold text-ink">{selectedEvent.title}</h3>
                 </div>
-              )}
+                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="Close" onClick={() => setIsDetailOpen(false)}>
+                  <X aria-hidden="true" />
+                </Button>
+              </div>
 
-              {/* Status Switcher Buttons */}
-              <div className="space-y-1.5 pt-1">
-                <Label className="text-[11px] font-bold text-muted-foreground">Update Status</Label>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {Object.entries(STATUS_CONFIG).map(([k, v]) => {
-                    const isCurrent = selectedEvent.status === k;
-                    return (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => handleUpdateStatus(selectedEvent.id, k)}
-                        className={cn(
-                          "px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer",
-                          isCurrent
-                            ? `${v.color} shadow-xs ring-1 ring-primary/30`
-                            : "bg-muted/40 text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {v.label}
-                      </button>
-                    );
-                  })}
+              <div className="flex flex-col gap-4 px-5 py-4">
+                <dl className="flex flex-col gap-2 text-[13px]">
+                  <div className="flex items-center gap-2.5 text-ink-2">
+                    <Clock aria-hidden="true" className="h-4 w-4 text-ink-4" />
+                    <dt className="sr-only">When</dt>
+                    <dd className="tabular-nums">
+                      {new Date(selectedEvent.start_time).toLocaleString([], { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
+                    </dd>
+                  </div>
+                  {selectedEvent.location && (
+                    <div className="flex items-center gap-2.5 text-ink-2">
+                      <MapPin aria-hidden="true" className="h-4 w-4 text-ink-4" />
+                      <dt className="sr-only">Location</dt>
+                      <dd className="truncate">{selectedEvent.location}</dd>
+                    </div>
+                  )}
+                  {selectedEvent.contact_name && (
+                    <div className="flex items-center gap-2.5 text-ink-2">
+                      <User aria-hidden="true" className="h-4 w-4 text-ink-4" />
+                      <dt className="sr-only">Contact</dt>
+                      <dd>{selectedEvent.contact_name}</dd>
+                    </div>
+                  )}
+                </dl>
+
+                {selectedEvent.description && (
+                  <div>
+                    <p className="mb-1 text-[12px] font-medium text-ink-3">Notes</p>
+                    <p className="whitespace-pre-wrap rounded-lg border border-line bg-surface-2 p-3 text-[13px] leading-relaxed text-ink-2">
+                      {selectedEvent.description}
+                    </p>
+                  </div>
+                )}
+
+                <div>
+                  <p className="mb-1.5 text-[12px] font-medium text-ink-3">Status</p>
+                  <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Appointment status">
+                    {Object.entries(STATUS_CONFIG).map(([k, v]) => {
+                      const isCurrent = selectedEvent.status === k;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          role="radio"
+                          aria-checked={isCurrent}
+                          onClick={() => handleUpdateStatus(selectedEvent.id, k)}
+                          className={cn(
+                            "h-7 rounded-full border px-2.5 text-[12px] font-medium transition-colors",
+                            isCurrent ? v.color : "border-line bg-surface-2 text-ink-3 hover:border-line-2 hover:text-ink"
+                          )}
+                        >
+                          {v.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex items-center justify-between pt-3 border-t border-border">
+              <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
                 <div className="flex items-center gap-2">
                   {!isReadOnlySource(selectedEvent.source) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleEditEvent(selectedEvent)}
-                      className="rounded-xl text-xs font-bold gap-1"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" /> Edit
+                    <Button size="sm" variant="outline" onClick={() => handleEditEvent(selectedEvent)}>
+                      <Edit2 aria-hidden="true" className="!size-3.5" /> Edit
                     </Button>
                   )}
-
                   {!isReadOnlySource(selectedEvent.source) && (
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      onClick={() => handleDeleteAppointment(selectedEvent.id)}
-                      className="rounded-xl text-xs font-bold gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    <Button size="sm" variant="destructive" onClick={() => handleDeleteAppointment(selectedEvent.id)}>
+                      <Trash2 aria-hidden="true" className="!size-3.5" /> Delete
                     </Button>
                   )}
                 </div>
-
-                <Button
-                  size="sm"
-                  onClick={() => setIsDetailOpen(false)}
-                  className="rounded-xl text-xs font-bold"
-                >
+                <Button size="sm" onClick={() => setIsDetailOpen(false)}>
                   Done
                 </Button>
               </div>
             </div>
           </div>
         )}
-      </div>
+      </Page>
     </TooltipProvider>
   );
 }

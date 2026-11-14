@@ -1,8 +1,10 @@
 import { useEffect, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { PageHeader, PageTabs, Segmented } from "@/components/app/kit";
+import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import {
   Plus, Search, Copy, Trash2, ChevronDown,
   X, Check, Edit2, Folder as FolderIcon, MoreVertical, Lock, Columns,
@@ -399,98 +401,50 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Page Header */}
-      <div className="px-1 pb-3 flex-shrink-0">
-        <h1 className="text-xl font-bold text-foreground tracking-tight">Custom fields</h1>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Create and manage custom fields for your objects to capture and organize data
-        </p>
-      </div>
-
-      {/* Object Type Tabs */}
-      <div className="flex items-center gap-1.5 pb-3 flex-shrink-0">
-        {OBJECT_TYPES.map(t => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setObjectTab(t)}
-            className={cn(
-              "flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all",
-              objectTab === t
-                ? "border-primary text-primary bg-primary/5"
-                : "border-border text-muted-foreground hover:text-foreground hover:bg-muted/50"
-            )}
-          >
-            {t}
-            <span className={cn(
-              "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-              objectTab === t ? "bg-primary text-white" : "bg-muted text-muted-foreground"
-            )}>
-              {t === "All" ? counts.All : counts[t]}
-            </span>
-          </button>
-        ))}
-      </div>
+      <PageHeader
+        className="pb-6"
+        title="Custom Fields"
+        description="Fields you add to contacts, opportunities and businesses to capture the data your team needs."
+        actions={
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={openCreateFolder}>
+              <FolderPlus aria-hidden="true" className="w-4 h-4" /> Create Folder
+            </Button>
+            <Button type="button" size="sm" onClick={openCreateField}>
+              <Plus aria-hidden="true" className="w-4 h-4" /> Create Field
+            </Button>
+          </>
+        }
+      >
+        <PageTabs
+          value={objectTab}
+          onChange={setObjectTab}
+          items={OBJECT_TYPES.map(t => ({ key: t, label: t, count: t === "All" ? counts.All : counts[t] }))}
+        />
+      </PageHeader>
 
       {/* Main White Card */}
-      <div className="flex-1 flex flex-col bg-white border border-border rounded-xl shadow-sm min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col panel min-h-0 overflow-hidden">
 
         {/* View toggle + controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-3 border-b border-border gap-3 flex-shrink-0">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setViewMode("fields")}
-              className={cn(
-                "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5",
-                viewMode === "fields" ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted"
-              )}
-            >
-              Fields
-              <span className={cn(
-                "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-                viewMode === "fields" ? "bg-white/20" : "bg-muted"
-              )}>{counts.All}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("folders")}
-              className={cn(
-                "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5",
-                viewMode === "folders" ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted"
-              )}
-            >
-              Folders
-              <span className={cn(
-                "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-                viewMode === "folders" ? "bg-white/20" : "bg-muted"
-              )}>{folderCounts.All}</span>
-            </button>
-          </div>
-
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-3 border-b border-line gap-3 flex-shrink-0">
+          <Segmented
+            value={viewMode}
+            onChange={setViewMode}
+            items={[
+              { key: "fields", label: <span className="inline-flex items-center gap-1.5">Fields <span className="tabular-nums text-ink-3">{counts.All}</span></span> },
+              { key: "folders", label: <span className="inline-flex items-center gap-1.5">Folders <span className="tabular-nums text-ink-3">{folderCounts.All}</span></span> },
+            ]}
+          />
           <div className="flex items-center flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={openCreateFolder}
-              className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-lg text-xs font-medium text-foreground hover:bg-muted transition-colors"
-            >
-              <FolderPlus className="w-3.5 h-3.5" /> Create folder
-            </button>
-            <button
-              type="button"
-              onClick={openCreateField}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-            >
-              <Plus className="w-3.5 h-3.5" /> Create field
-            </button>
-            <button type="button" className="p-1.5 border border-border rounded-lg text-muted-foreground hover:bg-muted" title="More options">
-              <MoreVertical className="w-3.5 h-3.5" />
+            <button aria-label="More options" type="button" className="grid h-8 w-8 place-items-center border border-line rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink" title="More options">
+              <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
         {/* Filters row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-b border-border gap-2 flex-shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-b border-line gap-2 flex-shrink-0">
           <div className="flex items-center flex-wrap gap-2">
             {viewMode === "fields" ? (
               <>
@@ -519,24 +473,24 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               <button
                 type="button"
                 onClick={() => setShowColumnsMenu(o => !o)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 border border-border rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted"
+                className="flex items-center gap-1.5 h-8 px-2.5 border border-line rounded-lg text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
                 title="Toggle columns"
               >
-                <Columns className="w-3.5 h-3.5" />
+                <Columns aria-hidden="true" className="w-3.5 h-3.5" />
                 {visibleColCount}/{totalColCount} columns
               </button>
               {showColumnsMenu && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowColumnsMenu(false)} />
-                  <div className="absolute top-9 left-0 z-50 w-44 bg-white border border-border rounded-xl shadow-xl py-1.5">
-                    <p className="px-3 py-1 text-[10px] font-bold text-muted-foreground uppercase">Toggle columns</p>
+                  <div className="absolute top-9 left-0 z-50 w-44 bg-surface-1 border border-line rounded-xl shadow-xl py-1.5">
+                    <p className="px-3 py-1 text-[10px] font-semibold text-ink-3 uppercase">Toggle columns</p>
                     {[
                       { key: "fieldType", label: "Field type" },
                       { key: "folder", label: "Folder name" },
                       { key: "key", label: "Key" },
                       { key: "created", label: "Created" },
                     ].map(col => (
-                      <label key={col.key} className="flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted cursor-pointer">
+                      <label key={col.key} className="flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-surface-3 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={columns[col.key]}
@@ -552,17 +506,17 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
             </div>
           </div>
 
-          <div className="flex items-center gap-2 border border-border rounded-lg px-3 py-1.5 bg-white w-full sm:w-56">
-            <Search className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+          <div className="flex items-center gap-2 h-8 border border-line rounded-lg px-3 bg-surface-1 w-full sm:w-56 transition-colors hover:border-line-2 focus-within:ring-2 focus-within:ring-primary/60">
+            <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 flex-shrink-0" />
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder={viewMode === "fields" ? "Search fields" : "Search folders"}
-              className="text-xs outline-none bg-transparent flex-1 placeholder:text-muted-foreground"
+              type="search" aria-label="Search" className="text-[13px] text-ink outline-none bg-transparent flex-1 placeholder:text-ink-4"
             />
             {search && (
-              <button type="button" onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
-                <X className="w-3 h-3" />
+              <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="text-ink-3 hover:text-ink">
+                <X aria-hidden="true" className="w-3 h-3" />
               </button>
             )}
           </div>
@@ -571,91 +525,91 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         {/* Table area */}
         <div className="flex-1 overflow-auto min-h-0">
           {viewMode === "fields" ? (
-            <table className="w-full text-sm border-collapse">
-              <thead className="bg-muted/30 border-b border-border sticky top-0 z-10">
+            <table className="w-full text-[13px] border-collapse">
+              <thead className="bg-surface-1 border-b border-line sticky top-0 z-10">
                 <tr>
                   <th className="w-10 px-4 py-2.5 text-center">
                     <input
                       type="checkbox"
                       checked={paginatedFields.length > 0 && selected.length === paginatedFields.length}
                       onChange={toggleAll}
-                      className="rounded text-primary h-4 w-4"
+                      className="rounded accent-primary h-4 w-4"
                     />
                   </th>
                   <SortHeader label="Field name" col="field_name" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
                   {columns.fieldType && <SortHeader label="Field type" col="field_type" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
-                  {columns.folder && <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">Folder name</th>}
-                  {columns.key && <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">Key</th>}
+                  {columns.folder && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Folder name</th>}
+                  {columns.key && <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Key</th>}
                   {columns.created && <SortHeader label="Created (EDT)" col="created_date" sortField={sortField} sortDir={sortDir} onSort={handleSort} />}
-                  <th className="text-right px-4 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">Actions</th>
+                  <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <tbody className="divide-y divide-line">
                 {loading ? (
                   <tr><td colSpan={totalColCount} className="text-center py-16">
                     <div className="flex flex-col items-center gap-2">
-                      <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                      <p className="text-xs text-muted-foreground">Loading fields...</p>
+                      <div aria-hidden="true" className="w-5 h-5 border-2 border-ink-4 border-t-transparent rounded-full animate-spin" />
+                      <p className="text-xs text-ink-3">Loading fields…</p>
                     </div>
                   </td></tr>
                 ) : paginatedFields.length === 0 ? (
                   <tr><td colSpan={totalColCount} className="text-center py-16">
-                    <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                      <FolderIcon className="w-8 h-8 opacity-30" />
-                      <p className="text-sm font-medium text-foreground">No fields found</p>
-                      <p className="text-xs">Create a new field or adjust your filters.</p>
+                    <div className="flex flex-col items-center gap-2 text-ink-3">
+                      <div className="mb-1 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><FolderIcon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
+                      <p className="text-[14px] font-semibold text-ink">No fields match</p>
+                      <p className="text-[13px] text-ink-3">Clear the filters, or create a field to start capturing new data.</p>
                     </div>
                   </td></tr>
                 ) : paginatedFields.map(f => {
                   const isSystem = SYSTEM_FIELDS.has(f.field_name);
                   return (
-                    <tr key={f.id} className="hover:bg-blue-50/40 transition-colors group">
+                    <tr key={f.id} className="hover:bg-surface-2 transition-colors group">
                       <td className="px-4 py-2.5 text-center">
-                        <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggleOne(f.id)} className="rounded text-primary h-4 w-4" />
+                        <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggleOne(f.id)} className="rounded accent-primary h-4 w-4" />
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-semibold text-foreground">{f.field_name}</span>
-                          {isSystem && <Lock className="w-3 h-3 text-muted-foreground" title="System field" />}
+                          <span className="text-[13px] font-medium text-ink">{f.field_name}</span>
+                          {isSystem && <Lock className="w-3 h-3 text-ink-3" title="System field" />}
                         </div>
                       </td>
                       {columns.fieldType && (
-                        <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-xs text-ink-3 whitespace-nowrap">
                           {FIELD_TYPE_LABELS[f.field_type || "text"] || f.field_type}
                         </td>
                       )}
                       {columns.folder && (
                         <td className="px-3 py-2.5">
                           {f.folder ? (
-                            <span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full font-medium">
-                              <FolderIcon className="w-3 h-3" /> {f.folder}
+                            <span className="inline-flex items-center gap-1 text-[11.5px] bg-surface-3 text-ink-2 border border-line-2 px-2 py-0.5 rounded-full font-medium">
+                              <FolderIcon aria-hidden="true" className="w-3 h-3" /> {f.folder}
                             </span>
-                          ) : <span className="text-muted-foreground/40 text-xs">—</span>}
+                          ) : <span className="text-ink-4 text-xs">—</span>}
                         </td>
                       )}
                       {columns.key && (
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
-                            <code className="text-xs text-muted-foreground truncate max-w-[200px]">{f.unique_key}</code>
-                            <button type="button" onClick={() => copyKey(f.unique_key, f.id)} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-primary" title="Copy key">
-                              {copied === f.id ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            <code className="text-[12px] font-mono text-ink-3 truncate max-w-[200px]">{f.unique_key}</code>
+                            <button type="button" onClick={() => copyKey(f.unique_key, f.id)} className="p-1 rounded hover:bg-surface-3 text-ink-3 hover:text-ink" title="Copy key">
+                              {copied === f.id ? <Check aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <Copy aria-hidden="true" className="w-3 h-3" />}
                             </button>
                           </div>
                         </td>
                       )}
                       {columns.created && (
-                        <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(f.created_date || f.created_at)}</td>
+                        <td className="px-3 py-2.5 text-xs text-ink-3 whitespace-nowrap">{formatDate(f.created_date || f.created_at)}</td>
                       )}
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button type="button" onClick={() => openEditField(f)} className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted" title="Edit">
-                            <Edit2 className="w-3.5 h-3.5" />
+                          <button aria-label="Edit" type="button" onClick={() => openEditField(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Edit">
+                            <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button type="button" onClick={() => moveField(f)} className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted" title="Move to folder">
-                            <FolderIcon className="w-3.5 h-3.5" />
+                          <button aria-label="Move to folder" type="button" onClick={() => moveField(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Move to folder">
+                            <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button type="button" onClick={() => deleteField(f)} disabled={isSystem} className="p-1.5 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed" title={isSystem ? "System field" : "Delete"}>
-                            <Trash2 className="w-3.5 h-3.5" />
+                          <button aria-label={isSystem ? "System field" : "Delete"} type="button" onClick={() => deleteField(f)} disabled={isSystem} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-30 disabled:cursor-not-allowed" title={isSystem ? "System field" : "Delete"}>
+                            <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -665,48 +619,48 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               </tbody>
             </table>
           ) : (
-            <table className="w-full text-sm border-collapse">
-              <thead className="bg-muted/30 border-b border-border sticky top-0 z-10">
+            <table className="w-full text-[13px] border-collapse">
+              <thead className="bg-surface-1 border-b border-line sticky top-0 z-10">
                 <tr>
-                  <th className="text-left px-4 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">Folder name</th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">Number of fields</th>
-                  <th className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">Created (EDT)</th>
-                  <th className="text-right px-4 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap">Actions</th>
+                  <th className="text-left px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Folder name</th>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Number of fields</th>
+                  <th className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Created (EDT)</th>
+                  <th className="text-right px-4 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <tbody className="divide-y divide-line">
                 {loading ? (
-                  <tr><td colSpan={4} className="text-center py-16 text-xs text-muted-foreground">Loading folders...</td></tr>
+                  <tr><td colSpan={4} className="text-center py-16 text-xs text-ink-3">Loading folders…</td></tr>
                 ) : paginatedFolders.length === 0 ? (
                   <tr><td colSpan={4} className="text-center py-16">
-                    <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                      <FolderIcon className="w-8 h-8 opacity-30" />
-                      <p className="text-sm font-medium text-foreground">No folders found</p>
+                    <div className="flex flex-col items-center gap-2 text-ink-3">
+                      <div className="mb-1 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2"><FolderIcon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" /></div>
+                      <p className="text-sm font-medium text-ink">No folders found</p>
                       <p className="text-xs">Create a folder to organize your fields.</p>
                     </div>
                   </td></tr>
                 ) : paginatedFolders.map(f => {
                   const count = fields.filter(x => (x.folder || "") === f.name && (x.object_type || "Contact") === (f.object_type || "Contact")).length;
                   return (
-                    <tr key={f.id} className="hover:bg-blue-50/40 transition-colors">
+                    <tr key={f.id} className="hover:bg-blue-500/5 transition-colors">
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 text-blue-600">
-                            <FolderIcon className="w-3.5 h-3.5" />
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400">
+                            <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                           </span>
-                          <span className="text-sm font-semibold text-foreground">{f.name}</span>
-                          <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">{f.object_type}</span>
+                          <span className="text-[13px] font-medium text-ink">{f.name}</span>
+                          <span className="text-[10px] text-ink-3 bg-surface-3 px-1.5 py-0.5 rounded-full">{f.object_type}</span>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-sm text-foreground font-medium">{count}</td>
-                      <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(f.created_date || f.created_at)}</td>
+                      <td className="px-3 py-2.5 text-sm text-ink font-medium">{count}</td>
+                      <td className="px-3 py-2.5 text-xs text-ink-3 whitespace-nowrap">{formatDate(f.created_date || f.created_at)}</td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button type="button" onClick={() => openEditFolder(f)} className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-muted" title="Edit">
-                            <Edit2 className="w-3.5 h-3.5" />
+                          <button aria-label="Edit" type="button" onClick={() => openEditFolder(f)} className="p-1.5 rounded text-ink-3 hover:text-primary hover:bg-surface-3" title="Edit">
+                            <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
-                          <button type="button" onClick={() => deleteFolder(f)} className="p-1.5 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50" title="Delete">
-                            <Trash2 className="w-3.5 h-3.5" />
+                          <button aria-label="Delete" type="button" onClick={() => deleteFolder(f)} className="p-1.5 rounded text-ink-3 hover:text-red-400 hover:bg-red-500/10" title="Delete">
+                            <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -719,35 +673,35 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         </div>
 
         {/* Footer pagination */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-t border-border text-xs gap-2 flex-shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 border-t border-line text-xs gap-2 flex-shrink-0">
           {viewMode === "fields" ? (
-            <span className="text-muted-foreground font-medium">
+            <span className="text-ink-3 font-medium">
               {sortedFields.length === 0 ? "0 fields" : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, sortedFields.length)} of ${sortedFields.length}`}
             </span>
           ) : (
-            <span className="text-muted-foreground font-medium">
+            <span className="text-ink-3 font-medium">
               {filteredFolders.length === 0 ? "0 folders" : `${(page - 1) * pageSize + 1} - ${Math.min(page * pageSize, filteredFolders.length)} of ${filteredFolders.length}`}
             </span>
           )}
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground">{viewMode === "fields" ? "Fields" : "Folders"} per page</span>
+              <span className="text-ink-3">{viewMode === "fields" ? "Fields" : "Folders"} per page</span>
               <div className="relative">
                 <select
                   value={pageSize}
                   onChange={e => setPageSize(Number(e.target.value))}
-                  className="appearance-none border border-border rounded-lg pl-2.5 pr-7 py-1 text-xs bg-white outline-none font-medium"
+                  className="appearance-none border border-line rounded-lg pl-2.5 pr-7 py-1 text-xs bg-surface-1 outline-none font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   {PAGE_SIZE_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
-                <ChevronDown className="w-3 h-3 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
             <button
               type="button"
               onClick={() => setPage(p => Math.max(1, p - 1))}
               disabled={page === 1}
-              className="px-2.5 py-1 border border-border rounded-lg hover:bg-muted disabled:opacity-40 font-medium"
+              className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium"
             >
               Previous
             </button>
@@ -758,7 +712,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 onClick={() => setPage(p)}
                 className={cn(
                   "w-7 h-7 rounded text-xs font-medium border",
-                  p === page ? "bg-primary text-white border-primary" : "border-border hover:bg-muted"
+                  p === page ? "bg-primary text-white border-primary" : "border-line hover:bg-surface-3"
                 )}
               >
                 {p}
@@ -768,7 +722,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               type="button"
               onClick={() => setPage(p => Math.min(viewMode === "fields" ? totalPages : folderTotalPages, p + 1))}
               disabled={page === (viewMode === "fields" ? totalPages : folderTotalPages)}
-              className="px-2.5 py-1 border border-border rounded-lg hover:bg-muted disabled:opacity-40 font-medium"
+              className="px-2.5 py-1 border border-line rounded-lg hover:bg-surface-3 disabled:opacity-40 font-medium"
             >
               Next
             </button>
@@ -779,40 +733,40 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       {/* Field Modal */}
       {showFieldModal && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-border max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-              <h2 className="text-sm font-bold text-foreground">{editingField ? "Edit field" : "Create field"}</h2>
-              <button type="button" onClick={() => { setShowFieldModal(false); setEditingField(null); }} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted">
-                <X className="w-4 h-4" />
+          <div className="bg-surface-1 rounded-xl w-full max-w-md shadow-lg border border-line max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingField ? "Edit field" : "Create field"}</h2>
+              <button aria-label="Close" type="button" onClick={() => { setShowFieldModal(false); setEditingField(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Field name <span className="text-red-500">*</span></label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Field name <span className="text-red-500">*</span></label>
                 <input
                   placeholder="e.g. Industry"
                   value={form.field_name}
                   onChange={e => setForm(p => ({ ...p, field_name: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold mb-1 block text-foreground">Object</label>
+                  <label className="text-xs font-semibold mb-1 block text-ink">Object</label>
                   <select
                     value={form.object_type}
                     onChange={e => setForm(p => ({ ...p, object_type: e.target.value, folder: "" }))}
-                    className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                    className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                   >
                     {["Contact", "Opportunity", "Business"].map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold mb-1 block text-foreground">Field type</label>
+                  <label className="text-xs font-semibold mb-1 block text-ink">Field type</label>
                   <select
                     value={form.field_type}
                     onChange={e => setForm(p => ({ ...p, field_type: e.target.value }))}
-                    className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                    className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                   >
                     {FIELD_TYPES.map(t => <option key={t} value={t}>{FIELD_TYPE_LABELS[t]}</option>)}
                   </select>
@@ -821,22 +775,22 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
 
               {form.field_type === "dropdown" && (
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold block text-foreground">Dropdown options</label>
+                  <label className="text-xs font-semibold block text-ink">Dropdown options</label>
                   <div className="flex gap-2">
                     <input
                       placeholder="Add option"
                       value={newOption}
                       onChange={e => setNewOption(e.target.value)}
                       onKeyDown={e => e.key === "Enter" && (e.preventDefault(), addOption())}
-                      className="flex-1 border border-input rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary"
+                      className="flex-1 border border-input rounded-lg px-3 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                     />
-                    <button type="button" onClick={addOption} className="px-3 py-1.5 bg-secondary text-secondary-foreground text-xs font-medium rounded-lg border border-border hover:bg-muted">Add</button>
+                    <button type="button" onClick={addOption} className="px-3 py-1.5 bg-secondary text-secondary-foreground text-xs font-medium rounded-lg border border-line hover:bg-surface-3">Add</button>
                   </div>
                   <div className="space-y-1">
                     {(form.options || []).map((opt, idx) => (
-                      <div key={idx} className="flex items-center justify-between bg-muted/50 px-3 py-1.5 rounded-lg border border-border/50 text-sm">
+                      <div key={idx} className="flex items-center justify-between bg-surface-2 px-3 py-1.5 rounded-lg border border-line text-sm">
                         <span>{opt}</span>
-                        <button type="button" onClick={() => removeOption(idx)} className="text-muted-foreground hover:text-red-500"><X className="w-3.5 h-3.5" /></button>
+                        <button aria-label="Remove option" type="button" onClick={() => removeOption(idx)} className="text-ink-3 hover:text-red-500"><X aria-hidden="true" className="w-3.5 h-3.5" /></button>
                       </div>
                     ))}
                   </div>
@@ -844,11 +798,11 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
               )}
 
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Folder</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Folder</label>
                 <select
                   value={form.folder}
                   onChange={e => setForm(p => ({ ...p, folder: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                 >
                   <option value="">No folder</option>
                   {folders
@@ -857,13 +811,13 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
                 </select>
               </div>
 
-              <div className="bg-muted/40 rounded-lg px-3 py-2 text-xs text-muted-foreground">
+              <div className="bg-surface-2 rounded-lg px-3 py-2 text-xs text-ink-3">
                 <span className="font-semibold">Key:</span>{" "}
-                <code className="text-foreground">{form.field_name ? toKey(form.field_name, form.object_type) : "—"}</code>
+                <code className="text-ink">{form.field_name ? toKey(form.field_name, form.object_type) : "—"}</code>
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowFieldModal(false); setEditingField(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-border rounded-lg hover:bg-muted">Cancel</button>
+            <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
+              <button type="button" onClick={() => { setShowFieldModal(false); setEditingField(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
               <button type="button" onClick={saveField} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingField ? "Save changes" : "Create field"}</button>
             </div>
           </div>
@@ -873,36 +827,36 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       {/* Folder Modal */}
       {showFolderModal && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-border animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-              <h2 className="text-sm font-bold text-foreground">{editingFolderId ? "Edit folder" : "Create folder"}</h2>
-              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolderId(null); }} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted">
-                <X className="w-4 h-4" />
+          <div className="bg-surface-1 rounded-xl w-full max-w-sm shadow-lg border border-line animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
+              <h2 className="text-[13.5px] font-semibold text-ink">{editingFolderId ? "Edit folder" : "Create folder"}</h2>
+              <button aria-label="Close" type="button" onClick={() => { setShowFolderModal(false); setEditingFolderId(null); }} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 space-y-3.5">
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Folder name <span className="text-red-500">*</span></label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Folder name <span className="text-red-500">*</span></label>
                 <input
                   placeholder="e.g. Additional Info"
                   value={folderForm.name}
                   onChange={e => setFolderForm(p => ({ ...p, name: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold mb-1 block text-foreground">Object type</label>
+                <label className="text-xs font-semibold mb-1 block text-ink">Object type</label>
                 <select
                   value={folderForm.object_type}
                   onChange={e => setFolderForm(p => ({ ...p, object_type: e.target.value }))}
-                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                  className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary bg-surface-1"
                 >
                   {["Contact", "Opportunity", "Business"].map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolderId(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-border rounded-lg hover:bg-muted">Cancel</button>
+            <div className="px-5 py-3 border-t border-line flex items-center justify-end gap-2">
+              <button type="button" onClick={() => { setShowFolderModal(false); setEditingFolderId(null); }} className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3">Cancel</button>
               <button type="button" onClick={saveFolder} className="px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90">{editingFolderId ? "Save changes" : "Create folder"}</button>
             </div>
           </div>
@@ -916,14 +870,14 @@ function SortHeader({ label, col, sortField, sortDir, onSort }) {
   return (
     <th
       onClick={() => onSort(col)}
-      className="text-left px-3 py-2.5 text-xs font-bold text-muted-foreground whitespace-nowrap cursor-pointer hover:bg-muted/60 transition-colors select-none"
+      className="text-left px-3 py-2.5 text-[12px] font-medium text-ink-3 whitespace-nowrap cursor-pointer hover:bg-surface-2 transition-colors select-none"
     >
       <div className="flex items-center gap-1.5">
         <span className={sortField === col ? "text-primary" : ""}>{label}</span>
         {sortField === col ? (
-          sortDir === "asc" ? <ArrowUp className="w-3 h-3 text-primary" /> : <ArrowDown className="w-3 h-3 text-primary" />
+          sortDir === "asc" ? <ArrowUp aria-hidden="true" className="w-3 h-3 text-primary" /> : <ArrowDown aria-hidden="true" className="w-3 h-3 text-primary" />
         ) : (
-          <ArrowUpDown className="w-3 h-3 opacity-30" />
+          <ArrowUpDown aria-hidden="true" className="w-3 h-3 opacity-30" />
         )}
       </div>
     </th>
@@ -933,18 +887,18 @@ function SortHeader({ label, col, sortField, sortDir, onSort }) {
 function FilterSelect({ label, value, onChange, options }) {
   return (
     <div className="relative">
-      <div className="flex items-center gap-1 border border-border rounded-lg pl-2.5 pr-7 py-1.5 bg-white text-xs">
-        <Filter className="w-3 h-3 text-muted-foreground" />
-        <span className="text-muted-foreground">{label}:</span>
+      <div className="flex items-center gap-1 h-8 border border-line rounded-lg pl-2.5 pr-7 bg-surface-1 text-[12.5px] transition-colors hover:border-line-2 focus-within:ring-2 focus-within:ring-primary/60">
+        <Filter aria-hidden="true" className="w-3 h-3 text-ink-3" />
+        <span className="text-ink-3">{label}:</span>
         <select
           value={value}
           onChange={e => onChange(e.target.value)}
-          className="outline-none bg-transparent font-medium cursor-pointer appearance-none"
+          aria-label={label} className="outline-none bg-transparent font-medium text-ink cursor-pointer appearance-none"
         >
           {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       </div>
-      <ChevronDown className="w-3 h-3 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
     </div>
   );
 }

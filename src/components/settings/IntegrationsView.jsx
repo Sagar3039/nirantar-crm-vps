@@ -7,8 +7,9 @@ import {
   Receipt, BookOpen, MoreVertical, Link2, SlidersHorizontal, Check
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 import ConnectorCard from "@/components/settings/ConnectorCard";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _updateDoc, _getDoc } from "@/lib/firestoreCrud";
 
 const INTEGRATIONS = [
   {
@@ -134,7 +135,9 @@ export default function IntegrationsView() {
     _getDoc("SubAccount", accountId).then(res => {
       const saved = res?.connected_apps;
       if (Array.isArray(saved) && saved.length) setConnected(saved);
-    }).catch(() => {});
+    }).catch((err) => {
+      console.warn("IntegrationsView: failed to fetch connected_apps:", err);
+    });
   }, [accountId]);
 
   const persist = async (next) => {
@@ -142,7 +145,9 @@ export default function IntegrationsView() {
     if (!accountId) return;
     try {
       await _updateDoc("SubAccount", accountId, { connected_apps: next });
-    } catch (e) { /* ignore */ }
+    } catch (e) {
+      console.warn("IntegrationsView: failed to persist connected_apps:", e);
+    }
   };
 
   const filtered = useMemo(() => {
@@ -176,14 +181,14 @@ export default function IntegrationsView() {
 
   const renderCalendarPreview = (data) => {
     const events = data?.events || [];
-    if (!events.length) return <p className="text-xs text-muted-foreground">No upcoming events.</p>;
+    if (!events.length) return <p className="text-[12.5px] text-ink-3">No upcoming events.</p>;
     return (
       <div className="space-y-1.5">
-        <p className="text-[10px] font-bold uppercase text-muted-foreground tracking-wide">Upcoming events</p>
+        <p className="text-[10px] font-semibold uppercase text-ink-3 tracking-wide">Upcoming events</p>
         {events.slice(0, 3).map(ev => (
           <div key={ev.id} className="text-xs">
-            <p className="font-medium text-foreground truncate">{ev.summary || "(No title)"}</p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="font-medium text-ink truncate">{ev.summary || "(No title)"}</p>
+            <p className="text-[11px] text-ink-3">
               {ev.start?.dateTime
                 ? new Date(ev.start.dateTime).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
                 : ev.start?.date || ""}
@@ -196,12 +201,12 @@ export default function IntegrationsView() {
 
   const renderDrivePreview = (data) => {
     const files = data?.files || [];
-    if (!files.length) return <p className="text-xs text-muted-foreground">No files found.</p>;
+    if (!files.length) return <p className="text-[12.5px] text-ink-3">No files found.</p>;
     return (
       <div className="space-y-1.5">
-        <p className="text-[10px] font-bold uppercase text-muted-foreground tracking-wide">Recent files ({files.length})</p>
+        <p className="text-[10px] font-semibold uppercase text-ink-3 tracking-wide">Recent files ({files.length})</p>
         {files.slice(0, 3).map(f => (
-          <a key={f.id} href={f.webViewLink} target="_blank" rel="noreferrer" className="block text-xs text-blue-600 hover:underline truncate">
+          <a key={f.id} href={f.webViewLink} target="_blank" rel="noreferrer" className="block text-xs text-blue-400 hover:underline truncate">
             {f.iconLink && <img src={f.iconLink} alt="" className="w-3 h-3 inline mr-1 align-middle" />}
             {f.name}
           </a>
@@ -211,66 +216,42 @@ export default function IntegrationsView() {
   };
 
   return (
-    <div className="p-6 bg-[#F8F9FA] min-h-full">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-1">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Integrations</h1>
-          <button
-            type="button"
-            onClick={() => setActiveTab("all")}
-            className="text-sm text-blue-600 underline mt-0.5 hover:text-blue-700"
-          >
-            All Integrations
-          </button>
-        </div>
-      </div>
-
-      {/* Search */}
-      <div className="flex items-center justify-end mb-4">
-        <div className="flex items-center gap-2 border border-[#CED4DA] bg-white rounded-lg px-3 py-2 w-full sm:w-80 shadow-sm focus-within:ring-1 focus-within:ring-blue-500">
-          <Search className="w-4 h-4 text-muted-foreground" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search Integrations"
-            className="text-sm outline-none bg-transparent w-full placeholder:text-muted-foreground"
-          />
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex items-center gap-1 border-b border-border mb-6 overflow-x-auto">
-        {TABS.map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "px-3.5 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-              activeTab === tab.id
-                ? "border-blue-600 text-blue-600"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Integrations"
+        description="Connect the apps this sub-account uses for calendars, leads, messaging and payments."
+        actions={
+          <div className="relative w-full sm:w-72">
+            <Search aria-hidden="true" className="w-4 h-4 text-ink-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              aria-label="Search integrations"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search integrations"
+              className="w-full h-8 pl-9 pr-3 text-[13px] text-ink bg-surface-1 border border-line rounded-lg placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            />
+          </div>
+        }
+      >
+        <PageTabs
+          value={activeTab}
+          onChange={setActiveTab}
+          items={TABS.map(t => ({ key: t.id, label: t.label }))}
+        />
+      </PageHeader>
 
       {/* Private Apps empty state */}
       {activeTab === "private" ? (
-        <div className="bg-white border border-border rounded-2xl p-12 text-center">
-          <div className="w-12 h-12 mx-auto rounded-full bg-muted flex items-center justify-center mb-3">
-            <Link2 className="w-6 h-6 text-muted-foreground" />
-          </div>
-          <p className="font-semibold text-foreground">No private apps yet</p>
-          <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
-            Register your own OAuth app to connect services that aren't available as shared integrations.
-          </p>
-        </div>
+        <Section>
+          <EmptyState
+            icon={Link2}
+            title="No private apps yet"
+            body="Register your own OAuth app to connect a service that is not listed as a shared integration."
+          />
+        </Section>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {filtered.map(item => {
             const isConnected = connected.includes(item.id);
             const Icon = item.icon;
@@ -289,25 +270,25 @@ export default function IntegrationsView() {
             return (
               <div
                 key={item.id}
-                className="relative bg-white border border-border rounded-2xl p-5 flex flex-col shadow-sm hover:shadow-md transition-shadow"
+                className="relative panel p-5 flex flex-col transition-colors hover:border-line-2"
               >
                 {/* Three-dot menu */}
-                <button
+                <button aria-label="More actions"
                   type="button"
                   onClick={() => setOpenMenu(openMenu === item.id ? null : item.id)}
-                  className="absolute top-3 right-3 p-1 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md"
+                  className="absolute top-3 right-3 p-1 text-ink-4 hover:text-ink hover:bg-surface-3 rounded-md transition-colors"
                 >
-                  <MoreVertical className="w-4 h-4" />
+                  <MoreVertical aria-hidden="true" className="w-4 h-4" />
                 </button>
                 {openMenu === item.id && (
-                  <div className="absolute top-9 right-3 z-20 bg-white border border-border rounded-lg shadow-xl py-1 w-40">
+                  <div className="absolute top-9 right-3 z-20 bg-surface-2 border border-line-2 rounded-lg py-1 w-40">
                     <button
                       type="button"
                       onClick={() => handleDisconnect(item)}
                       disabled={!isConnected}
                       className={cn(
-                        "w-full text-left px-3 py-1.5 text-xs hover:bg-muted",
-                        !isConnected && "text-muted-foreground/40 cursor-not-allowed"
+                        "w-full text-left px-3 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink",
+                        !isConnected && "text-ink-4 cursor-not-allowed"
                       )}
                     >
                       Disconnect
@@ -315,7 +296,7 @@ export default function IntegrationsView() {
                     <button
                       type="button"
                       onClick={() => { setOpenMenu(null); toast.message("Settings coming soon"); }}
-                      className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted"
+                      className="w-full text-left px-3 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
                     >
                       Settings
                     </button>
@@ -324,21 +305,21 @@ export default function IntegrationsView() {
 
                 {/* Header */}
                 <div className="flex items-center gap-3 mb-3 pr-6">
-                  <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
-                    <Icon className="w-5 h-5 text-foreground" />
+                  <div className="w-9 h-9 rounded-lg border border-line bg-surface-2 flex items-center justify-center flex-shrink-0">
+                    <Icon aria-hidden="true" className="w-[18px] h-[18px] text-ink-2" />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-bold text-foreground text-sm leading-tight truncate">{item.name}</p>
+                    <p className="font-semibold text-ink text-[14px] leading-tight truncate">{item.name}</p>
                     {isConnected && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 mt-0.5">
-                        <Check className="w-3 h-3" /> Connected
+                      <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-emerald-400 mt-0.5">
+                        <Check aria-hidden="true" className="w-3 h-3" /> Connected
                       </span>
                     )}
                   </div>
                 </div>
 
                 {/* Body */}
-                <p className="text-xs text-muted-foreground leading-relaxed flex-1 mb-4 line-clamp-4">
+                <p className="text-[13px] text-ink-3 leading-relaxed flex-1 mb-4 line-clamp-4">
                   {item.description}
                 </p>
 
@@ -347,16 +328,16 @@ export default function IntegrationsView() {
                   type="button"
                   onClick={() => handleConnect(item)}
                   className={cn(
-                    "w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold border-2 transition-colors",
+                    "w-full flex items-center justify-center gap-1.5 h-8 rounded-lg text-[13px] font-medium border transition-colors",
                     isConnected
-                      ? "border-emerald-500 text-emerald-600 hover:bg-emerald-50"
-                      : "border-blue-600 text-blue-600 hover:bg-blue-50"
+                      ? "border-line-2 bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink"
+                      : "border-line-2 bg-surface-2 text-ink hover:bg-surface-3"
                   )}
                 >
                   {isConnected ? (
-                    <><SlidersHorizontal className="w-3.5 h-3.5" /> Manage</>
+                    <><SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5" /> Manage</>
                   ) : (
-                    <><Link2 className="w-3.5 h-3.5" /> Connect</>
+                    <><Link2 aria-hidden="true" className="w-3.5 h-3.5" /> Connect</>
                   )}
                 </button>
               </div>
@@ -364,10 +345,9 @@ export default function IntegrationsView() {
           })}
 
           {filtered.length === 0 && (
-            <div className="col-span-full bg-white border border-border rounded-2xl p-12 text-center">
-              <p className="font-semibold text-foreground">No integrations found</p>
-              <p className="text-sm text-muted-foreground mt-1">Try a different search or category.</p>
-            </div>
+            <Section className="col-span-full">
+              <EmptyState icon={Search} title="No integrations match" body="Try another name, or switch to All Integrations." />
+            </Section>
           )}
         </div>
       )}

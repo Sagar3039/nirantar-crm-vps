@@ -6,12 +6,10 @@ import pluginUnusedImports from "eslint-plugin-unused-imports";
 
 export default [
   {
-    files: [
-      "src/components/**/*.{js,mjs,cjs,jsx}",
-      "src/pages/**/*.{js,mjs,cjs,jsx}",
-      "src/Layout.jsx",
-    ],
-    ignores: ["src/lib/**/*", "src/components/ui/**/*"],
+    // All app code (App.jsx, main.jsx, lib, hooks, utils too - they used to be skipped). Only the generated shadcn/ui
+    // primitives are left out.
+    files: ["src/**/*.{js,mjs,cjs,jsx}"],
+    ignores: ["src/components/ui/**/*"],
     ...pluginJs.configs.recommended,
     ...pluginReact.configs.flat.recommended,
     languageOptions: {
@@ -46,6 +44,14 @@ export default [
           varsIgnorePattern: "^_",
           args: "after-used",
           argsIgnorePattern: "^_",
+        },
+      ],
+      // `import * as Icons from "lucide-react"` pulls ALL ~1500 icons (~700 kB) into the bundle. Import the ones you use.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ImportDeclaration[source.value='lucide-react'] > ImportNamespaceSpecifier",
+          message: "Import named icons from lucide-react instead of `import * as` (it defeats tree-shaking).",
         },
       ],
       "react/prop-types": "off",

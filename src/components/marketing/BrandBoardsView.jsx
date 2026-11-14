@@ -13,7 +13,7 @@ import { toast } from "sonner";
 
 const DEFAULT_BRAND_COLORS = [
   { id: "primary", name: "Primary Brand", hex: "#2563EB", usage: "Main CTAs, buttons, primary accents" },
-  { id: "secondary", name: "Secondary Indigo", hex: "#4F46E5", usage: "Secondary buttons, headers, gradients" },
+  { id: "secondary", name: "Secondary Blue", hex: "#3b82f6", usage: "Secondary buttons and headers" },
   { id: "accent", name: "Vibrant Accent", hex: "#10B981", usage: "Success badges, conversion callouts" },
   { id: "neutral_dark", name: "Surface Dark", hex: "#0F172A", usage: "Dark cards, typography headlines" },
   { id: "neutral_light", name: "Surface Light", hex: "#F8FAFC", usage: "Light background, secondary panels" },
@@ -76,7 +76,7 @@ export default function BrandBoardsView({ accountId }) {
     const newColor = {
       id: `color-${Date.now()}`,
       name: "Custom Accent",
-      hex: "#6366F1",
+      hex: "#3b82f6",
       usage: "Custom accent color",
     };
     setColors((prev) => [...prev, newColor]);
@@ -112,42 +112,34 @@ export default function BrandBoardsView({ accountId }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-            <Palette className="w-4 h-4 text-primary" /> Brand Boards & Guidelines
-          </h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Centralized brand assets, typography, color palettes, and voice rules for marketing templates
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-[72ch] text-[13px] text-ink-3">Your colours, fonts, logo and voice rules in one place for templates and pages.</p>
         <Button
           onClick={handleSave}
           disabled={saving}
           size="sm"
-          className="rounded-xl text-xs gap-1.5 self-start sm:self-auto"
         >
-          <Save className="w-3.5 h-3.5" /> {saving ? "Saving..." : "Save Brand Board"}
+          <Save aria-hidden="true" className="w-3.5 h-3.5" /> {saving ? "Saving…" : "Save Brand Board"}
         </Button>
       </div>
 
       {loading ? (
-        <p className="text-center py-10 text-xs text-muted-foreground">Loading brand settings...</p>
+        <p className="text-center py-10 text-xs text-ink-3">Loading brand settings…</p>
       ) : (
         <>
           {/* Color Palette Section */}
-          <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
+          <div className="panel p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <Palette className="w-4 h-4 text-primary" /> Brand Color Palette
+                <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+                  <Palette aria-hidden="true" className="w-4 h-4 text-primary" /> Brand Color Palette
                 </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Click the color box to pick custom hex codes</p>
+                <p className="text-xs text-ink-3 mt-0.5">Click the color box to pick custom hex codes</p>
               </div>
               <Button variant="outline" size="sm" onClick={handleAddColor} className="rounded-xl text-xs gap-1">
-                <Plus className="w-3.5 h-3.5" /> Add Swatch
+                <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Swatch
               </Button>
             </div>
 
@@ -155,7 +147,7 @@ export default function BrandBoardsView({ accountId }) {
               {colors.map((c) => (
                 <div
                   key={c.id}
-                  className="border border-border/80 rounded-2xl p-3 bg-muted/20 hover:bg-muted/40 transition-colors flex flex-col justify-between"
+                  className="border border-line rounded-xl p-3 bg-surface-2 hover:bg-surface-2 transition-colors flex flex-col justify-between"
                 >
                   <div>
                     <div
@@ -179,31 +171,31 @@ export default function BrandBoardsView({ accountId }) {
                         type="text"
                         value={c.name}
                         onChange={(e) => handleColorNameChange(c.id, e.target.value)}
-                        className="font-semibold text-xs text-foreground bg-transparent border-b border-transparent hover:border-border focus:border-primary focus:outline-hidden w-full"
+                        className="font-semibold text-xs text-ink bg-transparent border-b border-transparent hover:border-line focus:border-primary focus:outline-hidden w-full"
                       />
                       <button
                         type="button"
                         onClick={() => handleCopyHex(c.hex)}
-                        className="font-mono text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+                        className="font-mono text-xs text-ink-3 hover:text-ink flex items-center gap-1 transition-colors"
                       >
                         {c.hex}
                         {copiedHex === c.hex ? (
-                          <Check className="w-3 h-3 text-emerald-600" />
+                          <Check aria-hidden="true" className="w-3 h-3 text-emerald-400" />
                         ) : null}
                       </button>
                     </div>
                   </div>
 
-                  <div className="mt-3 pt-2 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground">
+                  <div className="mt-3 pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-3">
                     <span className="truncate">{c.usage}</span>
                     {colors.length > 2 && (
-                      <button
+                      <button aria-label="Remove Swatch"
                         type="button"
                         onClick={() => handleRemoveColor(c.id)}
                         className="p-1 hover:text-destructive transition-colors shrink-0"
                         title="Remove Swatch"
                       >
-                        <Trash2 className="w-3 h-3" />
+                        <Trash2 aria-hidden="true" className="w-3 h-3" />
                       </button>
                     )}
                   </div>
@@ -214,15 +206,15 @@ export default function BrandBoardsView({ accountId }) {
 
           {/* Typography & Brand Voice */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-foreground">Typography Standards</h3>
+            <div className="panel p-5 space-y-4">
+              <h3 className="text-sm font-semibold text-ink">Typography Standards</h3>
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-foreground mb-1">Headline Font Family</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Headline Font Family</label>
                   <select
                     value={headlineFont}
                     onChange={(e) => setHeadlineFont(e.target.value)}
-                    className="w-full text-xs bg-background border border-border rounded-xl px-3 py-2 text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/50"
+                    className="w-full text-xs bg-canvas border border-line rounded-xl px-3 py-2 text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
                   >
                     <option value="Plus Jakarta Sans">Plus Jakarta Sans (Modern Geometric)</option>
                     <option value="Inter">Inter (Clean System Sans)</option>
@@ -232,11 +224,11 @@ export default function BrandBoardsView({ accountId }) {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-foreground mb-1">Body Font Family</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Body Font Family</label>
                   <select
                     value={bodyFont}
                     onChange={(e) => setBodyFont(e.target.value)}
-                    className="w-full text-xs bg-background border border-border rounded-xl px-3 py-2 text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/50"
+                    className="w-full text-xs bg-canvas border border-line rounded-xl px-3 py-2 text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
                   >
                     <option value="Inter">Inter (Optimal Screen Readability)</option>
                     <option value="Roboto">Roboto (Standard Clean)</option>
@@ -246,14 +238,14 @@ export default function BrandBoardsView({ accountId }) {
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-foreground">Brand Voice & Copywriting Tone</h3>
+            <div className="panel p-5 space-y-4">
+              <h3 className="text-sm font-semibold text-ink">Brand Voice & Copywriting Tone</h3>
               <textarea
                 value={brandVoice}
                 onChange={(e) => setBrandVoice(e.target.value)}
                 rows={4}
-                placeholder="Enter tone guidelines for your brand (e.g. professional, direct, customer-centric)..."
-                className="w-full text-xs bg-background border border-border rounded-xl p-3 text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/50"
+                placeholder="Enter tone guidelines for your brand (e.g. professional, direct, customer-centric)…"
+                className="w-full text-xs bg-canvas border border-line rounded-xl p-3 text-ink focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
               />
             </div>
           </div>

@@ -102,10 +102,10 @@ export default function CallRecordingControl({ accountId, callRef, connected, on
           }
           disabled={!connected || busy}
           title={connected ? "Record this call" : "Available once the call connects"}
-          className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 disabled:opacity-50 disabled:cursor-not-allowed text-red-600 text-xs font-bold transition-colors cursor-pointer"
+          className="w-full flex items-center justify-center gap-2 h-8 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed text-red-300 text-[12.5px] font-medium transition-[background-color,transform] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50"
         >
-          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Circle className="w-3.5 h-3.5 fill-current" />}
-          Record call
+          {busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Circle aria-hidden="true" className="w-3.5 h-3.5 fill-current" />}
+          Record Call
         </button>
       </div>
     );
@@ -114,13 +114,13 @@ export default function CallRecordingControl({ accountId, callRef, connected, on
   const paused = state === "paused";
   return (
     <div className="px-4 pb-3">
-      <div className={cn("flex items-center gap-2 rounded-xl border px-3 py-2", paused ? "border-amber-200 bg-amber-50" : "border-red-200 bg-red-50")}>
-        <span className={cn("w-2.5 h-2.5 rounded-full flex-shrink-0", paused ? "bg-amber-500" : "bg-red-600 animate-pulse")} />
+      <div className={cn("flex items-center gap-2 rounded-lg border px-3 py-2", paused ? "border-amber-500/30 bg-amber-500/10" : "border-red-500/30 bg-red-500/10")}>
+        <span aria-hidden="true" className={cn("w-2 h-2 rounded-full flex-shrink-0", paused ? "bg-amber-500" : "bg-red-600 animate-pulse")} />
         <div className="flex-1 min-w-0">
-          <p className={cn("text-[11px] font-bold leading-tight", paused ? "text-amber-800" : "text-red-700")}>
+          <p className={cn("text-[12px] font-medium leading-tight", paused ? "text-amber-300" : "text-red-300")}>
             {paused ? "Recording paused" : "Recording"}
           </p>
-          <p className="text-[10px] font-mono text-muted-foreground">{formatDuration(elapsed)}</p>
+          <p className="text-[11.5px] tabular-nums text-ink-3">{formatDuration(elapsed)}</p>
         </div>
         <button
           type="button"
@@ -128,9 +128,9 @@ export default function CallRecordingControl({ accountId, callRef, connected, on
           disabled={busy}
           title={paused ? "Resume recording" : "Pause recording"}
           aria-label={paused ? "Resume recording" : "Pause recording"}
-          className="w-7 h-7 rounded-full bg-white border border-border flex items-center justify-center hover:bg-muted disabled:opacity-50 cursor-pointer"
+          className="w-7 h-7 rounded-full bg-surface-1 border border-line-2 text-ink-2 flex items-center justify-center transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         >
-          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+          {busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : paused ? <Play aria-hidden="true" className="w-3.5 h-3.5" /> : <Pause aria-hidden="true" className="w-3.5 h-3.5" />}
         </button>
         <button
           type="button"
@@ -138,9 +138,9 @@ export default function CallRecordingControl({ accountId, callRef, connected, on
           disabled={busy}
           title="Stop recording"
           aria-label="Stop recording"
-          className="w-7 h-7 rounded-full bg-red-600 text-white flex items-center justify-center hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+          className="w-7 h-7 rounded-full bg-red-600 text-white flex items-center justify-center transition-colors hover:bg-red-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50"
         >
-          <Square className="w-3 h-3 fill-current" />
+          <Square aria-hidden="true" className="w-3 h-3 fill-current" />
         </button>
       </div>
     </div>

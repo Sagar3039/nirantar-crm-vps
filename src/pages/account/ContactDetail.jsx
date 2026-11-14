@@ -1,5 +1,5 @@
 import { db, auth } from "@/lib/firebase";
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import useTwilioNumbers from "@/hooks/useTwilioNumbers";
@@ -7,11 +7,13 @@ import { requestDialer } from "@/lib/dialerStore";
 import { sendEmail } from "@/lib/emailService";
 import { sendSmsMessage } from "@/lib/smsService";
 import { renderTemplate } from "@/lib/templateRender";
-import { ChevronDown,
+import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
-  Plus, ExternalLink, X
+  Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight
 } from "lucide-react";
+import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { formatCallDuration } from "@/lib/callUtils";
@@ -85,76 +87,17 @@ const DEFAULT_DND = {
   whatsapp: false
 };
 
-function Section({ title, children, defaultOpen = true }) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div className="border-t border-border/60 first:border-t-0">
-      <button
-        type="button"
-        onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between py-2.5 px-3 text-xs font-bold text-foreground/80 hover:text-primary transition-colors select-none"
-      >
-        <span className="uppercase tracking-wider text-[11px] font-semibold text-muted-foreground">{title}</span>
-        {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-      </button>
-      {open && <div className="space-y-3 px-3 pb-3">{children}</div>}
-    </div>
-  );
-}
+const ACTIVITY_ICONS = {
+  call: PhoneCall,
+  sms: MessageSquare,
+  email: Mail,
+  note: Edit3,
+  task: Check,
+  appointment: Calendar,
+  payment: DollarSign,
+  document: FileText,
+};
 
-function Field({ label, required = false, error, children }) {
-  return (
-    <div>
-      <label className="text-xs font-medium text-foreground mb-1 block">
-        {label} {required && <span className="text-red-500">*</span>}
-      </label>
-      {children}
-      {error && <p className="text-[11px] text-red-500 mt-1">{error}</p>}
-    </div>
-  );
-}
-
-function TInput({ value, onChange, placeholder, error }) {
-  return (
-    <input
-      type="text"
-      value={value || ""}
-      onChange={e => onChange(e.target.value)}
-      placeholder={placeholder || ""}
-      className={cn(
-        "w-full border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary bg-white transition-colors",
-        error ? "border-red-400 focus:ring-red-400" : "border-input"
-      )}
-    />
-  );
-}
-
-function TSelect({ value, onChange, options, placeholder }) {
-  return (
-    <select
-      value={value || ""}
-      onChange={e => onChange(e.target.value)}
-      className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary bg-white"
-    >
-      <option value="">{placeholder || "Select option"}</option>
-      {options.map(o => {
-        const val = typeof o === "object" ? o.value : o;
-        const lbl = typeof o === "object" ? o.label : o;
-        return <option key={val} value={val}>{lbl}</option>;
-      })}
-    </select>
-  );
-}
-
-const RightIcons = [
-  { icon: Clock, label: "Activity" },
-  { icon: Check, label: "Tasks" },
-  { icon: Edit3, label: "Notes" },
-  { icon: Calendar, label: "Appointments" },
-  { icon: FileText, label: "Documents" },
-  { icon: DollarSign, label: "Payments" },
-  { icon: Users, label: "Associations" },
-];
 
 export default function ContactDetail() {
   const { accountId, contactId } = useParams();
@@ -190,6 +133,7 @@ export default function ContactDetail() {
 
   // Right Panel States
   const [rightPanel, setRightPanel] = useState("Activity");
+  const [mainView, setMainView] = useState("panel");
   const [activities, setActivities] = useState([]);
   const [activityFilter, setActivityFilter] = useState("all");
   const [deals, setDeals] = useState([]);
@@ -214,7 +158,9 @@ export default function ContactDetail() {
           list = list.filter(id => id !== contactId);
         }
         localStorage.setItem(`nirantar_starred_${accountId}`, JSON.stringify(list));
-      } catch {}
+      } catch (err) {
+        console.warn("ContactDetail: failed to save starred contact to localStorage:", err);
+      }
       return next;
     });
   };
@@ -1380,70 +1326,120 @@ export default function ContactDetail() {
 
   if (!contact) {
     return (
-      <div className="flex items-center justify-center h-full bg-background">
-        <div className="flex flex-col items-center gap-2">
-          <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs text-muted-foreground">Loading contact profile...</p>
+      <div className="flex h-full items-center justify-center bg-canvas" role="status">
+        <div className="flex flex-col items-center gap-3">
+          <div aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-line-2 border-t-ink-2" />
+          <p className="text-[13px] text-ink-3">Loading contact…</p>
         </div>
       </div>
     );
   }
 
   const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || "Contact Profile";
+  const detailInitials = `${(contact.first_name || "")[0] || ""}${(contact.last_name || "")[0] || ""}`.toUpperCase() || "C";
+  const STATUS_TONE = { customer: "green", lead: "blue", prospect: "amber", churned: "red", unqualified: "neutral" };
+  const statusKey = String(form.status || contact.status || "lead").toLowerCase();
+  const createdLabel = contact.created_date && !isNaN(new Date(contact.created_date).getTime())
+    ? new Date(contact.created_date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+    : null;
+  const openTaskCount = activities.filter(a => a.type === "task" && a.status !== "completed").length;
+  const VIEW_TABS = [
+    { key: "Activity", label: "Activity" },
+    { key: "Conversation", label: "Conversation" },
+    { key: "Tasks", label: "Tasks", count: openTaskCount || null },
+    { key: "Notes", label: "Notes", count: userNotes.length || null },
+    { key: "Appointments", label: "Appointments", count: appointments.length || null },
+    { key: "Documents", label: "Documents" },
+    { key: "Payments", label: "Payments" },
+    { key: "Associations", label: "Associations" },
+  ];
+  const currentView = mainView === "Conversation" ? "Conversation" : rightPanel;
+  const openPanel = (key) => {
+    if (key === "Conversation") { setMainView("Conversation"); return; }
+    setRightPanel(key);
+    setMainView("panel");
+  };
+  const callContact = () => {
+    if (contact?.phone) {
+      requestDialer(contact.phone, true);
+    } else {
+      toast.error("This contact does not have a phone number");
+    }
+  };
 
   return (
-    <div className="flex flex-col h-full bg-background overflow-hidden min-h-0">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
 
-      {/* 3-Column GoHighLevel Main View (user-resizable) */}
-      <ResizablePanelGroup direction="horizontal" autoSaveId="contact-detail-layout" className="flex-1 overflow-hidden min-h-0">
+      {/* Identity header */}
+      <header className="shrink-0 border-b border-line px-5 pt-4 lg:px-8">
+        <div className="flex items-center justify-between gap-3">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-3">
+            <Link to={`/account/${accountId}/contacts`} className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:bg-surface-2 hover:text-ink">
+              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" /> Contacts
+            </Link>
+            <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />
+            <span className="truncate text-ink-2" aria-current="page">{fullName}</span>
+          </nav>
+          <div className="flex items-center gap-1">
+            <button type="button" aria-label="Previous contact" title="Previous contact" onClick={handlePrevContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+              <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" aria-label="Next contact" title="Next contact" onClick={handleNextContact} className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
 
-        {/* LEFT COLUMN: Contact Details Panel */}
-        <ResizablePanel defaultSize={26} minSize={15} maxSize={45}>
-        <ContactDetailsPanel
-          contact={contact}
-          form={form}
-          formErrors={formErrors}
-          onFieldChange={handleFieldChange}
-          onFieldCommit={persistField}
-          onCustomValuesCommit={persistCustomValues}
-          tags={tags}
-          tagInput={tagInput}
-          setTagInput={setTagInput}
-          onAddTag={handleAddTag}
-          onRemoveTag={removeTag}
-          tagsMeta={subAccountData?.tags_meta || []}
-          dnd={dnd}
-          onToggleDndMaster={toggleDndMaster}
-          onToggleDndChannel={toggleDndChannel}
-          customFields={customFields}
-          customValues={customValues}
-          setCustomValues={setCustomValues}
-          countries={COUNTRIES}
-          timezones={TIMEZONES}
-          teamMembers={teamMembers}
-          onPrevContact={handlePrevContact}
-          onNextContact={handleNextContact}
-          onAuditLogs={() => setRightPanel("Activity")}
-          onSave={handleSaveContact}
-          saving={saving}
-          onBack={() => navigate(`/account/${accountId}/contacts`)}
-          onDelete={handleDeleteContact}
-          onCall={() => {
-            if (contact?.phone) {
-              requestDialer(contact.phone, true);
-            } else {
-              toast.error("This contact does not have a phone number");
-            }
-          }}
-          onEmail={() => setMsgTab("Email")}
-          onSms={() => setMsgTab("SMS")}
-        />
-        </ResizablePanel>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-medium text-ink-2">
+              {detailInitials}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{fullName}</h1>
+                <StatusPill tone={STATUS_TONE[statusKey] || "neutral"} className="capitalize">{statusKey}</StatusPill>
+              </div>
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
+                {contact.email && <span className="inline-flex items-center gap-1.5"><Mail aria-hidden="true" className="h-3 w-3 text-ink-4" />{contact.email}</span>}
+                {contact.phone && <span className="inline-flex items-center gap-1.5 tabular-nums"><Phone aria-hidden="true" className="h-3 w-3 text-ink-4" />{contact.phone}</span>}
+                {form.company && <span className="inline-flex items-center gap-1.5"><Building2 aria-hidden="true" className="h-3 w-3 text-ink-4" />{form.company}</span>}
+                {createdLabel && <span className="tabular-nums">Added {createdLabel}</span>}
+              </p>
+            </div>
+          </div>
 
-        <ResizableHandle withHandle />
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="icon" aria-label={starred ? "Unstar contact" : "Star contact"} aria-pressed={starred} title={starred ? "Unstar contact" : "Star contact"} onClick={handleToggleStar}>
+              <Star aria-hidden="true" className={cn(starred && "fill-amber-400 text-amber-400")} />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label="Delete contact" title="Delete contact" onClick={handleDeleteContact} className="hover:bg-red-500/10 hover:text-red-300">
+              <Trash2 aria-hidden="true" />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label={showRightPanel ? "Hide details panel" : "Show details panel"} aria-pressed={showRightPanel} title={showRightPanel ? "Hide details panel" : "Show details panel"} onClick={() => setShowRightPanel(p => !p)}>
+              <PanelRight aria-hidden="true" />
+            </Button>
+            <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
+            <Button variant="outline" size="sm" onClick={() => { setMsgTab("Email"); openPanel("Conversation"); }}>
+              <Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> Email
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => { setMsgTab("SMS"); openPanel("Conversation"); }}>
+              <MessageSquare aria-hidden="true" className="!h-3.5 !w-3.5" /> Text
+            </Button>
+            <Button size="sm" onClick={callContact}>
+              <Phone aria-hidden="true" className="!h-3.5 !w-3.5" /> Call
+            </Button>
+          </div>
+        </div>
 
-        {/* MIDDLE COLUMN: Omni-Channel Conversation Stream */}
-        <ResizablePanel defaultSize={showRightPanel ? 48 : 74} minSize={25} className="h-full min-h-0 flex flex-col overflow-hidden">
+        <PageTabs className="mt-4 border-b-0" items={VIEW_TABS} value={currentView} onChange={openPanel} />
+      </header>
+
+      {/* Two columns: workspace + properties */}
+      <ResizablePanelGroup direction="horizontal" autoSaveId="contact-detail-layout-v2" className="min-h-0 flex-1 overflow-hidden">
+
+        <ResizablePanel defaultSize={showRightPanel ? 68 : 100} minSize={40} className="flex h-full min-h-0 flex-col overflow-hidden">
+        {mainView === "Conversation" ? (
         <ConversationPanel
           contact={mergedContact}
           messages={messages}
@@ -1478,7 +1474,7 @@ export default function ContactDetail() {
           onDelete={handleDeleteContact}
           onOpenBusinessTab={() => {
             if (!showRightPanel) setShowRightPanel(true);
-            setRightPanel("Associations");
+            openPanel("Associations");
           }}
           showContextPanel={showRightPanel}
           onToggleContextPanel={() => setShowRightPanel(p => !p)}
@@ -1486,114 +1482,92 @@ export default function ContactDetail() {
           accountId={accountId}
           onOpenContact={() => navigate(`/account/${accountId}/conversations?contactId=${contact?.id}`)}
         />
-
-        </ResizablePanel>
-
-        {showRightPanel && (
-          <>
-            <ResizableHandle withHandle />
-
-            {/* RIGHT COLUMN: Activities, Tasks Checklist, Notes Management, Associations */}
-            <ResizablePanel defaultSize={26} minSize={15} maxSize={45}>
-            <div className="h-full bg-white flex flex-col overflow-hidden border-l border-border">
-
-          {/* Tab Navigation Icons */}
-          <div className="flex items-center justify-between px-2 py-2 border-b border-border bg-white flex-shrink-0">
-            {RightIcons.map(({ icon: Icon, label }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setRightPanel(label)}
-                title={label}
-                className={cn(
-                  "flex flex-col items-center p-2 rounded-lg transition-colors",
-                  rightPanel === label
-                    ? "bg-primary/10 text-primary font-bold shadow-xs"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                )}
-              >
-                <Icon className="w-4 h-4" />
-              </button>
-            ))}
-          </div>
-
-          {/* Panel Header */}
-          <div className="px-4 py-2.5 border-b border-border bg-muted/20 flex items-center justify-between flex-shrink-0">
-            <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">{rightPanel}</h3>
+        ) : (
+          <div className="h-full overflow-y-auto">
+          <div className="mx-auto w-full max-w-[820px] px-5 py-6 lg:px-8">
+          <div className="mb-4 flex min-h-8 items-center justify-between gap-3">
+            <h2 className="text-[14px] font-semibold text-ink">{rightPanel === "Activity" ? "Activity Timeline" : rightPanel}</h2>
             {rightPanel === "Tasks" && (
-              <div className="flex gap-1">
-                {["open", "completed", "all"].map(f => (
-                  <button
-                    key={f}
-                    onClick={() => setTaskFilter(f)}
-                    className={cn(
-                      "px-2 py-0.5 text-[10px] font-bold rounded capitalize",
-                      taskFilter === f ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted"
-                    )}
-                  >
-                    {f}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                items={[{ key: "open", label: "Open" }, { key: "completed", label: "Completed" }, { key: "all", label: "All" }]}
+                value={taskFilter}
+                onChange={setTaskFilter}
+              />
             )}
             {rightPanel === "Activity" && (
-              <select
-                value={activityFilter}
-                onChange={e => setActivityFilter(e.target.value)}
-                className="text-[11px] border border-border rounded px-1.5 py-0.5 bg-white outline-none"
-              >
-                <option value="all">All Events</option>
-                <option value="sms">SMS</option>
-                <option value="email">Email</option>
-                <option value="notes">Notes</option>
-                <option value="tasks">Tasks</option>
-              </select>
+              <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
+                <span className="text-ink-3">Show</span>
+                <select
+                  value={activityFilter}
+                  onChange={e => setActivityFilter(e.target.value)}
+                  className="h-7 rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
+                >
+                  <option value="all">All Events</option>
+                  <option value="sms">SMS</option>
+                  <option value="email">Email</option>
+                  <option value="notes">Notes</option>
+                  <option value="tasks">Tasks</option>
+                </select>
+              </label>
             )}
           </div>
 
-          {/* Panel Scrollable Content */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+          <div className="space-y-3">
 
             {/* 1. ACTIVITY TIMELINE */}
             {rightPanel === "Activity" && (
               filteredActivities.length > 0 ? (
-                <div className="space-y-2.5">
-                  {filteredActivities.map(act => (
-                    <div key={act.id} className="border border-border/80 rounded-xl p-2.5 text-xs bg-white shadow-xs">
-                      <div className="flex items-start justify-between gap-1.5 mb-1">
-                        <span className="font-semibold text-foreground">{act.title}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground uppercase font-bold">
-                          {act.type}
+                <ol className="relative">
+                  {filteredActivities.map((act, i) => {
+                    const ActIcon = ACTIVITY_ICONS[act.type] || Clock;
+                    const isLast = i === filteredActivities.length - 1;
+                    return (
+                      <li key={act.id} className="relative flex gap-3.5 pb-5">
+                        {!isLast && <span aria-hidden="true" className="absolute bottom-0 left-[13px] top-8 w-px bg-line" />}
+                        <span aria-hidden="true" className="relative z-[1] grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-2">
+                          <ActIcon className="h-3.5 w-3.5 text-ink-3" />
                         </span>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground whitespace-pre-wrap">
-                        {act.type === "call" && (act.duration_seconds != null || act.duration != null) && (!act.description || act.description.includes("0m 0s"))
-                          ? `Duration: ${formatCallDuration(act.duration_seconds ?? act.duration)}`
-                          : act.description}
-                      </p>
-                      {act.type === "call" && (act.has_recording || act.recording_sid || act.last_recording_sid || act.recording_url || act.audio_url) && (
-                        <div className="mt-2 pt-1.5 border-t border-border/50">
-                          <RecordingPlayer
-                            recording={{
-                              id: act.recording_sid || act.last_recording_sid || act.id,
-                              recording_sid: act.recording_sid || act.last_recording_sid,
-                              recording_url: act.recording_url || act.audio_url,
-                              duration_seconds: act.duration_seconds ?? act.duration ?? 0,
-                            }}
-                            compact
-                            className="mt-1"
-                          />
+                        <div className="min-w-0 flex-1 pt-0.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                            <p className="text-[13.5px] font-medium text-ink">{act.title}</p>
+                            <time className="shrink-0 text-[12px] tabular-nums text-ink-3" dateTime={act.created_date}>
+                              {new Date(act.created_date).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                            </time>
+                          </div>
+                          <p className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-4">{act.type}</p>
+                          {(act.description || act.type === "call") && (
+                            <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-5 text-ink-2">
+                              {act.type === "call" && (act.duration_seconds != null || act.duration != null) && (!act.description || act.description.includes("0m 0s"))
+                                ? `Duration: ${formatCallDuration(act.duration_seconds ?? act.duration)}`
+                                : act.description}
+                            </p>
+                          )}
+                          {act.type === "call" && (act.has_recording || act.recording_sid || act.last_recording_sid || act.recording_url || act.audio_url) && (
+                            <div className="mt-2 rounded-lg border border-line bg-surface-1 p-2">
+                              <RecordingPlayer
+                                recording={{
+                                  id: act.recording_sid || act.last_recording_sid || act.id,
+                                  recording_sid: act.recording_sid || act.last_recording_sid,
+                                  recording_url: act.recording_url || act.audio_url,
+                                  duration_seconds: act.duration_seconds ?? act.duration ?? 0,
+                                }}
+                                compact
+                              />
+                            </div>
+                          )}
                         </div>
-                      )}
-                      <p className="text-[10px] text-muted-foreground/80 mt-1.5">
-                        {new Date(act.created_date).toLocaleString()}
-                      </p>
-                    </div>
-                  ))}
-                </div>
+                      </li>
+                    );
+                  })}
+                </ol>
               ) : (
-                <div className="text-center py-12 text-muted-foreground text-xs">
-                  No activity records logged
+                <div className="panel">
+                  <EmptyState
+                    icon={Clock}
+                    title={activityFilter === "all" ? "No activity yet" : "No events of this type yet"}
+                    body="Calls, messages, notes and tasks for this contact appear here as they happen."
+                    action={<Button variant="outline" size="sm" onClick={() => openPanel("Notes")}>Add Note</Button>}
+                  />
                 </div>
               )
             )}
@@ -1602,25 +1576,25 @@ export default function ContactDetail() {
             {rightPanel === "Tasks" && (
               <div className="space-y-3.5">
                 {/* Add Task Box */}
-                <div className="border border-border rounded-xl p-3 bg-muted/20 space-y-2">
-                  <p className="text-xs font-bold text-foreground">Create Task</p>
+                <div className="panel p-4 space-y-3">
+                  <p className="text-[13px] font-semibold text-ink">Create Task</p>
                   <input
-                    placeholder="Task title..."
+                    placeholder="Task title…"
                     value={taskTitle}
                     onChange={e => setTaskTitle(e.target.value)}
-                    className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary bg-white"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                   />
                   <input
                     type="date"
                     value={taskDueDate}
                     onChange={e => setTaskDueDate(e.target.value)}
-                    className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary bg-white"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                   />
                   <button
                     type="button"
                     onClick={handleAddTask}
                     disabled={!taskTitle.trim()}
-                    className="w-full py-1.5 bg-primary text-white rounded-lg text-xs font-bold hover:bg-primary/90 disabled:opacity-50"
+                    className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
                     Add Task
                   </button>
@@ -1629,7 +1603,7 @@ export default function ContactDetail() {
                 {/* Tasks List */}
                 <div className="space-y-2">
                   {taskActivities.length === 0 ? (
-                    <p className="text-xs text-muted-foreground text-center py-6">No tasks in this view</p>
+                    <p className="text-[13px] text-ink-3 text-center py-6">No tasks in this view</p>
                   ) : (
                     taskActivities.map(t => {
                       const isCompleted = t.status === "completed";
@@ -1640,8 +1614,8 @@ export default function ContactDetail() {
                         <div
                           key={t.id}
                           className={cn(
-                            "flex items-start justify-between gap-2 border rounded-xl p-2.5 transition-colors bg-white",
-                            isCompleted ? "border-border/60 bg-muted/20" : "border-border"
+                            "flex items-start justify-between gap-2 border rounded-xl p-2.5 transition-colors bg-surface-1",
+                            isCompleted ? "border-line bg-surface-2" : "border-line"
                           )}
                         >
                           <div className="flex items-start gap-2">
@@ -1649,21 +1623,21 @@ export default function ContactDetail() {
                               type="checkbox"
                               checked={isCompleted}
                               onChange={() => handleToggleTaskStatus(t)}
-                              className="mt-0.5 rounded text-primary focus:ring-primary h-3.5 w-3.5"
+                              className="mt-0.5 rounded text-blue-400 focus:ring-primary h-3.5 w-3.5"
                             />
                             <div>
-                              <p className={cn("text-xs font-medium text-foreground", isCompleted && "line-through text-muted-foreground")}>
+                              <p className={cn("text-[13px] font-medium text-ink", isCompleted && "line-through text-ink-3")}>
                                 {t.title}
                               </p>
                               {t.due_date && (
                                 <span
                                   className={cn(
-                                    "inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded mt-1",
+                                    "inline-block text-[11px] font-semibold px-1.5 py-0.5 rounded mt-1",
                                     isOverdue
-                                      ? "bg-red-50 text-red-700 border border-red-200"
+                                      ? "bg-red-500/10 text-red-300 border border-red-500/30"
                                       : isToday
-                                        ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                        : "bg-muted text-muted-foreground"
+                                        ? "bg-amber-500/10 text-amber-300 border border-amber-500/30"
+                                        : "bg-surface-3 text-ink-3"
                                   )}
                                 >
                                   Due: {t.due_date} {isOverdue && "(Overdue)"}
@@ -1672,13 +1646,13 @@ export default function ContactDetail() {
                             </div>
                           </div>
 
-                          <button
+                          <button aria-label="Delete task"
                             type="button"
                             onClick={() => handleDeleteTask(t.id)}
-                            className="p-1 text-muted-foreground hover:text-red-600 rounded"
+                            className="p-1 text-ink-3 hover:text-red-400 rounded"
                             title="Delete Task"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       );
@@ -1692,20 +1666,20 @@ export default function ContactDetail() {
             {rightPanel === "Notes" && (
               <div className="space-y-3.5">
                 {/* Add Note Box */}
-                <div className="border border-border rounded-xl p-3 bg-muted/20 space-y-2">
-                  <p className="text-xs font-bold text-foreground">Add Note</p>
+                <div className="panel p-4 space-y-3">
+                  <p className="text-[13px] font-semibold text-ink">Add Note</p>
                   <textarea
-                    placeholder="Write note content..."
+                    placeholder="Write note content…"
                     value={noteContent}
                     onChange={e => setNoteContent(e.target.value)}
                     rows={3}
-                    className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary resize-none bg-white"
+                    className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 resize-none"
                   />
                   <button
                     type="button"
                     onClick={handleAddNote}
                     disabled={!noteContent.trim()}
-                    className="w-full py-1.5 bg-primary text-white rounded-lg text-xs font-bold hover:bg-primary/90 disabled:opacity-50"
+                    className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
                     Save Note
                   </button>
@@ -1714,56 +1688,56 @@ export default function ContactDetail() {
                 {/* Notes List */}
                 <div className="space-y-2.5">
                   {userNotes.length === 0 ? (
-                    <p className="text-xs text-muted-foreground text-center py-6">No notes recorded yet</p>
+                    <p className="text-[13px] text-ink-3 text-center py-6">No notes recorded yet</p>
                   ) : (
                     userNotes.map(n => {
                       return (
                       <div
                         key={n.id}
                         className={cn(
-                          "border rounded-xl p-3 bg-white space-y-2 transition-all shadow-xs",
-                          n.is_pinned ? "border-amber-300 bg-amber-50/20" : "border-border"
+                          "border rounded-xl p-3 bg-surface-1 space-y-2 transition-colors ",
+                          n.is_pinned ? "border-amber-500/30 bg-amber-500/5" : "border-line"
                         )}
                       >
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {n.is_pinned && (
-                              <span className="flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
-                                <Pin className="w-2.5 h-2.5" /> Pinned
+                              <span className="flex items-center gap-0.5 text-[11px] font-semibold text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded">
+                                <Pin aria-hidden="true" className="w-2.5 h-2.5" /> Pinned
                               </span>
                             )}
-                            <span className="text-[10px] text-muted-foreground">
+                            <span className="text-[11px] text-ink-3">
                               {new Date(n.created_date).toLocaleString()}
                             </span>
                           </div>
 
                           <div className="flex items-center gap-1">
-                            <button
+                            <button aria-label={n.is_pinned ? "Unpin note" : "Pin note"}
                               type="button"
                               onClick={() => handleTogglePinNote(n)}
-                              className={cn("p-1 rounded hover:bg-muted", n.is_pinned ? "text-amber-600 font-bold" : "text-muted-foreground")}
+                              className={cn("p-1 rounded hover:bg-surface-3", n.is_pinned ? "text-amber-400 font-semibold" : "text-ink-3")}
                               title={n.is_pinned ? "Unpin Note" : "Pin Note"}
                             >
-                              <Pin className="w-3.5 h-3.5" />
+                              <Pin aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button
+                            <button aria-label="Edit note"
                               type="button"
                               onClick={() => {
                                 setEditingNoteId(n.id);
                                 setEditingNoteText(n.description);
                               }}
-                              className="p-1 text-muted-foreground hover:text-foreground rounded"
+                              className="p-1 text-ink-3 hover:text-ink rounded"
                               title="Edit Note"
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button
+                            <button aria-label="Delete note"
                               type="button"
                               onClick={() => handleDeleteNote(n.id)}
-                              className="p-1 text-muted-foreground hover:text-red-600 rounded"
+                              className="p-1 text-ink-3 hover:text-red-400 rounded"
                               title="Delete Note"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -1774,36 +1748,36 @@ export default function ContactDetail() {
                               value={editingNoteText}
                               onChange={e => setEditingNoteText(e.target.value)}
                               rows={2}
-                              className="w-full border border-input rounded p-1.5 text-xs outline-none focus:ring-1 focus:ring-primary"
+                              className="w-full border border-line-2 bg-surface-1 text-ink rounded p-1.5 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary"
                             />
                             <div className="flex justify-end gap-1">
                               <button
                                 type="button"
                                 onClick={() => setEditingNoteId(null)}
-                                className="px-2 py-0.5 text-[11px] border border-border rounded"
+                                className="px-2 py-0.5 text-[11px] border border-line rounded"
                               >
                                 Cancel
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleSaveEditNote(n.id)}
-                                className="px-2 py-0.5 text-[11px] bg-primary text-white rounded font-bold"
+                                className="px-2 py-0.5 text-[11px] bg-primary text-white rounded-md font-medium"
                               >
                                 Save
                               </button>
                             </div>
                           </div>
                         ) : (
-                          <p className="text-xs text-foreground whitespace-pre-wrap leading-relaxed">
+                          <p className="text-[13px] text-ink whitespace-pre-wrap leading-relaxed">
                             {n.description}
                           </p>
                         )}
 
                         {/* Note Author Attribution Footer */}
-                        <div className="pt-2 border-t border-border/40 flex items-center justify-between text-[11px] text-muted-foreground">
+                        <div className="pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-3">
                           <span className="flex items-center gap-1 font-medium truncate">
-                            <Users className="w-3 h-3 text-primary flex-shrink-0" />
-                            <span>Created by: <strong className="text-foreground font-semibold">{n.owner_name || n.owner_email || "Team Member"}</strong></span>
+                            <Users aria-hidden="true" className="w-3 h-3 text-blue-400 flex-shrink-0" />
+                            <span>Created by: <strong className="text-ink font-semibold">{n.owner_name || n.owner_email || "Team Member"}</strong></span>
                           </span>
                         </div>
                       </div>
@@ -1820,37 +1794,37 @@ export default function ContactDetail() {
                 {/* Associated Business / Company */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-foreground">Associated Business</p>
+                    <p className="text-[13px] font-semibold text-ink">Associated Business</p>
                     {form.company && (
-                      <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded">
+                      <span className="text-[11px] text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded">
                         Linked
                       </span>
                     )}
                   </div>
 
                   {form.company ? (
-                    <div className="border border-border rounded-xl p-3 bg-white space-y-2 shadow-xs">
+                    <div className="border border-line rounded-xl p-3 bg-surface-1 space-y-2 ">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-blue-600/10 text-blue-600 flex items-center justify-center font-bold text-xs">
+                        <div className="w-8 h-8 rounded-lg bg-surface-3 text-ink-2 flex items-center justify-center font-semibold text-[13px]">
                           {form.company.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-foreground truncate">{form.company}</p>
+                          <p className="text-[13px] font-semibold text-ink truncate">{form.company}</p>
                           {form.job_title && (
-                            <p className="text-[10px] text-muted-foreground truncate">{form.job_title}</p>
+                            <p className="text-[11px] text-ink-3 truncate">{form.job_title}</p>
                           )}
                         </div>
                       </div>
 
-                      <div className="pt-2 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
+                      <div className="pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-3">
                         {form.website ? (
                           <a
                             href={form.website.startsWith("http") ? form.website : `https://${form.website}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-primary hover:underline flex items-center gap-1 truncate max-w-[150px]"
+                            className="text-blue-400 hover:underline flex items-center gap-1 truncate max-w-[150px]"
                           >
-                            <Globe className="w-3 h-3 flex-shrink-0" />
+                            <Globe aria-hidden="true" className="w-3 h-3 flex-shrink-0" />
                             <span className="truncate">{form.website.replace(/^https?:\/\//, "")}</span>
                           </a>
                         ) : (
@@ -1859,20 +1833,20 @@ export default function ContactDetail() {
                         <button
                           type="button"
                           onClick={() => navigate(`/account/${accountId}/contacts?tab=Business`)}
-                          className="text-primary font-semibold hover:underline"
+                          className="text-blue-400 font-semibold hover:underline"
                         >
                           View Business ↗
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <div className="border border-dashed border-border rounded-xl p-4 text-center bg-muted/20 space-y-2">
-                      <Building2 className="w-5 h-5 text-muted-foreground mx-auto" />
-                      <p className="text-xs text-muted-foreground">No business associated with this contact.</p>
+                    <div className="rounded-xl border border-dashed border-line-2 p-6 text-center space-y-2">
+                      <Building2 aria-hidden="true" className="w-5 h-5 text-ink-3 mx-auto" />
+                      <p className="text-[13px] text-ink-3">No business associated with this contact.</p>
                       <button
                         type="button"
                         onClick={() => navigate(`/account/${accountId}/contacts?tab=Business`)}
-                        className="text-xs text-primary font-bold hover:underline"
+                        className="text-[13px] text-blue-400 font-semibold hover:underline"
                       >
                         + Add or Link Business
                       </button>
@@ -1881,36 +1855,36 @@ export default function ContactDetail() {
                 </div>
 
                 {/* Associated Opportunities */}
-                <div className="space-y-2 pt-2 border-t border-border">
+                <div className="space-y-2 pt-2 border-t border-line">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-foreground">Associated Opportunities</p>
+                    <p className="text-[13px] font-semibold text-ink">Associated Opportunities</p>
                     <button
                       type="button"
                       onClick={() => navigate(`/account/${accountId}/opportunities`)}
-                      className="text-[11px] text-primary hover:underline font-semibold"
+                      className="text-[11px] text-blue-400 hover:underline font-semibold"
                     >
                       View Pipeline ↗
                     </button>
                   </div>
 
                 {deals.length === 0 ? (
-                  <div className="text-center py-10 text-muted-foreground text-xs space-y-1">
+                  <div className="text-center py-10 text-ink-3 text-[13px] space-y-1">
                     <p>No active opportunities associated with this contact.</p>
                   </div>
                 ) : (
                   deals.map(d => (
-                    <div key={d.id} className="border border-border rounded-xl p-3 bg-white space-y-1 shadow-xs">
+                    <div key={d.id} className="border border-line rounded-xl p-3 bg-surface-1 space-y-1 ">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-foreground">{d.title}</span>
-                        <span className="font-bold text-xs text-emerald-600">
+                        <span className="font-semibold text-[13px] text-ink">{d.title}</span>
+                        <span className="font-semibold text-[13px] text-emerald-400">
                           ${Number(d.value || 0).toLocaleString()}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 pt-1">
-                        <span className="text-[10px] bg-muted px-2 py-0.5 rounded font-medium text-muted-foreground">
+                        <span className="text-[11px] bg-surface-3 px-2 py-0.5 rounded font-medium text-ink-3">
                           Stage: {d.stage}
                         </span>
-                        <span className={cn("text-[10px] px-2 py-0.5 rounded font-semibold capitalize", d.status === "won" ? "bg-emerald-50 text-emerald-700" : d.status === "lost" ? "bg-rose-50 text-rose-700" : "bg-blue-50 text-blue-700")}>
+                        <span className={cn("text-[11px] px-2 py-0.5 rounded font-semibold capitalize", d.status === "won" ? "bg-emerald-500/10 text-emerald-300" : d.status === "lost" ? "bg-red-500/10 text-red-300" : "bg-blue-500/10 text-blue-300")}>
                           {d.status}
                         </span>
                       </div>
@@ -1925,15 +1899,15 @@ export default function ContactDetail() {
             {rightPanel === "Appointments" && (
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-foreground">
+                  <span className="text-[13px] font-semibold text-ink">
                     Appointments ({appointments.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowApptModal(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-primary-foreground rounded-lg text-xs font-semibold hover:bg-primary/90 transition-all cursor-pointer shadow-xs"
+                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-blue-400-foreground rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
                   >
-                    <Plus className="w-3.5 h-3.5" /> Book Appointment
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Book Appointment
                   </button>
                 </div>
 
@@ -1941,46 +1915,46 @@ export default function ContactDetail() {
                 {showApptModal && (
                   <form onSubmit={handleBookAppointment} className="border border-primary/30 rounded-xl p-3 bg-primary/5 space-y-2.5 animate-in fade-in duration-150">
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-bold text-foreground">Book New Appointment</p>
-                      <button type="button" onClick={() => setShowApptModal(false)} className="text-muted-foreground hover:text-foreground">
-                        <X className="w-3.5 h-3.5" />
+                      <p className="text-[13px] font-semibold text-ink">Book New Appointment</p>
+                      <button aria-label="Close" type="button" onClick={() => setShowApptModal(false)} className="text-ink-3 hover:text-ink">
+                        <X aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <input
-                      placeholder="Appointment title (e.g. Discovery Call)..."
+                      placeholder="Appointment title (e.g. Discovery Call)…"
                       value={apptTitle}
                       onChange={e => setApptTitle(e.target.value)}
                       required
-                      className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                      className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Date</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Date</label>
                         <input
                           type="date"
                           value={apptDate}
                           onChange={e => setApptDate(e.target.value)}
                           required
-                          className="w-full border border-input rounded-lg px-2 py-1 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Time</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Time</label>
                         <input
                           type="time"
                           value={apptTime}
                           onChange={e => setApptTime(e.target.value)}
-                          className="w-full border border-input rounded-lg px-2 py-1 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Duration</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Duration</label>
                         <select
                           value={apptDuration}
                           onChange={e => setApptDuration(e.target.value)}
-                          className="w-full border border-input rounded-lg px-2 py-1 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                         >
                           <option value="15">15 mins</option>
                           <option value="30">30 mins</option>
@@ -1989,12 +1963,12 @@ export default function ContactDetail() {
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Notes</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Notes</label>
                         <input
-                          placeholder="Optional notes..."
+                          placeholder="Optional notes…"
                           value={apptNotes}
                           onChange={e => setApptNotes(e.target.value)}
-                          className="w-full border border-input rounded-lg px-2 py-1 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                     </div>
@@ -2002,13 +1976,13 @@ export default function ContactDetail() {
                       <button
                         type="button"
                         onClick={() => setShowApptModal(false)}
-                        className="px-2.5 py-1 text-xs border border-border rounded-lg hover:bg-muted cursor-pointer"
+                        className="px-2.5 py-1 text-[13px] border border-line rounded-lg hover:bg-surface-3 cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="px-3.5 py-1 text-xs bg-primary text-primary-foreground font-bold rounded-lg hover:bg-primary/90 shadow-xs cursor-pointer"
+                        className="px-3.5 py-1 text-[13px] bg-primary text-blue-400-foreground font-semibold rounded-lg hover:bg-primary/90  cursor-pointer"
                       >
                         Save Appointment
                       </button>
@@ -2019,8 +1993,8 @@ export default function ContactDetail() {
                 {/* Appointments List */}
                 <div className="space-y-2">
                   {appointments.length === 0 ? (
-                    <div className="text-center py-12 text-muted-foreground text-xs space-y-1">
-                      <Calendar className="w-8 h-8 text-muted-foreground/40 mx-auto mb-1" />
+                    <div className="text-center py-12 text-ink-3 text-[13px] space-y-1">
+                      <Calendar aria-hidden="true" className="w-8 h-8 text-ink-3/40 mx-auto mb-1" />
                       <p>No appointments booked for this contact.</p>
                     </div>
                   ) : (
@@ -2031,26 +2005,26 @@ export default function ContactDetail() {
                         <div
                           key={a.id}
                           className={cn(
-                            "border rounded-xl p-3 bg-white space-y-1.5 shadow-xs transition-colors",
-                            isCompleted ? "border-emerald-200 bg-emerald-50/20" : isCancelled ? "border-border/60 opacity-60" : "border-border"
+                            "border rounded-xl p-3 bg-surface-1 space-y-1.5  transition-colors",
+                            isCompleted ? "border-emerald-500/30 bg-emerald-500/5" : isCancelled ? "border-line opacity-60" : "border-line"
                           )}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <p className="font-bold text-xs text-foreground">{a.title}</p>
-                              <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                                <Calendar className="w-3 h-3 text-primary flex-shrink-0" />
+                              <p className="font-semibold text-[13px] text-ink">{a.title}</p>
+                              <p className="text-[11px] text-ink-3 flex items-center gap-1 mt-0.5">
+                                <Calendar aria-hidden="true" className="w-3 h-3 text-blue-400 flex-shrink-0" />
                                 <span>{a.date} at {a.time} ({a.duration}m)</span>
                               </p>
                             </div>
                             <span
                               className={cn(
-                                "text-[10px] font-bold px-2 py-0.5 rounded capitalize",
+                                "text-[11px] font-semibold px-2 py-0.5 rounded capitalize",
                                 isCompleted
-                                  ? "bg-emerald-100 text-emerald-800"
+                                  ? "bg-emerald-500/15 text-emerald-300"
                                   : isCancelled
-                                  ? "bg-rose-100 text-rose-800"
-                                  : "bg-blue-100 text-blue-800"
+                                  ? "bg-red-500/15 text-red-300"
+                                  : "bg-blue-500/15 text-blue-300"
                               )}
                             >
                               {a.status}
@@ -2058,17 +2032,17 @@ export default function ContactDetail() {
                           </div>
 
                           {a.notes && (
-                            <p className="text-[11px] text-muted-foreground bg-muted/30 p-1.5 rounded text-xs leading-relaxed">
+                            <p className="text-[11px] text-ink-3 bg-surface-3/30 p-1.5 rounded text-[13px] leading-relaxed">
                               {a.notes}
                             </p>
                           )}
 
-                          <div className="flex items-center justify-end gap-1 pt-1 border-t border-border/50 text-xs">
+                          <div className="flex items-center justify-end gap-1 pt-1 border-t border-line text-[13px]">
                             {!isCompleted && !isCancelled && (
                               <button
                                 type="button"
                                 onClick={() => handleUpdateApptStatus(a.id, "completed")}
-                                className="px-2 py-0.5 text-[10px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100 font-semibold rounded cursor-pointer"
+                                className="px-2 py-0.5 text-[11px] text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/15 font-semibold rounded cursor-pointer"
                               >
                                 Mark Completed
                               </button>
@@ -2077,18 +2051,18 @@ export default function ContactDetail() {
                               <button
                                 type="button"
                                 onClick={() => handleUpdateApptStatus(a.id, "cancelled")}
-                                className="px-2 py-0.5 text-[10px] text-amber-700 bg-amber-50 hover:bg-amber-100 font-semibold rounded cursor-pointer"
+                                className="px-2 py-0.5 text-[11px] text-amber-300 bg-amber-500/10 hover:bg-amber-500/15 font-semibold rounded cursor-pointer"
                               >
                                 Cancel
                               </button>
                             )}
-                            <button
+                            <button aria-label="Delete appointment"
                               type="button"
                               onClick={() => handleDeleteAppt(a.id)}
-                              className="p-1 text-muted-foreground hover:text-rose-600 rounded cursor-pointer"
+                              className="p-1 text-ink-3 hover:text-red-400 rounded cursor-pointer"
                               title="Delete Appointment"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 aria-hidden="true" className="w-3 h-3" />
                             </button>
                           </div>
                         </div>
@@ -2103,15 +2077,15 @@ export default function ContactDetail() {
             {rightPanel === "Documents" && (
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-foreground">
+                  <span className="text-[13px] font-semibold text-ink">
                     Documents & Files ({documents.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowDocModal(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-primary-foreground rounded-lg text-xs font-semibold hover:bg-primary/90 transition-all cursor-pointer shadow-xs"
+                    className="flex items-center gap-1 px-2.5 py-1 bg-primary text-blue-400-foreground rounded-lg text-[13px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer "
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add Document
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Document
                   </button>
                 </div>
 
@@ -2119,25 +2093,25 @@ export default function ContactDetail() {
                 {showDocModal && (
                   <form onSubmit={handleAddDocument} className="border border-primary/30 rounded-xl p-3 bg-primary/5 space-y-2.5 animate-in fade-in duration-150">
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-bold text-foreground">Attach Document</p>
-                      <button type="button" onClick={() => setShowDocModal(false)} className="text-muted-foreground hover:text-foreground">
-                        <X className="w-3.5 h-3.5" />
+                      <p className="text-[13px] font-semibold text-ink">Attach Document</p>
+                      <button aria-label="Close" type="button" onClick={() => setShowDocModal(false)} className="text-ink-3 hover:text-ink">
+                        <X aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <input
-                      placeholder="Document title (e.g. Master Services Agreement)..."
+                      placeholder="Document title (e.g. Master Services Agreement)…"
                       value={docTitle}
                       onChange={e => setDocTitle(e.target.value)}
                       required
-                      className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                      className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Category</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Category</label>
                         <select
                           value={docCategory}
                           onChange={e => setDocCategory(e.target.value)}
-                          className="w-full border border-input rounded-lg px-2 py-1 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                         >
                           <option value="Contract">Contract</option>
                           <option value="Proposal">Proposal</option>
@@ -2147,34 +2121,34 @@ export default function ContactDetail() {
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Link / URL</label>
-                        <input
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Link / URL</label>
+                        <input inputMode="url" autoComplete="off" spellCheck={false}
                           placeholder="https://..."
                           value={docUrl}
                           onChange={e => setDocUrl(e.target.value)}
-                          className="w-full border border-input rounded-lg px-2 py-1 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                     </div>
                     <div>
                       <input
-                        placeholder="Optional notes..."
+                        placeholder="Optional notes…"
                         value={docNotes}
                         onChange={e => setDocNotes(e.target.value)}
-                        className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none bg-white focus:ring-1 focus:ring-primary"
+                        className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
                       />
                     </div>
                     <div className="flex items-center justify-end gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => setShowDocModal(false)}
-                        className="px-2.5 py-1 text-xs border border-border rounded-lg hover:bg-muted cursor-pointer"
+                        className="px-2.5 py-1 text-[13px] border border-line rounded-lg hover:bg-surface-3 cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="px-3.5 py-1 text-xs bg-primary text-primary-foreground font-bold rounded-lg hover:bg-primary/90 shadow-xs cursor-pointer"
+                        className="px-3.5 py-1 text-[13px] bg-primary text-blue-400-foreground font-semibold rounded-lg hover:bg-primary/90  cursor-pointer"
                       >
                         Save Document
                       </button>
@@ -2185,25 +2159,25 @@ export default function ContactDetail() {
                 {/* Documents List */}
                 <div className="space-y-2">
                   {documents.length === 0 ? (
-                    <div className="text-center py-12 text-muted-foreground text-xs space-y-1">
-                      <FileText className="w-8 h-8 text-muted-foreground/40 mx-auto mb-1" />
+                    <div className="text-center py-12 text-ink-3 text-[13px] space-y-1">
+                      <FileText aria-hidden="true" className="w-8 h-8 text-ink-3/40 mx-auto mb-1" />
                       <p>No documents uploaded for this contact.</p>
                     </div>
                   ) : (
                     documents.map(d => (
                       <div
                         key={d.id}
-                        className="border border-border rounded-xl p-3 bg-white space-y-1 shadow-xs hover:border-primary/40 transition-colors"
+                        className="border border-line rounded-xl p-3 bg-surface-1 space-y-1  hover:border-primary/40 transition-colors"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-start gap-2">
-                            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-                              <FileText className="w-3.5 h-3.5" />
+                            <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center flex-shrink-0 mt-0.5">
+                              <FileText aria-hidden="true" className="w-3.5 h-3.5" />
                             </div>
                             <div>
-                              <p className="font-bold text-xs text-foreground">{d.title}</p>
-                              <div className="flex items-center gap-2 mt-0.5 text-[10px] text-muted-foreground">
-                                <span className="bg-muted px-1.5 py-0.2 rounded font-medium">{d.category}</span>
+                              <p className="font-semibold text-[13px] text-ink">{d.title}</p>
+                              <div className="flex items-center gap-2 mt-0.5 text-[11px] text-ink-3">
+                                <span className="bg-surface-3 px-1.5 py-0.2 rounded font-medium">{d.category}</span>
                                 <span>{new Date(d.created_date).toLocaleDateString()}</span>
                               </div>
                             </div>
@@ -2215,25 +2189,25 @@ export default function ContactDetail() {
                                 href={d.url.startsWith("http") ? d.url : `https://${d.url}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="p-1 text-primary hover:bg-primary/10 rounded"
+                                className="p-1 text-blue-400 hover:bg-primary/10 rounded"
                                 title="Open Link"
                               >
-                                <ExternalLink className="w-3.5 h-3.5" />
+                                <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                               </a>
                             )}
-                            <button
+                            <button aria-label="Delete document"
                               type="button"
                               onClick={() => handleDeleteDoc(d.id)}
-                              className="p-1 text-muted-foreground hover:text-rose-600 rounded cursor-pointer"
+                              className="p-1 text-ink-3 hover:text-red-400 rounded cursor-pointer"
                               title="Delete Document"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
 
                         {d.notes && (
-                          <p className="text-[11px] text-muted-foreground pl-9 leading-relaxed">
+                          <p className="text-[11px] text-ink-3 pl-9 leading-relaxed">
                             {d.notes}
                           </p>
                         )}
@@ -2248,30 +2222,30 @@ export default function ContactDetail() {
             {rightPanel === "Payments" && (
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-foreground">
+                  <span className="text-[13px] font-semibold text-ink">
                     Payments & Invoices ({payments.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowPaymentModal(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 transition-all cursor-pointer shadow-xs"
+                    className="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-[13px] font-semibold hover:bg-emerald-700 transition-colors cursor-pointer "
                   >
-                    <Plus className="w-3.5 h-3.5" /> Record Payment
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Record Payment
                   </button>
                 </div>
 
                 {/* Record Payment Form */}
                 {showPaymentModal && (
-                  <form onSubmit={handleAddPayment} className="border border-emerald-300 rounded-xl p-3 bg-emerald-50/30 space-y-2.5 animate-in fade-in duration-150">
+                  <form onSubmit={handleAddPayment} className="border border-emerald-500/30 rounded-xl p-3 bg-emerald-500/5 space-y-2.5 animate-in fade-in duration-150">
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-bold text-foreground">Record Payment / Invoice</p>
-                      <button type="button" onClick={() => setShowPaymentModal(false)} className="text-muted-foreground hover:text-foreground">
-                        <X className="w-3.5 h-3.5" />
+                      <p className="text-[13px] font-semibold text-ink">Record Payment / Invoice</p>
+                      <button aria-label="Close" type="button" onClick={() => setShowPaymentModal(false)} className="text-ink-3 hover:text-ink">
+                        <X aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Amount ($)</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Amount ($)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -2279,15 +2253,15 @@ export default function ContactDetail() {
                           value={payAmount}
                           onChange={e => setPayAmount(e.target.value)}
                           required
-                          className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none bg-white focus:ring-1 focus:ring-emerald-500 font-bold"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500 font-semibold"
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-0.5">Status</label>
+                        <label className="text-[11px] text-ink-3 block mb-0.5">Status</label>
                         <select
                           value={payStatus}
                           onChange={e => setPayStatus(e.target.value)}
-                          className="w-full border border-input rounded-lg px-2 py-1.5 text-xs outline-none bg-white focus:ring-1 focus:ring-emerald-500"
+                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500"
                         >
                           <option value="paid">Paid</option>
                           <option value="pending">Pending</option>
@@ -2296,17 +2270,17 @@ export default function ContactDetail() {
                       </div>
                     </div>
                     <input
-                      placeholder="Description (e.g. Monthly Retainer)..."
+                      placeholder="Description (e.g. Monthly Retainer)…"
                       value={payDescription}
                       onChange={e => setPayDescription(e.target.value)}
-                      className="w-full border border-input rounded-lg px-2.5 py-1.5 text-xs outline-none bg-white focus:ring-1 focus:ring-emerald-500"
+                      className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500"
                     />
                     <div>
-                      <label className="text-[10px] text-muted-foreground block mb-0.5">Payment Method</label>
+                      <label className="text-[11px] text-ink-3 block mb-0.5">Payment Method</label>
                       <select
                         value={payMethod}
                         onChange={e => setPayMethod(e.target.value)}
-                        className="w-full border border-input rounded-lg px-2 py-1 text-xs outline-none bg-white focus:ring-1 focus:ring-emerald-500"
+                        className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500"
                       >
                         <option value="Credit Card">Credit Card</option>
                         <option value="Stripe">Stripe</option>
@@ -2319,13 +2293,13 @@ export default function ContactDetail() {
                       <button
                         type="button"
                         onClick={() => setShowPaymentModal(false)}
-                        className="px-2.5 py-1 text-xs border border-border rounded-lg hover:bg-muted cursor-pointer"
+                        className="px-2.5 py-1 text-[13px] border border-line rounded-lg hover:bg-surface-3 cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="px-3.5 py-1 text-xs bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 shadow-xs cursor-pointer"
+                        className="px-3.5 py-1 text-[13px] bg-emerald-600 text-white font-semibold rounded-lg hover:bg-emerald-700  cursor-pointer"
                       >
                         Save Payment
                       </button>
@@ -2336,8 +2310,8 @@ export default function ContactDetail() {
                 {/* Payments List */}
                 <div className="space-y-2">
                   {payments.length === 0 ? (
-                    <div className="text-center py-12 text-muted-foreground text-xs space-y-1">
-                      <DollarSign className="w-8 h-8 text-muted-foreground/40 mx-auto mb-1" />
+                    <div className="text-center py-12 text-ink-3 text-[13px] space-y-1">
+                      <DollarSign aria-hidden="true" className="w-8 h-8 text-ink-3/40 mx-auto mb-1" />
                       <p>No transactions or payments recorded.</p>
                     </div>
                   ) : (
@@ -2346,42 +2320,42 @@ export default function ContactDetail() {
                       return (
                         <div
                           key={p.id}
-                          className="border border-border rounded-xl p-3 bg-white space-y-1.5 shadow-xs"
+                          className="border border-line rounded-xl p-3 bg-surface-1 space-y-1.5 "
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-sm text-emerald-600">
+                            <span className="font-semibold text-sm text-emerald-400">
                               ${Number(p.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={cn(
-                                  "text-[10px] font-bold px-2 py-0.5 rounded capitalize",
-                                  isPaid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                                  "text-[11px] font-semibold px-2 py-0.5 rounded capitalize",
+                                  isPaid ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
                                 )}
                               >
                                 {p.status}
                               </span>
-                              <button
+                              <button aria-label="Delete payment"
                                 type="button"
                                 onClick={() => handleDeletePayment(p.id)}
-                                className="p-1 text-muted-foreground hover:text-rose-600 rounded cursor-pointer"
+                                className="p-1 text-ink-3 hover:text-red-400 rounded cursor-pointer"
                                 title="Delete Record"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 aria-hidden="true" className="w-3 h-3" />
                               </button>
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
+                          <div className="flex items-center justify-between text-[13px] text-ink-3 pt-1 border-t border-line">
                             <div>
-                              <p className="font-medium text-foreground text-xs">{p.description}</p>
-                              <p className="text-[10px]">{p.method} • {new Date(p.created_date).toLocaleDateString()}</p>
+                              <p className="font-medium text-ink text-[13px]">{p.description}</p>
+                              <p className="text-[11px]">{p.method} • {new Date(p.created_date).toLocaleDateString()}</p>
                             </div>
                             {!isPaid && (
                               <button
                                 type="button"
                                 onClick={() => handleUpdatePaymentStatus(p.id, "paid")}
-                                className="text-[10px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100 font-bold px-2 py-0.5 rounded cursor-pointer"
+                                className="text-[11px] text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/15 font-semibold px-2 py-0.5 rounded cursor-pointer"
                               >
                                 Mark Paid
                               </button>
@@ -2396,9 +2370,43 @@ export default function ContactDetail() {
             )}
 
           </div>
-        </div>
+          </div>
+          </div>
+        )}
         </ResizablePanel>
-        </>
+
+        {showRightPanel && (
+          <>
+            <ResizableHandle withHandle />
+            <ResizablePanel defaultSize={32} minSize={22} maxSize={45} className="h-full min-h-0">
+              <ContactDetailsPanel
+                contact={contact}
+                form={form}
+                formErrors={formErrors}
+                onFieldChange={handleFieldChange}
+                onFieldCommit={persistField}
+                onCustomValuesCommit={persistCustomValues}
+                tags={tags}
+                tagInput={tagInput}
+                setTagInput={setTagInput}
+                onAddTag={handleAddTag}
+                onRemoveTag={removeTag}
+                tagsMeta={subAccountData?.tags_meta || []}
+                dnd={dnd}
+                onToggleDndMaster={toggleDndMaster}
+                onToggleDndChannel={toggleDndChannel}
+                customFields={customFields}
+                customValues={customValues}
+                setCustomValues={setCustomValues}
+                countries={COUNTRIES}
+                timezones={TIMEZONES}
+                teamMembers={teamMembers}
+                onAuditLogs={() => openPanel("Activity")}
+                onSave={handleSaveContact}
+                saving={saving}
+              />
+            </ResizablePanel>
+          </>
         )}
 
       </ResizablePanelGroup>

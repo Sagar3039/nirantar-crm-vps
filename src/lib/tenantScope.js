@@ -34,7 +34,9 @@ async function subAccountIdsInScope(user) {
     try {
       const snap = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", user.agency_id)));
       snap.docs.forEach((d) => ids.add(d.id));
-    } catch {}
+    } catch (err) {
+      console.warn("tenantScope: failed to query SubAccount by agency_id:", err);
+    }
   }
   return Array.from(ids);
 }
@@ -71,7 +73,9 @@ export async function listScoped(coll) {
       try {
         const snap = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)));
         snap.docs.forEach((d) => map.set(d.id, { id: d.id, ...d.data() }));
-      } catch {}
+      } catch (err) {
+        console.warn("tenantScope: failed to list SubAccount by agencyId:", err);
+      }
     }
     const assigned = Array.isArray(user.assigned_subaccounts) ? user.assigned_subaccounts : [];
     if (assigned.length > 0) {

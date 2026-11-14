@@ -2,7 +2,7 @@ import { useRef } from "react";
 
 const W = 190;
 const H = 124;
-const TONE = { trigger: "#10b981", action: "#3b82f6", wait: "#f59e0b", if_else: "#8b5cf6", go_to: "#94a3b8" };
+const TONE = { trigger: "#10b981", action: "#3b82f6", wait: "#f59e0b", if_else: "#3b82f6", go_to: "#94a3b8" };
 
 /**
  * Overview of the whole workflow with the part you are looking at outlined. Click or drag on it to jump there.
@@ -34,7 +34,7 @@ export default function Minimap({ nodes, content, view, vp, onCenter }) {
   };
 
   return (
-    <div data-nopan onPointerDown={down} className="absolute bottom-4 right-4 z-20 cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-white/95 shadow-md" style={{ width: W, height: H }} role="img" aria-label="Workflow minimap. Click to move the canvas.">
+    <div data-nopan onPointerDown={down} className="absolute bottom-4 right-4 z-20 cursor-pointer overflow-hidden rounded-lg border border-line bg-surface-1/95" style={{ width: W, height: H }} role="img" aria-label="Workflow minimap. Click to move the canvas.">
       <svg ref={ref} width={W} height={H} className="block">
         {nodes.map((n) => (
           <rect key={n.id} x={ox + n.x * scale} y={oy + n.y * scale} width={Math.max(3, n.w * scale)} height={Math.max(2, n.h * scale)} rx={1.5} fill={TONE[n.kind] || TONE.action} opacity={0.75} />

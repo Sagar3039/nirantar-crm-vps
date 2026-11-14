@@ -2,8 +2,6 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import {
   CalendarDays,
-  Calendar as CalendarIcon,
-  Settings,
   Plus,
   Copy,
   ExternalLink,
@@ -11,30 +9,20 @@ import {
   Trash2,
   Clock,
   Search,
-  SlidersHorizontal,
   Edit2,
   MoreVertical,
-  Filter,
   CheckCircle2,
   Layers,
-  ChevronLeft,
-  ChevronRight,
   DoorOpen,
   Wrench,
-  UtensilsCrossed,
   Check,
   Info,
   X,
-  CalendarCheck,
-  Video,
-  Globe,
   BookOpen,
-  HelpCircle,
-  Sparkles,
-  Loader2,
-  AlertCircle
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageHeader, PageTabs, Segmented, StatusPill } from "@/components/app/kit";
 import {
   collection,
   query,
@@ -108,20 +96,11 @@ const GHL_TIMEZONES = [
   { value: "GMT+00:00 UTC (UTC)", label: "GMT+00:00 UTC (UTC)" }
 ];
 
-// Reusable GoHighLevel-style Empty State Cloud Graphic
+// Empty-state icon tile (matches the kit EmptyState icon).
 function CloudIllustration({ icon: Icon = Search, className }) {
   return (
-    <div className={cn("relative w-28 h-20 mx-auto flex items-center justify-center", className)}>
-      <svg className="w-24 h-16 text-blue-100 dark:text-blue-950/60" viewBox="0 0 100 65" fill="currentColor">
-        <path d="M20,50 A15,15 0 0,1 35,32 A20,20 0 0,1 70,28 A16,16 0 0,1 86,45 A14,14 0 0,1 80,55 L20,55 Z" />
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center">
-        <div className="w-10 h-10 rounded-full bg-blue-500/10 border border-blue-400/30 flex items-center justify-center shadow-xs">
-          <Icon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-        </div>
-      </div>
-      <span className="absolute top-1 right-2 w-1.5 h-1.5 rounded-full bg-blue-300 animate-pulse" />
-      <span className="absolute bottom-2 left-1 w-1 h-1 rounded-full bg-blue-400" />
+    <div className={cn("mx-auto grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2", className)}>
+      <Icon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" />
     </div>
   );
 }
@@ -502,7 +481,7 @@ export default function CalendarSettingsTab({ accountId }) {
     return staffList.find((s) => s.id === selectedStaffId) || staffList[0] || {
       id: "default",
       name: user?.name || "Sonju Jana",
-      email: user?.email || "sonju@frannest.com"
+      email: user?.email || ""
     };
   }, [staffList, selectedStaffId, user]);
 
@@ -608,62 +587,33 @@ export default function CalendarSettingsTab({ accountId }) {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   return (
-    <div className="space-y-5 select-none">
-      {/* ================= PRIMARY TABS (Row 1: Calendars | Preferences | Availability | Connections) ================= */}
-      <div className="flex items-center justify-between border-b border-border">
-        <div className="flex items-center gap-8">
-          <h1 className="text-base font-bold text-foreground">Calendars</h1>
-          <div className="flex items-center gap-6 text-xs sm:text-sm font-medium">
-            {[
-              { id: "calendars", label: "Calendars" },
-              { id: "preferences", label: "Preferences" },
-              { id: "availability", label: "Availability" },
-              { id: "connections", label: "Connections" }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setPrimaryTab(tab.id)}
-                className={cn(
-                  "py-3 border-b-2 font-semibold transition-all cursor-pointer flex items-center gap-1.5 -mb-[1px]",
-                  primaryTab === tab.id
-                    ? "border-blue-600 text-blue-600 font-bold"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Calendars" description="Bookable calendars, team availability and the calendar accounts they sync with.">
+        <PageTabs
+          value={primaryTab}
+          onChange={setPrimaryTab}
+          items={[
+            { key: "calendars", label: "Calendars" },
+            { key: "preferences", label: "Preferences" },
+            { key: "availability", label: "Availability" },
+            { key: "connections", label: "Connections" }
+          ]}
+        />
+      </PageHeader>
 
       {/* ================= TAB 1: CALENDARS ================= */}
       {primaryTab === "calendars" && (
         <div className="space-y-4">
-          {/* Secondary Subtabs (Row 2: Calendars | Service menu | Rooms | Equipment) */}
-          <div className="flex items-center gap-6 border-b border-border text-xs sm:text-sm font-medium">
-            {[
-              { id: "calendars", label: "Calendars" },
-              { id: "service_menu", label: "Service menu" },
-              { id: "rooms", label: "Rooms" },
-              { id: "equipment", label: "Equipment" }
-            ].map((sub) => (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => setSecondaryTab(sub.id)}
-                className={cn(
-                  "pb-2.5 font-semibold transition-all cursor-pointer border-b-2 -mb-[1px]",
-                  secondaryTab === sub.id
-                    ? "border-blue-600 text-blue-600 font-bold"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <span>{sub.label}</span>
-              </button>
-            ))}
-          </div>
+          <Segmented
+            value={secondaryTab}
+            onChange={setSecondaryTab}
+            items={[
+              { key: "calendars", label: "Calendars" },
+              { key: "service_menu", label: "Service Menu" },
+              { key: "rooms", label: "Rooms" },
+              { key: "equipment", label: "Equipment" }
+            ]}
+          />
 
           {/* SCREEN 1: CALENDARS (Live Data) */}
           {secondaryTab === "calendars" && (
@@ -674,18 +624,18 @@ export default function CalendarSettingsTab({ accountId }) {
                   type="button"
                   onClick={() => setSelectedGroupFilter("all")}
                   className={cn(
-                    "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors",
+                    "w-full text-left h-8 px-2.5 rounded-md text-[13px] flex items-center justify-between cursor-pointer transition-colors",
                     selectedGroupFilter === "all"
-                      ? "bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300 font-bold"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      ? "bg-surface-3 text-ink font-medium"
+                      : "text-ink-3 hover:bg-surface-2 hover:text-ink"
                   )}
                 >
                   <span>All calendars</span>
-                  <span className="text-[11px] font-mono">({String(calendars.length).padStart(2, "0")})</span>
+                  <span className="text-[12px] tabular-nums text-ink-3">{calendars.length}</span>
                 </button>
 
                 <div className="space-y-1 pt-1">
-                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider px-3">
+                  <p className="eyebrow px-2.5 pt-2 pb-1">
                     Groups
                   </p>
 
@@ -693,15 +643,15 @@ export default function CalendarSettingsTab({ accountId }) {
                     type="button"
                     onClick={() => setSelectedGroupFilter("not_grouped")}
                     className={cn(
-                      "w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between cursor-pointer transition-colors",
+                      "w-full text-left h-8 px-2.5 rounded-md text-[13px] flex items-center justify-between cursor-pointer transition-colors",
                       selectedGroupFilter === "not_grouped"
-                        ? "bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300 font-bold"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                        ? "bg-surface-3 text-ink font-medium"
+                        : "text-ink-3 hover:bg-surface-2 hover:text-ink"
                     )}
                   >
                     <span>Not grouped</span>
-                    <span className="text-[11px] font-mono">
-                      ({String(calendars.filter((c) => !c.group).length).padStart(2, "0")})
+                    <span className="text-[12px] tabular-nums text-ink-3">
+                      {calendars.filter((c) => !c.group).length}
                     </span>
                   </button>
 
@@ -711,10 +661,10 @@ export default function CalendarSettingsTab({ accountId }) {
                       type="button"
                       onClick={() => setSelectedGroupFilter(grp.id)}
                       className={cn(
-                        "w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between cursor-pointer transition-colors",
+                        "w-full text-left h-8 px-2.5 rounded-md text-[13px] flex items-center justify-between cursor-pointer transition-colors",
                         selectedGroupFilter === grp.id
-                          ? "bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300 font-bold"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                          ? "bg-surface-3 text-ink font-medium"
+                          : "text-ink-3 hover:bg-surface-2 hover:text-ink"
                       )}
                     >
                       <span className="truncate">{grp.name}</span>
@@ -724,10 +674,10 @@ export default function CalendarSettingsTab({ accountId }) {
                   <button
                     type="button"
                     onClick={() => setCreateGroupModalOpen(true)}
-                    className="w-full text-left px-3 py-1.5 text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1 cursor-pointer pt-2"
+                    className="w-full text-left h-8 px-2.5 rounded-md text-[13px] text-ink-3 hover:bg-surface-2 hover:text-ink transition-colors flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>New group</span>
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
+                    <span>New Group</span>
                   </button>
                 </div>
               </div>
@@ -739,8 +689,8 @@ export default function CalendarSettingsTab({ accountId }) {
                   <div className="flex items-center gap-2">
                     {/* Status Dropdown */}
                     <Select value={statusFilter} onValueChange={setStatusFilter}>
-                      <SelectTrigger className="h-8 px-2.5 text-xs font-medium rounded-md bg-background border-border w-28">
-                        <span className="text-muted-foreground mr-1">Status:</span>
+                      <SelectTrigger className="h-8 px-2.5 text-[12.5px] font-medium rounded-lg bg-surface-1 border-line w-28">
+                        <span className="text-ink-3 mr-1">Status:</span>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -752,8 +702,8 @@ export default function CalendarSettingsTab({ accountId }) {
 
                     {/* Type Dropdown */}
                     <Select value={typeFilter} onValueChange={setTypeFilter}>
-                      <SelectTrigger className="h-8 px-2.5 text-xs font-medium rounded-md bg-background border-border w-28">
-                        <span className="text-muted-foreground mr-1">Type:</span>
+                      <SelectTrigger className="h-8 px-2.5 text-[12.5px] font-medium rounded-lg bg-surface-1 border-line w-28">
+                        <span className="text-ink-3 mr-1">Type:</span>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -765,8 +715,8 @@ export default function CalendarSettingsTab({ accountId }) {
 
                     {/* Owned by Dropdown */}
                     <Select value={ownedByFilter} onValueChange={setOwnedByFilter}>
-                      <SelectTrigger className="h-8 px-2.5 text-xs font-medium rounded-md bg-background border-border w-36">
-                        <span className="text-muted-foreground mr-1">Owned by:</span>
+                      <SelectTrigger className="h-8 px-2.5 text-[12.5px] font-medium rounded-lg bg-surface-1 border-line w-36">
+                        <span className="text-ink-3 mr-1">Owned by:</span>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -783,13 +733,13 @@ export default function CalendarSettingsTab({ accountId }) {
                   <div className="flex items-center gap-2">
                     {/* Search box: Q Calendar/group name */}
                     <div className="relative w-56 sm:w-64">
-                      <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Calendar/group name"
-                        className="w-full h-8 bg-background border border-input rounded-md pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-blue-600 shadow-2xs"
+                        placeholder="Search calendars or groups"
+                        aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                       />
                     </div>
 
@@ -808,19 +758,19 @@ export default function CalendarSettingsTab({ accountId }) {
                         });
                         setCreateCalModalOpen(true);
                       }}
-                      className="h-8 px-3.5 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer shrink-0"
+                      size="sm" className="shrink-0"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>New calendar</span>
+                      <Plus aria-hidden="true" className="w-3.5 h-3.5" />
+                      <span>New Calendar</span>
                     </Button>
                   </div>
                 </div>
 
                 {/* Table */}
-                <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
+                <div className="panel overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-muted/30 border-b border-border text-muted-foreground font-semibold text-[11px]">
+                    <table className="w-full text-left text-[13px]">
+                      <thead className="border-b border-line text-ink-3 text-[12px]">
                         <tr>
                           <th className="px-5 py-3 font-medium">Calendar name</th>
                           <th className="px-4 py-3 font-medium">Group</th>
@@ -831,21 +781,21 @@ export default function CalendarSettingsTab({ accountId }) {
                           <th className="px-4 py-3 text-right font-medium">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border/60">
+                      <tbody className="divide-y divide-line">
                         {loadingCalendars ? (
                           <tr>
-                            <td colSpan={7} className="py-12 text-center text-muted-foreground">
-                              <Loader2 className="w-5 h-5 animate-spin mx-auto text-blue-600 mb-2" />
-                              <span>Loading calendars from Firestore...</span>
+                            <td colSpan={7} className="py-12 text-center text-ink-3">
+                              <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto text-ink-4 mb-2" />
+                              <span>Loading calendars…</span>
                             </td>
                           </tr>
                         ) : filteredCalendars.length === 0 ? (
                           <tr>
                             <td colSpan={7} className="py-16 text-center">
                               <CloudIllustration icon={CalendarDays} className="mb-3" />
-                              <p className="font-semibold text-foreground">No calendars found</p>
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                Click &quot;+ New calendar&quot; above to create your first bookable calendar.
+                              <p className="text-[14px] font-semibold text-ink">No calendars yet</p>
+                              <p className="text-xs text-ink-3 mt-0.5">
+                                Create a calendar so contacts can book time with you or your team.
                               </p>
                             </td>
                           </tr>
@@ -855,54 +805,45 @@ export default function CalendarSettingsTab({ accountId }) {
                             const isActive = cal.status === "Active";
 
                             return (
-                              <tr key={cal.id} className="hover:bg-muted/20 transition-colors group">
+                              <tr key={cal.id} className="hover:bg-surface-2 transition-colors group">
                                 <td className="px-5 py-3.5">
                                   <div>
-                                    <p className="font-semibold text-foreground">{cal.title}</p>
-                                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground font-mono mt-0.5">
+                                    <p className="font-semibold text-ink">{cal.title}</p>
+                                    <div className="flex items-center gap-1 text-[11px] text-ink-3 font-mono mt-0.5">
                                       <span>Id: {cal.id}</span>
-                                      <button
+                                      <button aria-label="Copy Calendar ID"
                                         type="button"
                                         onClick={() => {
                                           navigator.clipboard.writeText(cal.id);
                                           toast.success("Calendar ID copied!");
                                         }}
-                                        className="hover:text-primary transition-colors cursor-pointer"
+                                        className="hover:text-ink transition-colors cursor-pointer"
                                         title="Copy Calendar ID"
                                       >
-                                        <Copy className="w-3 h-3" />
+                                        <Copy aria-hidden="true" className="w-3 h-3" />
                                       </button>
                                     </div>
                                   </div>
                                 </td>
-                                <td className="px-4 py-3.5 text-muted-foreground">
+                                <td className="px-4 py-3.5 text-ink-3">
                                   {cal.group || "—"}
                                 </td>
-                                <td className="px-4 py-3.5 text-foreground font-medium">
+                                <td className="px-4 py-3.5 text-ink font-medium">
                                   {cal.duration} min
                                 </td>
-                                <td className="px-4 py-3.5 text-muted-foreground">
+                                <td className="px-4 py-3.5 text-ink-3">
                                   {cal.type || "Personal"}
                                 </td>
                                 <td className="px-4 py-3.5">
-                                  <span
-                                    className={cn(
-                                      "px-2.5 py-0.5 rounded-full text-[11px] font-semibold border inline-block",
-                                      isActive
-                                        ? "bg-emerald-50 text-emerald-600 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300"
-                                        : "bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-950 dark:text-rose-300"
-                                    )}
-                                  >
-                                    {cal.status}
-                                  </span>
+                                  <StatusPill tone={isActive ? "green" : "neutral"}>{cal.status}</StatusPill>
                                 </td>
-                                <td className="px-4 py-3.5 text-muted-foreground text-[11px]">
+                                <td className="px-4 py-3.5 text-ink-3 text-[11px]">
                                   {cal.date_updated}
                                 </td>
                                 <td className="px-4 py-3.5 text-right">
-                                  <div className="flex items-center justify-end gap-1.5 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
+                                  <div className="flex items-center justify-end gap-1.5 text-ink-3" onClick={(e) => e.stopPropagation()}>
                                     {/* Edit icon */}
-                                    <button
+                                    <button aria-label="Edit calendar"
                                       type="button"
                                       onClick={() => {
                                         setEditingCalendar(cal);
@@ -917,43 +858,43 @@ export default function CalendarSettingsTab({ accountId }) {
                                         });
                                         setCreateCalModalOpen(true);
                                       }}
-                                      className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                                      className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                                       title="Edit calendar"
                                     >
-                                      <Edit2 className="w-3.5 h-3.5" />
+                                      <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                                     </button>
 
                                     {/* Share / Open link icon */}
-                                    <button
+                                    <button aria-label="Open booking page in new tab"
                                       type="button"
                                       onClick={() => window.open(shareUrl, "_blank")}
-                                      className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                                      className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                                       title="Open booking page in new tab"
                                     >
-                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                                     </button>
 
                                     {/* Embed Code icon */}
-                                    <button
+                                    <button aria-label="Get embed code"
                                       type="button"
                                       onClick={() => {
                                         setSelectedEmbedCal({ ...cal, shareUrl });
                                         setEmbedModalOpen(true);
                                       }}
-                                      className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                                      className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                                       title="Get embed code"
                                     >
-                                      <Code className="w-3.5 h-3.5" />
+                                      <Code aria-hidden="true" className="w-3.5 h-3.5" />
                                     </button>
 
                                     {/* ⋮ Menu */}
                                     <DropdownMenu>
                                       <DropdownMenuTrigger asChild>
-                                        <button
+                                        <button aria-label="More actions"
                                           type="button"
-                                          className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                                          className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                                         >
-                                          <MoreVertical className="w-3.5 h-3.5" />
+                                          <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
                                         </button>
                                       </DropdownMenuTrigger>
                                       <DropdownMenuContent align="end" className="w-44 text-xs">
@@ -961,11 +902,11 @@ export default function CalendarSettingsTab({ accountId }) {
                                           navigator.clipboard.writeText(shareUrl);
                                           toast.success("Public booking link copied!");
                                         }}>
-                                          <Copy className="w-3.5 h-3.5 mr-2" />
+                                          <Copy aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
                                           <span>Copy link</span>
                                         </DropdownMenuItem>
                                         <DropdownMenuItem onClick={() => handleToggleStatus(cal)}>
-                                          <Check className="w-3.5 h-3.5 mr-2" />
+                                          <Check aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
                                           <span>{isActive ? "Deactivate" : "Activate"}</span>
                                         </DropdownMenuItem>
                                         <DropdownMenuSeparator />
@@ -973,7 +914,7 @@ export default function CalendarSettingsTab({ accountId }) {
                                           onClick={() => handleDeleteCalendar(cal)}
                                           className="text-destructive font-medium cursor-pointer"
                                         >
-                                          <Trash2 className="w-3.5 h-3.5 mr-2" />
+                                          <Trash2 aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
                                           <span>Delete calendar</span>
                                         </DropdownMenuItem>
                                       </DropdownMenuContent>
@@ -989,21 +930,21 @@ export default function CalendarSettingsTab({ accountId }) {
                   </div>
 
                   {/* Pagination Footer */}
-                  <div className="p-3 border-t border-border flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
+                  <div className="p-3 border-t border-line flex items-center justify-end gap-1.5 text-xs text-ink-3">
                     <button
                       type="button"
                       disabled
-                      className="px-2.5 py-1 rounded border border-border text-muted-foreground/60 cursor-not-allowed text-[11px]"
+                      className="px-2.5 py-1 rounded border border-line text-ink-4 cursor-not-allowed text-[11px]"
                     >
                       Previous
                     </button>
-                    <span className="w-7 h-7 rounded border border-blue-600 bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300 font-bold flex items-center justify-center text-[11px]">
+                    <span aria-current="page" className="w-7 h-7 rounded-md bg-surface-4 text-ink font-medium flex items-center justify-center text-[12px] tabular-nums">
                       1
                     </span>
                     <button
                       type="button"
                       disabled
-                      className="px-2.5 py-1 rounded border border-border text-muted-foreground/60 cursor-not-allowed text-[11px]"
+                      className="px-2.5 py-1 rounded border border-line text-ink-4 cursor-not-allowed text-[11px]"
                     >
                       Next
                     </button>
@@ -1017,31 +958,31 @@ export default function CalendarSettingsTab({ accountId }) {
           {secondaryTab === "service_menu" && (
             <div className="space-y-4 pt-1">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-foreground">Service menu</h2>
+                <h2 className="text-sm font-semibold text-ink">Service menu</h2>
                 <div className="flex items-center gap-2">
                   <div className="relative w-56 sm:w-64">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={serviceSearch}
                       onChange={(e) => setServiceSearch(e.target.value)}
                       placeholder="Service menu name"
-                      className="w-full h-8 bg-background border border-input rounded-md pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-blue-600 shadow-2xs"
+                      aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                     />
                   </div>
                   <Button
                     onClick={() => setCreateServiceModalOpen(true)}
-                    className="h-8 px-3.5 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                    size="sm"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>Create service menu</span>
                   </Button>
                 </div>
               </div>
 
-              <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/30 border-b border-border text-muted-foreground font-semibold text-[11px]">
+              <div className="panel overflow-hidden">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-line text-ink-3 text-[12px]">
                     <tr>
                       <th className="px-5 py-3 font-medium">Service menu name</th>
                       <th className="px-5 py-3 font-medium">Date updated</th>
@@ -1049,38 +990,38 @@ export default function CalendarSettingsTab({ accountId }) {
                       <th className="px-5 py-3 text-right font-medium">Action dropdown</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
+                  <tbody className="divide-y divide-line">
                     {serviceMenus.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="py-24 text-center">
                           <div className="max-w-md mx-auto space-y-4">
                             <CloudIllustration icon={CalendarDays} />
                             <div className="space-y-1">
-                              <p className="text-sm font-bold text-foreground">Create your customized service menu</p>
-                              <p className="text-xs text-muted-foreground">Start by creating a new service menu and adding Groups to it</p>
+                              <p className="text-[13.5px] font-semibold text-ink">Create your customized service menu</p>
+                              <p className="text-xs text-ink-3">Start by creating a new service menu and adding Groups to it</p>
                             </div>
                             <Button
                               onClick={() => setCreateServiceModalOpen(true)}
-                              className="h-9 px-4 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                              size="sm"
                             >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Add new service menu</span>
+                              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
+                              <span>Add Service Menu</span>
                             </Button>
                           </div>
                         </td>
                       </tr>
                     ) : (
                       serviceMenus.map((sm) => (
-                        <tr key={sm.id} className="hover:bg-muted/20">
-                          <td className="px-5 py-3.5 font-bold text-foreground">{sm.name}</td>
-                          <td className="px-5 py-3.5 text-muted-foreground">{sm.date_updated || "Recently"}</td>
+                        <tr key={sm.id} className="hover:bg-surface-2">
+                          <td className="px-5 py-3.5 font-semibold text-ink">{sm.name}</td>
+                          <td className="px-5 py-3.5 text-ink-3">{sm.date_updated || "Recently"}</td>
                           <td className="px-5 py-3.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                               {sm.status}
                             </span>
                           </td>
-                          <td className="px-5 py-3.5 text-right text-muted-foreground">
-                            <button
+                          <td className="px-5 py-3.5 text-right text-ink-3">
+                            <button aria-label="Delete service menu"
                               onClick={async () => {
                                 if (!confirm(`Delete service menu "${sm.name}"?`)) return;
                                 await deleteDoc(doc(db, "CalendarServiceMenu", sm.id));
@@ -1089,7 +1030,7 @@ export default function CalendarSettingsTab({ accountId }) {
                               }}
                               className="p-1 hover:text-destructive"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </td>
                         </tr>
@@ -1105,31 +1046,31 @@ export default function CalendarSettingsTab({ accountId }) {
           {secondaryTab === "rooms" && (
             <div className="space-y-4 pt-1">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-foreground">Rooms</h2>
+                <h2 className="text-sm font-semibold text-ink">Rooms</h2>
                 <div className="flex items-center gap-2">
                   <div className="relative w-56 sm:w-64">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={roomSearch}
                       onChange={(e) => setRoomSearch(e.target.value)}
                       placeholder="Room name"
-                      className="w-full h-8 bg-background border border-input rounded-md pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-blue-600 shadow-2xs"
+                      aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                     />
                   </div>
                   <Button
                     onClick={() => setCreateRoomModalOpen(true)}
-                    className="h-8 px-3.5 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                    size="sm"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>Create room</span>
                   </Button>
                 </div>
               </div>
 
-              <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/30 border-b border-border text-muted-foreground font-semibold text-[11px]">
+              <div className="panel overflow-hidden">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-line text-ink-3 text-[12px]">
                     <tr>
                       <th className="px-5 py-3 font-medium">Name</th>
                       <th className="px-4 py-3 font-medium">Total capacity</th>
@@ -1139,21 +1080,21 @@ export default function CalendarSettingsTab({ accountId }) {
                       <th className="px-4 py-3 text-right font-medium">Action dropdown</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
+                  <tbody className="divide-y divide-line">
                     {rooms.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-24 text-center">
                           <div className="max-w-md mx-auto space-y-4">
                             <CloudIllustration icon={DoorOpen} />
                             <div className="space-y-1">
-                              <p className="text-sm font-bold text-foreground">No rooms found</p>
-                              <p className="text-xs text-muted-foreground">No rooms found in this location</p>
+                              <p className="text-[13.5px] font-semibold text-ink">No rooms found</p>
+                              <p className="text-xs text-ink-3">No rooms found in this location</p>
                             </div>
                             <Button
                               onClick={() => setCreateRoomModalOpen(true)}
-                              className="h-9 px-4 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                              size="sm"
                             >
-                              <Plus className="w-3.5 h-3.5" />
+                              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                               <span>Add new room</span>
                             </Button>
                           </div>
@@ -1161,18 +1102,18 @@ export default function CalendarSettingsTab({ accountId }) {
                       </tr>
                     ) : (
                       rooms.map((r) => (
-                        <tr key={r.id} className="hover:bg-muted/20">
-                          <td className="px-5 py-3.5 font-bold text-foreground">{r.name}</td>
-                          <td className="px-4 py-3.5 text-muted-foreground">{r.capacity}</td>
-                          <td className="px-4 py-3.5 text-muted-foreground">—</td>
+                        <tr key={r.id} className="hover:bg-surface-2">
+                          <td className="px-5 py-3.5 font-semibold text-ink">{r.name}</td>
+                          <td className="px-4 py-3.5 text-ink-3">{r.capacity}</td>
+                          <td className="px-4 py-3.5 text-ink-3">—</td>
                           <td className="px-4 py-3.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                               {r.status}
                             </span>
                           </td>
-                          <td className="px-4 py-3.5 text-muted-foreground">{r.date_updated || "Recently"}</td>
-                          <td className="px-4 py-3.5 text-right text-muted-foreground">
-                            <button
+                          <td className="px-4 py-3.5 text-ink-3">{r.date_updated || "Recently"}</td>
+                          <td className="px-4 py-3.5 text-right text-ink-3">
+                            <button aria-label="Delete room"
                               onClick={async () => {
                                 if (!confirm(`Delete room "${r.name}"?`)) return;
                                 await deleteDoc(doc(db, "CalendarRoom", r.id));
@@ -1181,7 +1122,7 @@ export default function CalendarSettingsTab({ accountId }) {
                               }}
                               className="p-1 hover:text-destructive"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </td>
                         </tr>
@@ -1197,31 +1138,31 @@ export default function CalendarSettingsTab({ accountId }) {
           {secondaryTab === "equipment" && (
             <div className="space-y-4 pt-1">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-foreground">Equipment</h2>
+                <h2 className="text-sm font-semibold text-ink">Equipment</h2>
                 <div className="flex items-center gap-2">
                   <div className="relative w-56 sm:w-64">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={equipmentSearch}
                       onChange={(e) => setEquipmentSearch(e.target.value)}
                       placeholder="Name"
-                      className="w-full h-8 bg-background border border-input rounded-md pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-blue-600 shadow-2xs"
+                      aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                     />
                   </div>
                   <Button
                     onClick={() => setCreateEquipmentModalOpen(true)}
-                    className="h-8 px-3.5 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                    size="sm"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>Create equipment</span>
                   </Button>
                 </div>
               </div>
 
-              <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/30 border-b border-border text-muted-foreground font-semibold text-[11px]">
+              <div className="panel overflow-hidden">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-line text-ink-3 text-[12px]">
                     <tr>
                       <th className="px-5 py-3 font-medium">Name</th>
                       <th className="px-4 py-3 font-medium">Total quantity</th>
@@ -1231,21 +1172,21 @@ export default function CalendarSettingsTab({ accountId }) {
                       <th className="px-4 py-3 text-right font-medium">Action dropdown</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
+                  <tbody className="divide-y divide-line">
                     {equipmentList.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-24 text-center">
                           <div className="max-w-md mx-auto space-y-4">
                             <CloudIllustration icon={Wrench} />
                             <div className="space-y-1">
-                              <p className="text-sm font-bold text-foreground">No equipment found</p>
-                              <p className="text-xs text-muted-foreground">No equipment found in this location</p>
+                              <p className="text-[13.5px] font-semibold text-ink">No equipment found</p>
+                              <p className="text-xs text-ink-3">No equipment found in this location</p>
                             </div>
                             <Button
                               onClick={() => setCreateEquipmentModalOpen(true)}
-                              className="h-9 px-4 rounded-md text-xs font-semibold gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                              size="sm"
                             >
-                              <Plus className="w-3.5 h-3.5" />
+                              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                               <span>Add new equipment</span>
                             </Button>
                           </div>
@@ -1253,18 +1194,18 @@ export default function CalendarSettingsTab({ accountId }) {
                       </tr>
                     ) : (
                       equipmentList.map((eq) => (
-                        <tr key={eq.id} className="hover:bg-muted/20">
-                          <td className="px-5 py-3.5 font-bold text-foreground">{eq.name}</td>
-                          <td className="px-4 py-3.5 text-muted-foreground">{eq.quantity}</td>
-                          <td className="px-4 py-3.5 text-muted-foreground">—</td>
+                        <tr key={eq.id} className="hover:bg-surface-2">
+                          <td className="px-5 py-3.5 font-semibold text-ink">{eq.name}</td>
+                          <td className="px-4 py-3.5 text-ink-3">{eq.quantity}</td>
+                          <td className="px-4 py-3.5 text-ink-3">—</td>
                           <td className="px-4 py-3.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                               {eq.status}
                             </span>
                           </td>
-                          <td className="px-4 py-3.5 text-muted-foreground">{eq.date_updated || "Recently"}</td>
-                          <td className="px-4 py-3.5 text-right text-muted-foreground">
-                            <button
+                          <td className="px-4 py-3.5 text-ink-3">{eq.date_updated || "Recently"}</td>
+                          <td className="px-4 py-3.5 text-right text-ink-3">
+                            <button aria-label="Delete equipment"
                               onClick={async () => {
                                 if (!confirm(`Delete equipment "${eq.name}"?`)) return;
                                 await deleteDoc(doc(db, "CalendarEquipment", eq.id));
@@ -1273,7 +1214,7 @@ export default function CalendarSettingsTab({ accountId }) {
                               }}
                               className="p-1 hover:text-destructive"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </td>
                         </tr>
@@ -1292,11 +1233,11 @@ export default function CalendarSettingsTab({ accountId }) {
         <div className="space-y-6 max-w-5xl pt-1">
           {/* Header */}
           <div>
-            <h2 className="text-lg font-bold text-foreground">Preferences</h2>
-            <div className="flex items-center gap-6 border-b border-border text-xs sm:text-sm font-medium mt-3">
+            <h2 className="text-[15px] font-semibold text-ink">Preferences</h2>
+            <div className="flex items-center gap-6 border-b border-line text-xs sm:text-sm font-medium mt-3">
               <button
                 type="button"
-                className="pb-2.5 font-bold text-blue-600 border-b-2 border-blue-600 -mb-[1px]"
+                className="pb-2.5 font-semibold text-blue-400 border-b-2 border-blue-600 -mb-[1px]"
               >
                 Account preference
               </button>
@@ -1306,17 +1247,17 @@ export default function CalendarSettingsTab({ accountId }) {
           {/* Section 1: In app preferences */}
           <div className="space-y-6 pt-2">
             <div>
-              <h3 className="text-sm font-bold text-foreground">In app preferences</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Set preferences like start day for the app</p>
+              <h3 className="text-[13.5px] font-semibold text-ink">In app preferences</h3>
+              <p className="text-xs text-ink-3 mt-0.5">Set preferences like start day for the app</p>
             </div>
 
-            <div className="border-t border-border pt-4">
+            <div className="border-t border-line pt-4">
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-foreground">
+                <div className="text-xs font-semibold text-ink">
                   View options
                 </div>
                 <div className="md:col-span-3 max-w-md space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-normal">Week starts on</Label>
+                  <Label className="text-xs text-ink-3 font-normal">Week starts on</Label>
                   <Select
                     value={preferences.in_app.week_starts_on}
                     onValueChange={(val) => setPreferences({
@@ -1324,7 +1265,7 @@ export default function CalendarSettingsTab({ accountId }) {
                       in_app: { ...preferences.in_app, week_starts_on: val }
                     })}
                   >
-                    <SelectTrigger className="h-9 text-xs rounded-md bg-background">
+                    <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1337,14 +1278,14 @@ export default function CalendarSettingsTab({ accountId }) {
               </div>
             </div>
 
-            <div className="border-t border-border pt-4">
+            <div className="border-t border-line pt-4">
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-foreground">
+                <div className="text-xs font-semibold text-ink">
                   Services
                 </div>
                 <div className="md:col-span-3 max-w-md space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-foreground">Service menu</span>
+                    <span className="text-xs text-ink">Service menu</span>
                     <Switch
                       checked={preferences.in_app.services.service_menu}
                       onCheckedChange={(checked) => setPreferences({
@@ -1357,7 +1298,7 @@ export default function CalendarSettingsTab({ accountId }) {
                     />
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-foreground">Rooms</span>
+                    <span className="text-xs text-ink">Rooms</span>
                     <Switch
                       checked={preferences.in_app.services.rooms}
                       onCheckedChange={(checked) => setPreferences({
@@ -1370,7 +1311,7 @@ export default function CalendarSettingsTab({ accountId }) {
                     />
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-foreground">Equipments</span>
+                    <span className="text-xs text-ink">Equipments</span>
                     <Switch
                       checked={preferences.in_app.services.equipments}
                       onCheckedChange={(checked) => setPreferences({
@@ -1388,20 +1329,20 @@ export default function CalendarSettingsTab({ accountId }) {
           </div>
 
           {/* Section 2: Widget preferences */}
-          <div className="space-y-6 pt-6 border-t border-border">
+          <div className="space-y-6 pt-6 border-t border-line">
             <div>
-              <h3 className="text-sm font-bold text-foreground">Widget preferences</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Set preferences like language for widget</p>
+              <h3 className="text-[13.5px] font-semibold text-ink">Widget preferences</h3>
+              <p className="text-xs text-ink-3 mt-0.5">Set preferences like language for widget</p>
             </div>
 
-            <div className="border-t border-border pt-4">
+            <div className="border-t border-line pt-4">
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-foreground">
+                <div className="text-xs font-semibold text-ink">
                   Language and region
                 </div>
                 <div className="md:col-span-3 max-w-md space-y-4">
                   <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground font-normal">Language</Label>
+                    <Label className="text-xs text-ink-3 font-normal">Language</Label>
                     <Select
                       value={preferences.widget.language}
                       onValueChange={(val) => setPreferences({
@@ -1409,7 +1350,7 @@ export default function CalendarSettingsTab({ accountId }) {
                         widget: { ...preferences.widget, language: val }
                       })}
                     >
-                      <SelectTrigger className="h-9 text-xs rounded-md bg-background">
+                      <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1425,7 +1366,7 @@ export default function CalendarSettingsTab({ accountId }) {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground font-normal">Time format</Label>
+                    <Label className="text-xs text-ink-3 font-normal">Time format</Label>
                     <Select
                       value={preferences.widget.time_format}
                       onValueChange={(val) => setPreferences({
@@ -1433,7 +1374,7 @@ export default function CalendarSettingsTab({ accountId }) {
                         widget: { ...preferences.widget, time_format: val }
                       })}
                     >
-                      <SelectTrigger className="h-9 text-xs rounded-md bg-background">
+                      <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1446,13 +1387,13 @@ export default function CalendarSettingsTab({ accountId }) {
               </div>
             </div>
 
-            <div className="border-t border-border pt-4">
+            <div className="border-t border-line pt-4">
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-foreground">
+                <div className="text-xs font-semibold text-ink">
                   View options
                 </div>
                 <div className="md:col-span-3 max-w-md space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-normal">Week starts on</Label>
+                  <Label className="text-xs text-ink-3 font-normal">Week starts on</Label>
                   <Select
                     value={preferences.widget.week_starts_on}
                     onValueChange={(val) => setPreferences({
@@ -1460,7 +1401,7 @@ export default function CalendarSettingsTab({ accountId }) {
                       widget: { ...preferences.widget, week_starts_on: val }
                     })}
                   >
-                    <SelectTrigger className="h-9 text-xs rounded-md bg-background">
+                    <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1479,9 +1420,9 @@ export default function CalendarSettingsTab({ accountId }) {
             <Button
               onClick={handleSavePreferences}
               disabled={savingPrefs}
-              className="h-9 px-5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs"
+              className="h-9 px-5 rounded-md text-xs font-semibold bg-primary hover:bg-[#3b76f6] text-white cursor-pointer shadow-xs"
             >
-              {savingPrefs ? "Saving..." : "Save preferences"}
+              {savingPrefs ? "Saving…" : "Save preferences"}
             </Button>
           </div>
         </div>
@@ -1492,22 +1433,22 @@ export default function CalendarSettingsTab({ accountId }) {
         <div className="space-y-4 pt-1 max-w-6xl">
           {/* Top Banner */}
           {!bannerDismissed && (
-            <div className="p-3 bg-blue-50/70 border border-blue-200/60 dark:bg-blue-950/30 dark:border-blue-900 rounded-lg flex items-center justify-between text-xs text-foreground">
+            <div className="p-3 bg-blue-500/7 border border-blue-500/30 dark:bg-blue-950/30 dark:border-blue-900 rounded-lg flex items-center justify-between text-xs text-ink">
               <div className="flex items-center gap-2">
-                <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-300 dark:bg-amber-950 dark:text-amber-300">
                   New
                 </span>
                 <span>Simplify your availability with schedules!</span>
-                <a href="#learn-more" onClick={(e) => { e.preventDefault(); toast.info("Schedules allow one-click availability assignment across multiple calendars."); }} className="text-blue-600 font-semibold hover:underline">
+                <a href="#learn-more" onClick={(e) => { e.preventDefault(); toast.info("Schedules allow one-click availability assignment across multiple calendars."); }} className="text-blue-400 font-semibold hover:underline">
                   Learn more
                 </a>
               </div>
-              <button
+              <button aria-label="Dismiss"
                 type="button"
                 onClick={() => setBannerDismissed(true)}
-                className="text-muted-foreground hover:text-foreground cursor-pointer"
+                className="text-ink-3 hover:text-ink cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
           )}
@@ -1515,8 +1456,8 @@ export default function CalendarSettingsTab({ accountId }) {
           {/* Schedules Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
             <div>
-              <h2 className="text-base font-bold text-foreground">Schedules</h2>
-              <p className="text-xs text-muted-foreground">
+              <h2 className="text-[14px] font-semibold text-ink">Schedules</h2>
+              <p className="text-xs text-ink-3">
                 Schedules let you manage availability centrally and apply it across multiple calendars
               </p>
             </div>
@@ -1526,30 +1467,30 @@ export default function CalendarSettingsTab({ accountId }) {
               className={cn(
                 "h-8 px-4 rounded-md text-xs font-semibold cursor-pointer",
                 isScheduleDirty
-                  ? "bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
-                  : "bg-blue-200 text-blue-700 dark:bg-blue-900 dark:text-blue-300 hover:bg-blue-300"
+                  ? "bg-primary hover:bg-[#3b76f6] text-white shadow-xs"
+                  : "bg-blue-500/25 text-blue-300 dark:bg-blue-900 dark:text-blue-300 hover:bg-blue-300"
               )}
             >
-              {savingSchedule ? "Saving..." : "Save changes"}
+              {savingSchedule ? "Saving…" : "Save changes"}
             </Button>
           </div>
 
           {/* User selector dropdown (SJ Sonju Jana ⌄) */}
           <div className="w-64">
             <Select value={selectedStaffId} onValueChange={(id) => setSelectedStaffId(id)}>
-              <SelectTrigger className="h-9 px-2.5 text-xs font-medium rounded-lg bg-card border-border">
+              <SelectTrigger className="h-9 px-2.5 text-xs font-medium rounded-lg bg-surface-1 border-line">
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center shrink-0">
+                  <span className="w-6 h-6 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-semibold flex items-center justify-center shrink-0">
                     {getInitials(currentStaff.name)}
                   </span>
-                  <span className="font-semibold text-foreground truncate">{currentStaff.name}</span>
+                  <span className="font-semibold text-ink truncate">{currentStaff.name}</span>
                 </div>
               </SelectTrigger>
               <SelectContent>
                 {staffList.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
                     <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold flex items-center justify-center">
+                      <span className="w-5 h-5 rounded-full bg-blue-500/15 text-blue-300 text-[10px] font-semibold flex items-center justify-center">
                         {getInitials(s.name)}
                       </span>
                       <span>{s.name}</span>
@@ -1561,15 +1502,15 @@ export default function CalendarSettingsTab({ accountId }) {
           </div>
 
           {/* Schedules Tab Bar */}
-          <div className="flex items-center justify-between border-b border-border pt-2 text-xs">
+          <div className="flex items-center justify-between border-b border-line pt-2 text-xs">
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                className="pb-2 font-bold text-blue-600 border-b-2 border-blue-600 -mb-[1px] flex items-center gap-2"
+                className="pb-2 font-semibold text-blue-400 border-b-2 border-blue-600 -mb-[1px] flex items-center gap-2"
               >
                 <span>{scheduleData.schedule_name}</span>
                 {scheduleData.is_default && (
-                  <span className="text-[10px] font-normal text-muted-foreground">Default</span>
+                  <span className="text-[10px] font-normal text-ink-3">Default</span>
                 )}
               </button>
             </div>
@@ -1583,9 +1524,9 @@ export default function CalendarSettingsTab({ accountId }) {
                   toast.success(`Schedule "${name}" created!`);
                 }
               }}
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
+              className="text-xs font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
               <span>Create schedule</span>
             </button>
           </div>
@@ -1595,9 +1536,9 @@ export default function CalendarSettingsTab({ accountId }) {
             <div className="flex items-center gap-3">
               {/* Active on */}
               <div className="space-y-1">
-                <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1">
+                <span className="text-[11px] text-ink-3 font-medium flex items-center gap-1">
                   <span>Active on</span>
-                  <Info className="w-3 h-3" />
+                  <Info aria-hidden="true" className="w-3 h-3" />
                 </span>
                 <Select
                   value={String(scheduleData.active_calendars_count)}
@@ -1606,7 +1547,7 @@ export default function CalendarSettingsTab({ accountId }) {
                     setIsScheduleDirty(true);
                   }}
                 >
-                  <SelectTrigger className="h-8 px-2.5 text-xs rounded-md bg-background border-border w-36">
+                  <SelectTrigger className="h-8 px-2.5 text-xs rounded-md bg-surface-1 border-line w-36">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1619,9 +1560,9 @@ export default function CalendarSettingsTab({ accountId }) {
 
               {/* Timezone */}
               <div className="space-y-1">
-                <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1">
+                <span className="text-[11px] text-ink-3 font-medium flex items-center gap-1">
                   <span>Timezone</span>
-                  <Info className="w-3 h-3" />
+                  <Info aria-hidden="true" className="w-3 h-3" />
                 </span>
                 <Select
                   value={scheduleData.timezone}
@@ -1630,7 +1571,7 @@ export default function CalendarSettingsTab({ accountId }) {
                     setIsScheduleDirty(true);
                   }}
                 >
-                  <SelectTrigger className="h-8 px-2.5 text-xs rounded-md bg-background border-border w-64 truncate">
+                  <SelectTrigger className="h-8 px-2.5 text-xs rounded-md bg-surface-1 border-line w-64 truncate">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1645,7 +1586,7 @@ export default function CalendarSettingsTab({ accountId }) {
             </div>
 
             {/* Actions: Edit, Copy, Delete, ⋮ */}
-            <div className="flex items-center gap-1 text-muted-foreground">
+            <div className="flex items-center gap-1 text-ink-3">
               <button
                 type="button"
                 onClick={() => {
@@ -1655,10 +1596,10 @@ export default function CalendarSettingsTab({ accountId }) {
                     setIsScheduleDirty(true);
                   }
                 }}
-                className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                 title="Edit schedule name"
               >
-                <Edit2 className="w-3.5 h-3.5" />
+                <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
@@ -1667,10 +1608,10 @@ export default function CalendarSettingsTab({ accountId }) {
                   setIsScheduleDirty(true);
                   toast.success("Schedule duplicated!");
                 }}
-                className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                 title="Duplicate schedule"
               >
-                <Copy className="w-3.5 h-3.5" />
+                <Copy aria-hidden="true" className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
@@ -1695,16 +1636,16 @@ export default function CalendarSettingsTab({ accountId }) {
                     setIsScheduleDirty(true);
                   }
                 }}
-                className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                 title="Delete schedule"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
               </button>
-              <button
+              <button aria-label="More actions"
                 type="button"
-                className="p-1.5 rounded-md hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
               >
-                <MoreVertical className="w-3.5 h-3.5" />
+                <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -1714,13 +1655,13 @@ export default function CalendarSettingsTab({ accountId }) {
             {/* Left Column (Weekly working hours - 7 cols) */}
             <div className="lg:col-span-7 space-y-4">
               <div>
-                <h3 className="text-xs font-bold text-foreground">Weekly working hours</h3>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
+                <h3 className="text-xs font-semibold text-ink">Weekly working hours</h3>
+                <p className="text-[11px] text-ink-3 mt-0.5">
                   Set working days and hours here to determine when availability appears on calendars
                 </p>
               </div>
 
-              <div className="divide-y divide-border/60 border-t border-b border-border">
+              <div className="divide-y divide-border/60 border-t border-b border-line">
                 {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => {
                   const dayData = scheduleData.weekly_hours[day] || { enabled: false, slots: [] };
                   const isChecked = dayData.enabled;
@@ -1788,9 +1729,9 @@ export default function CalendarSettingsTab({ accountId }) {
                           type="checkbox"
                           checked={isChecked}
                           onChange={(e) => handleToggleDay(e.target.checked)}
-                          className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
                         />
-                        <span className={cn("text-xs font-semibold", isChecked ? "text-foreground" : "text-muted-foreground")}>
+                        <span className={cn("text-xs font-semibold", isChecked ? "text-ink" : "text-ink-3")}>
                           {day}
                         </span>
                       </div>
@@ -1798,20 +1739,20 @@ export default function CalendarSettingsTab({ accountId }) {
                       {/* Time Slots or Unavailable */}
                       <div className="flex-1 min-w-0">
                         {!isChecked ? (
-                          <div className="pt-1.5 text-xs text-muted-foreground">
+                          <div className="pt-1.5 text-xs text-ink-3">
                             Unavailable
                           </div>
                         ) : (
                           <div className="space-y-2">
                             {dayData.slots.map((slot, sIdx) => (
                               <div key={sIdx} className="flex items-center gap-2 text-xs">
-                                <span className="text-[11px] text-muted-foreground hidden sm:inline">Start time</span>
+                                <span className="text-[11px] text-ink-3 hidden sm:inline">Start time</span>
                                 <Select
                                   value={slot.start}
                                   onValueChange={(val) => handleSlotChange(sIdx, "start", val)}
                                 >
-                                  <SelectTrigger className="h-8 px-2 text-xs rounded-md bg-background border-border w-28">
-                                    <Clock className="w-3.5 h-3.5 text-muted-foreground mr-1 shrink-0" />
+                                  <SelectTrigger className="h-8 px-2 text-xs rounded-md bg-surface-1 border-line w-28">
+                                    <Clock aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 mr-1 shrink-0" />
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -1823,13 +1764,13 @@ export default function CalendarSettingsTab({ accountId }) {
                                   </SelectContent>
                                 </Select>
 
-                                <span className="text-[11px] text-muted-foreground hidden sm:inline">End time</span>
+                                <span className="text-[11px] text-ink-3 hidden sm:inline">End time</span>
                                 <Select
                                   value={slot.end}
                                   onValueChange={(val) => handleSlotChange(sIdx, "end", val)}
                                 >
-                                  <SelectTrigger className="h-8 px-2 text-xs rounded-md bg-background border-border w-28">
-                                    <Clock className="w-3.5 h-3.5 text-muted-foreground mr-1 shrink-0" />
+                                  <SelectTrigger className="h-8 px-2 text-xs rounded-md bg-surface-1 border-line w-28">
+                                    <Clock aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 mr-1 shrink-0" />
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -1842,29 +1783,29 @@ export default function CalendarSettingsTab({ accountId }) {
                                 </Select>
 
                                 {/* Action icons */}
-                                <button
+                                <button aria-label="Add time interval"
                                   type="button"
                                   onClick={handleAddSlot}
-                                  className="p-1 hover:text-foreground text-muted-foreground cursor-pointer"
+                                  className="p-1 hover:text-ink text-ink-3 cursor-pointer"
                                   title="Add time interval"
                                 >
-                                  <Plus className="w-3.5 h-3.5" />
+                                  <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
-                                <button
+                                <button aria-label="Remove time interval"
                                   type="button"
                                   onClick={() => handleRemoveSlot(sIdx)}
-                                  className="p-1 hover:text-destructive text-muted-foreground cursor-pointer"
+                                  className="p-1 hover:text-destructive text-ink-3 cursor-pointer"
                                   title="Remove time interval"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
-                                <button
+                                <button aria-label="Copy hours to weekdays"
                                   type="button"
                                   onClick={handleCopyToAllWeekdays}
-                                  className="p-1 hover:text-foreground text-muted-foreground cursor-pointer"
+                                  className="p-1 hover:text-ink text-ink-3 cursor-pointer"
                                   title="Copy hours to weekdays"
                                 >
-                                  <Copy className="w-3.5 h-3.5" />
+                                  <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             ))}
@@ -1880,8 +1821,8 @@ export default function CalendarSettingsTab({ accountId }) {
             {/* Right Column (Date specific hours - 5 cols) */}
             <div className="lg:col-span-5 space-y-4">
               <div>
-                <h3 className="text-xs font-bold text-foreground">Date specific hours</h3>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
+                <h3 className="text-xs font-semibold text-ink">Date specific hours</h3>
+                <p className="text-[11px] text-ink-3 mt-0.5">
                   Override weekly hours by marking availability/unavailability for specific dates.
                 </p>
               </div>
@@ -1892,8 +1833,8 @@ export default function CalendarSettingsTab({ accountId }) {
                   onClick={() => setDateSpecificModalOpen(true)}
                   className="h-8 px-3 rounded-md text-xs font-semibold gap-1.5 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add date specific hours</span>
+                  <Plus aria-hidden="true" className="w-3.5 h-3.5" />
+                  <span>Add Date-Specific Hours</span>
                 </Button>
               </div>
 
@@ -1901,22 +1842,22 @@ export default function CalendarSettingsTab({ accountId }) {
               {scheduleData.date_specific_hours.length === 0 ? (
                 <div className="py-16 text-center">
                   <CloudIllustration icon={Search} className="mb-3" />
-                  <p className="text-xs font-bold text-foreground">No date specific time added</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                  <p className="text-xs font-semibold text-ink">No date specific time added</p>
+                  <p className="text-[11px] text-ink-3 mt-0.5">
                     You can add/remove specific date and time to your availability.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-2 pt-2">
                   {scheduleData.date_specific_hours.map((dItem, idx) => (
-                    <div key={idx} className="p-3 rounded-lg border border-border bg-card flex items-center justify-between text-xs">
+                    <div key={idx} className="p-3 rounded-lg border border-line bg-surface-1 flex items-center justify-between text-xs">
                       <div>
-                        <p className="font-semibold text-foreground">{dItem.date}</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="font-semibold text-ink">{dItem.date}</p>
+                        <p className="text-[11px] text-ink-3">
                           {dItem.unavailable ? "Unavailable" : `${dItem.startTime} - ${dItem.endTime}`}
                         </p>
                       </div>
-                      <button
+                      <button aria-label="Remove date-specific hours"
                         type="button"
                         onClick={() => {
                           const updated = scheduleData.date_specific_hours.filter((_, i) => i !== idx);
@@ -1924,9 +1865,9 @@ export default function CalendarSettingsTab({ accountId }) {
                           setIsScheduleDirty(true);
                           toast.success("Date override removed");
                         }}
-                        className="text-muted-foreground hover:text-destructive cursor-pointer p-1"
+                        className="text-ink-3 hover:text-destructive cursor-pointer p-1"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   ))}
@@ -1943,24 +1884,24 @@ export default function CalendarSettingsTab({ accountId }) {
           {/* Top Row: My staff ⓘ & Activity log */}
           <div className="flex items-center justify-between">
             <div className="space-y-1">
-              <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1">
+              <span className="text-[11px] text-ink-3 font-medium flex items-center gap-1">
                 <span>My staff</span>
-                <Info className="w-3 h-3" />
+                <Info aria-hidden="true" className="w-3 h-3" />
               </span>
               <Select value={selectedStaffId} onValueChange={(id) => setSelectedStaffId(id)}>
-                <SelectTrigger className="h-9 px-2.5 text-xs font-medium rounded-lg bg-card border-border w-64">
+                <SelectTrigger className="h-9 px-2.5 text-xs font-medium rounded-lg bg-surface-1 border-line w-64">
                   <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-semibold flex items-center justify-center shrink-0">
                       {getInitials(currentStaff.name)}
                     </span>
-                    <span className="font-semibold text-foreground truncate">{currentStaff.name}</span>
+                    <span className="font-semibold text-ink truncate">{currentStaff.name}</span>
                   </div>
                 </SelectTrigger>
                 <SelectContent>
                   {staffList.map((s) => (
                     <SelectItem key={s.id} value={s.id}>
                       <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold flex items-center justify-center">
+                        <span className="w-5 h-5 rounded-full bg-blue-500/15 text-blue-300 text-[10px] font-semibold flex items-center justify-center">
                           {getInitials(s.name)}
                         </span>
                         <span>{s.name}</span>
@@ -1977,13 +1918,13 @@ export default function CalendarSettingsTab({ accountId }) {
               onClick={loadActivityLogs}
               className="h-8 px-3 rounded-md text-xs font-semibold gap-1.5 cursor-pointer"
             >
-              <BookOpen className="w-3.5 h-3.5" />
+              <BookOpen aria-hidden="true" className="w-3.5 h-3.5" />
               <span>Activity log</span>
             </Button>
           </div>
 
           {/* Sub Navigation: Calendars | Video conferencing | Google organic booking */}
-          <div className="flex items-center gap-6 border-b border-border text-xs sm:text-sm font-medium pt-2">
+          <div className="flex items-center gap-6 border-b border-line text-xs sm:text-sm font-medium pt-2">
             {[
               { id: "calendars", label: "Calendars" },
               { id: "video", label: "Video conferencing" },
@@ -1994,10 +1935,10 @@ export default function CalendarSettingsTab({ accountId }) {
                 type="button"
                 onClick={() => setConnSubTab(sub.id)}
                 className={cn(
-                  "pb-2.5 font-semibold transition-all cursor-pointer border-b-2 -mb-[1px]",
+                  "pb-2.5 font-semibold transition cursor-pointer border-b-2 -mb-[1px]",
                   connSubTab === sub.id
-                    ? "border-blue-600 text-blue-600 font-bold"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
+                    ? "border-blue-600 text-ink font-medium"
+                    : "border-transparent text-ink-3 hover:text-ink"
                 )}
               >
                 <span>{sub.label}</span>
@@ -2007,8 +1948,8 @@ export default function CalendarSettingsTab({ accountId }) {
 
           {/* 1. Calendars Sub-view */}
           {connSubTab === "calendars" && (
-            <div className="p-6 rounded-xl border border-border bg-card shadow-xs space-y-4">
-              <h3 className="text-sm font-bold text-foreground">Connected calendars</h3>
+            <div className="p-6 rounded-xl border border-line bg-surface-1 shadow-xs space-y-4">
+              <h3 className="text-[13.5px] font-semibold text-ink">Connected calendars</h3>
               <CalendarIntegrations
                 accountId={accountId}
                 onSynced={fetchCalendars}
@@ -2018,30 +1959,30 @@ export default function CalendarSettingsTab({ accountId }) {
 
           {/* 2. Video Conferencing Sub-view */}
           {connSubTab === "video" && (
-            <div className="p-6 rounded-xl border border-border bg-card shadow-xs space-y-6">
+            <div className="p-6 rounded-xl border border-line bg-surface-1 shadow-xs space-y-6">
               <div>
-                <h3 className="text-sm font-bold text-foreground">Video Conferencing Providers</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <h3 className="text-[13.5px] font-semibold text-ink">Video Conferencing Providers</h3>
+                <p className="text-xs text-ink-3 mt-0.5">
                   Configure default video meeting links automatically created when appointments are scheduled.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                <div className="p-4 rounded-xl border border-line bg-surface-2 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground">Google Meet</span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
+                    <span className="text-xs font-semibold text-ink">Google Meet</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                       Default
                     </span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-[11px] text-ink-3">
                     Video links are generated via Google Calendar integration automatically.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                <div className="p-4 rounded-xl border border-line bg-surface-2 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground">Zoom</span>
+                    <span className="text-xs font-semibold text-ink">Zoom</span>
                     <Button
                       size="sm"
                       variant="outline"
@@ -2051,14 +1992,14 @@ export default function CalendarSettingsTab({ accountId }) {
                       Connect
                     </Button>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-[11px] text-ink-3">
                     Connect Zoom to host webinars and video meetings directly.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                <div className="p-4 rounded-xl border border-line bg-surface-2 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground">Microsoft Teams</span>
+                    <span className="text-xs font-semibold text-ink">Microsoft Teams</span>
                     <Button
                       size="sm"
                       variant="outline"
@@ -2068,7 +2009,7 @@ export default function CalendarSettingsTab({ accountId }) {
                       Connect
                     </Button>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-[11px] text-ink-3">
                     Generate Teams meeting URLs with Microsoft Office 365 synchronization.
                   </p>
                 </div>
@@ -2078,15 +2019,15 @@ export default function CalendarSettingsTab({ accountId }) {
 
           {/* 3. Google Organic Booking Sub-view */}
           {connSubTab === "google_organic" && (
-            <div className="p-6 rounded-xl border border-border bg-card shadow-xs space-y-4">
+            <div className="p-6 rounded-xl border border-line bg-surface-1 shadow-xs space-y-4">
               <div>
-                <h3 className="text-sm font-bold text-foreground">Google Organic Booking</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <h3 className="text-[13.5px] font-semibold text-ink">Google Organic Booking</h3>
+                <p className="text-xs text-ink-3 mt-0.5">
                   Allow prospects searching your business on Google Search and Maps to book appointments instantly.
                 </p>
               </div>
 
-              <div className="p-4 rounded-lg bg-blue-50 border border-blue-200 dark:bg-blue-950/40 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-300">
+              <div className="p-4 rounded-lg bg-blue-500/10 border border-blue-500/30 dark:bg-blue-950/40 dark:border-blue-900 text-xs text-blue-300 dark:text-blue-300">
                 <p className="font-semibold">Reserve with Google Integration</p>
                 <p className="mt-1">
                   Connect your Google Business Profile to publish your booking calendars directly on Google Maps and Local Search cards.
@@ -2102,8 +2043,8 @@ export default function CalendarSettingsTab({ accountId }) {
         <DialogContent className="sm:max-w-[500px] rounded-xl">
           <form onSubmit={handleSaveCalendar}>
             <DialogHeader>
-              <DialogTitle className="text-base font-bold flex items-center gap-2">
-                <CalendarDays className="w-5 h-5 text-blue-600" />
+              <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
+                <CalendarDays aria-hidden="true" className="w-5 h-5 text-blue-400" />
                 <span>{editingCalendar ? "Edit Calendar" : "Create Calendar"}</span>
               </DialogTitle>
               <DialogDescription className="text-xs">
@@ -2130,7 +2071,7 @@ export default function CalendarSettingsTab({ accountId }) {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">URL Slug *</Label>
                 <div className="flex items-center">
-                  <span className="h-8 px-2.5 rounded-l-md bg-muted border border-r-0 border-border text-[11px] font-mono text-muted-foreground flex items-center">
+                  <span className="h-8 px-2.5 rounded-l-md bg-surface-3 border border-r-0 border-line text-[11px] font-mono text-ink-3 flex items-center">
                     /book/{accountId}/
                   </span>
                   <Input
@@ -2226,9 +2167,9 @@ export default function CalendarSettingsTab({ accountId }) {
                 type="submit"
                 size="sm"
                 disabled={savingCal}
-                className="rounded-md font-semibold bg-blue-600 hover:bg-blue-700 text-white"
+                className="rounded-md font-semibold bg-primary hover:bg-[#3b76f6] text-white"
               >
-                {savingCal ? "Saving..." : editingCalendar ? "Save Changes" : "Create Calendar"}
+                {savingCal ? "Saving…" : editingCalendar ? "Save Changes" : "Create Calendar"}
               </Button>
             </DialogFooter>
           </form>
@@ -2258,8 +2199,8 @@ export default function CalendarSettingsTab({ accountId }) {
             }
           }}>
             <DialogHeader>
-              <DialogTitle className="text-base font-bold flex items-center gap-2">
-                <Layers className="w-5 h-5 text-blue-600" />
+              <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
+                <Layers aria-hidden="true" className="w-5 h-5 text-blue-400" />
                 <span>New Calendar Group</span>
               </DialogTitle>
               <DialogDescription className="text-xs">
@@ -2309,7 +2250,7 @@ export default function CalendarSettingsTab({ accountId }) {
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateGroupModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+              <Button type="submit" size="sm">
                 Create Group
               </Button>
             </DialogFooter>
@@ -2340,7 +2281,7 @@ export default function CalendarSettingsTab({ accountId }) {
             }
           }}>
             <DialogHeader>
-              <DialogTitle className="text-base font-bold">New Service Menu</DialogTitle>
+              <DialogTitle className="text-[14px] font-semibold">New Service Menu</DialogTitle>
               <DialogDescription className="text-xs">
                 Add a customized service menu to group services.
               </DialogDescription>
@@ -2363,7 +2304,7 @@ export default function CalendarSettingsTab({ accountId }) {
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateServiceModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+              <Button type="submit" size="sm">
                 Save Service Menu
               </Button>
             </DialogFooter>
@@ -2395,7 +2336,7 @@ export default function CalendarSettingsTab({ accountId }) {
             }
           }}>
             <DialogHeader>
-              <DialogTitle className="text-base font-bold">New Room</DialogTitle>
+              <DialogTitle className="text-[14px] font-semibold">New Room</DialogTitle>
               <DialogDescription className="text-xs">
                 Register a meeting or conference room.
               </DialogDescription>
@@ -2428,7 +2369,7 @@ export default function CalendarSettingsTab({ accountId }) {
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateRoomModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+              <Button type="submit" size="sm">
                 Save Room
               </Button>
             </DialogFooter>
@@ -2460,7 +2401,7 @@ export default function CalendarSettingsTab({ accountId }) {
             }
           }}>
             <DialogHeader>
-              <DialogTitle className="text-base font-bold">New Equipment</DialogTitle>
+              <DialogTitle className="text-[14px] font-semibold">New Equipment</DialogTitle>
               <DialogDescription className="text-xs">
                 Register equipment that can be booked alongside appointments.
               </DialogDescription>
@@ -2493,7 +2434,7 @@ export default function CalendarSettingsTab({ accountId }) {
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateEquipmentModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+              <Button type="submit" size="sm">
                 Save Equipment
               </Button>
             </DialogFooter>
@@ -2518,7 +2459,7 @@ export default function CalendarSettingsTab({ accountId }) {
             toast.success("Date override added!");
           }}>
             <DialogHeader>
-              <DialogTitle className="text-base font-bold">Add Date Specific Hours</DialogTitle>
+              <DialogTitle className="text-[14px] font-semibold">Add Date Specific Hours</DialogTitle>
               <DialogDescription className="text-xs">
                 Override regular weekly hours for a specific date or holiday.
               </DialogDescription>
@@ -2591,7 +2532,7 @@ export default function CalendarSettingsTab({ accountId }) {
               <Button type="button" variant="outline" size="sm" onClick={() => setDateSpecificModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+              <Button type="submit" size="sm">
                 Add Override
               </Button>
             </DialogFooter>
@@ -2603,8 +2544,8 @@ export default function CalendarSettingsTab({ accountId }) {
       <Dialog open={activityModalOpen} onOpenChange={setActivityModalOpen}>
         <DialogContent className="sm:max-w-[550px] rounded-xl max-h-[80vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-blue-600" />
+            <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
+              <BookOpen aria-hidden="true" className="w-5 h-5 text-blue-400" />
               <span>Calendar Activity Log</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -2614,26 +2555,26 @@ export default function CalendarSettingsTab({ accountId }) {
 
           <div className="flex-1 overflow-y-auto py-2 space-y-3">
             {loadingLogs ? (
-              <div className="py-12 text-center text-xs text-muted-foreground">
-                <Loader2 className="w-5 h-5 animate-spin mx-auto text-blue-600 mb-2" />
-                <span>Loading activity log...</span>
+              <div className="py-12 text-center text-xs text-ink-3">
+                <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto text-ink-4 mb-2" />
+                <span>Loading activity log…</span>
               </div>
             ) : activityLogs.length === 0 ? (
-              <div className="py-12 text-center text-xs text-muted-foreground">
-                <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-500/60 mb-2" />
-                <p className="font-semibold text-foreground">All sync operations normal</p>
+              <div className="py-12 text-center text-xs text-ink-3">
+                <CheckCircle2 aria-hidden="true" className="w-8 h-8 mx-auto text-emerald-500/60 mb-2" />
+                <p className="font-semibold text-ink">All sync operations normal</p>
                 <p className="text-[11px] mt-0.5">No conflict or error activities recorded in this sub-account.</p>
               </div>
             ) : (
               activityLogs.map((log) => (
-                <div key={log.id} className="p-3 rounded-lg border border-border bg-muted/20 text-xs space-y-1">
+                <div key={log.id} className="p-3 rounded-lg border border-line bg-surface-2 text-xs space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-foreground">{log.title || "Calendar Event"}</span>
-                    <span className="text-[11px] text-muted-foreground font-mono">
+                    <span className="font-semibold text-ink">{log.title || "Calendar Event"}</span>
+                    <span className="text-[11px] text-ink-3 font-mono">
                       {log.created_date ? new Date(log.created_date).toLocaleString() : "Recently"}
                     </span>
                   </div>
-                  {log.description && <p className="text-muted-foreground text-[11px]">{log.description}</p>}
+                  {log.description && <p className="text-ink-3 text-[11px]">{log.description}</p>}
                 </div>
               ))
             )}
@@ -2651,8 +2592,8 @@ export default function CalendarSettingsTab({ accountId }) {
       <Dialog open={embedModalOpen} onOpenChange={setEmbedModalOpen}>
         <DialogContent className="sm:max-w-[550px] rounded-xl">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold flex items-center gap-2">
-              <Code className="w-5 h-5 text-blue-600" />
+            <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
+              <Code aria-hidden="true" className="w-5 h-5 text-blue-400" />
               <span>Embed Booking Calendar</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -2663,9 +2604,9 @@ export default function CalendarSettingsTab({ accountId }) {
           {selectedEmbedCal && (
             <div className="space-y-4 py-2">
               <div className="space-y-2">
-                <Label className="text-xs font-bold">1. Inline iFrame Embed Code</Label>
+                <Label className="text-xs font-semibold">1. Inline iFrame Embed Code</Label>
                 <div className="relative">
-                  <pre className="p-3 rounded-lg bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
+                  <pre className="p-3 rounded-lg bg-surface-2 text-ink font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
                     {`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`}
                   </pre>
                   <Button
@@ -2675,27 +2616,27 @@ export default function CalendarSettingsTab({ accountId }) {
                       navigator.clipboard.writeText(`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`);
                       toast.success("iFrame code copied to clipboard!");
                     }}
-                    className="absolute top-2 right-2 h-7 px-2.5 rounded-md text-xs font-bold gap-1"
+                    className="absolute top-2 right-2 h-7 px-2.5 rounded-md text-xs font-semibold gap-1"
                   >
-                    <Copy className="w-3 h-3" /> Copy
+                    <Copy aria-hidden="true" className="w-3 h-3" /> Copy
                   </Button>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs font-bold">2. Direct Booking URL</Label>
+                <Label className="text-xs font-semibold">2. Direct Booking URL</Label>
                 <div className="flex items-center gap-2">
                   <Input readOnly value={selectedEmbedCal.shareUrl} className="h-8 text-xs font-mono" />
-                  <Button
+                  <Button aria-label="Copy booking URL"
                     size="sm"
                     variant="outline"
                     onClick={() => {
                       navigator.clipboard.writeText(selectedEmbedCal.shareUrl);
                       toast.success("Link copied!");
                     }}
-                    className="h-8 rounded-md text-xs font-bold shrink-0"
+                    className="h-8 rounded-md text-xs font-semibold shrink-0"
                   >
-                    <Copy className="w-3.5 h-3.5" />
+                    <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                   </Button>
                 </div>
               </div>

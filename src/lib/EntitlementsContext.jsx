@@ -54,11 +54,13 @@ export function EntitlementsProvider({ children }) {
   // Platform admins can preview any plan (sandbox tool) - UI only.
   useEffect(() => {
     if (!preview || plans) return;
-    fetchCatalog().then((c) => setPlans(c.plans)).catch(() => {});
+    fetchCatalog().then((c) => setPlans(c.plans)).catch((err) => {
+      console.warn("EntitlementsContext: failed to fetchCatalog for preview:", err);
+    });
   }, [preview, plans]);
 
   const setPreview = useCallback((planId) => {
-    try { planId ? sessionStorage.setItem(PREVIEW_KEY, planId) : sessionStorage.removeItem(PREVIEW_KEY); } catch { /* ignore */ }
+    try { planId ? sessionStorage.setItem(PREVIEW_KEY, planId) : sessionStorage.removeItem(PREVIEW_KEY); } catch (err) { console.debug("EntitlementsContext setPreview storage error:", err); }
     setPreviewState(planId || "");
   }, []);
 
@@ -82,6 +84,16 @@ export function EntitlementsProvider({ children }) {
       planId: src.plan_id, planName: src.plan_name, addons: src.addons || [],
       limits: src.limits || {}, usage: src.usage || null, trialDaysLeft: src.trial_days_left || 0,
       source: src.source || "agency", saasPlanName: src.saas_plan_name || null,
+      // lifecycle (lock screens & banners)
+      lockReason: permissive ? null : src.lock_reason || null,
+      graceDaysLeft: src.grace_days_left || 0,
+      deletionAt: src.deletion_at || null, deletionDaysLeft: src.deletion_days_left ?? null,
+      agencyContact: src.agency_contact || null,
+      canManageBilling: permissive ? true : Boolean(src.can_manage_billing),
+      agencyWide: permissive ? true : Boolean(src.agency_wide),
+      accountPaused: Boolean(a?.account_paused), // shown as a banner even to admins who are never locked out
+      accountLifecycle: a?.account_lifecycle || "active",
+      saasStatus: src.saas_status || null, saasSelfCancel: Boolean(src.saas_self_cancel),
       agencyRebilling: permissive ? true : Boolean(src.agency_rebilling),
       hasModule: (m) => (permissive ? true : src.modules?.[m] === true),
       hasFeature: (f) => (permissive ? true : src.features?.[f] === true),

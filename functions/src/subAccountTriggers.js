@@ -7,7 +7,9 @@ const { provisionSubAccountOwnerInternal } = require("./auth");
 async function handleSubAccountWrite(accountId, after) {
   if (!after) return; // Document was deleted
 
-  const ownerEmail = (after.email || after.owner_email || "").trim().toLowerCase();
+  // Only the owner e-mail the agency assigned creates a login - never the business contact e-mail
+  // (before, typing a client's business e-mail silently created an admin login for it).
+  const ownerEmail = (after.owner_email || "").trim().toLowerCase();
 
   // If owner email is present and owner_uid has not been stamped yet
   if (ownerEmail && !after.owner_uid && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {

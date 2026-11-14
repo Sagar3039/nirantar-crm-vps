@@ -88,36 +88,36 @@ export default function CustomValuesDropdown({ onSelect, className }) {
 
   return (
     <div className={cn("relative inline-block", className)} ref={dropdownRef}>
-      <button
+      <button aria-label="Insert Custom Value / Merge Tag"
         type="button"
         onClick={() => setOpen(!open)}
         title="Insert Custom Value / Merge Tag"
         className={cn(
-          "p-1.5 rounded hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer",
-          open && "bg-slate-100 text-blue-600"
+          "p-1.5 rounded hover:bg-surface-3 text-ink-2 transition-colors cursor-pointer",
+          open && "bg-surface-3 text-blue-400"
         )}
       >
-        <Tag className="w-4 h-4" />
+        <Tag aria-hidden="true" className="w-4 h-4" />
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-1.5 w-72 bg-white rounded-xl shadow-xl border border-slate-200 z-50 overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-100">
-          <div className="p-2 border-b border-slate-100 bg-slate-50/50">
+        <div className="absolute left-0 top-full mt-1.5 w-72 bg-surface-1 rounded-xl shadow-xl border border-line z-50 overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-100">
+          <div className="p-2 border-b border-line bg-surface-2/50">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search custom values..."
-                className="w-full pl-8 pr-2 py-1 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                placeholder="Search custom values…"
+                className="w-full pl-8 pr-2 py-1 text-xs bg-surface-1 border border-line rounded-lg outline-none focus:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500"
                 autoFocus
               />
             </div>
           </div>
 
           {!search.trim() && (
-            <div className="flex border-b border-slate-100 bg-slate-50/30 overflow-x-auto scrollbar-none px-1">
+            <div className="flex border-b border-line bg-surface-2/30 overflow-x-auto scrollbar-none px-1">
               {MERGE_TAG_CATEGORIES.map((c) => (
                 <button
                   key={c.category}
@@ -126,8 +126,8 @@ export default function CustomValuesDropdown({ onSelect, className }) {
                   className={cn(
                     "px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors border-b-2",
                     activeCategory === c.category
-                      ? "text-blue-600 border-blue-600 font-semibold"
-                      : "text-slate-500 border-transparent hover:text-slate-700"
+                      ? "text-blue-400 border-blue-600 font-semibold"
+                      : "text-ink-3 border-transparent hover:text-ink-2"
                   )}
                 >
                   {c.category}
@@ -136,9 +136,9 @@ export default function CustomValuesDropdown({ onSelect, className }) {
             </div>
           )}
 
-          <div className="max-h-56 overflow-y-auto p-1 divide-y divide-slate-50">
+          <div className="max-h-56 overflow-y-auto p-1 divide-y divide-line">
             {filteredTags.length === 0 ? (
-              <p className="p-4 text-center text-slate-400 text-xs">No matching values</p>
+              <p className="p-4 text-center text-ink-3 text-xs">No matching values</p>
             ) : (
               filteredTags.map((item) => (
                 <button
@@ -149,15 +149,15 @@ export default function CustomValuesDropdown({ onSelect, className }) {
                     setOpen(false);
                     setSearch("");
                   }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50 hover:text-blue-700 flex items-center justify-between group transition-colors"
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-500/10 hover:text-blue-300 flex items-center justify-between group transition-colors"
                 >
                   <div>
-                    <p className="font-semibold text-slate-800 group-hover:text-blue-700">
+                    <p className="font-semibold text-ink group-hover:text-blue-300">
                       {item.label}
                     </p>
-                    <p className="text-[10px] text-slate-400 font-mono mt-0.5">{item.tag}</p>
+                    <p className="text-[10px] text-ink-3 font-mono mt-0.5">{item.tag}</p>
                   </div>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 group-hover:text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity" />
                 </button>
               ))
             )}

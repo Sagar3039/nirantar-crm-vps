@@ -4,6 +4,8 @@ import {
   ChevronDown, FileText, Trash2, X, Info
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import ContentAreaOverlay from "@/components/ContentAreaOverlay";
 import { toast } from "sonner";
 import {
   parseRFC4180Csv,
@@ -112,53 +114,31 @@ const IMPORT_MODES = [
 // ─────────────────────────────────────────────────────────────
 function Stepper({ currentStep }) {
   return (
-    <div className="w-full max-w-5xl mx-auto py-5 px-4">
-      <div className="flex items-center justify-between relative">
-        {STEPS.map((step, idx) => {
-          const isCompleted = currentStep > step.id;
-          const isCurrent = currentStep === step.id;
-          const isUpcoming = currentStep < step.id;
-
-          return (
-            <div key={step.id} className="flex items-center flex-1 last:flex-none">
-              <div className="flex items-center gap-3">
-                {/* Circle */}
-                <div
-                  className={cn(
-                    "w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 transition-colors",
-                    isCompleted && "bg-blue-600 text-white",
-                    isCurrent && "bg-blue-600 text-white shadow-xs",
-                    isUpcoming && "border-2 border-slate-300 text-slate-400 bg-white"
-                  )}
-                >
-                  {isCompleted ? <Check className="w-4 h-4 stroke-[2.5]" /> : step.id}
-                </div>
-
-                {/* Text */}
-                <div className="hidden sm:block">
-                  <p
-                    className={cn(
-                      "text-sm font-semibold leading-tight",
-                      isCurrent || isCompleted ? "text-slate-900" : "text-slate-400"
-                    )}
-                  >
-                    {step.label}
-                  </p>
-                  <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
-                    {step.desc}
-                  </p>
-                </div>
-              </div>
-
-              {/* Connecting line */}
-              {idx < STEPS.length - 1 && (
-                <div className="flex-1 mx-4 sm:mx-6 h-[1.5px] bg-slate-200" />
+    <ol className="mx-auto flex w-full max-w-5xl items-center gap-2 px-6 py-3 lg:px-8" aria-label="Import progress">
+      {STEPS.map((step, idx) => {
+        const isCompleted = currentStep > step.id;
+        const isCurrent = currentStep === step.id;
+        return (
+          <li key={step.id} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none" aria-current={isCurrent ? "step" : undefined}>
+            <span
+              className={cn(
+                "grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-medium tabular-nums transition-colors",
+                isCompleted && "bg-primary/20 text-blue-300",
+                isCurrent && "bg-primary text-white",
+                !isCompleted && !isCurrent && "border border-line-2 text-ink-3"
               )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+            >
+              {isCompleted ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : step.id}
+            </span>
+            <span className="hidden min-w-0 sm:block">
+              <span className={cn("block truncate text-[13px] font-medium", isCurrent || isCompleted ? "text-ink" : "text-ink-3")}>{step.label}</span>
+              <span className="block truncate text-[12px] text-ink-3">{step.desc}</span>
+            </span>
+            {idx < STEPS.length - 1 && <span aria-hidden="true" className={cn("mx-2 h-px min-w-6 flex-1", isCompleted ? "bg-primary/40" : "bg-line")} />}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -175,8 +155,9 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Select objects card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-2xs">
-        <h2 className="text-sm font-bold text-slate-800 mb-4">Select objects to import</h2>
+      <div className="bg-surface-1 border border-line rounded-xl p-6">
+        <h2 className="text-[14px] font-semibold text-ink">What are you importing?</h2>
+        <p className="mb-4 mt-0.5 text-[12.5px] text-ink-3">Pick one or more record types. You map the columns in step 3.</p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {IMPORT_OBJECTS.map((obj) => {
@@ -184,14 +165,14 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
             const Icon = obj.icon;
 
             return (
-              <div
+              <div role="checkbox" aria-checked={isSelected} tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                 key={obj.id}
                 onClick={() => toggleObject(obj.id)}
                 className={cn(
-                  "border rounded-xl p-4 cursor-pointer transition-all flex flex-col justify-between select-none min-h-[110px]",
+                  "flex min-h-[104px] cursor-pointer select-none flex-col justify-between rounded-xl border p-4 transition-colors",
                   isSelected
-                    ? "border-blue-500 bg-blue-50/20 ring-1 ring-blue-500/20 shadow-2xs"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50"
+                    ? "border-primary/50 bg-primary/[0.06]"
+                    : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
                 )}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -199,16 +180,16 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
                     <div
                       className={cn(
                         "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5",
-                        isSelected ? "text-blue-600 bg-blue-50" : "text-slate-400 bg-slate-100"
+                        "border border-line bg-surface-2 text-ink-3"
                       )}
                     >
-                      <Icon className="w-4 h-4" />
+                      <Icon aria-hidden="true" className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900 leading-tight">
+                      <h3 className="text-sm font-semibold text-ink leading-tight">
                         {obj.label}
                       </h3>
-                      <p className="text-xs text-slate-500 mt-1 leading-snug">
+                      <p className="text-xs text-ink-3 mt-1 leading-snug">
                         {obj.desc}
                       </p>
                     </div>
@@ -219,11 +200,11 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
                     className={cn(
                       "w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors mt-0.5",
                       isSelected
-                        ? "bg-blue-600 border-blue-600 text-white"
-                        : "border-slate-300 bg-white"
+                        ? "bg-primary border-primary text-white"
+                        : "border-line-2 bg-surface-1"
                     )}
                   >
-                    {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                    {isSelected && <Check aria-hidden="true" className="w-3 h-3 stroke-[3]" />}
                   </div>
                 </div>
               </div>
@@ -233,15 +214,15 @@ function StepStart({ selectedObjects, setSelectedObjects, onViewBulkActions }) {
       </div>
 
       {/* Previous imports card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-2xs">
-        <h2 className="text-sm font-bold text-slate-800 mb-2">Previous imports</h2>
-        <p className="text-xs text-slate-600">
+      <div className="bg-surface-1 border border-line rounded-xl p-6">
+        <h2 className="text-sm font-semibold text-ink mb-2">Previous imports</h2>
+        <p className="text-xs text-ink-2">
           View previous imports in bulk actions.
         </p>
         <button
           type="button"
           onClick={onViewBulkActions}
-          className="mt-2 text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+          className="mt-2 text-xs font-medium text-blue-400 hover:underline cursor-pointer"
         >
           View bulk actions
         </button>
@@ -313,20 +294,20 @@ function StepUpload({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-8 shadow-2xs">
+      <div className="bg-surface-1 border border-line rounded-xl p-8">
         <div className="mb-6">
-          <h2 className="text-base font-bold text-slate-900">Upload your file</h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <h2 className="text-base font-semibold text-ink">Upload your file</h2>
+          <p className="text-xs text-ink-3 mt-1">
             Before uploading, make sure your file is ready to import.{" "}
             <button
               type="button"
               onClick={downloadSample}
-              className="text-blue-600 hover:underline font-medium cursor-pointer"
+              className="text-blue-400 hover:underline font-medium cursor-pointer"
             >
               Download a sample file
             </button>{" "}
             or{" "}
-            <span className="text-blue-600 hover:underline font-medium cursor-pointer">
+            <span className="text-blue-400 hover:underline font-medium cursor-pointer">
               learn more.
             </span>
           </p>
@@ -344,84 +325,84 @@ function StepUpload({
         />
 
         {!file ? (
-          <div
+          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
             onDragEnter={handleDrag}
             onDragLeave={handleDrag}
             onDragOver={handleDrag}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
             className={cn(
-              "border-2 border-dashed rounded-xl py-14 px-6 flex flex-col items-center justify-center cursor-pointer transition-all",
+              "border-2 border-dashed rounded-xl py-14 px-6 flex flex-col items-center justify-center cursor-pointer transition",
               dragActive
-                ? "border-blue-500 bg-blue-50/40 scale-[1.005]"
-                : "border-slate-200 bg-slate-50/30 hover:border-slate-300 hover:bg-slate-50/80"
+                ? "border-blue-500 bg-blue-500/5 scale-[1.005]"
+                : "border-line bg-surface-2/30 hover:border-line-2 hover:bg-surface-2/80"
             )}
           >
-            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 mb-3 shadow-2xs">
-              <UploadCloud className="w-6 h-6 stroke-[1.75]" />
+            <div className="w-12 h-12 rounded-full bg-surface-3 flex items-center justify-center text-ink-3 mb-3">
+              <UploadCloud aria-hidden="true" className="w-6 h-6 stroke-[1.75]" />
             </div>
-            <p className="text-xs font-semibold text-slate-700">
+            <p className="text-xs font-semibold text-ink-2">
               Click to upload or drag and drop
             </p>
-            <p className="text-[11px] text-slate-400 mt-1">
+            <p className="text-[11px] text-ink-3 mt-1">
               CSV (max size 30 MB)
             </p>
           </div>
         ) : (
-          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 flex items-center justify-between">
+          <div className="border border-line rounded-xl p-4 bg-surface-2/60 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
-                <FileText className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-lg border border-line bg-surface-2 text-ink-3 flex items-center justify-center shrink-0">
+                <FileText aria-hidden="true" className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-xs font-bold text-slate-800">{file.name}</p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs font-semibold text-ink">{file.name}</p>
+                <p className="text-[11px] text-ink-3">
                   {(file.size / 1024).toFixed(1)} KB &bull; CSV
                 </p>
               </div>
             </div>
-            <button
+            <button aria-label="Remove file"
               type="button"
               onClick={() => setFile(null)}
-              className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 text-ink-3 hover:text-red-500 hover:bg-surface-1 rounded-lg transition-colors cursor-pointer"
               title="Remove file"
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 aria-hidden="true" className="w-4 h-4" />
             </button>
           </div>
         )}
 
         {/* Import Mode Dropdown */}
         <div className="mt-8 max-w-xl">
-          <label className="block text-xs font-semibold text-slate-700 mb-2">
+          <label className="block text-xs font-semibold text-ink-2 mb-2">
             Choose how to import contacts
           </label>
           <div className="relative">
             <button
               type="button"
               onClick={() => setDropdownOpen(!dropdownOpen)}
-              className="w-full flex items-center justify-between border border-blue-400/80 ring-2 ring-blue-500/10 rounded-lg px-3.5 py-2.5 bg-white text-xs text-slate-800 font-medium text-left shadow-2xs cursor-pointer"
+              className="w-full flex items-center justify-between border border-blue-400/80 ring-2 ring-blue-500/10 rounded-lg px-3.5 py-2.5 bg-surface-1 text-xs text-ink font-medium text-left cursor-pointer"
             >
               <span>{IMPORT_MODES.find((m) => m.value === importMode)?.label}</span>
-              <ChevronDown className="w-4 h-4 text-slate-400" />
+              <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
             </button>
 
             {dropdownOpen && (
-              <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-20 py-1 divide-y divide-slate-100 animate-in fade-in-50 zoom-in-95 duration-100">
+              <div className="absolute top-full left-0 right-0 mt-1 bg-surface-1 border border-line rounded-lg shadow-lg z-20 py-1 divide-y divide-line animate-in fade-in-50 zoom-in-95 duration-100">
                 {IMPORT_MODES.map((mode) => (
-                  <div
+                  <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                     key={mode.value}
                     onClick={() => {
                       setImportMode(mode.value);
                       setDropdownOpen(false);
                     }}
                     className={cn(
-                      "px-3.5 py-2 text-xs flex items-center justify-between cursor-pointer hover:bg-slate-50 transition-colors",
-                      importMode === mode.value ? "text-blue-600 font-semibold bg-blue-50/30" : "text-slate-700 font-normal"
+                      "px-3.5 py-2 text-xs flex items-center justify-between cursor-pointer hover:bg-surface-2 transition-colors",
+                      importMode === mode.value ? "text-blue-400 font-semibold bg-blue-500/5" : "text-ink-2 font-normal"
                     )}
                   >
                     <span>{mode.label}</span>
-                    {importMode === mode.value && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                    {importMode === mode.value && <Check aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />}
                   </div>
                 ))}
               </div>
@@ -481,25 +462,25 @@ function StepMap({
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       {/* Mapping requirements */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
-        <h2 className="text-sm font-bold text-slate-800">Mapping requirements</h2>
-        <p className="text-xs text-slate-500 mt-0.5">
+      <div className="bg-surface-1 border border-line rounded-xl p-5">
+        <h2 className="text-sm font-semibold text-ink">Mapping requirements</h2>
+        <p className="text-xs text-ink-3 mt-0.5">
           Make sure all required fields are mapped before continuing. You can review and adjust mappings before completing the import.
         </p>
 
-        <div className="mt-4 border border-slate-200 rounded-xl p-4 bg-slate-50/40">
-          <p className="text-xs font-semibold text-slate-700 mb-2">Fields required to</p>
-          <div className="space-y-1.5 text-xs text-slate-600">
+        <div className="mt-4 border border-line rounded-xl p-4 bg-surface-2/40">
+          <p className="text-xs font-semibold text-ink-2 mb-2">Fields required to</p>
+          <div className="space-y-1.5 text-xs text-ink-2">
             <div className="flex items-center gap-1.5">
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
               <span>
-                <strong className="text-slate-800">Create contacts:</strong> First Name or Email is required.
+                <strong className="text-ink">Create contacts:</strong> First Name or Email is required.
               </span>
             </div>
             <div className="flex items-center gap-1.5">
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
               <span>
-                <strong className="text-slate-800">Update contacts:</strong> Email or Phone is used to match existing records.
+                <strong className="text-ink">Update contacts:</strong> Email or Phone is used to match existing records.
               </span>
             </div>
           </div>
@@ -508,12 +489,12 @@ function StepMap({
 
       {/* Mapped columns table */}
       <div>
-        <h3 className="text-sm font-bold text-slate-800 mb-3">Mapped columns</h3>
+        <h3 className="text-sm font-semibold text-ink mb-3">Mapped columns</h3>
 
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+        <div className="bg-surface-1 border border-line rounded-xl overflow-hidden">
           <div className="overflow-x-auto max-h-[580px] overflow-y-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500 border-b border-slate-200 sticky top-0 z-10">
+              <thead className="bg-surface-2 text-[11px] font-semibold text-ink-3 border-b border-line sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">Column in file</th>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Sample values</th>
@@ -521,13 +502,13 @@ function StepMap({
                   <th className="px-4 py-3 whitespace-nowrap min-w-[90px]">
                     <div className="flex items-center gap-1">
                       <span>Object</span>
-                      <Info className="w-3 h-3 text-slate-400" />
+                      <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
                     </div>
                   </th>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[220px]">
                     <div className="flex items-center gap-1">
                       <span>Field</span>
-                      <Info className="w-3 h-3 text-slate-400" />
+                      <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
                     </div>
                   </th>
                   <th className="px-4 py-3 whitespace-nowrap min-w-[140px]">
@@ -535,21 +516,21 @@ function StepMap({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="divide-y divide-line bg-surface-1">
                 {csvHeaders.map((header, idx) => {
                   const mappedField = columnMappings[idx] || "";
                   const isMapped = Boolean(mappedField);
                   const samples = getSampleValues(idx);
 
                   return (
-                    <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
+                    <tr key={idx} className="hover:bg-surface-2/50 transition-colors">
                       {/* Column in file */}
-                      <td className="px-4 py-3 font-semibold text-slate-800 whitespace-nowrap">
+                      <td className="px-4 py-3 font-semibold text-ink whitespace-nowrap">
                         {header}
                       </td>
 
                       {/* Sample values */}
-                      <td className="px-4 py-3 text-slate-500 font-mono text-[11px]">
+                      <td className="px-4 py-3 text-ink-3 font-mono text-[11px]">
                         {samples.length > 0 ? (
                           <div className="space-y-0.5 leading-tight">
                             {samples.map((s, i) => (
@@ -559,7 +540,7 @@ function StepMap({
                             ))}
                           </div>
                         ) : (
-                          <span className="text-slate-300 italic">—</span>
+                          <span className="text-ink-3 italic">—</span>
                         )}
                       </td>
 
@@ -569,14 +550,14 @@ function StepMap({
                           className={cn(
                             "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border",
                             isMapped
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-slate-100 text-slate-500 border-slate-200"
+                              ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                              : "bg-surface-3 text-ink-3 border-line"
                           )}
                         >
                           <span
                             className={cn(
                               "w-1.5 h-1.5 rounded-full",
-                              isMapped ? "bg-emerald-500" : "bg-slate-400"
+                              isMapped ? "bg-emerald-500" : "bg-ink-4"
                             )}
                           />
                           {isMapped ? "Mapped" : "Not mapped"}
@@ -584,7 +565,7 @@ function StepMap({
                       </td>
 
                       {/* Object */}
-                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                      <td className="px-4 py-3 text-ink-2 whitespace-nowrap">
                         Contact
                       </td>
 
@@ -594,8 +575,8 @@ function StepMap({
                           value={mappedField}
                           onChange={(e) => handleFieldChange(idx, e.target.value)}
                           className={cn(
-                            "w-full border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-blue-500 transition-colors bg-white",
-                            isMapped ? "border-slate-300 text-slate-800 font-medium" : "border-slate-200 text-slate-400"
+                            "w-full border rounded-lg px-2.5 py-1.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-blue-500 transition-colors bg-surface-1",
+                            isMapped ? "border-line-2 text-ink font-medium" : "border-line text-ink-3"
                           )}
                         >
                           <option value="">Please Select</option>
@@ -623,9 +604,9 @@ function StepMap({
                                 [idx]: e.target.checked
                               }))
                             }
-                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                            className="h-3.5 w-3.5 cursor-pointer accent-[#2563eb]"
                           />
-                          <span className="text-xs text-slate-700">Skip empty values</span>
+                          <span className="text-xs text-ink-2">Skip empty values</span>
                         </label>
                       </td>
                     </tr>
@@ -736,9 +717,9 @@ function StepVerify({
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       {/* Card 1: Preferences */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-2xs">
-        <h2 className="text-base font-bold text-slate-900">Preferences</h2>
-        <p className="text-xs text-slate-500 mt-0.5">
+      <div className="bg-surface-1 border border-line rounded-xl p-6">
+        <h2 className="text-base font-semibold text-ink">Preferences</h2>
+        <p className="text-xs text-ink-3 mt-0.5">
           Review your data and settings before starting the import.
         </p>
 
@@ -750,9 +731,9 @@ function StepVerify({
                 type="checkbox"
                 checked={createSmartList}
                 onChange={(e) => setCreateSmartList(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
               />
-              <span className="text-xs text-slate-800">
+              <span className="text-xs text-ink">
                 Create a Smartlist for new contacts created by the import
               </span>
             </label>
@@ -765,8 +746,8 @@ function StepVerify({
                 className={cn(
                   "w-full text-xs px-3 py-2 border rounded-lg outline-none transition-colors font-mono",
                   createSmartList
-                    ? "border-slate-300 bg-white text-slate-800 focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
-                    : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
+                    ? "border-line-2 bg-surface-1 text-ink focus-visible:ring-1 focus-visible:ring-blue-500 focus:border-blue-500"
+                    : "border-line bg-surface-2 text-ink-3 cursor-not-allowed"
                 )}
                 placeholder="Smartlist Name"
               />
@@ -780,9 +761,9 @@ function StepVerify({
                 type="checkbox"
                 checked={addToWorkflow}
                 onChange={(e) => setAddToWorkflow(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
               />
-              <span className="text-xs text-slate-800">
+              <span className="text-xs text-ink">
                 Add imported contacts to a workflow
               </span>
             </label>
@@ -794,8 +775,8 @@ function StepVerify({
                 className={cn(
                   "w-full text-xs px-3 py-2 border rounded-lg outline-none transition-colors cursor-pointer",
                   addToWorkflow
-                    ? "border-slate-300 bg-white text-slate-800 focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
-                    : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
+                    ? "border-line-2 bg-surface-1 text-ink focus-visible:ring-1 focus-visible:ring-blue-500 focus:border-blue-500"
+                    : "border-line bg-surface-2 text-ink-3 cursor-not-allowed"
                 )}
               >
                 <option value="">Please select workflow</option>
@@ -815,9 +796,9 @@ function StepVerify({
                 type="checkbox"
                 checked={addTags}
                 onChange={(e) => setAddTags(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
               />
-              <span className="text-xs text-slate-800">
+              <span className="text-xs text-ink">
                 Add tags to imported contacts
               </span>
             </label>
@@ -827,25 +808,25 @@ function StepVerify({
                 className={cn(
                   "w-full min-h-[38px] border rounded-lg px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 transition-colors cursor-pointer",
                   addTags
-                    ? "border-slate-300 bg-white"
-                    : "border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed"
+                    ? "border-line-2 bg-surface-1 focus-within:ring-1 focus-within:ring-blue-500"
+                    : "border-line bg-surface-2 opacity-60 cursor-not-allowed"
                 )}
               >
                 {selectedTags.map((t) => (
                   <span
                     key={t}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-300 border border-blue-500/30 text-xs font-medium"
                   >
                     {t}
-                    <button
+                    <button aria-label="Remove tag"
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleRemoveTag(t);
                       }}
-                      className="text-blue-500 hover:text-blue-800 cursor-pointer"
+                      className="text-blue-500 hover:text-blue-300 cursor-pointer"
                     >
-                      <X className="w-3 h-3" />
+                      <X aria-hidden="true" className="w-3 h-3" />
                     </button>
                   </span>
                 ))}
@@ -865,36 +846,36 @@ function StepVerify({
                       handleRemoveTag(selectedTags[selectedTags.length - 1]);
                     }
                   }}
-                  placeholder={selectedTags.length === 0 ? "Select tags" : "Add tag..."}
-                  className="flex-1 min-w-[80px] bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400"
+                  placeholder={selectedTags.length === 0 ? "Select tags" : "Add tag…"}
+                  className="flex-1 min-w-[80px] bg-transparent text-xs text-ink outline-none placeholder:text-ink-4"
                 />
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-auto" />
+                <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 shrink-0 ml-auto" />
               </div>
 
               {/* Tag suggestions dropdown */}
               {addTags && tagDropdownOpen && (
-                <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto py-1">
+                <div className="absolute top-full left-0 right-0 mt-1 bg-surface-1 border border-line rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto py-1">
                   {tagInput.trim() && !selectedTags.includes(tagInput.trim()) && (
-                    <div
+                    <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                       onClick={() => handleAddTag(tagInput.trim())}
-                      className="px-3 py-1.5 text-xs text-blue-600 hover:bg-blue-50 cursor-pointer font-medium flex items-center justify-between"
+                      className="px-3 py-1.5 text-xs text-blue-400 hover:bg-blue-500/10 cursor-pointer font-medium flex items-center justify-between"
                     >
                       <span>Create "{tagInput.trim()}"</span>
-                      <span className="text-[10px] text-slate-400">Press Enter</span>
+                      <span className="text-[11px] text-ink-3">Press Enter</span>
                     </div>
                   )}
                   {filteredTagSuggestions.length > 0 ? (
                     filteredTagSuggestions.map((tag) => (
-                      <div
+                      <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                         key={tag}
                         onClick={() => handleAddTag(tag)}
-                        className="px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center justify-between"
+                        className="px-3 py-1.5 text-xs text-ink-2 hover:bg-surface-2 cursor-pointer flex items-center justify-between"
                       >
                         <span>{tag}</span>
                       </div>
                     ))
                   ) : !tagInput.trim() ? (
-                    <div className="px-3 py-2 text-xs text-slate-400 italic">
+                    <div className="px-3 py-2 text-xs text-ink-3 italic">
                       Type a tag name and press Enter to add
                     </div>
                   ) : null}
@@ -906,21 +887,21 @@ function StepVerify({
       </div>
 
       {/* Card 2: Review import */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-2xs space-y-6">
-        <h2 className="text-base font-bold text-slate-900">Review import</h2>
+      <div className="bg-surface-1 border border-line rounded-xl p-6 space-y-6">
+        <h2 className="text-base font-semibold text-ink">Review import</h2>
 
         {/* File Subsection */}
         <div>
-          <h3 className="text-xs font-semibold text-slate-700 mb-2">File</h3>
-          <div className="border border-slate-200 rounded-xl p-3 bg-white flex items-center gap-3 max-w-sm">
-            <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500 shrink-0">
-              <FileText className="w-4 h-4 stroke-[1.75]" />
+          <h3 className="text-xs font-semibold text-ink-2 mb-2">File</h3>
+          <div className="border border-line rounded-xl p-3 bg-surface-1 flex items-center gap-3 max-w-sm">
+            <div className="w-8 h-8 rounded-lg bg-surface-3 flex items-center justify-center text-ink-3 shrink-0">
+              <FileText aria-hidden="true" className="w-4 h-4 stroke-[1.75]" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-800 truncate">
+              <p className="text-xs font-semibold text-ink truncate">
                 {file?.name || "contacts-all.csv"}
               </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
+              <p className="text-[11px] text-ink-3 mt-0.5">
                 {file ? (file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(0)} KB`) : "2 KB"} • uploaded
               </p>
             </div>
@@ -929,11 +910,11 @@ function StepVerify({
 
         {/* Mapping Subsection */}
         <div>
-          <h3 className="text-xs font-semibold text-slate-700 mb-2">Mapping</h3>
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
+          <h3 className="text-xs font-semibold text-ink-2 mb-2">Mapping</h3>
+          <div className="border border-line rounded-xl overflow-hidden">
             <div className="overflow-x-auto max-h-[550px] overflow-y-auto">
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500 border-b border-slate-200 sticky top-0 z-10">
+                <thead className="bg-surface-2 text-[11px] font-semibold text-ink-3 border-b border-line sticky top-0 z-10">
                   <tr>
                     <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Column in file</th>
                     <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Sample values</th>
@@ -942,7 +923,7 @@ function StepVerify({
                     <th className="px-4 py-3 whitespace-nowrap min-w-[160px]">Field</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
+                <tbody className="divide-y divide-line bg-surface-1">
                   {csvHeaders.map((header, idx) => {
                     const mappedKey = columnMappings[idx];
                     const isMapped = Boolean(mappedKey);
@@ -950,30 +931,30 @@ function StepVerify({
                     const fieldLabel = mappedKey ? (mappedFieldMap.get(mappedKey) || mappedKey) : "";
 
                     return (
-                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-4 py-3 font-semibold text-slate-800 whitespace-nowrap">
+                      <tr key={idx} className="hover:bg-surface-2/50 transition-colors">
+                        <td className="px-4 py-3 font-semibold text-ink whitespace-nowrap">
                           {header}
                         </td>
-                        <td className="px-4 py-3 text-slate-500 whitespace-nowrap truncate max-w-[200px]" title={sample}>
-                          {sample || <span className="text-slate-300 italic">—</span>}
+                        <td className="px-4 py-3 text-ink-3 whitespace-nowrap truncate max-w-[200px]" title={sample}>
+                          {sample || <span className="text-ink-3 italic">—</span>}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           {isMapped ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <Check className="w-3 h-3 text-emerald-600 stroke-[3]" />
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                              <Check aria-hidden="true" className="w-3 h-3 text-emerald-400 stroke-[3]" />
                               Mapped
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-surface-3 text-ink-3 border border-line">
                               Don't import
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                        <td className="px-4 py-3 text-ink-2 whitespace-nowrap">
                           Contact
                         </td>
-                        <td className="px-4 py-3 font-medium text-slate-800 whitespace-nowrap">
-                          {fieldLabel || <span className="text-slate-300 italic">—</span>}
+                        <td className="px-4 py-3 font-medium text-ink whitespace-nowrap">
+                          {fieldLabel || <span className="text-ink-3 italic">—</span>}
                         </td>
                       </tr>
                     );
@@ -991,7 +972,17 @@ function StepVerify({
 // ─────────────────────────────────────────────────────────────
 // Master ImportWizard Main Page Component
 // ─────────────────────────────────────────────────────────────
-export default function ImportWizard({ onClose, onComplete, accountId, onViewBulkActions }) {
+/**
+ * variant "page": it is a routed page, so it fills the layout's content area in normal flow (sidebar stays visible).
+ * variant "overlay" (default): opened on top of another page; it covers only the content area, never the sidebar.
+ */
+function WizardShell({ variant, children }) {
+  const cls = "flex flex-col bg-canvas overflow-hidden";
+  if (variant === "page") return <div className={cn("h-full min-h-0", cls)}>{children}</div>;
+  return <ContentAreaOverlay className={cn("z-50", cls)}>{children}</ContentAreaOverlay>;
+}
+
+export default function ImportWizard({ onClose, onComplete, accountId, onViewBulkActions, variant = "overlay" }) {
   const [currentStep, setCurrentStep] = useState(1);
 
   // Step 1: Selected objects (Contacts selected by default)
@@ -1199,33 +1190,34 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
   const unmappedCount = csvHeaders.length - Object.values(columnMappings).filter(Boolean).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#f8fafc] overflow-hidden">
+    <WizardShell variant={variant}>
       {/* Top Header */}
-      <div className="bg-white border-b border-slate-200 px-8 py-5 flex-shrink-0">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Imports</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Import contacts, opportunities and custom objects
+      <div className="flex-shrink-0 border-b border-line px-6 pb-4 pt-6 lg:px-8">
+        <div className="mx-auto flex max-w-5xl items-end justify-between gap-6">
+          <div className="min-w-0">
+            <p className="eyebrow mb-1.5">Contacts</p>
+            <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">Import Data</h1>
+            <p className="mt-1 text-[13px] leading-5 text-ink-3">
+              Bring in contacts, opportunities and companies from a CSV file.
             </p>
           </div>
-          <button
+          <button aria-label="Close import"
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
           >
-            <X className="w-5 h-5" />
+            <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
       </div>
 
       {/* Stepper */}
-      <div className="bg-white border-b border-slate-200 flex-shrink-0 shadow-2xs">
+      <div className="flex-shrink-0 border-b border-line">
         <Stepper currentStep={currentStep} />
       </div>
 
       {/* Main Body */}
-      <div className="flex-1 overflow-y-auto px-6 py-8">
+      <div className="flex-1 overflow-y-auto px-6 py-6 lg:px-8">
         {currentStep === 1 && (
           <StepStart
             selectedObjects={selectedObjects}
@@ -1288,15 +1280,11 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
       </div>
 
       {/* Footer Navigation Bar */}
-      <div className="bg-white border-t border-slate-200 px-8 py-3.5 flex items-center justify-between flex-shrink-0">
+      <div className="flex flex-shrink-0 items-center justify-between gap-4 border-t border-line px-6 py-3 lg:px-8">
         <div>
-          <button
-            type="button"
-            onClick={currentStep === 1 ? onClose : handleBack}
-            className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-          >
+          <Button type="button" variant="outline" size="sm" onClick={currentStep === 1 ? onClose : handleBack}>
             Back
-          </button>
+          </Button>
         </div>
 
         <div className="flex items-center gap-4">
@@ -1307,9 +1295,9 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
                 type="checkbox"
                 checked={dontImportUnmapped}
                 onChange={(e) => setDontImportUnmapped(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                className="rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
               />
-              <span className="text-xs text-slate-600">
+              <span className="text-[12.5px] text-ink-2">
                 Don't import data in {unmappedCount} unmapped column{unmappedCount !== 1 ? "s" : ""}
               </span>
             </label>
@@ -1322,37 +1310,23 @@ export default function ImportWizard({ onClose, onComplete, accountId, onViewBul
                 type="checkbox"
                 checked={consentAgreed}
                 onChange={(e) => setConsentAgreed(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer shrink-0"
+                className="h-4 w-4 shrink-0 cursor-pointer accent-[#2563eb]"
               />
-              <span className="text-[11px] text-slate-600 leading-tight">
-                I confirm all contacts in this import have consented to hear from us. I've previously contacted them within the last past year, and this list is not from a third party
+              <span className="text-[12px] leading-4 text-ink-2">
+                I confirm everyone in this file agreed to hear from us, we contacted them within the past year, and the list is not from a third party.
               </span>
             </label>
           )}
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
             Cancel
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            disabled={!canProceed}
-            onClick={handleNext}
-            className={cn(
-              "px-5 py-2 rounded-lg text-xs font-semibold text-white transition-all cursor-pointer shadow-xs",
-              canProceed
-                ? "bg-[#188bf6] hover:bg-blue-600 active:scale-[0.99]"
-                : "bg-slate-300 cursor-not-allowed opacity-70"
-            )}
-          >
-            {currentStep === 4 ? "Start import" : "Next"}
-          </button>
+          <Button type="button" size="sm" disabled={!canProceed} onClick={handleNext}>
+            {currentStep === 4 ? "Start Import" : "Continue"}
+          </Button>
         </div>
       </div>
-    </div>
+    </WizardShell>
   );
 }

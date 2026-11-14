@@ -25,7 +25,7 @@ import TagBadge from "@/components/common/TagBadge";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { auth } from "@/lib/firebase";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -44,14 +44,14 @@ const emptyForm = {
 // Generate avatar colors based on initials deterministically
 const getAvatarColor = (name) => {
   const colors = [
-    "bg-emerald-200 text-emerald-800",
-    "bg-yellow-200 text-yellow-800",
-    "bg-fuchsia-200 text-fuchsia-800",
-    "bg-blue-200 text-blue-800",
-    "bg-orange-200 text-orange-800",
-    "bg-purple-200 text-purple-800",
-    "bg-rose-200 text-rose-800",
-    "bg-cyan-200 text-cyan-800"
+    "bg-emerald-500/25 text-emerald-300",
+    "bg-yellow-500/25 text-yellow-300",
+    "bg-blue-500/25 text-blue-300",
+    "bg-blue-500/25 text-blue-300",
+    "bg-orange-500/25 text-orange-300",
+    "bg-blue-500/25 text-blue-300",
+    "bg-red-500/25 text-red-300",
+    "bg-cyan-500/25 text-cyan-300"
   ];
   if (!name) return colors[0];
   let hash = 0;
@@ -200,8 +200,8 @@ export default function ContactsTab() {
   };
 
   const SortIcon = ({ field }) => {
-    if (sortField !== field) return <ArrowUpDown className="w-3 h-3 text-slate-300 ml-1 inline-block" />;
-    return sortDirection === "asc" ? <ArrowUp className="w-3 h-3 text-slate-500 ml-1 inline-block" /> : <ArrowDown className="w-3 h-3 text-slate-500 ml-1 inline-block" />;
+    if (sortField !== field) return <ArrowUpDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-1 inline-block" />;
+    return sortDirection === "asc" ? <ArrowUp aria-hidden="true" className="w-3 h-3 text-ink-3 ml-1 inline-block" /> : <ArrowDown aria-hidden="true" className="w-3 h-3 text-ink-3 ml-1 inline-block" />;
   };
 
   // Selection
@@ -224,7 +224,7 @@ export default function ContactsTab() {
     if (!selected.length) return;
     const count = selected.length;
     if (confirm(`Are you sure you want to delete ${count} contacts?`)) {
-      toast.loading("Deleting contacts...", { id: "bulk-del" });
+      toast.loading("Deleting contacts…", { id: "bulk-del" });
       try {
         await Promise.all(selected.map(id => _deleteDoc("Contact", id)));
         setContacts(prev => prev.filter(c => !selected.includes(c.id)));
@@ -262,7 +262,7 @@ export default function ContactsTab() {
     if (!tag || !tag.trim()) return;
 
     const count = selected.length;
-    toast.loading("Adding tags...", { id: "bulk-tag" });
+    toast.loading("Adding tags…", { id: "bulk-tag" });
     try {
       await Promise.all(selected.map(async id => {
         const c = contacts.find(x => x.id === id);
@@ -316,11 +316,11 @@ export default function ContactsTab() {
       if (!text) return toast.error("Empty CSV file");
       const parsed = parseContactsCsv(text, null, file.name);
       if (parsed.length === 0) return toast.error("No valid contacts found in CSV");
-      toast.loading(`Importing ${parsed.length} contacts...`, { id: "import" });
+      toast.loading(`Importing ${parsed.length} contacts…`, { id: "import" });
       const { imported } = await batchImportContacts(
         parsed,
         (d, t) => {
-          toast.loading(`Importing ${d} of ${t} contacts...`, { id: "import" });
+          toast.loading(`Importing ${d} of ${t} contacts…`, { id: "import" });
         },
         [],
         null,
@@ -442,31 +442,31 @@ export default function ContactsTab() {
   };
 
   return (
-    <div className="flex flex-col bg-white">
+    <div className="flex flex-col bg-surface-1">
       {/* Top Header: Contacts Title and Actions */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-line">
         <div className="flex items-center gap-4">
-          <h2 className="text-2xl font-bold text-slate-800 tracking-tight">Contacts</h2>
-          <span className="bg-blue-50 text-[#188bf6] text-sm font-semibold px-3 py-1 rounded-full border border-blue-100">
+          <h2 className="text-2xl font-semibold text-ink tracking-tight">Contacts</h2>
+          <span className="bg-blue-500/10 text-blue-400 text-sm font-semibold px-3 py-1 rounded-full border border-blue-500/30">
             {contacts.length} Contacts
           </span>
         </div>
         <div className="flex items-center gap-3">
           <input type="file" accept=".csv" ref={fileInputRef} onChange={handleImportCsv} className="hidden" />
-          <Button variant="outline" size="sm" onClick={() => setShowImportWizard(true)} className="h-9 px-4 text-[#188bf6] border-[#188bf6] hover:bg-blue-50 font-medium rounded-md shadow-sm">
-            <Download className="w-4 h-4 mr-2" /> Import
+          <Button variant="outline" size="sm" onClick={() => setShowImportWizard(true)} className="h-9 px-4 text-blue-400 border-primary hover:bg-blue-500/10 font-medium rounded-md shadow-sm">
+            <Download aria-hidden="true" className="w-4 h-4 mr-2" /> Import
           </Button>
-          <Button size="sm" onClick={openNew} className="h-9 px-4 bg-[#188bf6] hover:bg-blue-600 text-white font-medium rounded-md shadow-sm">
-            <Plus className="w-4 h-4 mr-1.5" /> Add Contact
+          <Button size="sm" onClick={openNew} className="h-9 px-4 bg-primary hover:bg-[#3b76f6] text-white font-medium rounded-md shadow-sm">
+            <Plus aria-hidden="true" className="w-4 h-4 mr-1.5" /> Add Contact
           </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9 text-slate-500 rounded-md hover:bg-slate-100">
-            <MoreHorizontal className="w-5 h-5" />
+          <Button aria-label="More actions" variant="ghost" size="icon" className="h-9 w-9 text-ink-3 rounded-md hover:bg-surface-3">
+            <MoreHorizontal aria-hidden="true" className="w-5 h-5" />
           </Button>
         </div>
       </div>
 
       {/* Smart Lists Secondary Tabs */}
-      <div className="flex items-center px-6 border-b border-slate-200 overflow-x-auto bg-slate-50/50">
+      <div className="flex items-center px-6 border-b border-line overflow-x-auto bg-surface-2/50">
         {["All", "Leads", "Customers", "Prospects", "Churned", ...smartLists.map(sl => sl.name)].map(tab => (
           <button
             key={tab}
@@ -474,11 +474,11 @@ export default function ContactsTab() {
             className={cn(
               "flex items-center gap-2 px-4 py-3 text-[13px] font-semibold border-b-2 whitespace-nowrap -mb-px transition-colors",
               activeSmartList === tab
-                ? "text-[#188bf6] border-[#188bf6] bg-white"
-                : "text-slate-500 border-transparent hover:text-slate-700"
+                ? "text-blue-400 border-primary bg-surface-1"
+                : "text-ink-3 border-transparent hover:text-ink-2"
             )}
           >
-            <LayoutGrid className={cn("w-3.5 h-3.5", activeSmartList === tab ? "text-[#188bf6]" : "text-slate-400")} />
+            <LayoutGrid aria-hidden="true" className={cn("w-3.5 h-3.5", activeSmartList === tab ? "text-blue-400" : "text-ink-3")} />
             {tab}
           </button>
         ))}
@@ -488,37 +488,37 @@ export default function ContactsTab() {
             setEditingSmartList(null);
             setShowAddSmartListModal(true);
           }}
-          className="flex items-center gap-1.5 px-4 py-3 text-[13px] font-medium text-[#188bf6] hover:text-blue-700 whitespace-nowrap border-b-2 border-transparent -mb-px"
+          className="flex items-center gap-1.5 px-4 py-3 text-[13px] font-medium text-blue-400 hover:text-blue-300 whitespace-nowrap border-b-2 border-transparent -mb-px"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus aria-hidden="true" className="w-3.5 h-3.5" />
           Add smart list
         </button>
       </div>
 
       {/* Toolbar: Filters, Search */}
-      <div className="flex items-center justify-between px-6 py-3 border-b border-slate-200 bg-white">
+      <div className="flex items-center justify-between px-6 py-3 border-b border-line bg-surface-1">
         <div className="flex items-center gap-3">
-          <Button variant="outline" size="sm" className="h-9 px-3 text-slate-700 border-slate-300 font-medium rounded-md shadow-sm">
-            <Filter className="w-4 h-4 mr-2 text-slate-500" />
+          <Button variant="outline" size="sm" className="h-9 px-3 text-ink-2 border-line-2 font-medium rounded-md shadow-sm">
+            <Filter aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" />
             Filters
           </Button>
-          <Button variant="outline" size="sm" className="h-9 px-3 text-slate-700 border-slate-300 font-medium rounded-md shadow-sm">
-            <ArrowUpDown className="w-4 h-4 mr-2 text-slate-500" />
+          <Button variant="outline" size="sm" className="h-9 px-3 text-ink-2 border-line-2 font-medium rounded-md shadow-sm">
+            <ArrowUpDown aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" />
             Sort
           </Button>
         </div>
         <div className="flex items-center gap-6">
           <div className="relative w-[300px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-3" />
             <Input
               placeholder="Search Contacts"
-              className="pl-9 h-9 bg-white border-slate-300 focus-visible:ring-[#188bf6] text-sm rounded-md shadow-sm"
+              className="pl-9 h-9 bg-surface-1 border-line-2 focus-visible:ring-[#2563eb] text-sm rounded-md shadow-sm"
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
             />
           </div>
-          <button className="flex items-center gap-2 text-[14px] font-semibold text-slate-600 hover:text-slate-900">
-            <Settings className="w-4 h-4" />
+          <button className="flex items-center gap-2 text-[14px] font-semibold text-ink-2 hover:text-ink">
+            <Settings aria-hidden="true" className="w-4 h-4" />
             Manage fields
           </button>
         </div>
@@ -526,36 +526,36 @@ export default function ContactsTab() {
 
       {/* Bulk Actions Bar if selected */}
       {selected.length > 0 && (
-        <div className="flex items-center justify-between px-6 py-3 bg-blue-50 border-b border-blue-100">
+        <div className="flex items-center justify-between px-6 py-3 bg-blue-500/10 border-b border-blue-500/30">
           <div className="flex items-center gap-4">
-            <span className="text-sm font-semibold text-blue-800">
+            <span className="text-sm font-semibold text-blue-300">
               {selected.length} Selected
             </span>
-            <div className="h-4 w-px bg-blue-200" />
+            <div className="h-4 w-px bg-blue-500/25" />
             <button
               onClick={() => setShowBulkSmsModal(true)}
-              className="text-sm font-semibold text-[#188bf6] hover:underline flex items-center gap-1"
+              className="text-sm font-semibold text-blue-400 hover:underline flex items-center gap-1"
             >
-              <MessageSquare className="w-4 h-4" /> Send SMS
+              <MessageSquare aria-hidden="true" className="w-4 h-4" /> Send SMS
             </button>
-            <button onClick={handleBulkAddTag} className="text-sm font-medium text-blue-700 hover:underline">Add Tag</button>
-            <button onClick={handleExportCsv} className="text-sm font-medium text-blue-700 hover:underline">Export</button>
-            <button onClick={handleBulkDelete} className="text-sm font-medium text-red-600 hover:underline">Delete</button>
+            <button onClick={handleBulkAddTag} className="text-sm font-medium text-blue-300 hover:underline">Add Tag</button>
+            <button onClick={handleExportCsv} className="text-sm font-medium text-blue-300 hover:underline">Export</button>
+            <button onClick={handleBulkDelete} className="text-sm font-medium text-red-400 hover:underline">Delete</button>
           </div>
-          <button onClick={() => setSelected([])} className="text-sm font-medium text-blue-700 hover:underline">Clear selection</button>
+          <button onClick={() => setSelected([])} className="text-sm font-medium text-blue-300 hover:underline">Clear selection</button>
         </div>
       )}
 
       {/* Table */}
       <div className="overflow-x-auto min-h-[500px]">
         {loading ? (
-          <div className="flex justify-center py-20"><div className="w-8 h-8 border-4 border-[#188bf6]/30 border-t-[#188bf6] rounded-full animate-spin" /></div>
+          <div className="flex justify-center py-20"><div className="w-8 h-8 border-4 border-primary/30 border-t-[#2563eb] rounded-full animate-spin" /></div>
         ) : (
           <table className="w-full text-[14px] text-left">
-            <thead className="font-semibold text-slate-700 border-b border-slate-200">
+            <thead className="font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="w-12 px-6 py-3">
-                  <input type="checkbox" checked={paginated.length > 0 && paginated.every(c => selected.includes(c.id))} onChange={toggleSelectAll} className="rounded border-slate-300 text-[#188bf6] focus:ring-[#188bf6]" />
+                  <input type="checkbox" checked={paginated.length > 0 && paginated.every(c => selected.includes(c.id))} onChange={toggleSelectAll} className="rounded border-line-2 text-blue-400 focus-visible:ring-[#2563eb]" />
                 </th>
                 {[
                   { label: "Contact name", key: "name" },
@@ -566,7 +566,7 @@ export default function ContactsTab() {
                   { label: "Last activity (EDT)", key: "last_activity" },
                   { label: "Tags", key: "tags" }
                 ].map(col => (
-                  <th key={col.key} onClick={() => handleSort(col.key)} className="px-4 py-3 cursor-pointer hover:bg-slate-50 select-none whitespace-nowrap">
+                  <th key={col.key} onClick={() => handleSort(col.key)} className="px-4 py-3 cursor-pointer hover:bg-surface-2 select-none whitespace-nowrap">
                     {col.label}
                     <SortIcon field={col.key} />
                   </th>
@@ -574,44 +574,44 @@ export default function ContactsTab() {
                 <th className="px-4 py-3 w-10"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {paginated.map(c => {
                 const isSelected = selected.includes(c.id);
                 const initials = `${c.first_name?.[0] || ""}${c.last_name?.[0] || ""}`.toUpperCase();
                 const avatarColor = getAvatarColor(c.first_name || "A");
 
                 return (
-                  <tr key={c.id} className={cn("hover:bg-slate-50 transition-colors bg-white", isSelected && "bg-blue-50/40")}>
+                  <tr key={c.id} className={cn("hover:bg-surface-2 transition-colors bg-surface-1", isSelected && "bg-blue-500/5")}>
                     <td className="px-6 py-4">
-                      <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(c.id)} className="rounded border-slate-300 text-[#188bf6] focus:ring-[#188bf6]" />
+                      <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(c.id)} className="rounded border-line-2 text-blue-400 focus-visible:ring-[#2563eb]" />
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-3">
-                        <div className={cn("w-8 h-8 rounded-full flex items-center justify-center font-bold text-[11px] tracking-wide shrink-0", avatarColor)}>
+                        <div className={cn("w-8 h-8 rounded-full flex items-center justify-center font-semibold text-[11px] tracking-wide shrink-0", avatarColor)}>
                           {initials}
                         </div>
-                        <span className="font-medium text-slate-700 truncate max-w-[200px] md:max-w-[300px] lg:max-w-[400px]">{c.first_name} {c.last_name}</span>
+                        <span className="font-medium text-ink-2 truncate max-w-[200px] md:max-w-[300px] lg:max-w-[400px]">{c.first_name} {c.last_name}</span>
                       </div>
                     </td>
                     <td className="px-4 py-4">
                       {c.phone ? (
-                        <div className="flex items-center gap-2 text-slate-600">
-                          <Phone className="w-4 h-4 text-slate-400" /> {c.phone}
+                        <div className="flex items-center gap-2 text-ink-2">
+                          <Phone aria-hidden="true" className="w-4 h-4 text-ink-3" /> {c.phone}
                         </div>
-                      ) : <span className="text-slate-300">—</span>}
+                      ) : <span className="text-ink-3">—</span>}
                     </td>
                     <td className="px-4 py-4">
                       {c.email ? (
-                        <div className="flex items-center gap-2 text-slate-600">
-                          <Mail className="w-4 h-4 text-slate-400" /> {c.email}
+                        <div className="flex items-center gap-2 text-ink-2">
+                          <Mail aria-hidden="true" className="w-4 h-4 text-ink-3" /> {c.email}
                         </div>
-                      ) : <span className="text-slate-300">—</span>}
+                      ) : <span className="text-ink-3">—</span>}
                     </td>
-                    <td className="px-4 py-4 text-slate-600">{c.company || <span className="text-slate-300">—</span>}</td>
-                    <td className="px-4 py-4 text-slate-600">
+                    <td className="px-4 py-4 text-ink-2">{c.company || <span className="text-ink-3">—</span>}</td>
+                    <td className="px-4 py-4 text-ink-2">
                       {c.created_date ? new Date(c.created_date).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : "—"}
                     </td>
-                    <td className="px-4 py-4 text-slate-600">—</td>
+                    <td className="px-4 py-4 text-ink-2">—</td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap gap-1.5">
                         {c.tags?.map(t => (
@@ -627,13 +627,13 @@ export default function ContactsTab() {
                     <td className="px-4 py-4 text-right">
                        <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-slate-600 hover:bg-slate-100">
-                              <MoreHorizontal className="w-5 h-5" />
+                            <Button aria-label="More actions" variant="ghost" size="icon" className="h-8 w-8 text-ink-3 hover:text-ink-2 hover:bg-surface-3">
+                              <MoreHorizontal aria-hidden="true" className="w-5 h-5" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-36 shadow-lg rounded-xl border-slate-100">
-                            <DropdownMenuItem onClick={() => openEdit(c)} className="font-medium text-slate-700 cursor-pointer"><Edit className="w-4 h-4 mr-2 text-slate-400" /> Edit</DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleDelete(c.id)} className="font-medium text-red-600 cursor-pointer"><Trash2 className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
+                          <DropdownMenuContent align="end" className="w-36 shadow-lg rounded-xl border-line">
+                            <DropdownMenuItem onClick={() => openEdit(c)} className="font-medium text-ink-2 cursor-pointer"><Edit aria-hidden="true" className="w-4 h-4 mr-2 text-ink-3" /> Edit</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleDelete(c.id)} className="font-medium text-red-400 cursor-pointer"><Trash2 aria-hidden="true" className="w-4 h-4 mr-2" /> Delete</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                     </td>
@@ -646,15 +646,15 @@ export default function ContactsTab() {
       </div>
 
       {/* Pagination Footer */}
-      <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 bg-white">
-        <span className="text-[13px] font-medium text-slate-500">
+      <div className="flex items-center justify-between px-6 py-4 border-t border-line bg-surface-1">
+        <span className="text-[13px] font-medium text-ink-3">
           {sorted.length > 0 ? `Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, sorted.length)} of ${sorted.length} contacts` : "0 contacts"}
         </span>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="text-[13px] font-medium text-slate-500">Rows per page:</span>
+            <span className="text-[13px] font-medium text-ink-3">Rows per page:</span>
             <Select value={pageSize.toString()} onValueChange={v => { setPageSize(Number(v)); setPage(1); }}>
-              <SelectTrigger className="h-8 w-[70px] text-[13px] bg-white border-slate-300">
+              <SelectTrigger className="h-8 w-[70px] text-[13px] bg-surface-1 border-line-2">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -663,33 +663,33 @@ export default function ContactsTab() {
             </Select>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="h-8 px-3 text-[13px] border-slate-300">Prev</Button>
-            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="h-8 px-3 text-[13px] border-slate-300">Next</Button>
+            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="h-8 px-3 text-[13px] border-line-2">Prev</Button>
+            <Button variant="outline" size="sm" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="h-8 px-3 text-[13px] border-line-2">Next</Button>
           </div>
         </div>
       </div>
 
       {/* Add / Edit Contact Form Dialog (Re-used from original) */}
       <Dialog open={showForm} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-lg rounded-xl p-6 bg-white shadow-2xl border-slate-100">
+        <DialogContent className="max-w-lg rounded-xl p-6 bg-surface-1 shadow-2xl border-line">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-slate-800">{editing ? "Edit Contact" : "Add New Contact"}</DialogTitle>
+            <DialogTitle className="text-xl font-semibold text-ink">{editing ? "Edit Contact" : "Add New Contact"}</DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-5 py-4">
              <div>
-               <Label className="text-sm font-semibold text-slate-700">First Name <span className="text-red-500">*</span></Label>
-               <Input value={form.first_name} onChange={e => handleFormChange("first_name", e.target.value)} className={cn("mt-1.5 h-10 border-slate-300", formErrors.first_name ? "border-red-500" : "")} />
+               <Label className="text-sm font-semibold text-ink-2">First Name <span className="text-red-400" aria-hidden="true">*</span></Label>
+               <Input value={form.first_name} onChange={e => handleFormChange("first_name", e.target.value)} className={cn("mt-1.5 h-10 border-line-2", formErrors.first_name ? "border-red-500" : "")} />
              </div>
              <div>
-               <Label className="text-sm font-semibold text-slate-700">Last Name</Label>
-               <Input value={form.last_name} onChange={e => handleFormChange("last_name", e.target.value)} className="mt-1.5 h-10 border-slate-300" />
+               <Label className="text-sm font-semibold text-ink-2">Last Name</Label>
+               <Input value={form.last_name} onChange={e => handleFormChange("last_name", e.target.value)} className="mt-1.5 h-10 border-line-2" />
              </div>
              <div className="col-span-2">
-               <Label className="text-sm font-semibold text-slate-700">Email Address</Label>
-               <Input value={form.email} onChange={e => handleFormChange("email", e.target.value)} className={cn("mt-1.5 h-10 border-slate-300", formErrors.email ? "border-red-500" : "")} />
+               <Label className="text-sm font-semibold text-ink-2">Email Address</Label>
+               <Input inputMode="email" spellCheck={false} value={form.email} onChange={e => handleFormChange("email", e.target.value)} className={cn("mt-1.5 h-10 border-line-2", formErrors.email ? "border-red-500" : "")} />
              </div>
              <div className="col-span-2 sm:col-span-1">
-               <Label className="text-sm font-semibold text-slate-700">Phone Number</Label>
+               <Label className="text-sm font-semibold text-ink-2">Phone Number</Label>
                <PhoneInput
                  value={form.phone}
                  onChange={e => handleFormChange("phone", e.target.value)}
@@ -698,24 +698,24 @@ export default function ContactsTab() {
                />
              </div>
              <div className="col-span-2 sm:col-span-1">
-               <Label className="text-sm font-semibold text-slate-700">Business Name</Label>
-               <Input value={form.company} onChange={e => handleFormChange("company", e.target.value)} className="mt-1.5 h-10 border-slate-300" />
+               <Label className="text-sm font-semibold text-ink-2">Business Name</Label>
+               <Input value={form.company} onChange={e => handleFormChange("company", e.target.value)} className="mt-1.5 h-10 border-line-2" />
              </div>
              <div className="col-span-2">
-               <Label className="text-sm font-semibold text-slate-700">Tags</Label>
+               <Label className="text-sm font-semibold text-ink-2">Tags</Label>
                <div className="flex flex-wrap gap-2 my-2">
                  {(form.tags || []).map(t => (
-                   <span key={t} className="flex items-center gap-1 text-[13px] font-medium bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md border border-slate-200">
-                     {t} <button type="button" onClick={() => removeTag(t)}><X className="w-3.5 h-3.5 text-slate-400 hover:text-slate-800" /></button>
+                   <span key={t} className="flex items-center gap-1 text-[13px] font-medium bg-surface-3 text-ink-2 px-2.5 py-1 rounded-md border border-line">
+                     {t} <button aria-label="Remove tag" type="button" onClick={() => removeTag(t)}><X aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 hover:text-ink" /></button>
                    </span>
                  ))}
                </div>
-               <Input value={tagInput} onChange={e => setTagInput(e.target.value)} onKeyDown={handleAddTagKey} placeholder="Type tag and press Enter" className="mt-1.5 h-10 border-slate-300" />
+               <Input value={tagInput} onChange={e => setTagInput(e.target.value)} onKeyDown={handleAddTagKey} placeholder="Type tag and press Enter" className="mt-1.5 h-10 border-line-2" />
              </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowForm(false)} className="rounded-md font-semibold">Cancel</Button>
-            <Button onClick={handleSave} disabled={saving} className="bg-[#188bf6] hover:bg-blue-600 text-white rounded-md font-semibold px-6">{saving ? "Saving..." : "Save"}</Button>
+            <Button onClick={handleSave} disabled={saving} className="bg-primary hover:bg-[#3b76f6] text-white rounded-md font-semibold px-6">{saving ? "Saving…" : "Save"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -11,6 +11,9 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Page, PageHeader, PageTabs, Section, Segmented, StatCard, StatGrid, EmptyState, Toolbar } from "@/components/app/kit";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 import RecordingSettingsPanel from "@/components/recordings/RecordingSettingsPanel";
 import {
@@ -46,35 +49,6 @@ function formatWhen(iso) {
 }
 
 const TRIGGER_LABEL = { manual: "Recorded by agent", auto: "Auto-recorded", voicemail: "Voicemail" };
-
-function Chip({ active, onClick, children }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer",
-        active ? "bg-blue-600 text-white border-blue-600" : "bg-white text-muted-foreground border-border hover:bg-muted"
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Stat({ icon: Icon, label, value }) {
-  return (
-    <div className="bg-white border border-border rounded-xl px-4 py-3 flex items-center gap-3">
-      <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
-        <Icon className="w-4 h-4" />
-      </div>
-      <div className="min-w-0">
-        <p className="text-lg font-bold text-foreground leading-tight">{value}</p>
-        <p className="text-xs text-muted-foreground">{label}</p>
-      </div>
-    </div>
-  );
-}
 
 export default function AccountRecordings() {
   const { accountId } = useParams();
@@ -197,145 +171,141 @@ export default function AccountRecordings() {
 
   if (!allowed) {
     return (
-      <div className="max-w-xl mx-auto mt-16 text-center px-6">
-        <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-4">
-          <ShieldAlert className="w-7 h-7" />
-        </div>
-        <h1 className="text-xl font-bold text-foreground">Call recordings are restricted</h1>
-        <p className="text-sm text-muted-foreground mt-2">
-          Ask an admin to give you the “Access Call Recordings” permission in Team settings.
-        </p>
-      </div>
+      <Page width="narrow">
+        <PageHeader title="Call Recordings" />
+        <Section>
+          <EmptyState
+            icon={ShieldAlert}
+            title="You don't have access to call recordings"
+            body="Ask an admin to give you the “Access Call Recordings” permission in Team settings."
+          />
+        </Section>
+      </Page>
     );
   }
 
+  const clearFilters = () => { setSearch(""); setKind("all"); setDirection("all"); setRange("all"); };
+  const selectCls =
+    "h-8 rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Mic className="w-6 h-6 text-blue-600" /> Call Recordings
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Listen to, download and manage your call recordings and voicemails.
-          </p>
-        </div>
+    <Page>
+      <PageHeader
+        title="Call Recordings"
+        description="Listen to, download and manage call recordings and voicemails."
+      >
         {isAdmin && (
-          <div className="inline-flex bg-muted rounded-lg p-1">
-            {[
-              { id: "recordings", label: "Recordings", icon: ListMusic },
-              { id: "settings", label: "Settings", icon: Settings2 },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "px-3 py-1.5 rounded-md text-sm font-semibold flex items-center gap-1.5 cursor-pointer transition-colors",
-                  tab === t.id ? "bg-white text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <t.icon className="w-4 h-4" /> {t.label}
-              </button>
-            ))}
-          </div>
+          <PageTabs
+            items={[
+              { key: "recordings", label: "Recordings", icon: ListMusic, count: recordings ? stats.total : undefined },
+              { key: "settings", label: "Settings", icon: Settings2 },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
         )}
-      </div>
+      </PageHeader>
 
       {tab === "settings" && isAdmin ? (
-        <div className="bg-white border border-border rounded-2xl p-5 sm:p-6">
+        <Section title="Recording Settings" description="Choose what gets recorded and who can hear it.">
           <RecordingSettingsPanel accountId={accountId} />
-        </div>
+        </Section>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Stat icon={Mic} label="Recordings" value={recordings ? stats.total : "—"} />
-            <Stat icon={Clock} label="Total recorded time" value={recordings ? formatDuration(stats.seconds) : "—"} />
-            <Stat icon={Voicemail} label="Voicemails" value={recordings ? stats.voicemails : "—"} />
-          </div>
+          <StatGrid className="lg:grid-cols-3">
+            <StatCard icon={Mic} label="Recordings" value={recordings ? stats.total : "—"} />
+            <StatCard icon={Clock} label="Recorded Time" value={recordings ? formatDuration(stats.seconds) : "—"} />
+            <StatCard icon={Voicemail} label="Voicemails" value={recordings ? stats.voicemails : "—"} className="col-span-2 lg:col-span-1" />
+          </StatGrid>
 
-          <div className="bg-white border border-border rounded-2xl p-3 sm:p-4 space-y-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name or phone number…"
-                className="w-full pl-9 pr-9 py-2 text-sm border border-border rounded-lg outline-none focus:ring-1 focus:ring-blue-500 bg-white"
-              />
-              {search && (
-                <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer">
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Chip active={kind === "all"} onClick={() => setKind("all")}>All</Chip>
-              <Chip active={kind === "call"} onClick={() => setKind("call")}>Calls</Chip>
-              <Chip active={kind === "voicemail"} onClick={() => setKind("voicemail")}>Voicemails</Chip>
-              <span className="w-px h-5 bg-border mx-1 hidden sm:block" />
-              <Chip active={direction === "inbound"} onClick={() => setDirection(direction === "inbound" ? "all" : "inbound")}>Inbound</Chip>
-              <Chip active={direction === "outbound"} onClick={() => setDirection(direction === "outbound" ? "all" : "outbound")}>Outbound</Chip>
-              <select
-                value={range}
-                onChange={(e) => setRange(e.target.value)}
-                aria-label="Date range"
-                className="ml-auto text-xs font-semibold border border-border rounded-lg px-2.5 py-1.5 bg-white outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-              >
-                {RANGES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-              </select>
-            </div>
-          </div>
-
-          {isAdmin && selected.size > 0 && (
-            <div className="flex items-center justify-between gap-3 bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5">
-              <span className="text-sm font-semibold text-blue-800">{selected.size} selected</span>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setSelected(new Set())} className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer">Clear</button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmIds([...selected])}
-                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete
-                </button>
-              </div>
-            </div>
+          {error && (
+            <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-[13px] text-red-300">{error}</p>
           )}
 
-          {error && <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>}
-
-          <div className="bg-white border border-border rounded-2xl overflow-hidden">
-            {recordings === null ? (
-              <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
-            ) : filtered.length === 0 ? (
-              <div className="text-center py-16 px-6">
-                <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mx-auto mb-3">
-                  <Mic className="w-6 h-6 text-muted-foreground" />
-                </div>
-                <p className="font-semibold text-foreground">
-                  {filtersActive ? "No recordings match your filters" : "No recordings yet"}
-                </p>
-                <p className="text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
-                  {filtersActive
-                    ? "Try clearing the search or widening the date range."
-                    : "Press the Record button during a call in the dialer, or turn on automatic recording in Settings. Voicemails appear here too."}
-                </p>
-                {filtersActive && (
-                  <button type="button" onClick={() => { setSearch(""); setKind("all"); setDirection("all"); setRange("all"); }} className="mt-3 text-sm font-semibold text-blue-600 hover:underline cursor-pointer">
-                    Clear filters
+          <Section flush>
+            <Toolbar className="border-b border-line px-5 py-3">
+              <div className="relative w-full sm:w-72">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
+                <Input
+                  type="search"
+                  autoComplete="off"
+                  aria-label="Search recordings"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name or number…"
+                  className="h-8 pl-9 pr-8"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-4 transition-colors hover:text-ink"
+                  >
+                    <X aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
+              <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                <Segmented
+                  items={[{ key: "all", label: "All" }, { key: "call", label: "Calls" }, { key: "voicemail", label: "Voicemails" }]}
+                  value={kind}
+                  onChange={setKind}
+                />
+                <Segmented
+                  items={[{ key: "all", label: "Any Direction" }, { key: "inbound", label: "Inbound" }, { key: "outbound", label: "Outbound" }]}
+                  value={direction}
+                  onChange={setDirection}
+                />
+                <select value={range} onChange={(e) => setRange(e.target.value)} aria-label="Date range" className={selectCls}>
+                  {RANGES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+              </div>
+            </Toolbar>
+
+            {isAdmin && selected.size > 0 && (
+              <div className="flex items-center justify-between gap-3 border-b border-line bg-surface-2 px-5 py-2">
+                <span className="text-[13px] font-medium text-ink">{selected.size} selected</span>
+                <div className="flex items-center gap-1.5">
+                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear</Button>
+                  <Button variant="destructive" size="sm" onClick={() => setConfirmIds([...selected])}>
+                    <Trash2 aria-hidden="true" />
+                    Delete Selected
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {recordings === null ? (
+              <ul className="divide-y divide-line" aria-label="Loading…">
+                {[0, 1, 2, 3].map((i) => (
+                  <li key={i} className="flex items-center gap-3 px-5 py-3.5">
+                    <div className="h-4 w-4 animate-pulse rounded bg-surface-3" />
+                    <div className="h-3 w-48 animate-pulse rounded bg-surface-3" />
+                    <div className="ml-auto h-3 w-12 animate-pulse rounded bg-surface-3" />
+                  </li>
+                ))}
+              </ul>
+            ) : filtered.length === 0 ? (
+              <EmptyState
+                icon={Mic}
+                title={filtersActive ? "No recordings match these filters" : "No recordings yet"}
+                body={
+                  filtersActive
+                    ? "Clear the search or pick a wider date range."
+                    : "Press Record during a call in the dialer, or turn on automatic recording in Settings. Voicemails show up here too."
+                }
+                action={filtersActive ? <Button variant="outline" size="sm" onClick={clearFilters}>Clear Filters</Button> : null}
+              />
             ) : (
               <>
                 {isAdmin && (
-                  <div className="flex items-center gap-3 px-4 py-2 border-b border-border bg-muted/40 text-xs font-semibold text-muted-foreground">
-                    <input type="checkbox" checked={allShownSelected} onChange={toggleSelectAll} aria-label="Select all" className="w-4 h-4 rounded cursor-pointer" />
-                    <span>{filtered.length} recording{filtered.length === 1 ? "" : "s"}</span>
+                  <div className="flex items-center gap-3 border-b border-line px-5 py-2 text-[12px] font-medium text-ink-3">
+                    <input type="checkbox" checked={allShownSelected} onChange={toggleSelectAll} aria-label="Select all shown recordings" className="h-4 w-4 cursor-pointer rounded accent-[#2563eb]" />
+                    <span className="tabular-nums">{filtered.length} recording{filtered.length === 1 ? "" : "s"}</span>
                   </div>
                 )}
-                <ul className="divide-y divide-border">
+                <ul className="divide-y divide-line">
                   {shown.map((r) => {
                     const open = expandedId === r.id;
                     const isVm = r.kind === "voicemail";
@@ -343,49 +313,54 @@ export default function AccountRecordings() {
                     const number = r.direction === "inbound" ? r.from_number : r.to_number;
                     const name = r.contact_name || number || "Unknown";
                     return (
-                      <li key={r.id} className={cn(open && "bg-blue-50/30")}>
-                        <div className="flex items-center gap-3 px-4 py-3">
+                      <li key={r.id} className={cn("transition-colors", open ? "bg-surface-2" : "hover:bg-surface-2")}>
+                        <div className="flex items-center gap-3 px-5 py-2.5">
                           {isAdmin && (
-                            <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} aria-label={`Select recording with ${name}`} className="w-4 h-4 rounded flex-shrink-0 cursor-pointer" />
+                            <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} aria-label={`Select recording with ${name}`} className="h-4 w-4 shrink-0 cursor-pointer rounded accent-[#2563eb]" />
                           )}
-                          <button type="button" onClick={() => setExpandedId(open ? null : r.id)} className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer">
-                            <div className={cn(
-                              "w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0",
-                              isVm ? "bg-purple-50 text-purple-600" : r.direction === "inbound" ? "bg-emerald-50 text-emerald-600" : "bg-blue-50 text-blue-600"
-                            )}>
-                              <DirIcon className="w-4 h-4" />
-                            </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedId(open ? null : r.id)}
+                            aria-expanded={open}
+                            className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                          >
+                            <DirIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
                             <div className="min-w-0 flex-1">
-                              <p className="text-sm font-semibold text-foreground truncate">{name}</p>
-                              <p className="text-xs text-muted-foreground truncate">
+                              <p className="truncate text-[13.5px] font-medium text-ink">{name}</p>
+                              <p className="truncate text-[12px] text-ink-3">
                                 {number && r.contact_name ? `${number} · ` : ""}{formatWhen(r.created_date)}
                               </p>
                             </div>
-                            <div className="hidden sm:flex flex-col items-end gap-1 flex-shrink-0">
-                              <span className="text-[11px] font-semibold text-muted-foreground bg-muted rounded-full px-2 py-0.5">
-                                {TRIGGER_LABEL[r.trigger] || "Recording"}
-                              </span>
-                              {r.started_by_email && <span className="text-[11px] text-muted-foreground flex items-center gap-1"><User className="w-3 h-3" />{r.started_by_email}</span>}
+                            <div className="hidden shrink-0 flex-col items-end gap-0.5 sm:flex">
+                              <span className="text-[12px] text-ink-3">{TRIGGER_LABEL[r.trigger] || "Recording"}</span>
+                              {r.started_by_email && (
+                                <span className="flex items-center gap-1 text-[11.5px] text-ink-4">
+                                  <User aria-hidden="true" className="h-3 w-3" />
+                                  {r.started_by_email}
+                                </span>
+                              )}
                             </div>
-                            <span className="text-sm font-mono text-foreground w-14 text-right flex-shrink-0">
+                            <span className="w-14 shrink-0 text-right text-[13px] tabular-nums text-ink-2">
                               {r.status === "completed" ? formatDuration(r.duration_seconds) : "…"}
                             </span>
-                            {open ? <ChevronUp className="w-4 h-4 text-muted-foreground flex-shrink-0" /> : <ChevronDown className="w-4 h-4 text-muted-foreground flex-shrink-0" />}
+                            {open
+                              ? <ChevronUp aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                              : <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />}
                           </button>
                           {isAdmin && (
-                            <button type="button" onClick={() => setConfirmIds([r.id])} title="Delete recording" aria-label="Delete recording" className="p-1.5 rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-50 flex-shrink-0 cursor-pointer">
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 hover:text-red-300" onClick={() => setConfirmIds([r.id])} title="Delete recording" aria-label={`Delete recording with ${name}`}>
+                              <Trash2 aria-hidden="true" />
+                            </Button>
                           )}
                         </div>
                         {open && (
-                          <div className="px-4 pb-4 pl-4 sm:pl-16 space-y-2">
+                          <div className="space-y-2 px-5 pb-4 sm:pl-12">
                             <RecordingPlayer recording={r} />
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                              {r.channels === 2 && <span>Stereo — agent and customer on separate channels</span>}
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-3">
+                              {r.channels === 2 && <span>Stereo: agent and customer on separate channels</span>}
                               {r.contact_id && (
-                                <Link to={`/account/${accountId}/contacts/${r.contact_id}`} className="font-semibold text-blue-600 hover:underline">
-                                  Open contact
+                                <Link to={`/account/${accountId}/contacts/${r.contact_id}`} className="font-medium text-blue-300 hover:underline">
+                                  Open Contact
                                 </Link>
                               )}
                             </div>
@@ -396,17 +371,17 @@ export default function AccountRecordings() {
                   })}
                 </ul>
                 {filtered.length > visible && (
-                  <div className="p-3 border-t border-border text-center">
-                    <button type="button" onClick={() => setVisible((v) => v + PAGE_SIZE)} className="text-sm font-semibold text-blue-600 hover:underline cursor-pointer">
-                      Show more ({filtered.length - visible} remaining)
-                    </button>
+                  <div className="flex justify-center border-t border-line p-2">
+                    <Button variant="ghost" size="sm" onClick={() => setVisible((v) => v + PAGE_SIZE)}>
+                      Show More ({filtered.length - visible} remaining)
+                    </Button>
                   </div>
                 )}
               </>
             )}
-          </div>
+          </Section>
           {recordings && recordings.length >= 500 && (
-            <p className="text-xs text-muted-foreground text-center">Showing your 500 most recent recordings.</p>
+            <p className="text-center text-[12px] text-ink-3">Showing the 500 most recent recordings.</p>
           )}
         </>
       )}
@@ -426,13 +401,13 @@ export default function AccountRecordings() {
             <AlertDialogAction
               disabled={deleting}
               onClick={(e) => { e.preventDefault(); confirmDelete(); }}
-              className="bg-red-600 hover:bg-red-700 text-white"
+              className="bg-red-600 text-white hover:bg-red-700"
             >
-              {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Delete"}
+              {deleting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Page>
   );
 }

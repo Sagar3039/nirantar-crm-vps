@@ -3,24 +3,20 @@ import {
   Calendar as CalendarIcon,
   Search,
   ChevronDown,
-  MoreVertical,
+  MoreHorizontal,
   RefreshCw,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   X,
   Play,
   Pause,
-  FastForward,
   Ban,
   Trash2,
   Download,
-  CheckCircle2,
   AlertCircle,
-  Clock,
   Layers,
-  FileText,
-  Loader2,
-  Tag,
-  MessageSquare,
-  Sparkles
+  FileText
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -37,6 +33,8 @@ import { db, auth } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
 import { controlBulkAction } from "@/lib/bulkMessagingApi";
 import { downloadCsvFile } from "@/utils/csvHelper";
+import { Button } from "@/components/ui/button";
+import { Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
 
 // Format date in EDT format matching GoHighLevel screenshot: "Oct 30, 2026 03:07 PM"
 function formatDateTimeEDT(dateInput) {
@@ -415,279 +413,240 @@ export default function BulkActionsView({ contacts = [], onDone }) {
   // Render Status Badge matching exact GHL styling
   const renderStatusBadge = (status) => {
     const s = (status || "queued").toLowerCase();
-
-    if (s === "queued" || s === "preparing" || s === "scheduled" || s === "pending") {
-      return <span className="text-xs font-normal text-slate-800">Queued</span>;
-    }
-
-    if (s === "complete" || s === "completed") {
-      return (
-        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#e6f4ea] text-[#137333]">
-          Complete
-        </span>
-      );
-    }
-
-    if (s === "cancelled") {
-      return (
-        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#fee2e2] text-[#dc2626]">
-          Cancelled
-        </span>
-      );
-    }
-
-    if (s === "in_progress") {
-      return (
-        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#e0f2fe] text-[#0369a1]">
-          In Progress
-        </span>
-      );
-    }
-
-    if (s === "paused") {
-      return (
-        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#fef3c7] text-[#b45309]">
-          Paused
-        </span>
-      );
-    }
-
-    if (s === "failed") {
-      return (
-        <span className="inline-block px-2.5 py-0.5 rounded-[4px] text-xs font-medium bg-[#ffe4e6] text-[#e11d48]">
-          Failed
-        </span>
-      );
-    }
-
-    return <span className="text-xs text-slate-700 capitalize">{status}</span>;
+    if (s === "queued" || s === "preparing" || s === "scheduled" || s === "pending") return <StatusPill tone="neutral">Queued</StatusPill>;
+    if (s === "complete" || s === "completed") return <StatusPill tone="green">Complete</StatusPill>;
+    if (s === "cancelled") return <StatusPill tone="neutral">Cancelled</StatusPill>;
+    if (s === "in_progress") return <StatusPill tone="blue">In Progress</StatusPill>;
+    if (s === "paused") return <StatusPill tone="amber">Paused</StatusPill>;
+    if (s === "failed") return <StatusPill tone="red">Failed</StatusPill>;
+    return <StatusPill tone="neutral" className="capitalize">{status}</StatusPill>;
   };
 
+  const FILTER_BTN = "inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink";
+  const MENU_PANEL = "absolute left-0 top-9 z-30 w-48 rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45)]";
+  const MENU_OPT = "flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4";
+  const filtersDirty = statusFilter !== "all" || actionFilter !== "all" || startDate !== "2026-04-30" || endDate !== getTodayIsoDate();
+  const TH = "h-9 whitespace-nowrap border-b border-line px-4 text-[12px] font-medium text-ink-3";
+
   return (
-    <div className="w-full min-h-full bg-[#f4f6f8] p-6 lg:px-8 lg:py-6">
-      {/* Page Title & Subtitle */}
-      <div className="flex items-center justify-between mb-5">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Bulk actions</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Track progress and results for bulk actions.</p>
+    <div className="flex w-full flex-col gap-3">
+      <Toolbar>
+        <span className="sr-only">Filters</span>
+
+        {/* Start Date Picker Box */}
+        <div className="relative">
+          <button
+            type="button"
+            aria-label={`Start date: ${formatDateDisplay(startDate) || "not set"}`}
+            onClick={() => startDateInputRef.current?.showPicker?.()}
+            className={FILTER_BTN}
+          >
+            <CalendarIcon aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+            <span className="text-ink-3">From</span>
+            <span className="tabular-nums text-ink">{formatDateDisplay(startDate) || "Any"}</span>
+          </button>
+          <input
+            ref={startDateInputRef}
+            type="date"
+            tabIndex={-1}
+            aria-hidden="true"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+          />
         </div>
 
-        <button
-          type="button"
-          onClick={loadRealActions}
-          disabled={loadingActions}
-          className="p-1.5 text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 transition-colors shadow-xs cursor-pointer"
-          title="Refresh list"
-        >
-          <RefreshCw className={`w-4 h-4 ${loadingActions ? "animate-spin" : ""}`} />
-        </button>
-      </div>
+        {/* End Date Picker Box */}
+        <div className="relative">
+          <button
+            type="button"
+            aria-label={`End date: ${formatDateDisplay(endDate) || "not set"}`}
+            onClick={() => endDateInputRef.current?.showPicker?.()}
+            className={FILTER_BTN}
+          >
+            <CalendarIcon aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+            <span className="text-ink-3">To</span>
+            <span className="tabular-nums text-ink">{formatDateDisplay(endDate) || "Any"}</span>
+          </button>
+          <input
+            ref={endDateInputRef}
+            type="date"
+            tabIndex={-1}
+            aria-hidden="true"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+          />
+        </div>
 
-      {/* Main White Card Container */}
-      <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs">
-        {/* Top Filters Bar */}
-        <div className="flex flex-wrap items-center gap-3 mb-4">
-          <span className="text-xs font-medium text-slate-500 select-none mr-1">Filters</span>
+        {/* Status Dropdown */}
+        <div className="relative" ref={statusRef}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={statusDropdownOpen}
+            onClick={() => {
+              setStatusDropdownOpen((prev) => !prev);
+              setActionDropdownOpen(false);
+            }}
+            className={FILTER_BTN}
+          >
+            <span className="text-ink-3">Status</span>
+            <span className="capitalize text-ink">{statusFilter === "all" ? "Any" : statusFilter}</span>
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+          </button>
 
-          {/* Start Date Picker Box */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => startDateInputRef.current?.showPicker?.()}
-              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <CalendarIcon className="w-3.5 h-3.5 text-slate-500" />
-              <span>{formatDateDisplay(startDate) || "Start date"}</span>
-            </button>
-            <input
-              ref={startDateInputRef}
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="absolute inset-0 opacity-0 pointer-events-none w-full h-full"
-            />
-          </div>
-
-          {/* End Date Picker Box */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => endDateInputRef.current?.showPicker?.()}
-              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <CalendarIcon className="w-3.5 h-3.5 text-slate-500" />
-              <span>{formatDateDisplay(endDate) || "End date"}</span>
-            </button>
-            <input
-              ref={endDateInputRef}
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="absolute inset-0 opacity-0 pointer-events-none w-full h-full"
-            />
-          </div>
-
-          {/* Status Dropdown */}
-          <div className="relative" ref={statusRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusDropdownOpen((prev) => !prev);
-                setActionDropdownOpen(false);
-              }}
-              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 min-w-[145px] justify-between transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5 text-slate-400" />
-                <span className="capitalize">{statusFilter === "all" ? "All statuses" : statusFilter}</span>
-              </div>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            {statusDropdownOpen && (
-              <div className="absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded shadow-lg py-1 z-30 animate-in fade-in-50 zoom-in-95 duration-100">
-                {[
-                  { value: "all", label: "All statuses" },
-                  { value: "queued", label: "Queued" },
-                  { value: "complete", label: "Complete" },
-                  { value: "in progress", label: "In Progress" },
-                  { value: "paused", label: "Paused" },
-                  { value: "cancelled", label: "Cancelled" },
-                  { value: "failed", label: "Failed" },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setStatusFilter(opt.value);
-                      setStatusDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
-                      statusFilter === opt.value ? "font-semibold text-blue-600 bg-blue-50/50" : "text-slate-700"
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    {statusFilter === opt.value && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Actions Dropdown */}
-          <div className="relative" ref={actionRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setActionDropdownOpen((prev) => !prev);
-                setStatusDropdownOpen(false);
-              }}
-              className="h-8 px-3 rounded border border-slate-200 bg-white text-xs font-normal text-slate-700 hover:border-slate-300 flex items-center gap-2 min-w-[145px] justify-between transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5 text-slate-400" />
-                <span className="capitalize">{actionFilter === "all" ? "All actions" : actionFilter}</span>
-              </div>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            {actionDropdownOpen && (
-              <div className="absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded shadow-lg py-1 z-30 animate-in fade-in-50 zoom-in-95 duration-100">
-                {[
-                  { value: "all", label: "All actions" },
-                  { value: "SMS", label: "SMS" },
-                  { value: "Import", label: "Import" },
-                  { value: "Email", label: "Email" },
-                  { value: "Add tag", label: "Add tag" },
-                  { value: "Delete", label: "Delete" },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setActionFilter(opt.value);
-                      setActionDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
-                      actionFilter === opt.value ? "font-semibold text-blue-600 bg-blue-50/50" : "text-slate-700"
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    {actionFilter === opt.value && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Clear filters shortcut */}
-          {(statusFilter !== "all" || actionFilter !== "all" || startDate !== "2026-04-30" || endDate !== getTodayIsoDate()) && (
-            <button
-              type="button"
-              onClick={() => {
-                setStatusFilter("all");
-                setActionFilter("all");
-                setStartDate("2026-04-30");
-                setEndDate(getTodayIsoDate());
-              }}
-              className="text-xs font-medium text-blue-600 hover:text-blue-800 ml-auto cursor-pointer"
-            >
-              Reset filters
-            </button>
+          {statusDropdownOpen && (
+            <div role="menu" className={MENU_PANEL}>
+              {[
+                { value: "all", label: "Any status" },
+                { value: "queued", label: "Queued" },
+                { value: "complete", label: "Complete" },
+                { value: "in progress", label: "In Progress" },
+                { value: "paused", label: "Paused" },
+                { value: "cancelled", label: "Cancelled" },
+                { value: "failed", label: "Failed" },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={statusFilter === opt.value}
+                  onClick={() => {
+                    setStatusFilter(opt.value);
+                    setStatusDropdownOpen(false);
+                  }}
+                  className={`${MENU_OPT} ${statusFilter === opt.value ? "text-ink" : "text-ink-2"}`}
+                >
+                  <span>{opt.label}</span>
+                  {statusFilter === opt.value && <Check aria-hidden="true" className="h-3.5 w-3.5 text-blue-400" />}
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
-        {/* Boxy Grid Table (Matching Image Exactly) */}
+        {/* Actions Dropdown */}
+        <div className="relative" ref={actionRef}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={actionDropdownOpen}
+            onClick={() => {
+              setActionDropdownOpen((prev) => !prev);
+              setStatusDropdownOpen(false);
+            }}
+            className={FILTER_BTN}
+          >
+            <span className="text-ink-3">Type</span>
+            <span className="capitalize text-ink">{actionFilter === "all" ? "Any" : actionFilter}</span>
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+          </button>
+
+          {actionDropdownOpen && (
+            <div role="menu" className={MENU_PANEL}>
+              {[
+                { value: "all", label: "Any type" },
+                { value: "SMS", label: "SMS" },
+                { value: "Import", label: "Import" },
+                { value: "Email", label: "Email" },
+                { value: "Add tag", label: "Add tag" },
+                { value: "Delete", label: "Delete" },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={actionFilter === opt.value}
+                  onClick={() => {
+                    setActionFilter(opt.value);
+                    setActionDropdownOpen(false);
+                  }}
+                  className={`${MENU_OPT} ${actionFilter === opt.value ? "text-ink" : "text-ink-2"}`}
+                >
+                  <span>{opt.label}</span>
+                  {actionFilter === opt.value && <Check aria-hidden="true" className="h-3.5 w-3.5 text-blue-400" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {filtersDirty && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setStatusFilter("all");
+              setActionFilter("all");
+              setStartDate("2026-04-30");
+              setEndDate(getTodayIsoDate());
+            }}
+          >
+            Clear Filters
+          </Button>
+        )}
+
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          onClick={loadRealActions}
+          disabled={loadingActions}
+        >
+          <RefreshCw aria-hidden="true" className={`!h-3.5 !w-3.5 ${loadingActions ? "animate-spin" : ""}`} /> Refresh
+        </Button>
+      </Toolbar>
+
+      <Section flush className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse border border-slate-200">
+          <table className="w-full border-separate border-spacing-0 text-left">
             <thead>
-              <tr className="bg-white">
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[220px]">
-                  Action label
-                </th>
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[120px]">
-                  Operation
-                </th>
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[120px]">
-                  Status
-                </th>
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[160px]">
-                  User
-                </th>
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[180px]">
-                  Created (EDT)
-                </th>
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs min-w-[180px]">
-                  Completed (EDT)
-                </th>
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs text-center w-24">
-                  Statistics
-                </th>
-                <th className="border border-slate-200 px-4 py-3 font-semibold text-slate-900 text-xs text-center w-20">
-                  Actions
-                </th>
+              <tr>
+                <th scope="col" className={`${TH} min-w-[220px]`}>Action</th>
+                <th scope="col" className={`${TH} min-w-[110px]`}>Type</th>
+                <th scope="col" className={`${TH} min-w-[110px]`}>Status</th>
+                <th scope="col" className={`${TH} min-w-[150px]`}>Run By</th>
+                <th scope="col" className={`${TH} min-w-[170px]`}>Created</th>
+                <th scope="col" className={`${TH} min-w-[170px]`}>Completed</th>
+                <th scope="col" className={`${TH} w-px`}><span className="sr-only">Row actions</span></th>
               </tr>
             </thead>
             <tbody>
               {loadingActions ? (
-                <tr>
-                  <td colSpan={8} className="border border-slate-200 py-20 text-center text-slate-400 bg-white">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
-                      <span>Loading bulk actions...</span>
-                    </div>
-                  </td>
-                </tr>
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={`sk-${i}`} aria-hidden="true">
+                    {Array.from({ length: 7 }).map((__, j) => (
+                      <td key={j} className="h-11 border-b border-line px-4">
+                        {j < 6 && <span className={`block h-2.5 animate-pulse rounded bg-surface-3 ${j === 0 ? "w-36" : "w-16"}`} />}
+                      </td>
+                    ))}
+                  </tr>
+                ))
               ) : paginatedActions.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="border border-slate-200 py-16 text-center text-slate-500 bg-white">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <Layers className="w-8 h-8 text-slate-300" />
-                      <p className="text-sm font-semibold text-slate-700">No bulk actions found</p>
-                      <p className="text-xs text-slate-400 max-w-sm">
-                        Select contacts from the Contacts tab to trigger bulk SMS, tags, imports, or other operations.
-                      </p>
-                    </div>
+                  <td colSpan={7}>
+                    <EmptyState
+                      icon={Layers}
+                      title={filtersDirty ? "No bulk actions match these filters" : "No bulk actions yet"}
+                      body={filtersDirty
+                        ? "Widen the date range or clear the filters to see more runs."
+                        : "Select contacts on the Contacts tab, then send, tag or export them. Each run is tracked here."}
+                      action={filtersDirty ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setStatusFilter("all");
+                            setActionFilter("all");
+                            setStartDate("2026-04-30");
+                            setEndDate(getTodayIsoDate());
+                          }}
+                        >
+                          Clear Filters
+                        </Button>
+                      ) : null}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -702,97 +661,77 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                   return (
                     <tr
                       key={action.id}
-                      className="hover:bg-slate-50/60 transition-colors"
+                      className="group cursor-pointer transition-colors hover:bg-surface-2"
                       onClick={() => setDetailsAction(action)}
                     >
                       {/* 1. Action label */}
-                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-900 font-normal">
-                        <div className="truncate max-w-[280px] cursor-pointer" title={label}>
+                      <td className="h-11 border-b border-line px-4 text-[13px]">
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setDetailsAction(action); }}
+                          className="block max-w-[280px] truncate rounded text-left font-medium text-ink hover:underline hover:decoration-line-2 hover:underline-offset-4"
+                          title={label}
+                        >
                           {label}
-                        </div>
+                        </button>
                       </td>
 
                       {/* 2. Operation */}
-                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-800 font-normal">
+                      <td className="h-11 border-b border-line px-4 text-[13px] text-ink-2">
                         {operation}
                       </td>
 
                       {/* 3. Status */}
-                      <td className="border border-slate-200 px-4 py-3">
+                      <td className="h-11 border-b border-line px-4">
                         {renderStatusBadge(action.status)}
                       </td>
 
                       {/* 4. User */}
-                      <td className="border border-slate-200 px-4 py-3">
+                      <td className="h-11 border-b border-line px-4">
                         <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-[#ede9fe] text-[#6d28d9] flex items-center justify-center text-[10px] font-semibold shrink-0 select-none">
+                          <div aria-hidden="true" className="grid h-6 w-6 shrink-0 select-none place-items-center rounded-full border border-line bg-surface-3 text-[10.5px] font-medium text-ink-2">
                             {user.initials}
                           </div>
-                          <span className="text-xs text-slate-800 font-normal truncate max-w-[130px]">
+                          <span className="max-w-[130px] truncate text-[13px] text-ink-2">
                             {user.name}
                           </span>
                         </div>
                       </td>
 
                       {/* 5. Created (EDT) */}
-                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-700 font-normal whitespace-nowrap">
+                      <td className="h-11 whitespace-nowrap border-b border-line px-4 text-[13px] tabular-nums text-ink-3">
                         {createdStr}
                       </td>
 
                       {/* 6. Completed (EDT) */}
-                      <td className="border border-slate-200 px-4 py-3 text-xs text-slate-700 font-normal whitespace-nowrap">
+                      <td className="h-11 whitespace-nowrap border-b border-line px-4 text-[13px] tabular-nums text-ink-3">
                         {completedStr}
-                      </td>
-
-                      {/* 7. Statistics Icon Button */}
-                      <td
-                        className="border border-slate-200 px-4 py-3 text-center align-middle"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setStatsAction(action)}
-                          className="p-1 text-slate-500 hover:text-blue-600 transition-colors inline-flex items-center justify-center cursor-pointer"
-                          title="Statistics"
-                        >
-                          {/* 3-bar vertical chart icon matching GHL screenshot */}
-                          <svg
-                            className="w-4 h-4 text-slate-600"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <line x1="18" y1="20" x2="18" y2="10" />
-                            <line x1="12" y1="20" x2="12" y2="4" />
-                            <line x1="6" y1="20" x2="6" y2="14" />
-                          </svg>
-                        </button>
                       </td>
 
                       {/* 8. Actions 3-dots Menu Button */}
                       <td
-                        className="border border-slate-200 px-4 py-3 text-center align-middle relative"
+                        className="relative h-11 border-b border-line px-3 text-right"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-block relative">
-                          <button
+                          <button aria-label={`Actions for ${label}`}
                             type="button"
+                            aria-haspopup="menu"
+                            aria-expanded={activeMenuRowId === action.id}
                             onClick={() =>
                               setActiveMenuRowId((cur) => (cur === action.id ? null : action.id))
                             }
-                            className="p-1 text-slate-500 hover:text-slate-800 transition-colors inline-flex items-center justify-center cursor-pointer"
+                            className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                             title="Actions"
                           >
-                            <MoreVertical className="w-4 h-4" />
+                            <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                           </button>
 
                           {activeMenuRowId === action.id && (
                             <div
                               ref={menuRef}
-                              className="absolute right-0 mt-1 w-48 bg-white border border-slate-200 rounded shadow-xl py-1 z-40 text-left animate-in fade-in-50 zoom-in-95 duration-100"
+                              role="menu"
+                              className="absolute right-0 z-40 mt-1 w-52 rounded-xl border border-line-2 bg-surface-2 p-1 text-left shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
                             >
                               <button
                                 type="button"
@@ -800,9 +739,9 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                   setActiveMenuRowId(null);
                                   setDetailsAction(action);
                                 }}
-                                className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-ink-2 hover:text-ink"
                               >
-                                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                                <FileText aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                 <span>View Details</span>
                               </button>
 
@@ -812,10 +751,10 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                   setActiveMenuRowId(null);
                                   setStatsAction(action);
                                 }}
-                                className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-ink-2 hover:text-ink"
                               >
                                 <svg
-                                  className="w-3.5 h-3.5 text-slate-500"
+                                  className="w-3.5 h-3.5 text-ink-3"
                                   viewBox="0 0 24 24"
                                   fill="none"
                                   stroke="currentColor"
@@ -830,14 +769,14 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                 <span>Show Statistics</span>
                               </button>
 
-                              <div className="h-px bg-slate-100 my-1" />
+                              <div className="my-1 h-px bg-line" />
 
                               <button
                                 type="button"
                                 onClick={() => handleDownloadCsv(action, "all")}
-                                className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-ink-2 hover:text-ink"
                               >
-                                <Download className="w-3.5 h-3.5 text-slate-500" />
+                                <Download aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                 <span>Download Results (CSV)</span>
                               </button>
 
@@ -845,9 +784,9 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                 <button
                                   type="button"
                                   onClick={() => handleDownloadCsv(action, "errors")}
-                                  className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                  role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-red-300"
                                 >
-                                  <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+                                  <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-300" />
                                   <span>Download Error List</span>
                                 </button>
                               )}
@@ -855,14 +794,14 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                               {/* Controls for scheduled / queued / in_progress */}
                               {["queued", "scheduled", "in_progress", "paused"].includes(action.status) && (
                                 <>
-                                  <div className="h-px bg-slate-100 my-1" />
+                                  <div className="my-1 h-px bg-line" />
                                   <button
                                     type="button"
                                     disabled={isProcessing}
                                     onClick={() => handleRunNow(action)}
-                                    className="w-full text-left px-3.5 py-2 text-xs text-blue-600 hover:bg-blue-50 flex items-center gap-2 font-medium"
+                                    role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-ink-2 hover:text-ink"
                                   >
-                                    <Play className="w-3.5 h-3.5 fill-blue-600 text-blue-600" />
+                                    <Play aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                                     <span>Run Now</span>
                                   </button>
 
@@ -870,9 +809,9 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                     <button
                                       type="button"
                                       onClick={() => handlePause(action)}
-                                      className="w-full text-left px-3.5 py-2 text-xs text-amber-600 hover:bg-amber-50 flex items-center gap-2"
+                                      role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-ink-2 hover:text-ink"
                                     >
-                                      <Pause className="w-3.5 h-3.5" />
+                                      <Pause aria-hidden="true" className="w-3.5 h-3.5" />
                                       <span>Pause</span>
                                     </button>
                                   )}
@@ -881,9 +820,9 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                     <button
                                       type="button"
                                       onClick={() => handleResume(action)}
-                                      className="w-full text-left px-3.5 py-2 text-xs text-emerald-600 hover:bg-emerald-50 flex items-center gap-2"
+                                      role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-ink-2 hover:text-ink"
                                     >
-                                      <Play className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
+                                      <Play aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                                       <span>Resume</span>
                                     </button>
                                   )}
@@ -891,9 +830,9 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                                   <button
                                     type="button"
                                     onClick={() => handleCancel(action)}
-                                    className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                    role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-red-300"
                                   >
-                                    <Ban className="w-3.5 h-3.5 text-rose-500" />
+                                    <Ban aria-hidden="true" className="w-3.5 h-3.5 text-red-300" />
                                     <span>Cancel Action</span>
                                   </button>
                                 </>
@@ -901,13 +840,13 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
                               {["completed", "cancelled", "failed"].includes(action.status) && (
                                 <>
-                                  <div className="h-px bg-slate-100 my-1" />
+                                  <div className="my-1 h-px bg-line" />
                                   <button
                                     type="button"
                                     onClick={() => handleDelete(action)}
-                                    className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                    role="menuitem" className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-surface-4 text-red-300"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                                     <span>Delete Action</span>
                                   </button>
                                 </>
@@ -924,43 +863,41 @@ export default function BulkActionsView({ contacts = [], onDone }) {
           </table>
         </div>
 
-        {/* Footer Pagination Bar */}
-        <div className="flex items-center justify-between mt-4 select-none">
-          <div className="text-xs text-slate-500 font-normal">
-            Page {currentPage}
-          </div>
-
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
+          <span className="tabular-nums">Page {currentPage} of {Math.max(1, totalPages)}</span>
+          <div className="flex items-center gap-1">
             <button
               type="button"
+              aria-label="Previous page"
               disabled={currentPage <= 1}
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="px-3 py-1 rounded border border-slate-200 text-xs font-normal text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
             >
-              Previous
+              <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
+              aria-label="Next page"
               disabled={currentPage >= totalPages}
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="px-3 py-1 rounded border border-slate-200 text-xs font-normal text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
             >
-              Next
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
-      </div>
+      </Section>
 
       {/* STATISTICS MODAL (Real Firestore data) */}
       {statsAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-surface-1 rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl border border-line overflow-hidden animate-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/80">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface-1">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <div aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-surface-2 text-ink-3">
                   <svg
-                    className="w-5 h-5 text-blue-600"
+                    className="h-4 w-4 text-ink-3"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -974,20 +911,20 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                   </svg>
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">
+                  <h2 className="text-[15px] font-semibold text-ink">
                     {statsAction.action_name || statsAction.name || "Bulk Action Statistics"}
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Operation: <span className="font-semibold text-slate-700">{getOperationText(statsAction)}</span> · Created {formatDateTimeEDT(statsAction.created_at)}
+                  <p className="text-xs text-ink-3">
+                    Operation: <span className="font-semibold text-ink-2">{getOperationText(statsAction)}</span> · Created {formatDateTimeEDT(statsAction.created_at)}
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setStatsAction(null)}
-                className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="p-1 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3"
               >
-                <X className="w-5 h-5" />
+                <X aria-hidden="true" className="w-5 h-5" />
               </button>
             </div>
 
@@ -995,20 +932,20 @@ export default function BulkActionsView({ contacts = [], onDone }) {
             <div className="p-6 space-y-5 overflow-y-auto flex-1">
               {/* KPI Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded">
-                  <span className="text-[11px] font-medium text-slate-500 block">Total Contacts</span>
-                  <span className="text-xl font-bold text-slate-900 mt-0.5 block">
+                <div className="p-3 bg-surface-2 border border-line rounded-lg">
+                  <span className="text-[11px] font-medium text-ink-3 block">Total Contacts</span>
+                  <span className="text-[22px] font-semibold tabular-nums text-ink mt-0.5 block">
                     {statsAction.stats?.total || statsAction.count || 0}
                   </span>
                 </div>
 
-                <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded">
-                  <span className="text-[11px] font-medium text-emerald-800 block">Successful / Delivered</span>
+                <div className="p-3 bg-emerald-500/6 border border-emerald-500/30 rounded-lg">
+                  <span className="text-[11px] font-medium text-emerald-300 block">Successful / Delivered</span>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-xl font-bold text-emerald-700">
+                    <span className="text-[22px] font-semibold tabular-nums text-emerald-300">
                       {statsAction.stats?.delivered ?? statsAction.stats?.sent ?? 0}
                     </span>
-                    <span className="text-[11px] text-emerald-600 font-medium">
+                    <span className="text-[11px] text-emerald-400 font-medium">
                       (
                       {Math.round(
                         ((statsAction.stats?.delivered ?? statsAction.stats?.sent ?? 0) /
@@ -1020,16 +957,16 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                   </div>
                 </div>
 
-                <div className="p-3 bg-rose-50/60 border border-rose-200 rounded">
-                  <span className="text-[11px] font-medium text-rose-800 block">Failed / Undelivered</span>
-                  <span className="text-xl font-bold text-rose-700 mt-0.5 block">
+                <div className="p-3 bg-red-500/6 border border-red-500/30 rounded-lg">
+                  <span className="text-[11px] font-medium text-red-300 block">Failed / Undelivered</span>
+                  <span className="text-[22px] font-semibold tabular-nums text-red-300 mt-0.5 block">
                     {statsAction.stats?.failed ?? 0}
                   </span>
                 </div>
 
-                <div className="p-3 bg-amber-50/60 border border-amber-200 rounded">
-                  <span className="text-[11px] font-medium text-amber-800 block">Skipped / DND</span>
-                  <span className="text-xl font-bold text-amber-700 mt-0.5 block">
+                <div className="p-3 bg-amber-500/6 border border-amber-500/30 rounded-lg">
+                  <span className="text-[11px] font-medium text-amber-300 block">Skipped / DND</span>
+                  <span className="text-[22px] font-semibold tabular-nums text-amber-300 mt-0.5 block">
                     {statsAction.stats?.skipped ?? 0}
                   </span>
                 </div>
@@ -1037,13 +974,13 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
               {/* Progress Visual Bar */}
               <div>
-                <div className="flex items-center justify-between text-xs text-slate-600 mb-1.5 font-medium">
+                <div className="flex items-center justify-between text-xs text-ink-2 mb-1.5 font-medium">
                   <span>Execution Progress</span>
                   <span>
                     {statsAction.status === "completed" ? "100% Completed" : statsAction.status}
                   </span>
                 </div>
-                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                <div className="h-2 w-full bg-surface-3 rounded-full overflow-hidden flex">
                   <div
                     className="h-full bg-emerald-500"
                     style={{
@@ -1058,7 +995,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                     }}
                   />
                   <div
-                    className="h-full bg-rose-500"
+                    className="h-full bg-red-500"
                     style={{
                       width: `${Math.min(
                         100,
@@ -1091,10 +1028,10 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                         key={tab}
                         type="button"
                         onClick={() => setRecipientFilter(tab)}
-                        className={`px-2.5 py-1 text-xs rounded font-medium transition-colors capitalize ${
+                        className={`px-2.5 py-1 text-xs rounded-lg font-medium transition-colors capitalize ${
                           recipientFilter === tab
-                            ? "bg-slate-900 text-white"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            ? "bg-surface-2 text-white"
+                            : "bg-surface-3 text-ink-2 hover:bg-surface-4"
                         }`}
                       >
                         {tab === "delivered" ? "Successful" : tab}
@@ -1104,34 +1041,34 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
                   {/* Search inside recipients */}
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-2" />
                     <input
                       type="text"
-                      placeholder="Search recipients..."
+                      placeholder="Search recipients…"
                       value={recipientSearch}
                       onChange={(e) => setRecipientSearch(e.target.value)}
-                      className="h-7 pl-8 pr-2.5 text-xs rounded border border-slate-200 outline-none focus:border-blue-500 w-48 bg-slate-50"
+                      className="h-7 pl-8 pr-2.5 text-xs rounded-lg border border-line focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 w-48 bg-surface-2"
                     />
                   </div>
                 </div>
 
                 {/* Recipient list table (Boxy style) */}
-                <div className="border border-slate-200 rounded overflow-hidden max-h-56 overflow-y-auto">
+                <div className="border border-line rounded-lg overflow-hidden max-h-56 overflow-y-auto">
                   {loadingRecipients ? (
-                    <div className="p-8 text-center text-slate-400">Loading recipient breakdown...</div>
+                    <div className="p-8 text-center text-ink-3">Loading recipient breakdown…</div>
                   ) : !recipients || recipients.length === 0 ? (
-                    <div className="p-8 text-center text-slate-400">No recipient records logged for this action.</div>
+                    <div className="p-8 text-center text-ink-3">No recipient records logged for this action.</div>
                   ) : (
                     <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600 sticky top-0">
+                      <thead className="bg-surface-2 border-b border-line font-semibold text-ink-2 sticky top-0">
                         <tr>
-                          <th className="border-r border-slate-200 px-3 py-2">Contact</th>
-                          <th className="border-r border-slate-200 px-3 py-2">Destination</th>
-                          <th className="border-r border-slate-200 px-3 py-2">Status</th>
+                          <th className="border-r border-line px-3 py-2">Contact</th>
+                          <th className="border-r border-line px-3 py-2">Destination</th>
+                          <th className="border-r border-line px-3 py-2">Status</th>
                           <th className="px-3 py-2">Details / Notes</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                      <tbody className="divide-y divide-line text-ink-2">
                         {recipients
                           .filter((r) => {
                             if (recipientFilter !== "all" && r.status !== recipientFilter) return false;
@@ -1146,23 +1083,23 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                             return true;
                           })
                           .map((rec) => (
-                            <tr key={rec.id} className="hover:bg-slate-50/50">
-                              <td className="border-r border-slate-100 px-3 py-2 font-medium text-slate-900">{rec.contact_name}</td>
-                              <td className="border-r border-slate-100 px-3 py-2 text-slate-600">{rec.phone || rec.email || "-"}</td>
-                              <td className="border-r border-slate-100 px-3 py-2">
+                            <tr key={rec.id} className="hover:bg-surface-2/50">
+                              <td className="border-r border-line px-3 py-2 font-medium text-ink">{rec.contact_name}</td>
+                              <td className="border-r border-line px-3 py-2 text-ink-2">{rec.phone || rec.email || "-"}</td>
+                              <td className="border-r border-line px-3 py-2">
                                 <span
-                                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                  className={`inline-block px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
                                     rec.status === "delivered" || rec.status === "sent"
-                                      ? "bg-emerald-100 text-emerald-800"
+                                      ? "bg-emerald-500/15 text-emerald-300"
                                       : rec.status === "failed"
-                                      ? "bg-rose-100 text-rose-800"
-                                      : "bg-amber-100 text-amber-800"
+                                      ? "bg-red-500/15 text-red-300"
+                                      : "bg-amber-500/15 text-amber-300"
                                   }`}
                                 >
                                   {rec.status}
                                 </span>
                               </td>
-                              <td className="px-3 py-2 text-[11px] text-slate-500">
+                              <td className="px-3 py-2 text-[11px] text-ink-3">
                                 {rec.error || (rec.status === "delivered" ? "Delivered successfully" : "Processed")}
                               </td>
                             </tr>
@@ -1175,15 +1112,15 @@ export default function BulkActionsView({ contacts = [], onDone }) {
             </div>
 
             {/* Footer with CSV Export options */}
-            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
+            <div className="px-6 py-3.5 border-t border-line bg-surface-1 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleDownloadCsv(statsAction, "all")}
                   disabled={!recipients || recipients.length === 0}
-                  className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 text-slate-700 rounded hover:bg-slate-50 flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-40"
+                  className="px-3 py-1.5 text-xs font-semibold bg-surface-1 border border-line text-ink-2 rounded-lg hover:bg-surface-2 flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  <Download aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   <span>Download All Results</span>
                 </button>
 
@@ -1192,9 +1129,9 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                     type="button"
                     onClick={() => handleDownloadCsv(statsAction, "errors")}
                     disabled={!recipients || recipients.length === 0}
-                    className="px-3 py-1.5 text-xs font-semibold bg-white border border-rose-200 text-rose-700 rounded hover:bg-rose-50 flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-40"
+                    className="px-3 py-1.5 text-xs font-semibold bg-surface-1 border border-red-500/30 text-red-300 rounded-lg hover:bg-red-500/10 flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                   >
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                    <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />
                     <span>Download Error List</span>
                   </button>
                 )}
@@ -1203,7 +1140,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
               <button
                 type="button"
                 onClick={() => setStatsAction(null)}
-                className="px-4 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 cursor-pointer"
+                className="px-4 py-1.5 text-xs font-semibold bg-surface-2 text-white rounded-lg hover:bg-surface-3 cursor-pointer"
               >
                 Close
               </button>
@@ -1214,55 +1151,55 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
       {/* VIEW DETAILS MODAL */}
       {detailsAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-surface-1 rounded-xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl border border-line overflow-hidden animate-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/80">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface-1">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <FileText className="w-5 h-5 text-blue-600" />
+                <div aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-surface-2 text-ink-3">
+                  <FileText aria-hidden="true" className="h-4 w-4 text-ink-3" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">
+                  <h2 className="text-[15px] font-semibold text-ink">
                     {detailsAction.action_name || detailsAction.name || "Action Details"}
                   </h2>
-                  <p className="text-xs text-slate-500">Operation: {getOperationText(detailsAction)}</p>
+                  <p className="text-xs text-ink-3">Operation: {getOperationText(detailsAction)}</p>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setDetailsAction(null)}
-                className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="p-1 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3"
               >
-                <X className="w-5 h-5" />
+                <X aria-hidden="true" className="w-5 h-5" />
               </button>
             </div>
 
             {/* Details Body */}
-            <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 text-slate-700">
+            <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1 text-ink-2">
               <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 bg-slate-50 rounded border border-slate-200">
-                  <span className="text-slate-400 font-medium block">Status</span>
+                <div className="p-3 bg-surface-2 rounded-lg border border-line">
+                  <span className="text-ink-3 font-medium block">Status</span>
                   <div className="mt-1">{renderStatusBadge(detailsAction.status)}</div>
                 </div>
 
-                <div className="p-3 bg-slate-50 rounded border border-slate-200">
-                  <span className="text-slate-400 font-medium block">Created By</span>
-                  <span className="font-semibold text-slate-900 mt-1 block">
+                <div className="p-3 bg-surface-2 rounded-lg border border-line">
+                  <span className="text-ink-3 font-medium block">Created By</span>
+                  <span className="font-semibold text-ink mt-1 block">
                     {getUserInfo(detailsAction).name}
                   </span>
                 </div>
 
-                <div className="p-3 bg-slate-50 rounded border border-slate-200">
-                  <span className="text-slate-400 font-medium block">Created (EDT)</span>
-                  <span className="font-medium text-slate-800 mt-1 block">
+                <div className="p-3 bg-surface-2 rounded-lg border border-line">
+                  <span className="text-ink-3 font-medium block">Created (EDT)</span>
+                  <span className="font-medium text-ink mt-1 block">
                     {formatDateTimeEDT(detailsAction.created_at)}
                   </span>
                 </div>
 
-                <div className="p-3 bg-slate-50 rounded border border-slate-200">
-                  <span className="text-slate-400 font-medium block">Completed (EDT)</span>
-                  <span className="font-medium text-slate-800 mt-1 block">
+                <div className="p-3 bg-surface-2 rounded-lg border border-line">
+                  <span className="text-ink-3 font-medium block">Completed (EDT)</span>
+                  <span className="font-medium text-ink mt-1 block">
                     {detailsAction.completed_at ? formatDateTimeEDT(detailsAction.completed_at) : "-"}
                   </span>
                 </div>
@@ -1271,23 +1208,23 @@ export default function BulkActionsView({ contacts = [], onDone }) {
               {/* Message preview if SMS or Email */}
               {detailsAction.message_body && (
                 <div>
-                  <label className="text-slate-500 font-medium block mb-1">Message Content</label>
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded text-slate-800 whitespace-pre-wrap font-sans text-xs">
+                  <label className="text-ink-3 font-medium block mb-1">Message Content</label>
+                  <div className="p-3 bg-surface-2 border border-line rounded-lg text-ink whitespace-pre-wrap font-sans text-xs">
                     {detailsAction.message_body}
                   </div>
                 </div>
               )}
 
               {detailsAction.file_name && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded">
-                  <span className="text-slate-400 font-medium block mb-0.5">Imported File</span>
-                  <span className="font-mono text-slate-800">{detailsAction.file_name}</span>
+                <div className="p-3 bg-surface-2 border border-line rounded-lg">
+                  <span className="text-ink-3 font-medium block mb-0.5">Imported File</span>
+                  <span className="font-mono text-ink">{detailsAction.file_name}</span>
                 </div>
               )}
 
               {detailsAction.drip_config && (
-                <div className="p-3 bg-blue-50/60 border border-blue-200 rounded text-blue-900">
-                  <span className="font-bold block mb-1">Drip Execution Plan</span>
+                <div className="p-3 bg-blue-500/6 border border-blue-500/30 rounded-lg text-blue-300">
+                  <span className="font-semibold block mb-1">Drip Execution Plan</span>
                   <p className="text-xs">
                     Batch Size: {detailsAction.drip_config.batchQuantity || 10} contacts every{" "}
                     {detailsAction.drip_config.repeatAfter || 5} {detailsAction.drip_config.repeatUnit || "minutes"}
@@ -1297,7 +1234,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between">
+            <div className="px-6 py-3.5 border-t border-line bg-surface-1 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => {
@@ -1305,10 +1242,10 @@ export default function BulkActionsView({ contacts = [], onDone }) {
                   setDetailsAction(null);
                   setStatsAction(act);
                 }}
-                className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 text-blue-600 hover:bg-slate-50 rounded flex items-center gap-1.5 shadow-xs cursor-pointer"
+                className="px-3 py-1.5 text-xs font-semibold bg-surface-1 border border-line text-blue-400 hover:bg-surface-2 rounded-lg flex items-center gap-1.5 cursor-pointer"
               >
                 <svg
-                  className="w-3.5 h-3.5 text-blue-600"
+                  className="w-3.5 h-3.5 text-blue-400"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1326,7 +1263,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
               <button
                 type="button"
                 onClick={() => setDetailsAction(null)}
-                className="px-4 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 cursor-pointer"
+                className="px-4 py-1.5 text-xs font-semibold bg-surface-2 text-white rounded-lg hover:bg-surface-3 cursor-pointer"
               >
                 Close
               </button>

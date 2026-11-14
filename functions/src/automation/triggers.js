@@ -59,9 +59,9 @@ const automationOnLinkClick = onDocumentWritten(options("TriggerLinkClick/{docId
 const automationOnActivityWrite = onDocumentWritten(options("Activity/{docId}"), writtenHandler(engine.detectActivityEvents));
 
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { requireActiveUser, requireAccountAccess, requireString } = require("../lib/guard");
+const { requireActiveUser, requireAccountAccess, requireString, requirePermission } = require("../lib/guard");
 const { db } = require("../lib/admin");
-const { runTest, resumeDueRuns } = require("./runner");
+const { runTest, resumeDueRuns, manualEnroll } = require("./runner");
 const { onRequest } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const crypto = require("node:crypto");
@@ -328,6 +328,49 @@ const stopWorkflowEnrollment = onCall(async (request) => {
   return { success: true };
 });
 
+/**
+ * "Add to workflow" from the Conversations bulk bar. Enrols the selected contacts into ONE published workflow of
+ * this sub-account. Every contact is re-checked on the server (must exist in this sub-account); contacts already in
+ * the workflow (or blocked by "allow re-entry: off") are reported as skipped instead of being enrolled twice.
+ */
+const MAX_BULK_ENROLL = 500;
+const enrollContactsInWorkflow = onCall({ secrets: MAILBOX_SECRETS, timeoutSeconds: 540, memory: "512MiB" }, async (request) => {
+  await requireActiveUser(request);
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const caller = await requirePermission(request, accountId, "contacts", "edit");
+  const automationId = requireString(request.data?.automationId, "automationId");
+  const ids = Array.from(new Set((Array.isArray(request.data?.contactIds) ? request.data.contactIds : []).map(String).filter(Boolean)));
+  if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one contact.");
+  if (ids.length > MAX_BULK_ENROLL) throw new HttpsError("invalid-argument", `You can add at most ${MAX_BULK_ENROLL} contacts to a workflow at once.`);
+
+  const autoSnap = await db.collection("Automation").doc(automationId).get();
+  if (!autoSnap.exists) throw new HttpsError("not-found", "Workflow not found.");
+  const automation = { id: autoSnap.id, ...autoSnap.data() };
+  if (automation.sub_account_id !== accountId) throw new HttpsError("permission-denied", "Workflow does not belong to this sub-account.");
+  if (automation.deleted_at || automation.status !== "active") throw new HttpsError("failed-precondition", "Publish the workflow before adding contacts to it.");
+
+  const subSnap = await db.collection("SubAccount").doc(accountId).get();
+  const subAccount = subSnap.exists ? { id: subSnap.id, ...subSnap.data() } : null;
+
+  const batchId = `bulk_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
+  const result = { enrolled: 0, skipped: 0, notFound: 0, failed: 0, batchId, workflowName: automation.name || "" };
+  for (let i = 0; i < ids.length; i += 20) {
+    const snaps = await Promise.all(ids.slice(i, i + 20).map((id) => db.collection("Contact").doc(id).get()));
+    for (const snap of snaps) {
+      const contact = snap.exists && snap.data().sub_account_id === accountId ? { id: snap.id, ...snap.data() } : null;
+      if (!contact) { result.notFound++; continue; }
+      try {
+        const status = await manualEnroll(automation, contact, subAccount, { batchId, by: caller.uid || "" });
+        if (status) result.enrolled++; else result.skipped++;
+      } catch (err) {
+        console.error(`[automation] bulk enroll ${contact.id} -> ${automation.id} failed:`, err);
+        result.failed++;
+      }
+    }
+  }
+  return { success: true, ...result };
+});
+
 module.exports = {
   automationOnContactWrite,
   automationOnDealWrite,
@@ -339,6 +382,7 @@ module.exports = {
   automationBirthdays,
   automationWebhook,
   stopWorkflowEnrollment,
+  enrollContactsInWorkflow,
   resolveAffiliateCode,
 };
 

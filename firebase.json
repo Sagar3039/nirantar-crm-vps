@@ -75,24 +75,18 @@
     ]
   },
   "emulators": {
+    "singleProjectMode": true,
+    "firestore": {
+      "port": 8080
+    },
     "auth": {
       "port": 9099
     },
     "functions": {
-      "port": 5001,
-      "networking": {
-        "allowOutgoingRequests": true
-      }
-    },
-    "firestore": {
-      "port": 8080
-    },
-    "hosting": {
-      "port": 5000
+      "port": 5001
     },
     "ui": {
-      "enabled": true
-    },
-    "singleProjectMode": true
+      "enabled": false
+    }
   }
 }

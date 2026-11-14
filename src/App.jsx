@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
+import lazyWithRetry from '@/lib/lazyWithRetry';
+import PageLoader from '@/components/PageLoader';
 import { Toaster } from "@/components/ui/toaster"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import BackgroundImportPopup from "@/components/contacts/BackgroundImportPopup"
@@ -9,95 +11,117 @@ import { queryClientInstance } from '@/lib/query-client'
 import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import Contacts from './pages/Contacts';
-import Pipelines from './pages/Pipelines';
-import Campaigns from './pages/Campaigns';
-import Automations from './pages/Automations';
-import Reports from './pages/Reports';
-import SubAccounts from './pages/SubAccounts';
-import SubAccountConfig from './pages/SubAccountConfig';
-import Settings from './pages/Settings';
 import SubAccountLayout from './components/SubAccountLayout';
-import Launchpad from './pages/account/Launchpad';
-import AccountDashboard from './pages/account/AccountDashboard';
-import Conversations from './pages/account/Conversations';
-import AccountCalendars from './pages/account/AccountCalendars';
-import AccountContacts from './pages/account/AccountContacts';
-import Opportunities from './pages/account/Opportunities';
-import AccountPayments from './pages/account/AccountPayments';
-import PublicPay from './pages/PublicPay';
-import PublicBooking from './pages/PublicBooking';
-import { EntitlementsProvider } from '@/lib/EntitlementsContext';
-import AccountAIAgents from './pages/account/AccountAIAgents';
-import AccountMarketing from './pages/account/AccountMarketing';
-import AccountAutomation from './pages/account/AccountAutomation';
-import AccountWorkflowBuilder from './pages/account/AccountWorkflowBuilder';
-import AccountSites from './pages/account/AccountSites';
-import AccountReputation from './pages/account/AccountReputation';
-import AccountReporting from './pages/account/AccountReporting';
-import AccountSettings from './pages/account/AccountSettings';
-import ContactDetail from './pages/account/ContactDetail';
-import ContactsImportPage from './pages/account/ContactsImportPage';
-import AccountPhoneSystem from './pages/account/AccountPhoneSystem';
-import AccountRecordings from './pages/account/AccountRecordings';
-
-import AccountMemberships from './pages/account/AccountMemberships';
-import AccountMediaStorage from './pages/account/AccountMediaStorage';
-import AccountAppMarketplace from './pages/account/AccountAppMarketplace';
-import AccountMobileApp from './pages/account/AccountMobileApp';
-import Prospecting from './pages/Prospecting';
-import AccountSnapshots from './pages/AccountSnapshots';
-import Reselling from './pages/Reselling';
-import AddOns from './pages/AddOns';
-import AffiliatePortal from './pages/AffiliatePortal';
-import TemplateLibrary from './pages/TemplateLibrary';
-import Partners from './pages/Partners';
-import University from './pages/University';
-import Ideas from './pages/Ideas';
-import MobileApp from './pages/MobileApp';
-import DesktopApp from './pages/DesktopApp';
-import AppMarketplace from './pages/AppMarketplace';
-import LandingPage from './pages/LandingPage';
-import Login from './pages/Login';
-import AcceptInvitation from './pages/AcceptInvitation';
-import OnboardingWizard from './components/onboarding/OnboardingWizard';
+import { EntitlementsProvider, useEntitlements } from '@/lib/EntitlementsContext';
 import AgencyGuard from './components/AgencyGuard';
 import PlatformAdminGuard from './components/PlatformAdminGuard';
 import PlatformLayout from './components/PlatformLayout';
-import PlatformDashboard from './pages/platform/PlatformDashboard';
-import PlatformAgencies from './pages/PlatformAgencies';
-import PlatformSubAccounts from './pages/platform/PlatformSubAccounts';
-import PlatformUsers from './pages/platform/PlatformUsers';
-import PlatformSettings from './pages/platform/PlatformSettings';
 import NoSubAccountAssigned from './components/NoSubAccountAssigned';
 import FirstLoginPasswordModal from './components/auth/FirstLoginPasswordModal';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
+
+// Every page is its own chunk, downloaded the first time it is opened (see lazyWithRetry).
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
+const Contacts = lazyWithRetry(() => import('./pages/Contacts'));
+const Pipelines = lazyWithRetry(() => import('./pages/Pipelines'));
+const Campaigns = lazyWithRetry(() => import('./pages/Campaigns'));
+const Automations = lazyWithRetry(() => import('./pages/Automations'));
+const Reports = lazyWithRetry(() => import('./pages/Reports'));
+const SubAccounts = lazyWithRetry(() => import('./pages/SubAccounts'));
+const SubAccountConfig = lazyWithRetry(() => import('./pages/SubAccountConfig'));
+const Settings = lazyWithRetry(() => import('./pages/Settings'));
+const Launchpad = lazyWithRetry(() => import('./pages/account/Launchpad'));
+const AccountDashboard = lazyWithRetry(() => import('./pages/account/AccountDashboard'));
+const Conversations = lazyWithRetry(() => import('./pages/account/Conversations'));
+const AccountCalendars = lazyWithRetry(() => import('./pages/account/AccountCalendars'));
+const AccountContacts = lazyWithRetry(() => import('./pages/account/AccountContacts'));
+const Opportunities = lazyWithRetry(() => import('./pages/account/Opportunities'));
+const AccountPayments = lazyWithRetry(() => import('./pages/account/AccountPayments'));
+const PublicPay = lazyWithRetry(() => import('./pages/PublicPay'));
+const PublicBooking = lazyWithRetry(() => import('./pages/PublicBooking'));
+const AccountAIAgents = lazyWithRetry(() => import('./pages/account/AccountAIAgents'));
+const AccountMarketing = lazyWithRetry(() => import('./pages/account/AccountMarketing'));
+const AccountAutomation = lazyWithRetry(() => import('./pages/account/AccountAutomation'));
+const AccountWorkflowBuilder = lazyWithRetry(() => import('./pages/account/AccountWorkflowBuilder'));
+const AccountSites = lazyWithRetry(() => import('./pages/account/AccountSites'));
+const AccountReputation = lazyWithRetry(() => import('./pages/account/AccountReputation'));
+const AccountReporting = lazyWithRetry(() => import('./pages/account/AccountReporting'));
+const AccountSettings = lazyWithRetry(() => import('./pages/account/AccountSettings'));
+const ContactDetail = lazyWithRetry(() => import('./pages/account/ContactDetail'));
+const ContactsImportPage = lazyWithRetry(() => import('./pages/account/ContactsImportPage'));
+const AccountPhoneSystem = lazyWithRetry(() => import('./pages/account/AccountPhoneSystem'));
+const AccountRecordings = lazyWithRetry(() => import('./pages/account/AccountRecordings'));
+const AccountMemberships = lazyWithRetry(() => import('./pages/account/AccountMemberships'));
+const AccountMediaStorage = lazyWithRetry(() => import('./pages/account/AccountMediaStorage'));
+const AccountAppMarketplace = lazyWithRetry(() => import('./pages/account/AccountAppMarketplace'));
+const AccountMobileApp = lazyWithRetry(() => import('./pages/account/AccountMobileApp'));
+const Prospecting = lazyWithRetry(() => import('./pages/Prospecting'));
+const AccountSnapshots = lazyWithRetry(() => import('./pages/AccountSnapshots'));
+const Reselling = lazyWithRetry(() => import('./pages/Reselling'));
+const AddOns = lazyWithRetry(() => import('./pages/AddOns'));
+const AffiliatePortal = lazyWithRetry(() => import('./pages/AffiliatePortal'));
+const TemplateLibrary = lazyWithRetry(() => import('./pages/TemplateLibrary'));
+const Partners = lazyWithRetry(() => import('./pages/Partners'));
+const University = lazyWithRetry(() => import('./pages/University'));
+const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
+const MobileApp = lazyWithRetry(() => import('./pages/MobileApp'));
+const DesktopApp = lazyWithRetry(() => import('./pages/DesktopApp'));
+const AppMarketplace = lazyWithRetry(() => import('./pages/AppMarketplace'));
+const LandingPage = lazyWithRetry(() => import('./pages/LandingPage'));
+const Login = lazyWithRetry(() => import('./pages/Login'));
+const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'));
+const OnboardingWizard = lazyWithRetry(() => import('./components/onboarding/OnboardingWizard'));
+const PlatformDashboard = lazyWithRetry(() => import('./pages/platform/PlatformDashboard'));
+const PlatformAgencies = lazyWithRetry(() => import('./pages/PlatformAgencies'));
+const PlatformSubAccounts = lazyWithRetry(() => import('./pages/platform/PlatformSubAccounts'));
+const PlatformUsers = lazyWithRetry(() => import('./pages/platform/PlatformUsers'));
+const PlatformSettings = lazyWithRetry(() => import('./pages/platform/PlatformSettings'));
+
+/** Old GoHighLevel-style import URL. It used to render with no layout (no sidebar); the real page lives under the sub-account layout. */
+const LocationImportRedirect = () => {
+  const { accountId } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`/account/${accountId}/contacts/import${search}`} replace />;
+};
+
+/** The agency onboarding wizard waits until the agency has a card on file and its trial has started (GHL order). */
+const OnboardingGate = ({ show, onDone }) => {
+  const ent = useEntitlements();
+  if (!show || !ent.ready || ent.state === 'setup_required') return null;
+  return (
+    <Suspense fallback={null}>
+      <OnboardingWizard onComplete={onDone} onDismiss={onDone} />
+    </Suspense>
+  );
+};
 
 const AuthenticatedApp = () => {
   const { isAuthenticated, isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin, user } = useAuth();
   const location = useLocation();
   const [dismissedOnboarding, setDismissedOnboarding] = useState(false);
+  // Invite links manage their own sign-in / sign-up, so they stay mounted through auth changes
+  // (replacing them with a spinner used to throw away the page mid sign-up).
+  const isInviteRoute = location.pathname.startsWith('/join/') || location.pathname.startsWith('/invite/');
 
   // Show loading spinner while checking app public settings or auth
-  if (isLoadingPublicSettings || isLoadingAuth) {
+  if ((isLoadingPublicSettings || isLoadingAuth) && !isInviteRoute) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-slate-950">
-        <div className="w-8 h-8 border-4 border-slate-700 border-t-blue-500 rounded-full animate-spin"></div>
+      <div className="fixed inset-0 flex items-center justify-center bg-surface-1">
+        <div className="w-8 h-8 border-4 border-line-2 border-t-blue-500 rounded-full animate-spin"></div>
       </div>
     );
   }
 
   // Handle authentication errors
-  if (authError) {
+  if (authError && !isInviteRoute) {
     if (authError.type === 'user_not_registered') {
       return <UserNotRegisteredError />;
     }
     if (authError.type === 'profile_error') {
       return (
-        <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950 text-slate-200 p-6 text-center">
+        <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 bg-surface-1 text-ink-2 p-6 text-center">
           <p className="text-lg font-semibold">We couldn't load your account</p>
-          <p className="text-sm text-slate-400 max-w-md">{authError.message}</p>
+          <p className="text-sm text-ink-3 max-w-md">{authError.message}</p>
           <button className="px-4 py-2 rounded-md bg-blue-600 text-white text-sm" onClick={() => window.location.reload()}>Try again</button>
         </div>
       );
@@ -111,14 +135,17 @@ const AuthenticatedApp = () => {
     location.pathname === '/signup' ||
     location.pathname.startsWith('/pay/') ||
     location.pathname.startsWith('/book/') ||
-    location.pathname.startsWith('/booking/');
+    location.pathname.startsWith('/booking/') ||
+    isInviteRoute;
 
   if (!isAuthenticated && !isPublicRoute) {
-    return <Navigate to="/login" replace />;
+    // Remember where they were going so login can bring them back.
+    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   }
 
-  // If user is authenticated (e.g. via Google) but hasn't verified their phone number, require verification
-  if (isAuthenticated && user?.needsPhoneVerification && location.pathname !== '/login') {
+  // People who signed themselves up (agency owners) must verify a phone. Invited team members are
+  // never forced through SMS: their agency vouched for them, and many are added without a phone.
+  if (isAuthenticated && user?.needsPhoneVerification && location.pathname !== '/login' && !isInviteRoute) {
     return <Navigate to="/login" replace />;
   }
 
@@ -139,13 +166,9 @@ const AuthenticatedApp = () => {
   return (
     <>
     <FirstLoginPasswordModal />
-    {showOnboarding && (
-      <OnboardingWizard
-        onComplete={() => setDismissedOnboarding(true)}
-        onDismiss={() => setDismissedOnboarding(true)}
-      />
-    )}
     <EntitlementsProvider>
+    <OnboardingGate show={showOnboarding} onDone={() => setDismissedOnboarding(true)} />
+    <Suspense fallback={<PageLoader fullScreen />}>
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<Login defaultMode="login" />} />
@@ -202,8 +225,8 @@ const AuthenticatedApp = () => {
           <Route path="/mobile-app" element={<MobileApp />} />
           <Route path="/desktop-app" element={<DesktopApp />} />
           <Route path="/marketplace" element={<AppMarketplace />} />
+          <Route path="/settings" element={<Settings />} />
         </Route>
-        <Route path="/settings" element={<Settings />} />
       </Route>
 
       {/* Sub-account scoped routes */}
@@ -233,9 +256,10 @@ const AuthenticatedApp = () => {
         <Route path="mobile-app" element={<AccountMobileApp />} />
       </Route>
       {/* Exact GoHighLevel URL format support */}
-      <Route path="/v2/location/:accountId/contacts/import" element={<ContactsImportPage />} />
+      <Route path="/v2/location/:accountId/contacts/import" element={<LocationImportRedirect />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
+    </Suspense>
     </EntitlementsProvider>
     </>
   );

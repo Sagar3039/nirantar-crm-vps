@@ -2,17 +2,18 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, ArrowRight, ShieldCheck, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LANDING_PRICES } from "@/lib/landingPlanPrices";
 
 export default function PricingSection() {
   const [billingCycle, setBillingCycle] = useState("annual"); // 'monthly' | 'annual'
 
-  // Mirrors PLANS in functions/src/billing/core.js (annual = 10 months' price / 12).
+  // Prices come from LANDING_PRICES, which a test keeps in step with PLANS in functions/src/billing/core.js.
   const plans = [
     {
       name: "Starter",
       badge: "Solo & Small Teams",
-      priceMonthly: 97,
-      priceAnnual: 81,
+      priceMonthly: LANDING_PRICES.starter.monthly,
+      priceAnnual: LANDING_PRICES.starter.annual,
       desc: "Everything you need to run your own business: CRM, dialer, 2-way SMS and automation.",
       features: [
         "Up to 3 Sub-Account Workspaces",
@@ -29,8 +30,8 @@ export default function PricingSection() {
     {
       name: "Unlimited",
       badge: "Most Popular for Agencies",
-      priceMonthly: 297,
-      priceAnnual: 248,
+      priceMonthly: LANDING_PRICES.unlimited.monthly,
+      priceAnnual: LANDING_PRICES.unlimited.annual,
       desc: "Unlimited client sub-accounts with white-label, API access and rebilling at cost.",
       features: [
         "Everything in Starter",
@@ -48,8 +49,8 @@ export default function PricingSection() {
     {
       name: "Agency Pro",
       badge: "SaaS Mode for Resellers",
-      priceMonthly: 497,
-      priceAnnual: 414,
+      priceMonthly: LANDING_PRICES.agency_pro.monthly,
+      priceAnnual: LANDING_PRICES.agency_pro.annual,
       desc: "Resell the platform as your own branded software and earn markup on every message and call.",
       features: [
         "Everything in Unlimited",
@@ -196,7 +197,7 @@ export default function PricingSection() {
         {/* Satisfaction Guarantee Notice */}
         <div className="mt-12 p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center max-w-2xl mx-auto flex items-center justify-center gap-2 text-xs text-slate-400">
           <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-          <span>All plans include a 14-day free trial. No credit card required. Cancel anytime.</span>
+          <span>All plans include a 14-day free trial. $0 today, cancel anytime before it ends.</span>
         </div>
       </div>
     </section>

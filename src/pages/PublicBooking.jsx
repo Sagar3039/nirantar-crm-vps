@@ -12,16 +12,11 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  User,
-  Mail,
   Users,
-  MessageSquare,
-  Sparkles,
   ArrowLeft,
   CalendarPlus,
   Download,
   ExternalLink,
-  ShieldCheck,
   Check
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -579,10 +574,10 @@ export default function PublicBooking() {
   // Loading view
   if (loadingConfig) {
     return (
-      <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 flex items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-3 text-muted-foreground">
-          <Loader2 className="w-8 h-8 animate-spin text-primary" />
-          <p className="text-sm font-medium">Loading calendar...</p>
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-3 text-ink-3" role="status">
+          <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+          <p className="text-[13px]">Loading calendar…</p>
         </div>
       </div>
     );
@@ -591,17 +586,17 @@ export default function PublicBooking() {
   // Error view
   if (configError || !calendarConfig) {
     return (
-      <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-card border border-border rounded-2xl p-8 text-center space-y-4 shadow-sm">
-          <div className="w-12 h-12 rounded-full bg-destructive/10 text-destructive flex items-center justify-center mx-auto">
-            <AlertCircle className="w-6 h-6" />
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
+        <div className="panel max-w-md w-full px-8 py-12 text-center">
+          <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2">
+            <AlertCircle className="w-[18px] h-[18px] text-ink-3" aria-hidden="true" />
           </div>
-          <h2 className="text-lg font-bold text-foreground">Calendar Not Found</h2>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-[15px] font-semibold text-ink">Booking Page Not Found</h1>
+          <p className="mt-1 text-[13px] text-ink-3">
             {configError || "This booking link may be inactive or expired. Please contact the organizer for an updated link."}
           </p>
-          <div className="pt-2">
-            <Button asChild variant="outline" size="sm" className="rounded-xl">
+          <div className="pt-5">
+            <Button asChild variant="outline" size="sm">
               <Link to="/">Go to Home</Link>
             </Button>
           </div>
@@ -615,31 +610,31 @@ export default function PublicBooking() {
   const locationLabel = calendarConfig.location || (calendarConfig.appointment_type === "phone" ? "Phone Call" : "Google Meet / Video Call");
 
   return (
-    <div className={`min-h-screen bg-gradient-to-br from-slate-50 via-slate-100 to-indigo-50/30 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex flex-col justify-between ${isEmbedded ? "p-0" : "p-4 sm:p-8 md:p-12"}`}>
-      <div className="w-full max-w-5xl mx-auto my-auto">
+    <div className={`min-h-screen bg-canvas flex flex-col justify-between ${isEmbedded ? "p-0" : "px-4 py-8 sm:py-14"}`}>
+      <main className="w-full max-w-[1040px] mx-auto my-auto">
         {/* Main Card Container */}
-        <div className="bg-card text-card-foreground border border-border/80 shadow-2xl rounded-2xl sm:rounded-3xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[640px] transition-all">
+        <div className="panel overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[600px]">
           
           {/* =========================================================================
               LEFT COLUMN: HOST & EVENT DETAILS (GHL / Calendly Parity)
              ========================================================================= */}
-          <div className="lg:col-span-5 p-6 sm:p-8 bg-muted/20 border-b lg:border-b-0 lg:border-r border-border/70 flex flex-col justify-between">
+          <div className="lg:col-span-4 p-6 sm:p-7 border-b lg:border-b-0 lg:border-r border-line flex flex-col justify-between">
             <div className="space-y-6">
               {/* Back button if in form step */}
               {step === "form" && (
                 <button
                   type="button"
                   onClick={() => setStep("datetime")}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors -mt-2 mb-2 group cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-md text-[12.5px] font-medium text-ink-3 hover:text-ink transition-colors -mt-1 group"
                 >
-                  <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
-                  <span>Back to date & time</span>
+                  <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" aria-hidden="true" />
+                  <span>Back to Date & Time</span>
                 </button>
               )}
 
               {/* Host & Business Header */}
               <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-lg shadow-xs overflow-hidden shrink-0">
+                <div className="w-10 h-10 rounded-lg bg-surface-3 border border-line-2 flex items-center justify-center text-ink font-semibold text-[13px] overflow-hidden shrink-0">
                   {calendarConfig.business?.logo_url ? (
                     <img src={calendarConfig.business.logo_url} alt={businessName} className="w-full h-full object-cover" />
                   ) : (
@@ -647,57 +642,54 @@ export default function PublicBooking() {
                   )}
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <p className="text-[12.5px] text-ink-3">
                     {businessName}
-                  </h3>
-                  <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                    <span>{hostName}</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" title="Online & ready" />
                   </p>
+                  <p className="text-[13.5px] font-medium text-ink">{hostName}</p>
                 </div>
               </div>
 
               {/* Meeting Title & Description */}
               <div className="space-y-2 pt-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight leading-snug">
+                <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink">
                   {calendarConfig.name}
                 </h1>
-                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                <p className="text-[13.5px] text-ink-3 leading-relaxed whitespace-pre-line">
                   {calendarConfig.description}
                 </p>
               </div>
 
               {/* Badges / Meeting Specs */}
               <div className="space-y-2.5 pt-2">
-                <div className="flex items-center gap-2.5 text-xs font-medium text-muted-foreground">
-                  <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <Clock className="w-4 h-4" />
+                <div className="flex items-center gap-2.5 text-[13px] text-ink-2">
+                  <div className="w-7 h-7 rounded-lg border border-line bg-surface-2 text-ink-3 flex items-center justify-center shrink-0">
+                    <Clock className="w-4 h-4" aria-hidden="true" />
                   </div>
-                  <span className="font-semibold text-foreground">{calendarConfig.duration_minutes} minutes</span>
+                  <span className="tabular-nums">{calendarConfig.duration_minutes} minutes</span>
                 </div>
 
-                <div className="flex items-center gap-2.5 text-xs font-medium text-muted-foreground">
-                  <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="flex items-center gap-2.5 text-[13px] text-ink-2">
+                  <div className="w-7 h-7 rounded-lg border border-line bg-surface-2 text-ink-3 flex items-center justify-center shrink-0">
                     {calendarConfig.appointment_type === "phone" ? (
-                      <Phone className="w-4 h-4" />
+                      <Phone className="w-4 h-4" aria-hidden="true" />
                     ) : calendarConfig.appointment_type === "in_person" ? (
-                      <MapPin className="w-4 h-4" />
+                      <MapPin className="w-4 h-4" aria-hidden="true" />
                     ) : (
-                      <Video className="w-4 h-4" />
+                      <Video className="w-4 h-4" aria-hidden="true" />
                     )}
                   </div>
-                  <span className="text-foreground">{locationLabel}</span>
+                  <span>{locationLabel}</span>
                 </div>
 
                 {/* Selected Slot Recap (shows when a slot is clicked) */}
                 {selectedSlot && step !== "success" && (
-                  <div className="mt-4 p-3.5 rounded-xl bg-primary/10 border border-primary/20 text-primary space-y-1 animate-in fade-in zoom-in-95">
-                    <div className="flex items-center gap-2 text-xs font-bold">
-                      <CalendarIcon className="w-4 h-4 shrink-0" />
+                  <div className="mt-4 p-3.5 rounded-lg bg-surface-2 border border-line-2 text-ink space-y-1">
+                    <div className="flex items-center gap-2 text-[13px] font-medium">
+                      <CalendarIcon className="w-4 h-4 shrink-0 text-ink-3" aria-hidden="true" />
                       <span>{formatFullDate(new Date(selectedSlot.start))}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-xs font-medium pl-6">
-                      <Clock className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                    <div className="flex items-center gap-2 text-[12.5px] text-ink-3 pl-6 tabular-nums">
+                      <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{formatSlotTime(selectedSlot.start)} - {formatSlotTime(selectedSlot.end)} ({timezone.split("/").pop().replace(/_/g, " ")})</span>
                     </div>
                   </div>
@@ -706,25 +698,27 @@ export default function PublicBooking() {
             </div>
 
             {/* Timezone Selector & Format Toggle in Footer of Sidebar */}
-            <div className="pt-6 border-t border-border/70 mt-6 space-y-3">
+            <div className="pt-6 border-t border-line mt-6 space-y-3">
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setShowTzPicker(!showTzPicker)}
-                  className="flex items-center justify-between w-full px-3 py-2 rounded-xl text-xs font-medium bg-background border border-border hover:border-primary/50 text-foreground transition-all cursor-pointer group"
+                  aria-expanded={showTzPicker}
+                  className="flex items-center justify-between w-full h-9 px-3 rounded-lg text-[12.5px] bg-surface-1 border border-line-2 hover:border-[#3e3e44] text-ink-2 transition-colors group"
                 >
                   <div className="flex items-center gap-2 truncate">
-                    <Globe className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <Globe className="w-3.5 h-3.5 text-ink-4 shrink-0" aria-hidden="true" />
                     <span className="truncate">Timezone: {timezone.replace(/_/g, " ")}</span>
                   </div>
-                  <span className="text-[10px] text-muted-foreground ml-1">Change</span>
+                  <span className="text-[12px] text-ink-3 ml-1 group-hover:text-ink">Change</span>
                 </button>
 
                 {/* Timezone Search Dropdown */}
                 {showTzPicker && (
-                  <div className="absolute bottom-full left-0 mb-2 w-full max-h-64 bg-popover text-popover-foreground border border-border rounded-xl shadow-xl p-2 z-50 overflow-y-auto space-y-1 text-xs">
+                  <div className="absolute bottom-full left-0 mb-2 w-full max-h-64 bg-surface-2 text-ink-2 border border-line-2 rounded-lg p-1.5 z-50 overflow-y-auto space-y-0.5 text-[12.5px]">
                     <Input
-                      placeholder="Search timezone..."
+                      aria-label="Search timezones"
+                      placeholder="Search timezones…"
                       value={tzSearch}
                       onChange={(e) => setTzSearch(e.target.value)}
                       className="h-8 text-xs mb-1"
@@ -739,10 +733,10 @@ export default function PublicBooking() {
                           setShowTzPicker(false);
                           setTzSearch("");
                         }}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors ${timezone === tz.value ? "bg-primary text-primary-foreground font-semibold" : "hover:bg-muted"}`}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors ${timezone === tz.value ? "bg-surface-4 text-ink" : "hover:bg-surface-3 hover:text-ink"}`}
                       >
                         <span className="truncate">{tz.label}</span>
-                        {timezone === tz.value && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        {timezone === tz.value && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
                       </button>
                     ))}
                   </div>
@@ -750,20 +744,22 @@ export default function PublicBooking() {
               </div>
 
               {/* 12h / 24h Toggle */}
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
+              <div className="flex items-center justify-between text-[12.5px] text-ink-3 px-0.5">
                 <span>Time format</span>
-                <div className="flex items-center gap-1 bg-muted/60 p-0.5 rounded-lg border border-border/60">
+                <div role="radiogroup" aria-label="Time format" className="flex items-center gap-0.5 bg-surface-1 p-0.5 rounded-lg border border-line h-7">
                   <button
                     type="button"
                     onClick={() => setUse24Hour(false)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${!use24Hour ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+                    role="radio" aria-checked={!use24Hour}
+                    className={`h-full px-2 rounded-md text-[12px] font-medium transition-colors ${!use24Hour ? "bg-surface-4 text-ink" : "text-ink-3 hover:text-ink"}`}
                   >
                     12h
                   </button>
                   <button
                     type="button"
                     onClick={() => setUse24Hour(true)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${use24Hour ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+                    role="radio" aria-checked={use24Hour}
+                    className={`h-full px-2 rounded-md text-[12px] font-medium transition-colors ${use24Hour ? "bg-surface-4 text-ink" : "text-ink-3 hover:text-ink"}`}
                   >
                     24h
                   </button>
@@ -775,15 +771,15 @@ export default function PublicBooking() {
           {/* =========================================================================
               RIGHT COLUMN: STEP-BY-STEP INTERACTIVE WORKFLOW
              ========================================================================= */}
-          <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between">
+          <div className="lg:col-span-8 p-6 sm:p-7 flex flex-col justify-between">
 
             {/* ---------------- STEP 1: DATE & TIME SELECTION ---------------- */}
             {step === "datetime" && (
               <div className="space-y-6">
                 <div>
-                  <h2 className="text-lg font-bold text-foreground">Select a Date & Time</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Choose an available time slot that fits your schedule.
+                  <h2 className="text-[16px] font-semibold text-ink">Pick a Date & Time</h2>
+                  <p className="text-[13px] text-ink-3 mt-0.5">
+                    Days with open times are marked with a dot.
                   </p>
                 </div>
 
@@ -792,31 +788,31 @@ export default function PublicBooking() {
                   <div className="md:col-span-7 space-y-4">
                     {/* Month Header & Controls */}
                     <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-extrabold text-foreground">
+                      <h3 className="text-[14px] font-semibold text-ink" aria-live="polite">
                         {MONTHS[currentMonth.getMonth()]} {currentMonth.getFullYear()}
                       </h3>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={handlePrevMonth}
-                          className="w-8 h-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted text-foreground transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-surface-3 text-ink-3 hover:text-ink transition-colors"
                           aria-label="Previous month"
                         >
-                          <ChevronLeft className="w-4 h-4" />
+                          <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={handleNextMonth}
-                          className="w-8 h-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted text-foreground transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-surface-3 text-ink-3 hover:text-ink transition-colors"
                           aria-label="Next month"
                         >
-                          <ChevronRight className="w-4 h-4" />
+                          <ChevronRight className="w-4 h-4" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
 
                     {/* Weekday Labels */}
-                    <div className="grid grid-cols-7 text-center text-[10px] font-bold uppercase tracking-wider text-muted-foreground pb-1">
+                    <div className="grid grid-cols-7 text-center text-[12px] font-medium text-ink-3 pb-1">
                       {DAYS_SHORT.map((day) => (
                         <div key={day} className="py-1">
                           {day}
@@ -825,7 +821,7 @@ export default function PublicBooking() {
                     </div>
 
                     {/* Days Grid */}
-                    <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
+                    <div className="grid grid-cols-7 gap-1 text-center text-[13px]">
                       {calendarDays.map((item, idx) => {
                         if (!item.isCurrentMonth) {
                           return <div key={`empty-${idx}`} className="h-9 sm:h-10" />;
@@ -844,20 +840,22 @@ export default function PublicBooking() {
                               setSelectedSlot(null);
                               setPendingSlot(null);
                             }}
-                            className={`h-9 sm:h-10 rounded-xl flex flex-col items-center justify-center relative transition-all cursor-pointer font-semibold ${
+                            aria-pressed={Boolean(isSelected)}
+                            aria-label={item.date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) + (isDisabled ? ", unavailable" : ", available")}
+                            className={`h-10 rounded-lg flex flex-col items-center justify-center relative transition-colors tabular-nums ${
                               isSelected
-                                ? "bg-primary text-primary-foreground font-bold shadow-md scale-105 z-10"
+                                ? "bg-primary text-white font-semibold"
                                 : isDisabled
-                                ? "text-muted-foreground/30 cursor-not-allowed hover:bg-transparent"
-                                : "text-foreground hover:bg-primary/10 hover:text-primary font-medium"
-                            } ${item.isToday && !isSelected ? "border border-primary/40 text-primary font-bold" : ""}`}
+                                ? "text-ink-4/60 cursor-not-allowed"
+                                : "text-ink font-medium bg-surface-2 hover:bg-surface-3"
+                            } ${item.isToday && !isSelected ? "ring-1 ring-inset ring-line-2" : ""}`}
                           >
                             <span>{item.day}</span>
                             {/* Open slots dot indicator */}
                             {!isDisabled && (
                               <span
                                 className={`w-1 h-1 rounded-full mt-0.5 ${
-                                  isSelected ? "bg-primary-foreground" : "bg-primary"
+                                  isSelected ? "bg-white" : "bg-blue-400"
                                 }`}
                               />
                             )}
@@ -867,22 +865,22 @@ export default function PublicBooking() {
                     </div>
 
                     {/* Calendar legend */}
-                    <div className="flex items-center gap-4 text-[11px] text-muted-foreground pt-3 border-t border-border/60">
+                    <div className="flex items-center gap-4 text-[12px] text-ink-3 pt-3 border-t border-line">
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-primary" />
+                        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-blue-400" />
                         <span>Available</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-muted-foreground/30" />
+                        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-ink-4" />
                         <span>Unavailable</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Time Slots Column (5 cols on md) */}
-                  <div className="md:col-span-5 flex flex-col space-y-3 pt-2 md:pt-0 md:border-l md:border-border/60 md:pl-5">
+                  <div className="md:col-span-5 flex flex-col space-y-3 pt-2 md:pt-0 md:border-l md:border-line md:pl-5">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      <h4 className="text-[13px] font-medium text-ink-2">
                         {selectedDate ? (
                           <span>{selectedDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</span>
                         ) : (
@@ -890,23 +888,23 @@ export default function PublicBooking() {
                         )}
                       </h4>
                       {selectedDateSlots.length > 0 && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                        <span className="text-[12px] text-ink-3 tabular-nums">
                           {selectedDateSlots.length} times
                         </span>
                       )}
                     </div>
 
                     {loadingSlots ? (
-                      <div className="flex flex-col items-center justify-center py-12 text-muted-foreground space-y-2">
-                        <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                        <span className="text-xs">Checking availability...</span>
+                      <div className="flex flex-col items-center justify-center py-12 text-ink-3 space-y-2">
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        <span className="text-[12.5px]">Checking availability…</span>
                       </div>
                     ) : selectedDateSlots.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground space-y-2 px-2 bg-muted/10 rounded-2xl border border-dashed border-border">
-                        <CalendarIcon className="w-8 h-8 opacity-40" />
-                        <p className="text-xs font-semibold text-foreground">No open slots on this date</p>
-                        <p className="text-[11px] leading-relaxed">
-                          Please select another day on the calendar to view available times.
+                      <div className="flex flex-col items-center justify-center py-10 text-center text-ink-3 px-3 rounded-lg border border-dashed border-line">
+                        <CalendarIcon className="w-[18px] h-[18px] mb-2 text-ink-4" aria-hidden="true" />
+                        <p className="text-[13px] font-medium text-ink">{selectedDate ? "No open times on this date" : "Pick a date first"}</p>
+                        <p className="mt-1 text-[12.5px] leading-relaxed">
+                          Choose a day with a dot to see its open times.
                         </p>
                       </div>
                     ) : (
@@ -916,14 +914,15 @@ export default function PublicBooking() {
                           const formattedTime = formatSlotTime(slot.start);
 
                           return (
-                            <div key={idx} className="flex items-center gap-2 transition-all">
+                            <div key={idx} className="flex items-center gap-2 transition-colors">
                               <button
                                 type="button"
                                 onClick={() => setPendingSlot(slot)}
-                                className={`flex-1 py-2.5 px-3 rounded-xl border text-xs font-bold transition-all text-center cursor-pointer ${
+                                aria-pressed={isPending}
+                                className={`flex-1 h-10 px-3 rounded-lg border text-[13px] font-medium tabular-nums transition-colors text-center ${
                                   isPending
-                                    ? "bg-primary/10 border-primary text-primary"
-                                    : "border-border hover:border-primary/60 hover:bg-primary/5 text-foreground"
+                                    ? "bg-surface-4 border-line-2 text-ink"
+                                    : "border-line-2 bg-surface-1 hover:border-[#3e3e44] hover:bg-surface-3 text-ink-2 hover:text-ink"
                                 }`}
                               >
                                 {formattedTime}
@@ -938,10 +937,10 @@ export default function PublicBooking() {
                                     setSelectedSlot(slot);
                                     setStep("form");
                                   }}
-                                  className="h-10 px-4 rounded-xl text-xs font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground animate-in slide-in-from-left-2 shrink-0 cursor-pointer shadow-sm"
+                                  className="h-10 px-4 shrink-0"
                                 >
                                   <span>Next</span>
-                                  <ChevronRight className="w-3.5 h-3.5" />
+                                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                                 </Button>
                               )}
                             </div>
@@ -958,15 +957,15 @@ export default function PublicBooking() {
             {step === "form" && (
               <form onSubmit={handleConfirmBooking} className="space-y-5">
                 <div>
-                  <h2 className="text-lg font-bold text-foreground">Enter Your Details</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Please provide your contact information to confirm this appointment.
+                  <h2 className="text-[16px] font-semibold text-ink">Your Details</h2>
+                  <p className="text-[13px] text-ink-3 mt-0.5">
+                    We use these to confirm the booking and send you the invite.
                   </p>
                 </div>
 
                 {submitError && (
-                  <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2.5">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  <div role="alert" className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-red-300 text-[13px] flex items-center gap-2.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{submitError}</span>
                   </div>
                 )}
@@ -974,52 +973,53 @@ export default function PublicBooking() {
                 <div className="space-y-4">
                   {/* Full Name */}
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-bold flex items-center gap-1">
-                      <User className="w-3.5 h-3.5 text-primary" />
-                      <span>Your Name *</span>
-                    </Label>
+                    <Label htmlFor="book-name" className="text-[12.5px] font-medium text-ink-2">Name <span className="text-ink-4">(required)</span></Label>
                     <Input
+                      id="book-name"
                       type="text"
                       required
                       placeholder="e.g. Sarah Jenkins"
+                      name="name"
+                      autoComplete="name"
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
-                      className="h-10 rounded-xl text-xs"
+                      className="h-10 text-[13.5px]"
                       autoFocus
                     />
                   </div>
 
                   {/* Email */}
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-bold flex items-center gap-1">
-                      <Mail className="w-3.5 h-3.5 text-primary" />
-                      <span>Email Address *</span>
-                    </Label>
+                    <Label htmlFor="book-email" className="text-[12.5px] font-medium text-ink-2">Email <span className="text-ink-4">(required)</span></Label>
                     <Input
+                      id="book-email"
                       type="email"
                       required
                       placeholder="you@company.com"
+                      name="email"
+                      autoComplete="email"
+                      spellCheck={false}
                       value={form.email}
                       onChange={(e) => setForm({ ...form, email: e.target.value })}
-                      className="h-10 rounded-xl text-xs"
+                      className="h-10 text-[13.5px]"
                     />
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-[12px] text-ink-3">
                       We'll send the calendar invitation and meeting link here.
                     </p>
                   </div>
 
                   {/* Phone */}
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-bold flex items-center gap-1">
-                      <Phone className="w-3.5 h-3.5 text-primary" />
-                      <span>Phone Number</span>
-                    </Label>
+                    <Label htmlFor="book-phone" className="text-[12.5px] font-medium text-ink-2">Phone</Label>
                     <Input
+                      id="book-phone"
                       type="tel"
                       placeholder="+1 (555) 000-0000"
+                      name="phone"
+                      autoComplete="tel"
                       value={form.phone}
                       onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                      className="h-10 rounded-xl text-xs"
+                      className="h-10 text-[13.5px]"
                     />
                   </div>
 
@@ -1029,31 +1029,33 @@ export default function PublicBooking() {
                       <button
                         type="button"
                         onClick={() => setShowGuests(true)}
-                        className="text-xs font-bold text-primary hover:underline flex items-center gap-1.5 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-md text-[13px] font-medium text-blue-300 hover:text-blue-200 transition-colors"
                       >
-                        <Users className="w-3.5 h-3.5" />
-                        <span>+ Add Guests / Additional Attendees</span>
+                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Add Guests</span>
                       </button>
                     ) : (
-                      <div className="space-y-1.5 animate-in fade-in">
-                        <Label className="text-xs font-bold flex items-center justify-between">
-                          <span className="flex items-center gap-1">
-                            <Users className="w-3.5 h-3.5 text-primary" />
-                            <span>Guest Email Addresses</span>
-                          </span>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <Label htmlFor="book-guests" className="text-[12.5px] font-medium text-ink-2">Guest emails <span className="text-ink-4">(comma separated)</span></Label>
                           <button
                             type="button"
                             onClick={() => setShowGuests(false)}
-                            className="text-[10px] text-muted-foreground hover:text-foreground"
+                            className="rounded text-[12px] text-ink-3 hover:text-ink"
                           >
                             Remove
                           </button>
-                        </Label>
+                        </div>
                         <Input
+                          id="book-guests"
                           placeholder="colleague1@company.com, colleague2@company.com"
+                          name="guests"
+                          inputMode="email"
+                          autoComplete="off"
+                          spellCheck={false}
                           value={form.guests}
                           onChange={(e) => setForm({ ...form, guests: e.target.value })}
-                          className="h-10 rounded-xl text-xs"
+                          className="h-10 text-[13.5px]"
                         />
                       </div>
                     )}
@@ -1061,16 +1063,14 @@ export default function PublicBooking() {
 
                   {/* Notes / Questions */}
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-bold flex items-center gap-1">
-                      <MessageSquare className="w-3.5 h-3.5 text-primary" />
-                      <span>Please share anything that will help prepare for our meeting:</span>
-                    </Label>
+                    <Label htmlFor="book-notes" className="text-[12.5px] font-medium text-ink-2">Anything we should know before the meeting?</Label>
                     <Textarea
+                      id="book-notes"
                       rows={3}
                       placeholder="What goals or questions would you like to discuss?"
                       value={form.notes}
                       onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                      className="rounded-xl text-xs resize-none"
+                      className="text-[13.5px] resize-none"
                     />
                   </div>
 
@@ -1081,7 +1081,7 @@ export default function PublicBooking() {
                       checked={form.smsOptIn}
                       onCheckedChange={(v) => setForm({ ...form, smsOptIn: Boolean(v) })}
                     />
-                    <Label htmlFor="smsOptIn" className="text-xs text-muted-foreground font-normal cursor-pointer">
+                    <Label htmlFor="smsOptIn" className="text-[13px] text-ink-3 font-normal cursor-pointer">
                       Send me confirmation & reminder notifications before the meeting.
                     </Label>
                   </div>
@@ -1091,17 +1091,16 @@ export default function PublicBooking() {
                   <Button
                     type="submit"
                     disabled={submitting}
-                    className="flex-1 h-11 rounded-xl text-xs font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-md cursor-pointer"
+                    className="flex-1 h-10"
                   >
                     {submitting ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Scheduling Event...</span>
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        <span>Booking…</span>
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-4 h-4" />
-                        <span>Schedule Event</span>
+                        <span>Confirm Booking</span>
                       </>
                     )}
                   </Button>
@@ -1111,48 +1110,48 @@ export default function PublicBooking() {
 
             {/* ---------------- STEP 3: CONFIRMATION SUCCESS SCREEN ---------------- */}
             {step === "success" && confirmedBooking && (
-              <div className="flex flex-col items-center justify-center text-center space-y-6 py-4 animate-in fade-in zoom-in-95">
-                <div className="w-16 h-16 rounded-3xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shadow-lg">
-                  <CheckCircle2 className="w-10 h-10" />
+              <div className="flex flex-col items-center justify-center text-center space-y-6 py-4">
+                <div className="w-11 h-11 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 flex items-center justify-center">
+                  <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
                 </div>
 
                 <div className="space-y-1.5 max-w-md">
-                  <h2 className="text-2xl font-extrabold text-foreground tracking-tight">
-                    You're Scheduled!
+                  <h2 className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-ink">
+                    You're Booked
                   </h2>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="text-[13.5px] text-ink-3 leading-relaxed">
                     A calendar invitation has been sent to{" "}
-                    <b className="text-foreground">{form.email}</b>.
+                    <span className="font-medium text-ink-2">{form.email}</span>.
                   </p>
                 </div>
 
                 {/* Event Summary Card */}
-                <div className="w-full max-w-md bg-muted/30 border border-border/80 rounded-2xl p-5 text-left space-y-3.5 shadow-xs">
-                  <div className="border-b border-border/60 pb-3">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
-                      Confirmed Meeting
+                <div className="w-full max-w-md bg-surface-2 border border-line rounded-xl p-5 text-left space-y-3.5">
+                  <div className="border-b border-line pb-3">
+                    <span className="text-[12px] text-ink-3">
+                      Confirmed
                     </span>
-                    <h3 className="text-base font-bold text-foreground mt-0.5">
+                    <h3 className="text-[15px] font-semibold text-ink mt-0.5">
                       {calendarConfig.name}
                     </h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Host: {hostName} • {businessName}
+                    <p className="text-[12.5px] text-ink-3 mt-0.5">
+                      With {hostName} · {businessName}
                     </p>
                   </div>
 
-                  <div className="space-y-2 text-xs">
-                    <div className="flex items-center gap-2.5 text-foreground font-semibold">
-                      <CalendarIcon className="w-4 h-4 text-primary shrink-0" />
+                  <div className="space-y-2 text-[13px]">
+                    <div className="flex items-center gap-2.5 text-ink font-medium">
+                      <CalendarIcon className="w-4 h-4 text-ink-4 shrink-0" aria-hidden="true" />
                       <span>{formatFullDate(new Date(confirmedBooking.start))}</span>
                     </div>
 
-                    <div className="flex items-center gap-2.5 text-foreground font-medium">
-                      <Clock className="w-4 h-4 text-primary shrink-0" />
+                    <div className="flex items-center gap-2.5 text-ink-2 tabular-nums">
+                      <Clock className="w-4 h-4 text-ink-4 shrink-0" aria-hidden="true" />
                       <span>{formatSlotTime(confirmedBooking.start)} - {formatSlotTime(confirmedBooking.end)} ({timezone.split("/").pop().replace(/_/g, " ")})</span>
                     </div>
 
-                    <div className="flex items-center gap-2.5 text-muted-foreground">
-                      <Video className="w-4 h-4 text-primary shrink-0" />
+                    <div className="flex items-center gap-2.5 text-ink-3">
+                      <Video className="w-4 h-4 text-ink-4 shrink-0" aria-hidden="true" />
                       <span>{locationLabel}</span>
                     </div>
                   </div>
@@ -1160,7 +1159,7 @@ export default function PublicBooking() {
 
                 {/* Add to Calendar Actions (GHL & Calendly standard) */}
                 <div className="w-full max-w-md space-y-2 pt-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block text-center">
+                  <span className="text-[12.5px] font-medium text-ink-3 block text-center">
                     Add to Your Calendar
                   </span>
 
@@ -1169,10 +1168,10 @@ export default function PublicBooking() {
                       asChild
                       variant="outline"
                       size="sm"
-                      className="rounded-xl text-xs font-semibold gap-1.5 h-9 hover:border-primary/50 cursor-pointer"
+                      
                     >
                       <a href={getGoogleCalendarUrl()} target="_blank" rel="noopener noreferrer">
-                        <CalendarPlus className="w-3.5 h-3.5 text-primary" />
+                        <CalendarPlus className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
                         <span>Google</span>
                       </a>
                     </Button>
@@ -1181,10 +1180,10 @@ export default function PublicBooking() {
                       asChild
                       variant="outline"
                       size="sm"
-                      className="rounded-xl text-xs font-semibold gap-1.5 h-9 hover:border-primary/50 cursor-pointer"
+                      
                     >
                       <a href={getOutlookCalendarUrl()} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink className="w-3.5 h-3.5 text-primary" />
+                        <ExternalLink className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
                         <span>Outlook</span>
                       </a>
                     </Button>
@@ -1194,10 +1193,10 @@ export default function PublicBooking() {
                       variant="outline"
                       size="sm"
                       onClick={downloadIcsFile}
-                      className="rounded-xl text-xs font-semibold gap-1.5 h-9 hover:border-primary/50 cursor-pointer"
+                      
                     >
-                      <Download className="w-3.5 h-3.5 text-primary" />
-                      <span>iCal (.ics)</span>
+                      <Download className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
+                      <span>Apple / iCal</span>
                     </Button>
                   </div>
                 </div>
@@ -1213,9 +1212,8 @@ export default function PublicBooking() {
                       setPendingSlot(null);
                       setConfirmedBooking(null);
                     }}
-                    className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    Schedule Another Meeting
+                    >
+                    Book Another Time
                   </Button>
                 </div>
               </div>
@@ -1223,18 +1221,14 @@ export default function PublicBooking() {
 
             {/* Sub-footer Security / Brand Badge */}
             {!isEmbedded && (
-              <div className="pt-6 border-t border-border/60 mt-6 flex items-center justify-between text-[11px] text-muted-foreground">
-                <div className="flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Verified Booking by Nirantar CRM</span>
-                </div>
-                <span>End-to-End Encrypted</span>
+              <div className="pt-5 border-t border-line mt-6 text-[12px] text-ink-4">
+                Scheduling by Nirantar
               </div>
             )}
 
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

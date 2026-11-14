@@ -38,7 +38,7 @@ const wrap = (fn) => async (request) => {
 
 // ------------------------------------------------------------ targeting ----
 const AGENCY_ONLY = new Set([
-  "subscribe", "preview_plan_change", "cancel", "resume", "pause", "admin_cancel", "refund", "chargeback", "set_addon", "set_rebilling", "events", "sandbox", "update_details_agency", "api_keys_list", "api_keys_create", "api_keys_revoke", "card_expiry_alert",
+  "start_trial", "subscribe", "preview_plan_change", "cancel", "resume", "pause", "admin_cancel", "refund", "chargeback", "set_addon", "set_rebilling", "events", "sandbox", "update_details_agency", "api_keys_list", "api_keys_create", "api_keys_revoke", "card_expiry_alert",
 ]);
 
 async function resolveTarget(request, data) {
@@ -52,10 +52,11 @@ async function resolveTarget(request, data) {
     return { scope, key: `agency_${agencyId}`, agencyId, accountId: null, caller };
   }
   const accountId = await guard.requireAccountAccess(request, data.accountId);
-  const privileged = guard.isPlatformAdmin(p) || guard.isAgencyOwner(p) || guard.isSubAccountAdmin(p);
-  if (!privileged) throw new HttpsError("permission-denied", "Only account admins can manage billing.");
   const sub = await guard.loadSubAccount(accountId);
   if (!sub) throw new HttpsError("not-found", "Sub-account not found.");
+  const privileged = guard.isPlatformAdmin(p) || (guard.isAgencyOwner(p) && p.agency_id === sub.agency_id)
+    || guard.isSubAccountAdmin(p, accountId) || guard.isSubAccountOwnerOf(sub, caller.uid);
+  if (!privileged) throw new HttpsError("permission-denied", "Only account admins can manage billing.");
   return { scope, key: `sub_${accountId}`, agencyId: sub.agency_id, accountId, caller };
 }
 
@@ -80,7 +81,13 @@ const billing = onCall(
 
     switch (action) {
       case "overview": return svc.getOverview(key);
-      case "summary": return { account: svc.summarize(await svc.ensureAccount(key)) };
+      case "summary": {
+        const acc = await svc.ensureAccount(key);
+        const out = svc.summarize(acc);
+        if (t.scope === "agency") out.entitlements = await svc.agencyAccess(t.agencyId, acc);
+        return { account: out };
+      }
+      case "start_trial": return svc.startTrial(key, { planId: data.planId, interval: data.interval || "monthly", card: data.card || null });
       case "preview_plan_change": return svc.previewPlanChange(key, { planId: data.planId, interval: data.interval });
       case "subscribe": return svc.subscribe(key, { planId: data.planId, interval: data.interval || "monthly", paymentMethodId: data.paymentMethodId });
       case "cancel": return svc.cancelSubscription(key, { immediately: Boolean(data.immediately), reason: data.reason });
@@ -89,7 +96,10 @@ const billing = onCall(
         return svc.adminCancelSubscription(key, { reason: data.reason, immediately: data.immediately !== false });
       }
       case "pause": return svc.pauseSubscription(key, { reason: data.reason });
-      case "resume": return svc.resumeSubscription(key);
+      case "resume": return svc.resumeSubscription(key, { admin: guard.isPlatformAdmin(t.caller.profile), planId: data.planId || null, interval: data.interval || null });
+      // SaaS client self-service (sub-account admins, from the lock screen / Settings → Billing)
+      case "saas_reactivate": return svc.reactivateSaasClient(t.accountId);
+      case "saas_cancel": return svc.selfCancelSaasClient(t.accountId);
       case "refund": {
         await guard.requirePlatformAdmin(request);
         return svc.refundSubscription(String(data.invoiceId || ""), { amountCents: data.amountCents, reason: data.reason });
@@ -197,7 +207,47 @@ const access = onCall(
     if (!agencyId) return { state: "ok", no_agency: true, features: {}, modules: {}, limits: {}, addons: [] };
     const withUsage = !accountId && (guard.isPlatformAdmin(p) || guard.isAgencyOwner(p));
     const res = await billingService().getAccess({ agencyId, accountId, withUsage });
-    return { ...res, platform_admin: guard.isPlatformAdmin(p) };
+    const agencyWide = guard.isPlatformAdmin(p) || (guard.isAgencyOwner(p) && p.agency_id === agencyId);
+    // GHL: a paused sub-account locks out its own users; agency admins can still open it (with a banner).
+    if (res.account_paused && !agencyWide && res.state !== "restricted") {
+      res.state = "restricted";
+      res.lock_reason = res.account_lifecycle === "pending_deletion" ? "subaccount_deleted" : "subaccount_paused";
+    }
+    // Agency users see the agency's own lock; sub-account users get "contact your agency".
+    if (!agencyWide && res.state === "setup_required") { res.state = "restricted"; res.lock_reason = "agency_inactive"; }
+    if (!agencyWide && res.state === "restricted" && !String(res.lock_reason || "").startsWith("saas_") && !String(res.lock_reason || "").startsWith("subaccount_")) {
+      res.lock_reason = "agency_inactive";
+    }
+    // Only an account admin can pay for a locked SaaS client.
+    res.can_manage_billing = agencyWide || (Boolean(accountId) && guard.isSubAccountAdmin(p, accountId));
+    if (!res.can_manage_billing && accountId) res.can_manage_billing = guard.isSubAccountOwnerOf(await guard.loadSubAccount(accountId), caller.uid);
+    return { ...res, platform_admin: guard.isPlatformAdmin(p), agency_wide: agencyWide };
+  })
+);
+
+/**
+ * Agency actions on one sub-account (GHL Manage Client → Actions): pause / resume, and
+ * delete with a 24-hour undo. Agency owners of that agency and platform admins only.
+ */
+const subAccountLifecycle = onCall(
+  { maxInstances: 2 }, // rare agency action; keeps the regional CPU quota free
+  wrap(async (request) => {
+    const data = request.data || {};
+    const accountId = String(data.accountId || "");
+    if (!accountId) throw new HttpsError("invalid-argument", "accountId is required.");
+    const sub = await guard.loadSubAccount(accountId);
+    if (!sub) throw new HttpsError("not-found", "Sub-account not found.");
+    const caller = await guard.requireActiveUser(request);
+    await guard.requireAgencyOwner(request, sub.agency_id);
+    await enforceRateLimit("subaccount_lifecycle", sub.agency_id, 30);
+    const lc = billingService().lifecycle;
+    switch (data.action) {
+      case "pause": return lc.pauseSubAccount(accountId, { by: caller.uid, reason: data.reason });
+      case "resume": return lc.resumeSubAccount(accountId);
+      case "delete": return lc.scheduleSubAccountDeletion(accountId, { by: caller.uid });
+      case "undo_delete": return lc.undoSubAccountDeletion(accountId);
+      default: throw new HttpsError("invalid-argument", "Unknown action.");
+    }
   })
 );
 
@@ -234,7 +284,7 @@ const saas = onCall(
         const subAccounts = [];
         const snap = await db.collection("SubAccount").where("agency_id", "==", agencyId).limit(300).get();
         for (const d of snap.docs) subAccounts.push({ id: d.id, name: d.data().name, email: d.data().email || "" });
-        return { plans, subscriptions, stats, stripe_connect: sums.stripe_connect, entitlements: sums.entitlements, rebilling: sums.rebilling, sub_accounts: subAccounts };
+        return { plans, subscriptions, stats, stripe_connect: sums.stripe_connect, entitlements: sums.entitlements, rebilling: sums.rebilling, sub_accounts: subAccounts, saas_settings: sums.saas_settings };
       }
       case "save_plan": return svc.saveSaasPlan(agencyId, data.plan || {}, data.planId || null);
       case "delete_plan": return svc.deleteSaasPlan(agencyId, String(data.planId || ""));
@@ -242,6 +292,7 @@ const saas = onCall(
         planId: data.planId, interval: data.interval, client: data.client, card: data.card, subAccountId: data.subAccountId || null,
       });
       case "subscription_action": return svc.saasSubscriptionAction(agencyId, String(data.subscriptionId || ""), String(data.op || ""));
+      case "settings": return svc.setSaasSettings(agencyId, data.settings || {});
       default: throw new HttpsError("invalid-argument", "Unknown SaaS action.");
     }
   })
@@ -271,13 +322,14 @@ const payments = onCall(
         const acc = await b.ensureAccount(key);
         return { stripe_connect: acc.stripe_connect || { connected: false }, stats: await svc.stats(accountId) };
       }
-      case "connect": {
+      case "connect":
+      case "disconnect": {
         const caller = await guard.requireActiveUser(request);
         const pr = caller.profile;
-        if (!(guard.isPlatformAdmin(pr) || guard.isAgencyOwner(pr) || guard.isSubAccountAdmin(pr))) throw new HttpsError("permission-denied", "Only admins can connect Stripe.");
-        return b.connectStripe(key, {});
+        const subForConnect = await guard.loadSubAccount(accountId);
+        if (!(guard.isPlatformAdmin(pr) || (guard.isAgencyOwner(pr) && pr.agency_id === subForConnect?.agency_id) || guard.isSubAccountAdmin(pr, accountId) || guard.isSubAccountOwnerOf(subForConnect, caller.uid))) throw new HttpsError("permission-denied", "Only admins can connect or disconnect Stripe.");
+        return data.action === "connect" ? b.connectStripe(key, {}) : b.disconnectStripe(key);
       }
-      case "disconnect": return b.disconnectStripe(key);
       case "list": return { items: await svc.list(String(data.type), accountId) };
       case "save": return svc.save(String(data.type), accountId, data.item || {}, data.id || null);
       case "delete": return svc.remove(String(data.type), accountId, String(data.id || ""));
@@ -310,14 +362,52 @@ const billingTick = onSchedule({ schedule: "every day 02:00", timeZone: "Asia/Ko
   console.log("[billingTick]", JSON.stringify({ checked: out.checked, changed: out.results.length }));
 });
 
+/** Daily: purge sub-accounts past their undo window, deletion reminders, purge expired agencies. */
+const lifecycleTick = onSchedule({ schedule: "every day 03:00", timeZone: "Asia/Kolkata", maxInstances: 1 }, async () => {
+  const out = await billingService().lifecycle.tick();
+  console.log("[lifecycleTick]", JSON.stringify(out));
+});
+
 // -------------------------------------------------------------- webhook ----
+/**
+ * Verifies a Stripe-style `Stripe-Signature: t=<unix>,v1=<hex hmac>` header: HMAC-SHA256 of
+ * "<t>.<raw body>" with BILLING_WEBHOOK_SECRET (Stripe's whsec_... works as-is), constant-time
+ * compare, 5-minute replay tolerance. Without it anyone could POST "payment succeeded".
+ */
+function verifyWebhookSignature(rawBody, header, secret, now = Date.now(), toleranceSec = 300) {
+  if (!secret || !header || !rawBody) return false;
+  const crypto = require("node:crypto");
+  const parts = Object.fromEntries(String(header).split(",").map((kv) => { const i = kv.indexOf("="); return [kv.slice(0, i).trim(), kv.slice(i + 1).trim()]; }));
+  const t = Number(parts.t);
+  const sigs = String(header).split(",").filter((kv) => kv.trim().startsWith("v1=")).map((kv) => kv.trim().slice(3));
+  if (!Number.isFinite(t) || !sigs.length) return false;
+  if (Math.abs(now / 1000 - t) > toleranceSec) return false;
+  const expected = crypto.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
+  const exp = Buffer.from(expected, "hex");
+  return sigs.some((s) => {
+    const got = Buffer.from(/^[a-f0-9]+$/i.test(s) ? s : "", "hex");
+    return got.length === exp.length && crypto.timingSafeEqual(got, exp);
+  });
+}
+
 const stripeWebhook = onRequest(async (req, res) => {
   if (req.method !== "POST") {
     res.status(405).send("Method Not Allowed");
     return;
   }
+  const secret = process.env.BILLING_WEBHOOK_SECRET || "";
+  if (!secret) {
+    console.error("[stripeWebhook] BILLING_WEBHOOK_SECRET is not set - refusing unsigned webhooks.");
+    res.status(503).send("Webhook not configured");
+    return;
+  }
+  const raw = req.rawBody ? req.rawBody.toString("utf8") : "";
+  if (!verifyWebhookSignature(raw, req.get ? req.get("stripe-signature") : req.headers?.["stripe-signature"], secret)) {
+    res.status(400).send("Invalid signature");
+    return;
+  }
   try {
-    const event = req.body;
+    const event = JSON.parse(raw);
     const svc = billingService();
     const result = await svc.processWebhookEvent(event);
     res.status(200).json(result);
@@ -327,4 +417,4 @@ const stripeWebhook = onRequest(async (req, res) => {
   }
 });
 
-module.exports = { billing, saas, payments, publicPayments, billingTick, billingService, access, createSubAccount, stripeWebhook };
+module.exports = { billing, saas, payments, publicPayments, billingTick, lifecycleTick, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, verifyWebhookSignature };

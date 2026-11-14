@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { admin, db } = require("./lib/admin");
 const { sendEmailInternal } = require("./email");
+const { escapeHtml, maskEmail, passwordSetupLink } = require("./lib/emailSafety");
 const {
   requireAuth,
   requireActiveUser,
@@ -215,7 +216,8 @@ const ensureUserProfile = onCall(async (request) => {
         photo_url: auth.token.picture || invitedDoc.photo_url || null,
         phone_number: cleanPhone,
         phone: cleanPhone,
-        status: "active",
+        // An invite placeholder becomes active on first sign-in, but a suspended/removed person stays that way.
+        status: ["suspended", "removed", "disabled", "rejected", "deleted"].includes(invitedDoc.status) ? invitedDoc.status : "active",
         role: invitedDoc.role || ROLES.STAFF,
         agency_id: invitedDoc.agency_id || null,
         assigned_subaccounts: Array.isArray(invitedDoc.assigned_subaccounts) ? invitedDoc.assigned_subaccounts : [],
@@ -254,13 +256,10 @@ const ensureUserProfile = onCall(async (request) => {
     if (!invitedDoc && !fallbackInviteDoc && userEmail) {
       try {
         let subDoc = null;
-        const subSnap = await db.collection("SubAccount").where("owner_email", "==", userEmail).limit(1).get();
-        if (!subSnap.empty) {
-          subDoc = subSnap.docs[0];
-        } else {
-          const subSnap2 = await db.collection("SubAccount").where("email", "==", userEmail).limit(1).get();
-          if (!subSnap2.empty) subDoc = subSnap2.docs[0];
-        }
+        // Only the owner e-mail the agency assigned counts - never the sub-account's business e-mail,
+        // and never a sub-account that already has a different owner.
+        const subSnap = await db.collection("SubAccount").where("owner_email", "==", userEmail).limit(5).get();
+        subDoc = subSnap.docs.find((d) => !d.data().owner_uid) || null;
         if (subDoc) {
           const subData = subDoc.data() || {};
           const data = {
@@ -273,6 +272,7 @@ const ensureUserProfile = onCall(async (request) => {
             role: ROLES.SUB_ACCOUNT_ADMIN,
             agency_id: subData.agency_id || null,
             assigned_subaccounts: [subDoc.id],
+            subaccount_access: { [subDoc.id]: { role: ROLES.SUB_ACCOUNT_ADMIN, assigned_at: now } },
             permissions: {},
             onboarding_completed: true,
             created_at: now,
@@ -284,6 +284,45 @@ const ensureUserProfile = onCall(async (request) => {
         }
       } catch (subErr) {
         console.warn("Could not link sub-account owner in ensureUserProfile:", subErr.message);
+      }
+    }
+
+    // Brand-new user who signed up from an invite link: they join the inviting agency (the link's
+    // accept step then adds the sub-account and their role there). Before, sign-up first created a
+    // throw-away agency for them, which they kept if accepting failed.
+    const inviteToken = typeof request.data?.inviteToken === "string" ? request.data.inviteToken.trim() : "";
+    if (inviteToken) {
+      const invSnap = await db.collection("SubAccountInvitations").where("token", "==", inviteToken).limit(1).get();
+      const inv = invSnap.empty ? null : invSnap.docs[0].data();
+      const usable = inv && inv.status === "active" && inv.agency_id
+        && !(inv.max_uses > 0 && inv.used_count >= inv.max_uses)
+        && !(inv.expires_at && Date.now() > Date.parse(inv.expires_at))
+        // A link restricted to one address only lets that (verified) address join.
+        && (!inv.restrict_email || (isEmailVerified && userEmail === inv.restrict_email));
+      if (usable) {
+        const joinData = {
+          email: auth.token.email || null,
+          display_name: auth.token.name || null,
+          photo_url: auth.token.picture || null,
+          status: "active",
+          role: ROLES.STAFF, // their role in the sub-account comes from the invite (subaccount_access)
+          agency_id: inv.agency_id,
+          assigned_subaccounts: [],
+          permissions: {},
+          onboarding_completed: true,
+          created_at: now,
+          updated_at: now,
+        };
+        // Create-only: the invite page accepts the link in parallel, and whichever lands first wins.
+        // A plain set() here used to wipe the sub-account the accept call had just added.
+        const userRef = db.collection("Users").doc(auth.uid);
+        const stored = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(userRef);
+          if (snap.exists) return snap.data();
+          tx.set(userRef, joinData);
+          return joinData;
+        });
+        return _profileResponse(stored);
       }
     }
 
@@ -361,27 +400,21 @@ const ensureUserProfile = onCall(async (request) => {
   if (auth.token.name && !existing.display_name) updatePayload.display_name = auth.token.name;
   if (auth.token.picture && !existing.photo_url) updatePayload.photo_url = auth.token.picture;
 
-  // Self-heal sub-account owner assignment: any sub-account where this user is
-  // stamped as owner_uid or owner_email must be present in assigned_subaccounts.
-  const syncEmail = (existing.email || auth.token?.email || "").toLowerCase().trim();
+  // Self-heal sub-account owner assignment: a sub-account stamped with this user's uid as owner,
+  // or one whose agency-assigned owner_email is this user's VERIFIED sign-in e-mail and that has
+  // no owner yet, must be in assigned_subaccounts. Same agency only.
+  const syncEmail = isTokenEmailVerifiedForHeal(auth) ? String(auth.token.email || "").toLowerCase().trim() : "";
   const ownedSubAccountIds = new Set(Array.isArray(existing.assigned_subaccounts) ? existing.assigned_subaccounts : []);
+  const sameAgencyAsUser = (d) => !existing.agency_id || existing.role === ROLES.PLATFORM_ADMIN || d.data().agency_id === existing.agency_id;
   try {
     const ownerUidSnaps = await db.collection("SubAccount").where("owner_uid", "==", auth.uid).get();
-    for (const d of ownerUidSnaps.docs) ownedSubAccountIds.add(d.id);
+    for (const d of ownerUidSnaps.docs) if (sameAgencyAsUser(d)) ownedSubAccountIds.add(d.id);
     if (syncEmail) {
       const ownerEmailSnaps = await db.collection("SubAccount").where("owner_email", "==", syncEmail).get();
       for (const d of ownerEmailSnaps.docs) {
+        if (d.data().owner_uid || !sameAgencyAsUser(d)) continue;
         ownedSubAccountIds.add(d.id);
-        if (!d.data().owner_uid) {
-          await d.ref.set({ owner_uid: auth.uid }, { merge: true }).catch(() => {});
-        }
-      }
-      const emailSnaps = await db.collection("SubAccount").where("email", "==", syncEmail).get();
-      for (const d of emailSnaps.docs) {
-        ownedSubAccountIds.add(d.id);
-        if (!d.data().owner_uid) {
-          await d.ref.set({ owner_uid: auth.uid }, { merge: true }).catch(() => {});
-        }
+        await d.ref.set({ owner_uid: auth.uid }, { merge: true }).catch(() => {});
       }
     }
   } catch (healErr) {
@@ -424,6 +457,13 @@ const ensureUserProfile = onCall(async (request) => {
   }
   return _profileResponse({ ...existing, ...updatePayload });
 });
+
+function isTokenEmailVerifiedForHeal(auth) {
+  return Boolean(
+    auth.token?.email &&
+    (auth.token.email_verified || auth.token.firebase?.sign_in_provider === "google.com" || auth.token.firebase?.sign_in_provider === "apple.com")
+  );
+}
 
 function _profileResponse(data) {
   return {
@@ -509,8 +549,12 @@ async function loadManageableStaff(caller, accId, targetUid) {
   if (target.role === ROLES.PLATFORM_ADMIN) {
     throw new HttpsError("permission-denied", "Platform admins cannot be changed from here.");
   }
-  if (!assignedSubaccountsOf(target).includes(accId)) {
+  if (!assignedSubaccountsOf(target).includes(accId) && !target.subaccount_access?.[accId]) {
     throw new HttpsError("permission-denied", "That user is not assigned to this sub-account.");
+  }
+  // Agency owners are managed from the agency Team page, never by a sub-account admin.
+  if (target.role === ROLES.AGENCY_OWNER && !isPlatformAdmin(caller.profile) && !(isAgencyOwner(caller.profile) && caller.profile.agency_id === target.agency_id)) {
+    throw new HttpsError("permission-denied", "Agency owners can only be changed from the agency Team page.");
   }
   return target;
 }
@@ -563,7 +607,8 @@ const setUserStatus = onCall(async (request) => {
   if (!callerIsPlatformAdmin) {
     const targetCurrentAgency = target.agency_id || null;
     const targetNextAgency = agency_id !== undefined ? agency_id : targetCurrentAgency;
-    const isNewInvite = !target.agency_id && target.status === "pending";
+    // A pending user with no agency can only be claimed by an agency that invited them (they carry its agency_id).
+    const isNewInvite = false;
 
     if (!isNewInvite && targetCurrentAgency !== caller.profile.agency_id) {
       throw new HttpsError("permission-denied", "You can only manage users in your own agency.");
@@ -805,14 +850,22 @@ const inviteSubAccountStaff = onCall(async (request) => {
       throw new HttpsError("failed-precondition", "That user is an owner/admin and already has access.");
     }
 
+    if (["suspended", "removed", "disabled"].includes(targetDoc.status)) {
+      throw new HttpsError("failed-precondition", "That user is suspended. Reactivate them from Team first.");
+    }
     const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
     const nextAssigned = Array.from(new Set([...currentAssigned, accId]));
-    const mergedPerms = { ...(targetDoc.permissions || {}), ...(permissions || {}) };
+    // Role and permissions apply to THIS sub-account only (GHL: per-location access). Before, inviting
+    // someone as staff with delete rights here also gave them delete rights in every other sub-account.
+    const mergedPerms = permissions || {};
 
     const patch = {
       agency_id: agencyId,
       assigned_subaccounts: nextAssigned,
-      permissions: mergedPerms,
+      subaccount_access: {
+        ...(targetDoc.subaccount_access || {}),
+        [accId]: { role, permissions: mergedPerms, assigned_at: now },
+      },
       updated_at: now,
     };
     if (cleanEmail && !targetDoc.email) patch.email = cleanEmail;
@@ -837,7 +890,7 @@ const inviteSubAccountStaff = onCall(async (request) => {
         email: targetDoc.email || cleanEmail,
         phone_number: targetDoc.phone_number || cleanPhone,
         display_name: patch.display_name || targetDoc.display_name,
-        role: targetDoc.role || role,
+        role,
         status: targetDoc.status || "active",
         assigned_subaccounts: nextAssigned,
         permissions: mergedPerms,
@@ -890,8 +943,10 @@ const inviteSubAccountStaff = onCall(async (request) => {
     role: role,
     agency_id: agencyId,
     assigned_subaccounts: [accId],
+    subaccount_access: { [accId]: { role, permissions: permissions || {}, assigned_at: now } },
     permissions: permissions || {},
     onboarding_completed: true,
+    must_change_password: Boolean(tempPassword),
     created_at: now,
     updated_at: now,
   };
@@ -915,18 +970,22 @@ const inviteSubAccountStaff = onCall(async (request) => {
     const roleDisplay = roleLabels[role] || role;
     const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
     const loginUrl = `https://${project}.web.app/login`;
+    const setupLink = await passwordSetupLink(cleanEmail, loginUrl);
+    if (setupLink) await db.collection("Users").doc(targetUid).set({ must_change_password: false }, { merge: true });
+    const passwordHtml = setupLink ? `<a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link)` : `<code>${escapeHtml(tempPassword)}</code>`;
+    const passwordText = setupLink ? `Set your password (one-time link): ${setupLink}` : `Temporary password: ${tempPassword}`;
     try {
       await sendEmailInternal({
         to: cleanEmail,
         subject: `You've been added to ${subAccountName}`,
         html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
-          <p>Hello ${fullName},</p>
-          <p>You've been added to <strong>${subAccountName}</strong> as a <strong>${roleDisplay}</strong>.</p>
-          <p><strong>Email:</strong> ${cleanEmail}<br/>
-          <strong>Temporary password:</strong> ${tempPassword}</p>
+          <p>Hello ${escapeHtml(fullName)},</p>
+          <p>You've been added to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.</p>
+          <p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/>
+          <strong>Password:</strong> ${passwordHtml}</p>
           <p><a href="${loginUrl}">Log in to your account</a> and change your password from Settings once you're in.</p>
         </div>`,
-        text: `Hello ${fullName},\n\nYou've been added to ${subAccountName} as a ${roleDisplay}.\n\nEmail: ${cleanEmail}\nTemporary password: ${tempPassword}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
+        text: `Hello ${fullName},\n\nYou've been added to ${subAccountName} as a ${roleDisplay}.\n\nEmail: ${cleanEmail}\n${passwordText}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
         subAccountId: accId,
         senderName: subAccountName,
       });
@@ -1051,6 +1110,10 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       return { success: true, isNew: false, alreadyHasAccess: true, uid: targetUid };
     }
     if (targetDoc.role === ROLES.AGENCY_OWNER) {
+      // Another agency's owner can never be pulled in by typing their e-mail.
+      if (agencyId && targetDoc.agency_id !== agencyId) {
+        throw new HttpsError("permission-denied", "This email is already registered under another agency. Use a different email.");
+      }
       const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
       const currentAccess = targetDoc.subaccount_access || {};
       await db.collection("Users").doc(targetUid).set({
@@ -1070,10 +1133,11 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     }
     const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
     const currentAccess = targetDoc.subaccount_access || {};
+    // They become admin of THIS sub-account only: their account-wide role and status are untouched
+    // (before, a staff member became admin everywhere and a suspended user was silently reactivated).
     const patch = {
       agency_id: agencyId || targetDoc.agency_id || null,
-      role: ROLES.SUB_ACCOUNT_ADMIN,
-      status: "active",
+      ...(targetDoc.role ? {} : { role: ROLES.SUB_ACCOUNT_ADMIN }),
       assigned_subaccounts: Array.from(new Set([...currentAssigned, accId])),
       subaccount_access: {
         ...currentAccess,
@@ -1114,6 +1178,7 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       created_at: now,
       updated_at: now,
     };
+    ownerData.subaccount_access = { [accId]: { role: ROLES.SUB_ACCOUNT_ADMIN, assigned_at: now } };
     await db.collection("Users").doc(targetUid).set(ownerData, { merge: true });
     await stampOwner(targetUid);
     return { success: true, isNew: false, uid: targetUid };
@@ -1158,6 +1223,7 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     role: ROLES.SUB_ACCOUNT_ADMIN,
     agency_id: agencyId,
     assigned_subaccounts: [accId],
+    subaccount_access: { [accId]: { role: ROLES.SUB_ACCOUNT_ADMIN, assigned_at: now } },
     permissions: {},
     onboarding_completed: true,
     must_change_password: true,
@@ -1170,6 +1236,10 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
   const subAccountName = subAccount.name || "your workspace";
   const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
   const loginUrl = `https://${project}.web.app/login`;
+  const setupLink = await passwordSetupLink(rawEmail, loginUrl);
+  if (setupLink) await db.collection("Users").doc(targetUid).set({ must_change_password: false }, { merge: true });
+  const passwordHtml = setupLink ? `<a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link)` : `<code style="font-size:14px; color:#0f172a; font-weight:bold;">${escapeHtml(tempPassword)}</code>`;
+  const passwordText = setupLink ? `Set your password (one-time link): ${setupLink}` : `Temporary Password: ${tempPassword}`;
   let emailSent = false;
   let emailError = null;
   try {
@@ -1177,19 +1247,19 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       to: rawEmail,
       subject: `Your ${subAccountName} owner login details`,
       html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6; max-width:600px; margin:0 auto; padding:20px; border:1px solid #e2e8f0; border-radius:12px;">
-        <h2 style="color:#2563eb; margin-top:0;">Welcome to ${subAccountName}</h2>
-        <p>Hello ${fullName},</p>
+        <h2 style="color:#2563eb; margin-top:0;">Welcome to ${escapeHtml(subAccountName)}</h2>
+        <p>Hello ${escapeHtml(fullName)},</p>
         <p>Your workspace is ready. You have been assigned as the Sub-Account Owner. Here are your sign-in credentials:</p>
         <div style="background:#f8fafc; padding:15px; border-radius:8px; border:1px solid #cbd5e1; margin:20px 0;">
-          <p style="margin:5px 0;"><strong>Workspace:</strong> ${subAccountName}</p>
+          <p style="margin:5px 0;"><strong>Workspace:</strong> ${escapeHtml(subAccountName)}</p>
           <p style="margin:5px 0;"><strong>Login URL:</strong> <a href="${loginUrl}">${loginUrl}</a></p>
-          <p style="margin:5px 0;"><strong>Email:</strong> ${rawEmail}</p>
-          <p style="margin:5px 0;"><strong>Temporary Password:</strong> <code style="font-size:14px; color:#0f172a; font-weight:bold;">${tempPassword}</code></p>
+          <p style="margin:5px 0;"><strong>Email:</strong> ${escapeHtml(rawEmail)}</p>
+          <p style="margin:5px 0;"><strong>Password:</strong> ${passwordHtml}</p>
         </div>
         <p>When you log in for the first time, you will have the option to set your own password, or you can update it at any time in Settings.</p>
         <p style="margin-top:25px;"><a href="${loginUrl}" style="background:#2563eb; color:#ffffff; padding:10px 20px; text-decoration:none; border-radius:6px; font-weight:bold; display:inline-block;">Sign In Now</a></p>
       </div>`,
-      text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready! Sign in as the sub-account owner:\n\nWorkspace: ${subAccountName}\nLogin: ${loginUrl}\nEmail: ${rawEmail}\nTemporary Password: ${tempPassword}\n\nYou can change your password upon first login or later from Settings.`,
+      text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready! Sign in as the sub-account owner:\n\nWorkspace: ${subAccountName}\nLogin: ${loginUrl}\nEmail: ${rawEmail}\n${passwordText}\n\nYou can change your password upon first login or later from Settings.`,
       subAccountId: accId,
       senderName: subAccountName,
     });
@@ -1204,7 +1274,9 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
   if (cleanPhone) {
     try {
       const { deliverSms } = require("./twilioMessaging");
-      const smsBody = `Hello ${fullName}! Your ${subAccountName} workspace is ready.\nLogin: ${loginUrl}\nEmail: ${rawEmail}\nTemporary Password: ${tempPassword}\nPlease change your password upon first login or in Settings.`;
+      const smsBody = setupLink
+        ? `Hello ${fullName}! Your ${subAccountName} workspace is ready. Set your password: ${setupLink}`
+        : `Hello ${fullName}! Your ${subAccountName} workspace is ready. Check ${rawEmail} for your sign-in details: ${loginUrl}`;
       await deliverSms(accId, {
         to: cleanPhone,
         message: smsBody,
@@ -1223,7 +1295,8 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     emailError,
     smsSent,
     smsError,
-    tempPassword,
+    // Only handed back when no e-mail reached the owner, so the agency can pass it on itself.
+    tempPassword: emailSent ? undefined : tempPassword,
     uid: targetUid,
   };
 }
@@ -1280,11 +1353,9 @@ const updateSubAccountStaff = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "permissions must be an object.");
   }
 
+  // Everything here is scoped to THIS sub-account (GHL: per-location role). Before, an admin of
+  // sub-account A could change someone's role/status/permissions in every other sub-account too.
   const patch = { updated_at: new Date().toISOString() };
-  if (role !== undefined) patch.role = role;
-  if (status !== undefined) patch.status = status;
-  if (permissions !== undefined) patch.permissions = permissions;
-
   const currentSubAccess = targetDoc.subaccount_access || {};
   const currentAccAccess = currentSubAccess[accId] || {};
   patch.subaccount_access = {
@@ -1293,9 +1364,15 @@ const updateSubAccountStaff = onCall(async (request) => {
       ...currentAccAccess,
       ...(role !== undefined ? { role } : {}),
       ...(permissions !== undefined ? { permissions } : {}),
+      ...(status !== undefined ? { status } : {}),
       updated_at: new Date().toISOString(),
     }
   };
+  // Suspending someone in this sub-account removes their access here only; reactivating restores it.
+  if (status !== undefined) {
+    const assigned = assignedSubaccountsOf(targetDoc);
+    patch.assigned_subaccounts = status === "suspended" ? assigned.filter((id) => id !== accId) : Array.from(new Set([...assigned, accId]));
+  }
   if (profile && typeof profile === "object") {
     for (const key of PROFILE_FIELDS) {
       if (profile[key] !== undefined) patch[key] = profile[key];
@@ -1377,6 +1454,7 @@ const removeSubAccountStaff = onCall(async (request) => {
 const addTeamMember = onCall(async (request) => {
   const caller = await requireActiveUser(request);
   const callerProfile = caller.profile;
+  const now = new Date().toISOString();
   const isCallerPlatformAdmin = isPlatformAdmin(callerProfile);
   const isCallerAgencyOwner = isAgencyOwner(callerProfile);
 
@@ -1409,12 +1487,10 @@ const addTeamMember = onCall(async (request) => {
     throw new HttpsError("invalid-argument", `Invalid role: ${role}`);
   }
 
-  // Only platform admin can create platform admins or agency owners
-  if ((role === ROLES.PLATFORM_ADMIN || role === ROLES.AGENCY_OWNER) && !isCallerPlatformAdmin) {
-    throw new HttpsError(
-      "permission-denied",
-      "Only Platform Admins can assign Platform Admin or Agency Owner roles."
-    );
+  // Only a platform admin creates platform admins. An agency owner may add another owner (GHL
+  // "Agency Admin") to THEIR OWN agency - the agency id is forced below.
+  if (role === ROLES.PLATFORM_ADMIN && !isCallerPlatformAdmin) {
+    throw new HttpsError("permission-denied", "Only Platform Admins can assign the Platform Admin role.");
   }
 
   // Determine target agency
@@ -1422,7 +1498,7 @@ const addTeamMember = onCall(async (request) => {
   if (role !== ROLES.PLATFORM_ADMIN) {
     targetAgencyId = isCallerPlatformAdmin
       ? (agencyId || callerProfile.agency_id || null)
-      : callerProfile.agency_id;
+      : callerProfile.agency_id; // an agency owner can only ever add people to their own agency
     if (!targetAgencyId) {
       throw new HttpsError("invalid-argument", "An agency must be specified for this team member.");
     }
@@ -1437,8 +1513,10 @@ const addTeamMember = onCall(async (request) => {
 
   // Generate a secure temporary password if not provided
   let finalPassword = password?.trim();
+  let passwordWasGenerated = false;
   if (!finalPassword) {
     finalPassword = generateTempPassword();
+    passwordWasGenerated = true;
   } else if (finalPassword.length < 6) {
     throw new HttpsError("invalid-argument", "Password must be at least 6 characters.");
   }
@@ -1469,28 +1547,10 @@ const addTeamMember = onCall(async (request) => {
   }
 
   if (isExisting && authUser) {
-    // If user already exists in Firebase Auth, update password and displayName
-    const updatePayload = {
-      password: finalPassword,
-      displayName: fullName,
-    };
-    if (isValidE164 && !authUser.phoneNumber) {
-      updatePayload.phoneNumber = cleanPhone;
-    }
-
-    try {
-      await admin.auth().updateUser(authUser.uid, updatePayload);
-    } catch (authUpdateErr) {
-      console.warn("Could not update existing user with phone, falling back to basic fields:", authUpdateErr.message);
-      try {
-        await admin.auth().updateUser(authUser.uid, {
-          password: finalPassword,
-          displayName: fullName,
-        });
-      } catch (retryErr) {
-        console.warn("Could not update existing auth user:", retryErr.message);
-      }
-    }
+    // Existing login: their password is THEIRS. Before, re-adding an existing teammate silently
+    // reset their password and showed the new one to the admin (who could then log in as them).
+    finalPassword = null;
+    passwordWasGenerated = false;
   } else {
     if (role !== ROLES.PLATFORM_ADMIN && role !== ROLES.AGENCY_OWNER && targetAgencyId) {
       await require("./billing/hooks").checkLimit(targetAgencyId, "users"); // plan seat limit
@@ -1543,6 +1603,7 @@ const addTeamMember = onCall(async (request) => {
     assigned_subaccounts: subAccountsList,
     permissions: permissions || {},
     onboarding_completed: true,
+    ...(passwordWasGenerated ? { must_change_password: true } : {}),
     updated_at: now,
     ...(isExisting ? {} : { created_at: now }),
   };
@@ -1576,6 +1637,20 @@ const addTeamMember = onCall(async (request) => {
   const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
   const loginUrl = `https://${project}.web.app/login`;
 
+  // New people get a one-time set-password link (a password the admin typed is never e-mailed in
+  // plain text); existing people keep signing in with their own password.
+  const setupLink = isExisting ? null : await passwordSetupLink(cleanEmail, loginUrl);
+  const passwordHtml = isExisting
+    ? "Use your existing password"
+    : setupLink
+      ? `<a href="${escapeHtml(setupLink)}" style="color:#2563eb;">Set your password</a>`
+      : passwordWasGenerated ? escapeHtml(finalPassword) : "The password your administrator gave you";
+  const passwordText = isExisting
+    ? "Password: use your existing password"
+    : setupLink
+      ? `Set your password (one-time link): ${setupLink}`
+      : passwordWasGenerated ? `Temporary Password: ${finalPassword}` : "Password: the one your administrator gave you";
+  if (setupLink) await db.collection("Users").doc(authUser.uid).set({ must_change_password: false }, { merge: true });
   const emailHtml = `
   <!DOCTYPE html>
   <html>
@@ -1591,7 +1666,7 @@ const addTeamMember = onCall(async (request) => {
             <!-- Header Banner -->
             <tr>
               <td style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 36px 32px; text-align: center;">
-                <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">Welcome to ${agencyName}</h1>
+                <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">Welcome to ${escapeHtml(agencyName)}</h1>
                 <p style="margin: 8px 0 0 0; color: #94a3b8; font-size: 13px;">Your team workspace on Nirantar CRM</p>
               </td>
             </tr>
@@ -1600,10 +1675,10 @@ const addTeamMember = onCall(async (request) => {
             <tr>
               <td style="padding: 32px;">
                 <p style="font-size: 15px; line-height: 24px; margin-top: 0; color: #334155;">
-                  Hello <strong>${fullName}</strong>,
+                  Hello <strong>${escapeHtml(fullName)}</strong>,
                 </p>
                 <p style="font-size: 14px; line-height: 22px; color: #475569;">
-                  You have been added to <strong>${agencyName}</strong> as a <strong>${roleDisplay}</strong>. Your account has been activated and is ready to use.
+                  You have been added to <strong>${escapeHtml(agencyName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>. Your account has been activated and is ready to use.
                 </p>
 
                 <!-- Credentials Card -->
@@ -1614,15 +1689,15 @@ const addTeamMember = onCall(async (request) => {
                   <table width="100%" cellpadding="4" cellspacing="0" style="font-size: 14px;">
                     <tr>
                       <td width="110" style="color: #64748b; font-weight: 600;">Email:</td>
-                      <td style="color: #0f172a; font-family: monospace; font-size: 14px; font-weight: 700;">${cleanEmail}</td>
+                      <td style="color: #0f172a; font-family: monospace; font-size: 14px; font-weight: 700;">${escapeHtml(cleanEmail)}</td>
                     </tr>
                     <tr>
                       <td width="110" style="color: #64748b; font-weight: 600;">Password:</td>
-                      <td style="color: #2563eb; font-family: monospace; font-size: 15px; font-weight: 700;">${finalPassword}</td>
+                      <td style="color: #2563eb; font-family: monospace; font-size: 15px; font-weight: 700;">${passwordHtml}</td>
                     </tr>
                     <tr>
                       <td width="110" style="color: #64748b; font-weight: 600;">Role:</td>
-                      <td style="color: #0f172a; font-weight: 600;">${roleDisplay}</td>
+                      <td style="color: #0f172a; font-weight: 600;">${escapeHtml(roleDisplay)}</td>
                     </tr>
                   </table>
                 </div>
@@ -1631,8 +1706,8 @@ const addTeamMember = onCall(async (request) => {
                 <div style="background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 8px; margin-bottom: 28px;">
                   <p style="margin: 0; font-size: 12px; color: #1e40af; line-height: 18px;">
                     <strong>Two Easy Ways to Log In:</strong><br/>
-                    1. <strong>Password Login</strong>: Enter your email and the password above.<br/>
-                    ${cleanPhone ? `2. <strong>OTP Login</strong>: Log in using your registered phone (${cleanPhone}) with a one-time SMS passcode.<br/>` : `2. <strong>OTP Login</strong>: You can also link your mobile number in Profile Settings for 1-click OTP logins.<br/>`}
+                    1. <strong>Password Login</strong>: Enter your email and the password you set (or the one shown above).<br/>
+                    ${cleanPhone ? `2. <strong>OTP Login</strong>: Log in using your registered phone (${escapeHtml(cleanPhone)}) with a one-time SMS passcode.<br/>` : `2. <strong>OTP Login</strong>: You can also link your mobile number in Profile Settings for 1-click OTP logins.<br/>`}
                   </p>
                 </div>
 
@@ -1652,7 +1727,7 @@ const addTeamMember = onCall(async (request) => {
             <!-- Footer -->
             <tr>
               <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 20px 32px; text-align: center; font-size: 11px; color: #94a3b8;">
-                &copy; ${new Date().getFullYear()} Nirantar CRM. This invitation was sent by ${callerProfile.display_name || callerProfile.email}.
+                &copy; ${new Date().getFullYear()} Nirantar CRM. This invitation was sent by ${escapeHtml(callerProfile.display_name || callerProfile.email)}.
               </td>
             </tr>
           </table>
@@ -1668,7 +1743,7 @@ const addTeamMember = onCall(async (request) => {
       to: cleanEmail,
       subject: `Welcome to ${agencyName} - Your Login Credentials`,
       html: emailHtml,
-      text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\nTemporary Password: ${finalPassword}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
+      text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\n${passwordText}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
       subAccountId: subAccountsList[0] || null,
       senderName: agencyName,
     });
@@ -1686,7 +1761,8 @@ const addTeamMember = onCall(async (request) => {
       uid: authUser.uid,
       ...userData,
     },
-    tempPassword: finalPassword,
+    // Only returned when the e-mail could not be sent, so the admin can pass it on.
+    tempPassword: emailSent || !finalPassword ? undefined : finalPassword,
     emailSent,
     emailError,
   };
@@ -1848,7 +1924,9 @@ const getSubAccountInvite = onCall(async (request) => {
     role_label: data.role === ROLES.SUB_ACCOUNT_ADMIN ? "Sub-Account Admin" : data.role === ROLES.VIEWER ? "Viewer" : "Staff",
     created_by_name: data.created_by_name,
     expires_at: data.expires_at,
-    restrict_email: data.restrict_email,
+    // The restricted address itself is never shown to someone who only holds the link; a masked hint is enough.
+    email_restricted: Boolean(data.restrict_email),
+    restrict_email_hint: data.restrict_email ? maskEmail(data.restrict_email) : null,
     max_uses: data.max_uses,
     used_count: data.used_count,
     label: data.label
@@ -1897,10 +1975,57 @@ const acceptSubAccountInvite = onCall(async (request) => {
       };
     }
 
+    // An invite link must never undo an admin's decision: a suspended user stays suspended (this used to flip them
+    // straight back to "active").
+    if (userSnap.exists && ["suspended", "removed", "disabled", "rejected", "deleted"].includes(userData.status)) {
+      throw new HttpsError("permission-denied", "Your account is suspended. Contact your administrator.");
+    }
+
+    // Who is this person relative to the inviting agency?
+    //  - brand new, or a placeholder agency the sign-up created (agency_owner who never finished
+    //    onboarding or has no sub-accounts): they ARE the invitee, so the invite sets their agency, role and permissions.
+    //  - already part of the inviting agency (or platform admin): only gets this sub-account added.
+    //  - an established member of ANOTHER agency: joins this sub-account via assigned_subaccounts & subaccount_access,
+    //    without losing their own agency or having their top-level role overwritten.
+    const inviteAgencyId = inviteData.agency_id || null;
+    const callerIsPlatformAdmin = userData.role === ROLES.PLATFORM_ADMIN;
+    // "Placeholder" = the throw-away agency our sign-up created a moment ago for someone who actually
+    // came to join via this link: no sub-accounts, no other users and never started a trial/plan.
+    // A real agency owner (even one with no sub-accounts yet) is never demoted by accepting a link.
+    let isPlaceholderOwner = false;
+    let placeholderAgencyId = null;
+    const hasOwnSubAccounts = Array.isArray(userData.assigned_subaccounts) && userData.assigned_subaccounts.length > 0;
+    if (userData.role === ROLES.AGENCY_OWNER && userData.agency_id && userData.agency_id !== inviteData.agency_id && !hasOwnSubAccounts) {
+      const [subSnap, teamSnap, billSnap] = await Promise.all([
+        transaction.get(db.collection("SubAccount").where("agency_id", "==", userData.agency_id).limit(1)),
+        transaction.get(db.collection("Users").where("agency_id", "==", userData.agency_id).limit(2)),
+        transaction.get(db.collection("BillingAccount").doc(`agency_${userData.agency_id}`)),
+      ]);
+      const onlyMe = teamSnap.docs.every((d) => d.id === uid);
+      const neverPaid = !billSnap.exists || ["incomplete", "none"].includes(billSnap.data().status);
+      if (subSnap.empty && onlyMe && neverPaid) {
+        isPlaceholderOwner = true;
+        placeholderAgencyId = userData.agency_id;
+      }
+    }
+    const callerIsSameAgency = Boolean(userData.agency_id && inviteAgencyId && userData.agency_id === inviteAgencyId);
+    const adoptsInvite = !callerIsPlatformAdmin && !callerIsSameAgency && (!userSnap.exists || isPlaceholderOwner || !userData.role);
+    if (inviteAgencyId && (adoptsInvite || (userData.agency_id && userData.agency_id !== inviteAgencyId))) {
+      await require("./billing/hooks").checkLimit(inviteAgencyId, "users"); // plan seat limit - links used to bypass it
+    }
+
     if (inviteData.restrict_email) {
-      const userEmail = (userData.email || caller.token?.email || "").toLowerCase().trim();
-      if (userEmail !== inviteData.restrict_email) {
-        throw new HttpsError("permission-denied", `This invitation is restricted to ${inviteData.restrict_email}. You are logged in as ${userEmail || "another account"}.`);
+      // The address must be the one on the sign-in token AND the person must have proven they own it. Otherwise
+      // anyone holding the link could sign up with the restricted address, which they do not own, and get in.
+      const tokenEmail = String(caller.token?.email || "").toLowerCase().trim();
+      if (!tokenEmail || tokenEmail !== inviteData.restrict_email) {
+        // Do not echo the restricted address back: the link holder is exactly who it is hidden from.
+        throw new HttpsError("permission-denied", `This invitation is restricted to a specific email address (${maskEmail(inviteData.restrict_email)}). You are logged in as ${tokenEmail || "another account"}.`);
+      }
+      const provider = caller.token?.firebase?.sign_in_provider;
+      const verified = caller.token?.email_verified === true || provider === "google.com" || provider === "apple.com";
+      if (!verified) {
+        throw new HttpsError("failed-precondition", "Verify your email address first: open the verification link we sent you, then accept the invitation again.", { reason: "email-not-verified" });
       }
     }
 
@@ -1928,24 +2053,25 @@ const acceptSubAccountInvite = onCall(async (request) => {
       updated_at: now
     };
 
-    // If joining a sub-account via invite link:
-    // Update agency_id and role if missing or if the user is a newly joined invitee / non-platform-admin
-    const isPlatformAdmin = userData.role === ROLES.PLATFORM_ADMIN;
-    const isEstablishedAgencyOwner = userData.role === ROLES.AGENCY_OWNER && currentAssigned.length > 0 && userData.onboarding_completed;
-
-    if (!isPlatformAdmin) {
-      if (inviteData.agency_id && (!userData.agency_id || !isEstablishedAgencyOwner)) {
-        userPatch.agency_id = inviteData.agency_id;
-      }
-      if (!isEstablishedAgencyOwner || !userData.role || userData.role === ROLES.VIEWER) {
-        userPatch.role = inviteData.role;
-      }
-      if (!isEstablishedAgencyOwner || !userData.permissions || Object.keys(userData.permissions).length === 0) {
-        userPatch.permissions = inviteData.permissions || {};
-      }
+    // Role and permissions are account-wide on the profile, so they are only taken from the link by the invitee
+    // themselves (see adoptsInvite above). An existing member keeps their own role and permissions and just gains
+    // this sub-account (their role *here* is recorded in subaccount_access). Before, a viewer of sub-account A who
+    // used an admin link for sub-account B became admin of A as well.
+    if (adoptsInvite) {
+      if (inviteAgencyId) userPatch.agency_id = inviteAgencyId;
+      userPatch.role = inviteData.role;
+      userPatch.permissions = inviteData.permissions || {};
+      userPatch.onboarding_completed = true;
+    } else if (!callerIsPlatformAdmin && !userData.agency_id && inviteAgencyId) {
+      userPatch.agency_id = inviteAgencyId;
     }
 
     transaction.set(userDocRef, userPatch, { merge: true });
+    // The throw-away agency from sign-up goes away instead of lingering as an empty tenant.
+    if (adoptsInvite && placeholderAgencyId) {
+      transaction.delete(db.collection("Agency").doc(placeholderAgencyId));
+      transaction.delete(db.collection("BillingAccount").doc(`agency_${placeholderAgencyId}`));
+    }
 
     const newUsedCount = (inviteData.used_count || 0) + 1;
     const nextUsedBy = Array.isArray(inviteData.used_by) ? [...inviteData.used_by] : [];

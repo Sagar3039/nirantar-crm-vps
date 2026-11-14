@@ -1,15 +1,17 @@
-import { db, functions, auth } from "@/lib/firebase";
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { db, auth } from "@/lib/firebase";
+import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { requestDialer } from "@/lib/dialerStore";
 import {
   Plus, Search, Download, Settings2, SlidersHorizontal,
   ArrowUpDown, ArrowUp, ArrowDown, ChevronDown,
-  Phone, Mail, Clock, X, Trash2, Tag, MessageSquare,
-  Edit2, Eye, Sparkles, Filter, UserPlus,
+  Phone, Mail, X, Trash2, Tag, MessageSquare, Filter, UserPlus,
   Columns3, Upload, Workflow, Star, Building2, Briefcase,
-  GitMerge, MessageCircle, MoreVertical, Check
+  GitMerge, MessageCircle, MoreHorizontal, Check, Pencil, RefreshCw,
+  ChevronLeft, ChevronRight, Users
 } from "lucide-react";
+import { Page, PageHeader, PageTabs, EmptyState, Toolbar } from "@/components/app/kit";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import ContactDetailDrawer from "@/components/ContactDetailDrawer";
@@ -20,7 +22,6 @@ import BulkSmsModal from "@/components/contacts/BulkSmsModal";
 import BulkEmailModal from "@/components/contacts/BulkEmailModal";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
 import BulkDeleteModal from "@/components/contacts/BulkDeleteModal";
-import TagBadge from "@/components/common/TagBadge";
 import SmartListsView from "@/components/contacts/tabs/SmartListsView";
 import BulkActionsView from "@/components/contacts/tabs/BulkActionsView";
 import TasksView from "@/components/contacts/tabs/TasksView";
@@ -30,7 +31,6 @@ import PhoneInput from "@/components/ui/phone-input";
 import { runBackgroundImport } from "@/lib/backgroundImport";
 import {
   parseContactsCsv,
-  batchImportContacts,
   exportContactsToCsv,
   downloadCsvFile
 } from "@/utils/csvHelper";
@@ -38,7 +38,6 @@ import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } f
 import { captureContactsSnapshot } from "@/utils/versionHistory";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
-import { httpsCallable } from "firebase/functions";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -88,29 +87,8 @@ const _getDoc = async (coll, id) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
-// Pastel Avatar Palettes matching HighLevel / FranNest UI
-const PASTEL_AVATARS = [
-  { bg: "bg-[#ede9fe]", text: "text-[#7c3aed]" }, // lavender/purple
-  { bg: "bg-[#ffedd5]", text: "text-[#ea580c]" }, // soft orange/peach
-  { bg: "bg-[#e0f2fe]", text: "text-[#0284c7]" }, // sky blue
-  { bg: "bg-[#dcfce7]", text: "text-[#16a34a]" }, // mint green
-  { bg: "bg-[#ffe4e6]", text: "text-[#e11d48]" }, // soft pink
-  { bg: "bg-[#fef9c3]", text: "text-[#ca8a04]" }, // soft yellow
-  { bg: "bg-[#e0e7ff]", text: "text-[#4f46e5]" }, // soft indigo
-  { bg: "bg-[#ccfbf1]", text: "text-[#0d9488]" }, // teal
-  { bg: "bg-[#fce7f3]", text: "text-[#db2777]" }, // fuchsia
-];
-
-function getPastelColor(name = "") {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash << 5) - hash + name.charCodeAt(i);
-    hash |= 0;
-  }
-  return PASTEL_AVATARS[Math.abs(hash) % PASTEL_AVATARS.length];
-}
-
-function ContactAvatar({ name = "" }) {
+// Neutral initials avatar: one surface, one ink. No per-name colours.
+function ContactAvatar({ name = "", size = "sm" }) {
   const initials = name
     .trim()
     .split(/\s+/)
@@ -120,11 +98,45 @@ function ContactAvatar({ name = "" }) {
     .slice(0, 2)
     .toUpperCase() || "C";
 
-  const palette = getPastelColor(name);
-
   return (
-    <div className={cn("w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold flex-shrink-0 select-none", palette.bg, palette.text)}>
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex shrink-0 select-none items-center justify-center rounded-full border border-line bg-surface-3 font-medium text-ink-2",
+        size === "sm" ? "h-6 w-6 text-[10.5px]" : "h-8 w-8 text-[12px]"
+      )}
+    >
       {initials}
+    </span>
+  );
+}
+
+// Shared class strings for hand-rolled controls on this screen.
+const FIELD = "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+const LABEL = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
+const MENU = "absolute z-40 rounded-xl border border-line-2 bg-surface-2 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45)]";
+const MENU_ITEM = "flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-surface-4 hover:text-ink focus-visible:outline-none focus-visible:bg-surface-4 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0 [&>svg]:text-ink-3";
+const MENU_SEP = "my-1 h-px bg-line";
+const CHECKBOX = "h-3.5 w-3.5 cursor-pointer rounded border-line-2 accent-[#2563eb]";
+
+/** Centered dialog shell used by the bulk-action modals on this screen. */
+function ContactsDialog({ title, description, children, footer, onClose, width = "max-w-md" }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-black/60" />
+      <div role="dialog" aria-modal="true" aria-label={title} className={cn("relative w-full rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-150", width)}>
+        <div className="flex items-start justify-between gap-4 px-5 pt-5">
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+            {description && <p className="mt-1 text-[13px] text-ink-3">{description}</p>}
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="-mr-1.5 -mt-1 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="px-5 py-4">{children}</div>
+        <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>
+      </div>
     </div>
   );
 }
@@ -164,12 +176,12 @@ const DEFAULT_SMART_LISTS = ["All", "Leads", "Customers", "Prospects", "Churned"
 
 // Standard 52 Columns matching HighLevel Contacts
 const ALL_52_COLUMNS = [
-  { key: "name", label: "Contact name", defaultVisible: true, sortable: true },
+  { key: "name", label: "Name", defaultVisible: true, sortable: true },
   { key: "phone", label: "Phone", defaultVisible: true, sortable: true },
   { key: "email", label: "Email", defaultVisible: true, sortable: true },
-  { key: "company", label: "Business name", defaultVisible: true, sortable: true },
-  { key: "created_date", label: "Created (EDT)", defaultVisible: true, sortable: true },
-  { key: "last_contacted", label: "Last activity (EDT)", defaultVisible: true, sortable: true },
+  { key: "company", label: "Business", defaultVisible: true, sortable: true },
+  { key: "created_date", label: "Created", defaultVisible: true, sortable: true },
+  { key: "last_contacted", label: "Last Activity", defaultVisible: true, sortable: true },
   { key: "tags", label: "Tags", defaultVisible: true, sortable: true },
   { key: "status", label: "Contact Type / Status", defaultVisible: false, sortable: true },
   { key: "first_name", label: "First Name", defaultVisible: false, sortable: true },
@@ -604,7 +616,7 @@ export default function AccountContacts() {
     if (!selected.length) return;
     const count = selected.length;
     setDeletingBulk(true);
-    toast.loading(`Deleting ${count} contacts...`, { id: "bulk-delete" });
+    toast.loading(`Deleting ${count} contacts…`, { id: "bulk-delete" });
     try {
       const affected = contacts.filter(c => selected.includes(c.id));
       await captureContactsSnapshot(accountId, affected, `Before bulk delete (${count} contacts)`);
@@ -910,7 +922,7 @@ export default function AccountContacts() {
   const handleTriggerAutomation = async () => {
     if (!selected.length) return;
     const wf = workflows.find(w => w.id === selectedWorkflowId) || { name: "Lead Welcome Automation" };
-    toast.loading(`Triggering automation for ${selected.length} contacts...`, { id: "trigger-automation" });
+    toast.loading(`Triggering automation for ${selected.length} contacts…`, { id: "trigger-automation" });
     try {
       await Promise.all(selected.map(id => _updateDoc("Contact", id, {
         active_workflow_id: selectedWorkflowId || "workflow_default",
@@ -934,7 +946,7 @@ export default function AccountContacts() {
       toast.error("Please enter a company name");
       return;
     }
-    toast.loading(`Updating company for ${selected.length} contacts...`, { id: "manage-company" });
+    toast.loading(`Updating company for ${selected.length} contacts…`, { id: "manage-company" });
     try {
       await Promise.all(selected.map(id => _updateDoc("Contact", id, {
         company: newCompanyName.trim()
@@ -953,7 +965,7 @@ export default function AccountContacts() {
   // Bulk Manage Opportunities
   const handleSaveOpportunities = async () => {
     if (!selected.length) return;
-    toast.loading(`Creating opportunities for ${selected.length} contacts...`, { id: "manage-opps" });
+    toast.loading(`Creating opportunities for ${selected.length} contacts…`, { id: "manage-opps" });
     try {
       const selectedContactsList = contacts.filter(c => selected.includes(c.id));
       await Promise.all(selectedContactsList.map(c => {
@@ -982,7 +994,7 @@ export default function AccountContacts() {
   // Request Reviews
   const handleSendReviews = async () => {
     if (!selected.length) return;
-    toast.loading(`Sending review requests to ${selected.length} contacts...`, { id: "request-reviews" });
+    toast.loading(`Sending review requests to ${selected.length} contacts…`, { id: "request-reviews" });
     try {
       const nowIso = new Date().toISOString();
       await Promise.all(selected.map(id => _updateDoc("Contact", id, {
@@ -1038,7 +1050,7 @@ export default function AccountContacts() {
 
     if (!primaryContact || !secondaryContact) return;
 
-    toast.loading("Merging contacts...", { id: "merge-contacts" });
+    toast.loading("Merging contacts…", { id: "merge-contacts" });
     try {
       const mergedTags = Array.from(new Set([...(primaryContact.tags || []), ...(secondaryContact.tags || [])]));
       const mergedPayload = {
@@ -1130,7 +1142,7 @@ export default function AccountContacts() {
   const renderColumnValue = (colKey, contact) => {
     switch (colKey) {
       case "status":
-        return <span className="capitalize px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">{contact.status || "Lead"}</span>;
+        return <span className="capitalize px-2 py-0.5 rounded-full text-xs font-medium bg-surface-3 text-ink-2">{contact.status || "Lead"}</span>;
       case "first_name":
         return contact.first_name || "—";
       case "last_name":
@@ -1157,7 +1169,7 @@ export default function AccountContacts() {
       case "lead_score":
         return contact.lead_score || "0";
       case "id":
-        return <span className="font-mono text-[11px] text-slate-500">{contact.id.slice(0, 8)}...</span>;
+        return <span className="font-mono text-[11px] text-ink-3">{contact.id.slice(0, 8)}...</span>;
       case "custom_fields_count":
         return Object.keys(contact.custom_fields || {}).length;
       default:
@@ -1165,45 +1177,90 @@ export default function AccountContacts() {
     }
   };
 
+  const CONTACT_TABS = [
+    { key: "Contacts", label: "Contacts", count: contacts.length },
+    { key: "Smart Lists", label: "Smart Lists" },
+    { key: "Bulk Actions", label: "Bulk Actions" },
+    { key: "Custom Fields", label: "Custom Fields" },
+    { key: "Tasks", label: "Tasks" },
+    { key: "Companies", label: "Companies" },
+  ];
+  const currentTabKey = activeTab === "Business" ? "Companies" : activeTab;
+  const SORT_OPTIONS = [
+    { label: "Newest First", field: "created_date", dir: "desc" },
+    { label: "Oldest First", field: "created_date", dir: "asc" },
+    { label: "Name A–Z", field: "name", dir: "asc" },
+    { label: "Name Z–A", field: "name", dir: "desc" },
+    { label: "Business A–Z", field: "company", dir: "asc" },
+    { label: "Recent Activity", field: "last_contacted", dir: "desc" }
+  ];
+  const activeSortLabel = SORT_OPTIONS.find(o => o.field === sortField && o.dir === sortDirection)?.label
+    || (ALL_52_COLUMNS.find(c => c.key === sortField)?.label ?? "Custom");
+  const rangeStart = sortedContacts.length === 0 ? 0 : (page - 1) * pageSize + 1;
+  const rangeEnd = Math.min(page * pageSize, sortedContacts.length);
+  const pageAllSelected = paginatedContacts.length > 0 && paginatedContacts.every(c => selected.includes(c.id));
+  const pageSomeSelected = !pageAllSelected && paginatedContacts.some(c => selected.includes(c.id));
+  const tabBody = activeTab !== "Contacts";
+
   return (
-    <div className="flex flex-col h-full bg-[#f8fafc] min-h-0 text-slate-800 font-sans">
+    <Page width="full" className={cn("min-h-0", !tabBody && "h-full")}>
+      <input
+        type="file"
+        accept=".csv"
+        ref={fileInputRef}
+        onChange={handleImportCsv}
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
 
-      {/* ========================================================================= */}
-      {/* TIER 1: Top Navigation Bar with Sub-Nav Tabs */}
-      {/* ========================================================================= */}
-      <div className="flex items-center px-6 pt-3 pb-0 border-b border-slate-200 bg-white flex-shrink-0">
-        <h1 className="text-xl font-bold text-slate-900 tracking-tight mr-8 pb-3">Contacts</h1>
-
-        <div className="flex items-center space-x-6 text-sm font-medium">
-          {[
-            { id: "Contacts", label: "Contacts" },
-            { id: "Smart Lists", label: "Smart Lists" },
-            { id: "Bulk Actions", label: "Bulk Actions" },
-            { id: "Custom Fields", label: "Custom Fields" },
-            { id: "Tasks", label: "Tasks" },
-            { id: "Companies", label: "Companies" }
-          ].map(tab => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "pb-3 border-b-2 text-sm font-semibold transition-all whitespace-nowrap",
-                  isActive
-                    ? "border-[#188bf6] text-[#188bf6]"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                )}
+      <PageHeader
+        title="Contacts"
+        description="Leads, patients and customers, each with their full history."
+        actions={tabBody ? undefined : (
+          <>
+            <div className="relative" ref={topMenuRef}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="More contact actions"
+                aria-haspopup="menu"
+                aria-expanded={showTopMenuDropdown}
+                onClick={() => setShowTopMenuDropdown(!showTopMenuDropdown)}
               >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+              {showTopMenuDropdown && (
+                <div role="menu" className={cn(MENU, "right-0 top-10 w-52")}>
+                  <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); handleExportCsv(); }}>
+                    <Upload aria-hidden="true" /> Export All Contacts
+                  </button>
+                  <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); fileInputRef.current?.click(); }}>
+                    <Download aria-hidden="true" /> Upload CSV Directly
+                  </button>
+                  <div className={MENU_SEP} />
+                  <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); setActiveTab("Custom Fields"); }}>
+                    <Settings2 aria-hidden="true" /> Manage Custom Fields
+                  </button>
+                  <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); loadData(); }}>
+                    <RefreshCw aria-hidden="true" /> Refresh List
+                  </button>
+                </div>
+              )}
+            </div>
+            <Button variant="outline" onClick={() => setShowImportModal(true)}>
+              <Download aria-hidden="true" /> Import
+            </Button>
+            <Button onClick={() => setShowAddDrawer(true)}>
+              <UserPlus aria-hidden="true" /> Add Contact
+            </Button>
+          </>
+        )}
+      >
+        <PageTabs items={CONTACT_TABS} value={currentTabKey} onChange={setActiveTab} />
+      </PageHeader>
 
-      {/* Render Alternate Tabs when clicked */}
+      {/* Alternate tabs */}
       {activeTab === "Smart Lists" && (
         <SmartListsView
           accountId={accountId}
@@ -1232,694 +1289,292 @@ export default function AccountContacts() {
       )}
 
       {activeTab === "Bulk Actions" && (
-        <div className="flex-1 overflow-auto bg-white">
-          <BulkActionsView contacts={contacts} onDone={loadData} />
-        </div>
+        <BulkActionsView contacts={contacts} onDone={loadData} />
       )}
 
       {activeTab === "Custom Fields" && (
-        <div className="flex-1 overflow-auto p-6">
-          <CustomFieldsTab accountId={accountId} />
-        </div>
+        <CustomFieldsTab accountId={accountId} />
       )}
 
       {activeTab === "Tasks" && (
-        <div className="flex-1 overflow-auto bg-white">
-          <TasksView accountId={accountId} contacts={contacts} />
-        </div>
+        <TasksView accountId={accountId} contacts={contacts} />
       )}
 
       {(activeTab === "Business" || activeTab === "Companies") && (
-        <div className="flex-1 overflow-auto bg-white">
-          <CompaniesView
-            accountId={accountId}
-            contacts={contacts}
-            onOpenCompany={(name) => { setSearch(name); setActiveTab("Contacts"); }}
-            onRefresh={loadData}
-          />
-        </div>
+        <CompaniesView
+          accountId={accountId}
+          contacts={contacts}
+          onOpenCompany={(name) => { setSearch(name); setActiveTab("Contacts"); }}
+          onRefresh={loadData}
+        />
       )}
 
-      {/* ========================================================================= */}
-      {/* TIER 2 & 3: Contacts Table Views & THE BOXY GRID CARD CONTAINER */}
-      {/* ========================================================================= */}
       {activeTab === "Contacts" && (
-        <div className="flex-1 flex flex-col min-h-0 bg-[#f8fafc]">
-
-          {/* ----------------------------------------------------------------------- */}
-          {/* TIER 2: Sub-tabs (All, custom lists, + Add) & Action buttons (Add, Import, ⋮) */}
-          {/* ----------------------------------------------------------------------- */}
-          <div className="flex items-center justify-between px-6 py-2 border-b border-slate-200/80 bg-white flex-shrink-0">
-            {/* Left: Smart list sub-tabs */}
-            <div className="flex items-center space-x-5 overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => setActiveSmartList("All")}
-                className={cn(
-                  "py-1.5 text-xs font-semibold whitespace-nowrap transition-colors border-b-2",
-                  activeSmartList === "All"
-                    ? "border-[#188bf6] text-[#188bf6]"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                )}
-              >
-                All
-              </button>
-
-              {allSmartListTabs
-                .filter(t => t.name !== "All")
-                .map(tab => {
-                  const isCustom = !DEFAULT_SMART_LISTS.includes(tab.name);
-                  const isCurrent = activeSmartList === tab.name;
-                  return (
-                    <div key={tab.key} className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setActiveSmartList(tab.name)}
-                        className={cn(
-                          "py-1.5 text-xs font-semibold whitespace-nowrap transition-colors border-b-2",
-                          isCurrent
-                            ? "border-[#188bf6] text-[#188bf6]"
-                            : "border-transparent text-slate-500 hover:text-slate-800"
-                        )}
-                      >
-                        {tab.name}
-                      </button>
-                      {isCustom && isCurrent && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const sl = customSmartLists.find(s => s.name === tab.name);
-                            setEditingSmartList(sl || { name: tab.name });
-                            setShowAddSmartListModal(true);
-                          }}
-                          className="p-1 text-slate-400 hover:text-[#188bf6] rounded-md transition-colors"
-                          title="Edit smart list"
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingSmartList(null);
-                  setShowAddSmartListModal(true);
-                }}
-                className="text-xs text-slate-600 font-medium hover:text-[#188bf6] flex items-center gap-1 whitespace-nowrap py-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab("Smart Lists")}
-                className="text-xs text-slate-500 hover:text-[#188bf6] flex items-center gap-1 whitespace-nowrap py-1.5"
-                title="Manage Smart Lists"
-              >
-                <SlidersHorizontal className="w-3 h-3" /> Manage
-              </button>
-            </div>
-
-            {/* Right: Add Contact, Import, and ⋮ Menu */}
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <input
-                type="file"
-                accept=".csv"
-                ref={fileInputRef}
-                onChange={handleImportCsv}
-                className="hidden"
-              />
-
-              {/* Add Contact Button [+👤] */}
-              <button
-                type="button"
-                onClick={() => setShowAddDrawer(true)}
-                className="p-1.5 border border-slate-200 bg-white rounded-md text-slate-600 hover:bg-slate-50 transition-colors shadow-2xs"
-                title="Add Contact"
-              >
-                <UserPlus className="w-4 h-4 text-slate-600" />
-              </button>
-
-              {/* Import Button [⤓ Import] */}
-              <button
-                type="button"
-                onClick={() => setShowImportModal(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#188bf6] hover:bg-[#1578d6] text-white rounded-md text-xs font-semibold transition-colors shadow-xs"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Import</span>
-              </button>
-
-              {/* ⋮ Options Menu */}
-              <div className="relative" ref={topMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setShowTopMenuDropdown(!showTopMenuDropdown)}
-                  className="p-1.5 border border-slate-200 bg-white rounded-md text-slate-600 hover:bg-slate-50 transition-colors shadow-2xs"
-                  title="More Options"
-                >
-                  <MoreVertical className="w-4 h-4 text-slate-600" />
-                </button>
-
-                {showTopMenuDropdown && (
-                  <div className="absolute right-0 top-9 w-48 bg-white border border-slate-200 rounded-xl shadow-xl z-30 py-1.5 text-xs animate-in fade-in zoom-in-95 duration-100">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          {/* Saved views */}
+          <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label="Saved views">
+            {allSmartListTabs.map(tab => {
+              const isCustom = !DEFAULT_SMART_LISTS.includes(tab.name);
+              const isCurrent = activeSmartList === tab.name;
+              return (
+                <div key={tab.key} className="flex shrink-0 items-center">
+                  <button
+                    type="button"
+                    aria-pressed={isCurrent}
+                    onClick={() => setActiveSmartList(tab.name)}
+                    className={cn(
+                      "inline-flex h-7 items-center whitespace-nowrap rounded-lg border px-2.5 text-[12.5px] font-medium transition-colors",
+                      isCurrent
+                        ? "border-line-2 bg-surface-4 text-ink"
+                        : "border-transparent text-ink-3 hover:bg-surface-2 hover:text-ink-2"
+                    )}
+                  >
+                    {tab.name === "All" ? "All Contacts" : tab.name}
+                  </button>
+                  {isCustom && isCurrent && (
                     <button
+                      aria-label={`Edit smart list ${tab.name}`}
                       type="button"
-                      onClick={() => { setShowTopMenuDropdown(false); handleExportCsv(); }}
-                      className="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                      onClick={() => {
+                        const sl = customSmartLists.find(s => s.name === tab.name);
+                        setEditingSmartList(sl || { name: tab.name });
+                        setShowAddSmartListModal(true);
+                      }}
+                      className="ml-0.5 grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
                     >
-                      <Download className="w-3.5 h-3.5 rotate-180 text-slate-400" />
-                      <span>Export all contacts</span>
+                      <Pencil aria-hidden="true" className="h-3 w-3" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowTopMenuDropdown(false); fileInputRef.current?.click(); }}
-                      className="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Upload CSV directly</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowTopMenuDropdown(false); setActiveTab("Custom Fields"); }}
-                      className="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                    >
-                      <Settings2 className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Custom Fields</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowTopMenuDropdown(false); loadData(); }}
-                      className="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                    >
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Refresh list</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+                  )}
+                </div>
+              );
+            })}
+            <span aria-hidden="true" className="mx-1.5 h-4 w-px shrink-0 bg-line" />
+            <button
+              type="button"
+              onClick={() => {
+                setEditingSmartList(null);
+                setShowAddSmartListModal(true);
+              }}
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" /> New List
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("Smart Lists")}
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" /> Manage Lists
+            </button>
           </div>
 
-          {/* ----------------------------------------------------------------------- */}
-          {/* THE BOXY GRID CARD CONTAINER matching the exact images */}
-          {/* ----------------------------------------------------------------------- */}
-          <div className="flex-1 flex flex-col min-h-0 mx-6 my-4 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden">
-
-            {/* Top Toolbar inside Card */}
-            {selected.length > 0 ? (
-              /* Selected State Toolbar matching Image 2 */
-              <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 bg-white flex-shrink-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {/* Selected Count Pill */}
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[#eef6ff] text-[#188bf6] border border-[#d6e8fe]">
-                    Selected: {selected.length}
-                  </span>
-
-                  {/* Select All Link */}
-                  <button
-                    type="button"
-                    onClick={handleSelectAllAcrossPages}
-                    className="text-xs text-[#188bf6] hover:underline font-semibold ml-1 mr-3"
-                  >
-                    Select all: {sortedContacts.length}
+          <section className="panel flex min-h-[420px] flex-1 flex-col overflow-hidden" aria-label="Contacts table">
+            {/* Toolbar */}
+            <Toolbar className="border-b border-line px-3 py-2.5">
+              <div className="relative w-full sm:w-64">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+                <input
+                  type="search"
+                  autoComplete="off"
+                  aria-label="Search contacts"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search contacts…"
+                  className={cn(FIELD, "h-8 pl-8 pr-8 text-[13px]")}
+                />
+                {search && (
+                  <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                    <X aria-hidden="true" className="h-3 w-3" />
                   </button>
+                )}
+              </div>
 
-                  {/* Export Button */}
-                  <button
-                    type="button"
-                    onClick={handleExportCsv}
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded transition-colors"
+              <Button
+                variant="outline"
+                size="sm"
+                aria-expanded={showAdvancedFilters}
+                onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+                className={cn(activeFiltersCount > 0 && "border-primary/40 text-blue-300")}
+              >
+                <Filter aria-hidden="true" className="!h-3.5 !w-3.5" />
+                Filters
+                {activeFiltersCount > 0 && (
+                  <span className="rounded-full bg-primary/20 px-1.5 text-[11px] leading-4 tabular-nums text-blue-300">{activeFiltersCount}</span>
+                )}
+              </Button>
+
+              <div className="relative" ref={sortDropdownRef}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-haspopup="menu"
+                  aria-expanded={showSortDropdown}
+                  onClick={() => setShowSortDropdown(!showSortDropdown)}
+                >
+                  <ArrowUpDown aria-hidden="true" className="!h-3.5 !w-3.5" />
+                  <span className="text-ink-3">Sort:</span> {activeSortLabel}
+                </Button>
+                {showSortDropdown && (
+                  <div role="menu" className={cn(MENU, "left-0 top-9 w-52")}>
+                    {SORT_OPTIONS.map(opt => {
+                      const on = sortField === opt.field && sortDirection === opt.dir;
+                      return (
+                        <button
+                          key={opt.label}
+                          role="menuitemradio"
+                          aria-checked={on}
+                          type="button"
+                          onClick={() => {
+                            setSortField(opt.field);
+                            setSortDirection(opt.dir);
+                            setShowSortDropdown(false);
+                          }}
+                          className={cn(MENU_ITEM, "justify-between", on && "text-ink")}
+                        >
+                          {opt.label}
+                          {on && <Check aria-hidden="true" className="!text-blue-400" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="ml-auto flex items-center gap-2">
+                <span className="hidden text-[12.5px] tabular-nums text-ink-3 sm:inline">
+                  {filteredContacts.length.toLocaleString()} {filteredContacts.length === 1 ? "contact" : "contacts"}
+                </span>
+                <div className="relative" ref={columnPickerRef}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-haspopup="dialog"
+                    aria-expanded={showColumnPicker}
+                    onClick={() => setShowColumnPicker(!showColumnPicker)}
                   >
-                    <Upload className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Export</span>
-                  </button>
-
-                  {/* Trigger Automation Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowAutomationModal(true)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded transition-colors"
-                  >
-                    <Workflow className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Trigger automation</span>
-                  </button>
-
-                  {/* Send Email Button */}
-                  <button
-                    type="button"
-                    onClick={handleBulkEmail}
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded transition-colors"
-                  >
-                    <Mail className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Send email</span>
-                  </button>
-
-                  {/* Add Tags Button */}
-                  <button
-                    type="button"
-                    onClick={handleBulkAddTag}
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded transition-colors"
-                  >
-                    <Tag className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Add tags</span>
-                  </button>
-
-                  {/* Delete Button */}
-                  <button
-                    type="button"
-                    onClick={handleBulkDelete}
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Delete</span>
-                  </button>
-
-                  {/* More ⌵ Dropdown Menu matching Image 2 */}
-                  <div className="relative" ref={moreDropdownRef}>
-                    <button
-                      type="button"
-                      onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-                      className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-50 rounded transition-colors"
-                    >
-                      <span>More</span>
-                      <ChevronDown className="w-3 h-3 text-slate-500" />
-                    </button>
-
-                    {showMoreDropdown && (
-                      <div className="absolute left-0 top-8 w-56 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1 divide-y divide-slate-100 text-xs animate-in fade-in zoom-in-95 duration-100">
-                        <div className="py-1">
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <MessageSquare className="w-4 h-4 text-slate-400" />
-                            <span>Send SMS</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Mail className="w-4 h-4 text-slate-400" />
-                            <span>Send email</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); setShowWhatsAppModal(true); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <MessageCircle className="w-4 h-4 text-emerald-500" />
-                            <span>Send WhatsApp</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); setShowReviewsModal(true); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Star className="w-4 h-4 text-amber-500" />
-                            <span>Request reviews</span>
-                          </button>
-                        </div>
-
-                        <div className="py-1">
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); setShowManageCompaniesModal(true); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Building2 className="w-4 h-4 text-slate-400" />
-                            <span>Manage companies</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); setShowManageOpportunitiesModal(true); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Briefcase className="w-4 h-4 text-slate-400" />
-                            <span>Manage opportunities</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); setShowAutomationModal(true); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Workflow className="w-4 h-4 text-slate-400" />
-                            <span>Trigger automation</span>
-                          </button>
-                        </div>
-
-                        <div className="py-1">
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); handleBulkAddTag(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Tag className="w-4 h-4 text-slate-400" />
-                            <span>Add tags</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); setShowRemoveTagsModal(true); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Tag className="w-4 h-4 text-slate-400 line-through" />
-                            <span>Remove tags</span>
-                          </button>
-                        </div>
-
-                        <div className="py-1">
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <Upload className="w-4 h-4 text-slate-400" />
-                            <span>Export</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); handleMerge(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                          >
-                            <GitMerge className="w-4 h-4 text-slate-400" />
-                            <span>Merge</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setShowMoreDropdown(false); handleBulkDelete(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-red-50 hover:text-red-600 transition-colors font-medium"
-                          >
-                            <Trash2 className="w-4 h-4 text-slate-400" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
+                    <Columns3 aria-hidden="true" className="!h-3.5 !w-3.5" />
+                    Columns
+                    <span className="tabular-nums text-ink-3">{visibleColumns.length}/{ALL_52_COLUMNS.length}</span>
+                  </Button>
+                  {showColumnPicker && (
+                    <div className={cn(MENU, "right-0 top-9 w-72 p-0")}>
+                      <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
+                        <span className="text-[13px] font-semibold text-ink">Visible Columns</span>
+                        <button
+                          type="button"
+                          onClick={() => setVisibleColumns(DEFAULT_VISIBLE_KEYS)}
+                          className="rounded-md px-1.5 py-0.5 text-[12px] font-medium text-blue-400 hover:bg-surface-3 hover:text-blue-300"
+                        >
+                          Reset to Default
+                        </button>
                       </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right Side: Columns Picker & Search Contacts */}
-                <div className="flex items-center gap-3">
-                  {/* 7/52 Columns Picker Button */}
-                  <div className="relative" ref={columnPickerRef}>
-                    <button
-                      type="button"
-                      onClick={() => setShowColumnPicker(!showColumnPicker)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 rounded-md text-xs font-medium text-slate-700 transition-colors shadow-2xs"
-                    >
-                      <Columns3 className="w-3.5 h-3.5 text-slate-500" />
-                      <span>{visibleColumns.length}/52 columns</span>
-                    </button>
-
-                    {showColumnPicker && (
-                      <div className="absolute right-0 top-9 w-72 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 p-3 animate-in fade-in zoom-in-95 duration-100">
-                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                          <span className="text-xs font-bold text-slate-800">Customize Columns</span>
-                          <button
-                            type="button"
-                            onClick={() => setVisibleColumns(DEFAULT_VISIBLE_KEYS)}
-                            className="text-[11px] text-[#188bf6] hover:underline"
-                          >
-                            Reset default
-                          </button>
-                        </div>
-
-                        <div className="mt-2 mb-2">
-                          <input
-                            type="text"
-                            placeholder="Search fields..."
-                            value={columnSearch}
-                            onChange={e => setColumnSearch(e.target.value)}
-                            className="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-md outline-none focus:border-[#188bf6]"
-                          />
-                        </div>
-
-                        <div className="max-h-64 overflow-y-auto space-y-1 pr-1">
-                          {filteredColumnsList.map(col => {
-                            const isChecked = visibleColumns.includes(col.key);
-                            const isPrimary = col.key === "name";
-                            return (
-                              <label
-                                key={col.key}
-                                className={cn(
-                                  "flex items-center gap-2 px-2 py-1.5 rounded-md text-xs cursor-pointer hover:bg-slate-50",
-                                  isChecked && "text-slate-900 font-medium"
-                                )}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  disabled={isPrimary}
-                                  onChange={() => toggleColumnVisibility(col.key)}
-                                  className="rounded text-[#188bf6] focus:ring-[#188bf6] h-3.5 w-3.5"
-                                />
-                                <span className="truncate">{col.label}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
+                      <div className="p-2">
+                        <input
+                          type="search"
+                          autoComplete="off"
+                          aria-label="Search columns"
+                          placeholder="Search columns…"
+                          value={columnSearch}
+                          onChange={e => setColumnSearch(e.target.value)}
+                          className={cn(FIELD, "h-8 text-[13px]")}
+                        />
                       </div>
-                    )}
-                  </div>
-
-                  {/* Search Contacts Input */}
-                  <div className="flex items-center gap-2 border border-slate-200 bg-white rounded-md px-3 py-1.5 w-60 shadow-2xs focus-within:border-[#188bf6] focus-within:ring-1 focus-within:ring-[#188bf6]">
-                    <Search className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                    <input
-                      value={search}
-                      onChange={e => setSearch(e.target.value)}
-                      placeholder="Search contacts"
-                      className="text-xs outline-none bg-transparent w-full placeholder:text-slate-400 text-slate-700"
-                    />
-                    {search && (
-                      <button type="button" onClick={() => setSearch("")} className="text-slate-400 hover:text-slate-600">
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
+                      <div className="max-h-72 overflow-y-auto px-1 pb-1">
+                        {filteredColumnsList.map(col => {
+                          const isChecked = visibleColumns.includes(col.key);
+                          const isPrimary = col.key === "name";
+                          return (
+                            <label
+                              key={col.key}
+                              className={cn(
+                                "flex h-8 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors hover:bg-surface-4",
+                                isChecked ? "text-ink" : "text-ink-3",
+                                isPrimary && "cursor-not-allowed opacity-70"
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                disabled={isPrimary}
+                                onChange={() => toggleColumnVisibility(col.key)}
+                                className={CHECKBOX}
+                              />
+                              <span className="truncate">{col.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
-            ) : (
-              /* Unselected State Action Bar matching Image 1 */
-              <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 bg-white flex-shrink-0">
-                {/* Left Side: Filters, Sort, and Contacts Count Pill */}
-                <div className="flex items-center gap-3">
-                  {/* Filters Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 border rounded-md text-xs font-medium transition-colors shadow-2xs",
-                      activeFiltersCount > 0
-                        ? "border-[#188bf6] bg-blue-50 text-[#188bf6]"
-                        : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
-                    )}
-                  >
-                    <Filter className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Filters</span>
-                    {activeFiltersCount > 0 && (
-                      <span className="bg-[#188bf6] text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
-                        {activeFiltersCount}
-                      </span>
-                    )}
-                  </button>
+            </Toolbar>
 
-                  {/* Sort Button & Quick Dropdown */}
-                  <div className="relative" ref={sortDropdownRef}>
-                    <button
-                      type="button"
-                      onClick={() => setShowSortDropdown(!showSortDropdown)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 rounded-md text-xs font-medium text-slate-700 transition-colors shadow-2xs"
-                    >
-                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Sort</span>
-                    </button>
-
-                    {showSortDropdown && (
-                      <div className="absolute top-9 left-0 bg-white border border-slate-200 rounded-xl shadow-xl z-30 py-1.5 w-52 animate-in fade-in zoom-in-95 duration-100">
-                        {[
-                          { label: "Created (Newest)", field: "created_date", dir: "desc" },
-                          { label: "Created (Oldest)", field: "created_date", dir: "asc" },
-                          { label: "Contact Name (A - Z)", field: "name", dir: "asc" },
-                          { label: "Contact Name (Z - A)", field: "name", dir: "desc" },
-                          { label: "Business Name (A - Z)", field: "company", dir: "asc" },
-                          { label: "Last Activity (Recent)", field: "last_contacted", dir: "desc" }
-                        ].map(opt => (
-                          <button
-                            key={opt.label}
-                            type="button"
-                            onClick={() => {
-                              setSortField(opt.field);
-                              setSortDirection(opt.dir);
-                              setShowSortDropdown(false);
-                            }}
-                            className={cn(
-                              "w-full text-left px-3.5 py-1.5 text-xs hover:bg-slate-50 transition-colors",
-                              sortField === opt.field && sortDirection === opt.dir
-                                ? "text-[#188bf6] font-bold bg-blue-50/50"
-                                : "text-slate-700"
-                            )}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Contacts Count Pill Badge: [142,265 Contacts] */}
-                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[#eef6ff] text-[#188bf6] border border-[#d6e8fe]">
-                    {filteredContacts.length.toLocaleString()} Contacts
-                  </span>
-                </div>
-
-                {/* Right Side: Columns Picker & Search Contacts */}
-                <div className="flex items-center gap-3">
-                  {/* 7/52 Columns Picker Button */}
-                  <div className="relative" ref={columnPickerRef}>
-                    <button
-                      type="button"
-                      onClick={() => setShowColumnPicker(!showColumnPicker)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 rounded-md text-xs font-medium text-slate-700 transition-colors shadow-2xs"
-                    >
-                      <Columns3 className="w-3.5 h-3.5 text-slate-500" />
-                      <span>{visibleColumns.length}/52 columns</span>
-                    </button>
-
-                    {showColumnPicker && (
-                      <div className="absolute right-0 top-9 w-72 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 p-3 animate-in fade-in zoom-in-95 duration-100">
-                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                          <span className="text-xs font-bold text-slate-800">Customize Columns</span>
-                          <button
-                            type="button"
-                            onClick={() => setVisibleColumns(DEFAULT_VISIBLE_KEYS)}
-                            className="text-[11px] text-[#188bf6] hover:underline"
-                          >
-                            Reset default
-                          </button>
-                        </div>
-
-                        <div className="mt-2 mb-2">
-                          <input
-                            type="text"
-                            placeholder="Search fields..."
-                            value={columnSearch}
-                            onChange={e => setColumnSearch(e.target.value)}
-                            className="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-md outline-none focus:border-[#188bf6]"
-                          />
-                        </div>
-
-                        <div className="max-h-64 overflow-y-auto space-y-1 pr-1">
-                          {filteredColumnsList.map(col => {
-                            const isChecked = visibleColumns.includes(col.key);
-                            const isPrimary = col.key === "name";
-                            return (
-                              <label
-                                key={col.key}
-                                className={cn(
-                                  "flex items-center gap-2 px-2 py-1.5 rounded-md text-xs cursor-pointer hover:bg-slate-50",
-                                  isChecked && "text-slate-900 font-medium"
-                                )}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  disabled={isPrimary}
-                                  onChange={() => toggleColumnVisibility(col.key)}
-                                  className="rounded text-[#188bf6] focus:ring-[#188bf6] h-3.5 w-3.5"
-                                />
-                                <span className="truncate">{col.label}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Search Contacts Input */}
-                  <div className="flex items-center gap-2 border border-slate-200 bg-white rounded-md px-3 py-1.5 w-60 shadow-2xs focus-within:border-[#188bf6] focus-within:ring-1 focus-within:ring-[#188bf6]">
-                    <Search className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                    <input
-                      value={search}
-                      onChange={e => setSearch(e.target.value)}
-                      placeholder="Search contacts"
-                      className="text-xs outline-none bg-transparent w-full placeholder:text-slate-400 text-slate-700"
-                    />
-                    {search && (
-                      <button type="button" onClick={() => setSearch("")} className="text-slate-400 hover:text-slate-600">
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Advanced Filters Expandable Drawer */}
+            {/* Filters row */}
             {showAdvancedFilters && (
-              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-3 text-xs flex-shrink-0 animate-in slide-in-from-top-1 duration-150">
-                <span className="font-semibold text-slate-600">Filter contacts:</span>
-
-                <div className="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-md">
-                  <span className="text-slate-500">Status:</span>
+              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2.5">
+                <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
+                  <span className="text-ink-3">Status</span>
                   <select
                     value={filters.status}
                     onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}
-                    className="outline-none bg-transparent font-medium text-slate-700"
+                    className="h-7 rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
                   >
-                    <option value="all">All</option>
+                    <option value="all">Any</option>
                     <option value="lead">Lead</option>
                     <option value="prospect">Prospect</option>
                     <option value="customer">Customer</option>
                     <option value="churned">Churned</option>
                     <option value="unqualified">Unqualified</option>
                   </select>
-                </div>
+                </label>
 
-                <div className="flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-md">
-                  <span className="text-slate-500">Source:</span>
+                <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
+                  <span className="text-ink-3">Source</span>
                   <select
                     value={filters.source}
                     onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
-                    className="outline-none bg-transparent font-medium text-slate-700"
+                    className="h-7 rounded-md bg-transparent pr-1 font-medium capitalize text-ink focus-visible:outline-none"
                   >
-                    <option value="all">All</option>
+                    <option value="all">Any</option>
                     {["website", "referral", "social_media", "cold_outreach", "paid_ads", "event", "other"].map(s => (
                       <option key={s} value={s}>{s.replace("_", " ")}</option>
                     ))}
                   </select>
-                </div>
+                </label>
 
-                <label className="flex items-center gap-1.5 cursor-pointer bg-white border border-slate-200 px-2.5 py-1 rounded-md select-none">
+                <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
                   <input
                     type="checkbox"
                     checked={filters.hasPhone}
                     onChange={e => setFilters(f => ({ ...f, hasPhone: e.target.checked }))}
-                    className="rounded text-[#188bf6] focus:ring-[#188bf6] h-3.5 w-3.5"
+                    className={CHECKBOX}
                   />
-                  <span className="text-slate-700">Has Phone</span>
+                  Has Phone
                 </label>
 
-                <label className="flex items-center gap-1.5 cursor-pointer bg-white border border-slate-200 px-2.5 py-1 rounded-md select-none">
+                <label className="inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[12.5px] text-ink-2">
                   <input
                     type="checkbox"
                     checked={filters.hasEmail}
                     onChange={e => setFilters(f => ({ ...f, hasEmail: e.target.checked }))}
-                    className="rounded text-[#188bf6] focus:ring-[#188bf6] h-3.5 w-3.5"
+                    className={CHECKBOX}
                   />
-                  <span className="text-slate-700">Has Email</span>
+                  Has Email
                 </label>
 
                 {activeFiltersCount > 0 && (
-                  <div className="flex items-center gap-2 ml-auto">
-                    <button
-                      type="button"
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false })}
+                    >
+                      Clear Filters
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => {
                         setEditingSmartList({
                           name: "",
@@ -1931,69 +1586,116 @@ export default function AccountContacts() {
                         });
                         setShowAddSmartListModal(true);
                       }}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-[#188bf6] text-white rounded-md text-xs font-semibold hover:bg-blue-600 transition-colors shadow-2xs"
                     >
-                      <Plus className="w-3 h-3" /> Save as smart list
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false })}
-                      className="text-[#188bf6] hover:underline font-semibold text-xs ml-1"
-                    >
-                      Reset filters
-                    </button>
+                      <Plus aria-hidden="true" className="!h-3.5 !w-3.5" /> Save as Smart List
+                    </Button>
                   </div>
                 )}
               </div>
             )}
 
-            {/* =================================================================== */}
-            {/* BOXY GRID TABLE (WITH EXPLICIT VERTICAL & HORIZONTAL BORDERS) */}
-            {/* =================================================================== */}
-            <div className="flex-1 overflow-auto bg-white min-h-0">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-white sticky top-0 z-10 border-b border-slate-200/90 select-none">
+            {/* Selection bar */}
+            {selected.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-3 px-3 py-1.5" role="region" aria-label="Bulk actions for selected contacts">
+                <span className="mr-1 text-[13px] font-medium tabular-nums text-ink">{selected.length} selected</span>
+                {!selectAllAcrossPages && selected.length < sortedContacts.length && (
+                  <button
+                    type="button"
+                    onClick={handleSelectAllAcrossPages}
+                    className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-blue-400 hover:bg-surface-4 hover:text-blue-300"
+                  >
+                    Select All {sortedContacts.length.toLocaleString()}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setSelected([]); setSelectAllAcrossPages(false); }}
+                  className="rounded-md px-1.5 py-1 text-[12.5px] font-medium text-ink-3 hover:bg-surface-4 hover:text-ink"
+                >
+                  Clear
+                </button>
+                <span aria-hidden="true" className="mx-1.5 h-4 w-px bg-line-2" />
+                <Button variant="ghost" size="sm" onClick={handleBulkEmail}><Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> Send Email</Button>
+                <Button variant="ghost" size="sm" onClick={handleBulkAddTag}><Tag aria-hidden="true" className="!h-3.5 !w-3.5" /> Add Tags</Button>
+                <Button variant="ghost" size="sm" onClick={() => setShowAutomationModal(true)}><Workflow aria-hidden="true" className="!h-3.5 !w-3.5" /> Add to Workflow</Button>
+                <Button variant="ghost" size="sm" onClick={handleExportCsv}><Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> Export</Button>
+                <div className="relative" ref={moreDropdownRef}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-haspopup="menu"
+                    aria-expanded={showMoreDropdown}
+                    onClick={() => setShowMoreDropdown(!showMoreDropdown)}
+                  >
+                    More <ChevronDown aria-hidden="true" className="!h-3.5 !w-3.5" />
+                  </Button>
+                  {showMoreDropdown && (
+                    <div role="menu" className={cn(MENU, "left-0 top-9 w-56")}>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}><MessageSquare aria-hidden="true" /> Send SMS</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}><Mail aria-hidden="true" /> Send Email</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowWhatsAppModal(true); }}><MessageCircle aria-hidden="true" /> Send WhatsApp</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowReviewsModal(true); }}><Star aria-hidden="true" /> Request Reviews</button>
+                      <div className={MENU_SEP} />
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageCompaniesModal(true); }}><Building2 aria-hidden="true" /> Set Company</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowManageOpportunitiesModal(true); }}><Briefcase aria-hidden="true" /> Create Opportunities</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowAutomationModal(true); }}><Workflow aria-hidden="true" /> Add to Workflow</button>
+                      <div className={MENU_SEP} />
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkAddTag(); }}><Tag aria-hidden="true" /> Add Tags</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowRemoveTagsModal(true); }}><X aria-hidden="true" /> Remove Tags</button>
+                      <div className={MENU_SEP} />
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> Export</button>
+                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleMerge(); }}><GitMerge aria-hidden="true" /> Merge Contacts</button>
+                    </div>
+                  )}
+                </div>
+                <Button variant="ghost" size="sm" onClick={handleBulkDelete} className="ml-auto text-red-300 hover:bg-red-500/10 hover:text-red-300">
+                  <Trash2 aria-hidden="true" className="!h-3.5 !w-3.5" /> Delete
+                </Button>
+              </div>
+            )}
+
+            {/* Table */}
+            <div className="min-h-0 flex-1 overflow-auto">
+              <table className="w-full border-separate border-spacing-0 text-left">
+                <thead className="sticky top-0 z-10 select-none">
                   <tr>
-                    {/* Checkbox Column Header */}
-                    <th className="w-12 px-4 py-2.5 text-center border-r border-slate-200/70 bg-white">
+                    <th scope="col" className="sticky left-0 z-10 h-9 w-10 border-b border-line bg-surface-1 pl-4 pr-1">
                       <input
                         type="checkbox"
-                        checked={paginatedContacts.length > 0 && paginatedContacts.every(c => selected.includes(c.id))}
+                        aria-label="Select all contacts on this page"
+                        checked={pageAllSelected}
+                        ref={el => { if (el) el.indeterminate = pageSomeSelected; }}
                         onChange={toggleSelectPage}
-                        className="rounded text-[#188bf6] focus:ring-[#188bf6] h-4 w-4 border-slate-300"
-                        title="Select all on current page"
+                        className={CHECKBOX}
                       />
                     </th>
-
-                    {/* Column Headers with right border and sort indicators */}
-                    {visibleColumns.map((colKey, idx) => {
+                    {visibleColumns.map((colKey) => {
                       const colDef = ALL_52_COLUMNS.find(c => c.key === colKey) || { label: colKey, key: colKey };
                       const isSorted = sortField === colKey;
-                      const isLast = idx === visibleColumns.length - 1;
-
                       return (
                         <th
                           key={colKey}
-                          onClick={() => handleSort(colKey)}
-                          className={cn(
-                            "px-3.5 py-2.5 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer hover:bg-slate-50 transition-colors bg-white",
-                            !isLast && "border-r border-slate-200/70"
-                          )}
+                          scope="col"
+                          aria-sort={isSorted ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}
+                          className="h-9 whitespace-nowrap border-b border-line bg-surface-1 px-3 text-[12px] font-medium text-ink-3"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className={isSorted ? "text-[#188bf6] font-bold" : ""}>
-                              {colDef.label}
-                            </span>
-                            {isSorted ? (
-                              sortDirection === "asc" ? (
-                                <ArrowUp className="w-3.5 h-3.5 text-[#188bf6]" />
-                              ) : (
-                                <ArrowDown className="w-3.5 h-3.5 text-[#188bf6]" />
-                              )
-                            ) : (
-                              <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 opacity-60" />
+                          <button
+                            type="button"
+                            onClick={() => handleSort(colKey)}
+                            className={cn(
+                              "group/sort -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-surface-3 hover:text-ink-2",
+                              isSorted && "text-ink"
                             )}
-                          </div>
+                          >
+                            {colDef.label}
+                            {isSorted ? (
+                              sortDirection === "asc"
+                                ? <ArrowUp aria-hidden="true" className="h-3 w-3 text-ink-2" />
+                                : <ArrowDown aria-hidden="true" className="h-3 w-3 text-ink-2" />
+                            ) : (
+                              <ArrowUpDown aria-hidden="true" className="h-3 w-3 text-ink-4 opacity-0 transition-opacity group-hover/sort:opacity-100" />
+                            )}
+                          </button>
                         </th>
                       );
                     })}
@@ -2002,86 +1704,99 @@ export default function AccountContacts() {
 
                 <tbody>
                   {loading ? (
-                    <tr>
-                      <td colSpan={visibleColumns.length + 1} className="text-center py-24 text-slate-400 text-sm">
-                        <div className="flex flex-col items-center justify-center gap-2">
-                          <div className="w-6 h-6 border-2 border-[#188bf6] border-t-transparent rounded-full animate-spin" />
-                          <p className="text-xs">Loading contacts...</p>
-                        </div>
-                      </td>
-                    </tr>
+                    Array.from({ length: 8 }).map((_, i) => (
+                      <tr key={`sk-${i}`} aria-hidden="true">
+                        <td className="h-11 border-b border-line pl-4 pr-1"><span className="block h-3.5 w-3.5 rounded bg-surface-3" /></td>
+                        {visibleColumns.map((colKey, j) => (
+                          <td key={colKey} className="h-11 border-b border-line px-3">
+                            <span className={cn("block h-2.5 animate-pulse rounded bg-surface-3", j === 0 ? "w-32" : "w-20")} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))
                   ) : paginatedContacts.length === 0 ? (
                     <tr>
-                      <td colSpan={visibleColumns.length + 1} className="text-center py-24 text-slate-400 text-sm">
-                        <div className="max-w-xs mx-auto text-center space-y-2">
-                          <p className="text-base font-semibold text-slate-800">No contacts found</p>
-                          <p className="text-xs text-slate-500">
-                            {search || activeFiltersCount > 0
-                              ? "Try clearing your search query or filters to see more contacts."
-                              : "Click 'Add Contact' or 'Import' to populate your CRM."}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setShowAddDrawer(true)}
-                            className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#188bf6] text-white rounded-md text-xs font-semibold hover:bg-[#1578d6]"
-                          >
-                            <Plus className="w-3.5 h-3.5" /> Add Contact
-                          </button>
-                        </div>
+                      <td colSpan={visibleColumns.length + 1}>
+                        {search || activeFiltersCount > 0 ? (
+                          <EmptyState
+                            icon={Search}
+                            title="No contacts match this view"
+                            body="Try a different search term, or clear the filters to see every contact."
+                            action={
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => { setSearch(""); setFilters({ status: "all", source: "all", tag: "all", hasPhone: false, hasEmail: false }); }}
+                              >
+                                Clear Search and Filters
+                              </Button>
+                            }
+                          />
+                        ) : (
+                          <EmptyState
+                            icon={Users}
+                            title="No contacts yet"
+                            body="Add your first contact by hand, or import a CSV from your old system."
+                            action={
+                              <>
+                                <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>Import CSV</Button>
+                                <Button size="sm" onClick={() => setShowAddDrawer(true)}><Plus aria-hidden="true" /> Add Contact</Button>
+                              </>
+                            }
+                          />
+                        )}
                       </td>
                     </tr>
                   ) : (
                     paginatedContacts.map(c => {
                       const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || "Unnamed Contact";
                       const isSelected = selected.includes(c.id);
+                      const detailPath = `/account/${accountId}/contacts/${c.id}`;
+                      const cell = "h-11 whitespace-nowrap border-b border-line px-3 text-[13px] text-ink-2";
 
                       return (
                         <tr
                           key={c.id}
-                          onClick={() => navigate(`/account/${accountId}/contacts/${c.id}`, { state: { contact: c } })}
+                          onClick={() => navigate(detailPath, { state: { contact: c } })}
+                          aria-selected={isSelected}
                           className={cn(
-                            "hover:bg-slate-50/70 transition-colors cursor-pointer group",
-                            isSelected && "bg-[#f0f7ff] hover:bg-[#e8f2fe]"
+                            "group cursor-pointer transition-colors",
+                            isSelected ? "bg-primary/[0.07] hover:bg-primary/10" : "hover:bg-surface-2"
                           )}
                         >
-                          {/* Row Checkbox with box grid borders */}
-                          <td
-                            className="w-12 px-4 py-2.5 text-center border-r border-slate-200/70 border-b border-slate-100"
-                            onClick={e => e.stopPropagation()}
-                          >
+                          <td className="h-11 w-10 border-b border-line pl-4 pr-1" onClick={e => e.stopPropagation()}>
                             <input
                               type="checkbox"
+                              aria-label={`Select ${fullName}`}
                               checked={isSelected}
                               onChange={() => toggleSelect(c.id)}
-                              className="rounded text-[#188bf6] focus:ring-[#188bf6] h-4 w-4 border-slate-300"
+                              className={CHECKBOX}
                             />
                           </td>
 
-                          {/* Grid Columns with border-r and border-b */}
-                          {visibleColumns.map((colKey, idx) => {
-                            const isLast = idx === visibleColumns.length - 1;
-                            const cellBorder = cn(
-                              "border-b border-slate-100 px-3.5 py-2.5 text-xs text-slate-700 whitespace-nowrap",
-                              !isLast && "border-r border-slate-200/70"
-                            );
-
+                          {visibleColumns.map((colKey) => {
                             if (colKey === "name") {
                               return (
-                                <td key="name" className={cellBorder}>
-                                  <div className="flex items-center gap-2.5">
+                                <td key="name" className={cn(cell, "max-w-[260px]")}>
+                                  <div className="flex min-w-0 items-center gap-2.5">
                                     <ContactAvatar name={fullName} />
-                                    <span className="truncate font-medium text-slate-800 text-xs group-hover:text-[#188bf6] transition-colors" title={fullName}>
+                                    <Link
+                                      to={detailPath}
+                                      state={{ contact: c }}
+                                      onClick={e => e.stopPropagation()}
+                                      className="truncate rounded font-medium text-ink hover:underline hover:decoration-line-2 hover:underline-offset-4"
+                                      title={fullName}
+                                    >
                                       {fullName}
-                                    </span>
+                                    </Link>
                                   </div>
                                 </td>
                               );
                             }
 
                             if (colKey === "phone") {
-                              const formattedPhone = formatPhoneDisplay(c.phone);
                               return (
-                                <td key="phone" className={cellBorder}>
+                                <td key="phone" className={cell}>
                                   {c.phone ? (
                                     <button
                                       type="button"
@@ -2089,14 +1804,14 @@ export default function AccountContacts() {
                                         e.stopPropagation();
                                         requestDialer(c.phone);
                                       }}
-                                      className="flex items-center gap-1.5 text-slate-700 hover:text-[#188bf6] hover:underline cursor-pointer transition-colors"
-                                      title={`Call ${c.phone}`}
+                                      className="-mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 tabular-nums text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+                                      aria-label={`Call ${fullName} at ${c.phone}`}
                                     >
-                                      <Phone className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#188bf6]" />
-                                      <span>{formattedPhone}</span>
+                                      <Phone aria-hidden="true" className="h-3 w-3 text-ink-4" />
+                                      {formatPhoneDisplay(c.phone)}
                                     </button>
                                   ) : (
-                                    <span className="text-slate-300"></span>
+                                    <span className="text-ink-4">—</span>
                                   )}
                                 </td>
                               );
@@ -2104,30 +1819,23 @@ export default function AccountContacts() {
 
                             if (colKey === "email") {
                               return (
-                                <td key="email" className={cn(cellBorder, "max-w-[220px] truncate")}>
-                                  {c.email ? (
-                                    <span className="flex items-center gap-1.5 truncate text-slate-700">
-                                      <Mail className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" />
-                                      <span className="truncate">{c.email}</span>
-                                    </span>
-                                  ) : (
-                                    <span className="text-slate-300"></span>
-                                  )}
+                                <td key="email" className={cn(cell, "max-w-[240px] truncate")}>
+                                  {c.email ? <span className="truncate" title={c.email}>{c.email}</span> : <span className="text-ink-4">—</span>}
                                 </td>
                               );
                             }
 
                             if (colKey === "company") {
                               return (
-                                <td key="company" className={cn(cellBorder, "max-w-[200px] truncate text-slate-700")}>
-                                  {c.company || ""}
+                                <td key="company" className={cn(cell, "max-w-[200px] truncate")}>
+                                  {c.company || <span className="text-ink-4">—</span>}
                                 </td>
                               );
                             }
 
                             if (colKey === "created_date") {
                               return (
-                                <td key="created_date" className={cellBorder}>
+                                <td key="created_date" className={cn(cell, "tabular-nums text-ink-3")}>
                                   {formatDateTimeEDT(c.created_date)}
                                 </td>
                               );
@@ -2135,41 +1843,37 @@ export default function AccountContacts() {
 
                             if (colKey === "last_contacted") {
                               return (
-                                <td key="last_contacted" className={cellBorder}>
-                                  {c.last_contacted ? formatDateTimeEDT(c.last_contacted) : ""}
+                                <td key="last_contacted" className={cn(cell, "tabular-nums text-ink-3")}>
+                                  {c.last_contacted ? formatDateTimeEDT(c.last_contacted) : <span className="text-ink-4">—</span>}
                                 </td>
                               );
                             }
 
                             if (colKey === "tags") {
                               return (
-                                <td key="tags" className={cellBorder}>
+                                <td key="tags" className={cell}>
                                   {c.tags && c.tags.length > 0 ? (
-                                    <div className="flex flex-wrap items-center gap-1">
-                                      {c.tags.slice(0, 3).map(t => (
-                                        <span
-                                          key={t}
-                                          className="bg-slate-100 text-slate-600 text-xs px-2.5 py-0.5 rounded-full border border-slate-200/60 inline-flex items-center font-normal"
-                                        >
+                                    <div className="flex items-center gap-1">
+                                      {c.tags.slice(0, 2).map(t => (
+                                        <span key={t} className="inline-flex h-5 items-center rounded-md border border-line-2 bg-surface-3 px-1.5 text-[11.5px] text-ink-2">
                                           {t}
                                         </span>
                                       ))}
-                                      {c.tags.length > 3 && (
-                                        <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded-full font-medium text-slate-500 border border-slate-200">
-                                          +{c.tags.length - 3}
+                                      {c.tags.length > 2 && (
+                                        <span className="text-[11.5px] tabular-nums text-ink-3" title={c.tags.slice(2).join(", ")}>
+                                          +{c.tags.length - 2}
                                         </span>
                                       )}
                                     </div>
                                   ) : (
-                                    <span className="text-slate-300"></span>
+                                    <span className="text-ink-4">—</span>
                                   )}
                                 </td>
                               );
                             }
 
-                            // Dynamic Column
                             return (
-                              <td key={colKey} className={cellBorder}>
+                              <td key={colKey} className={cn(cell, "max-w-[220px] truncate")}>
                                 {renderColumnValue(colKey, c)}
                               </td>
                             );
@@ -2182,273 +1886,303 @@ export default function AccountContacts() {
               </table>
             </div>
 
-            {/* =================================================================== */}
-            {/* PAGINATION FOOTER INSIDE THE BOXY CARD matching the image */}
-            {/* =================================================================== */}
-            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200/80 bg-white text-xs text-slate-600 flex-shrink-0">
-              {/* Left: Page 1 of 7114 */}
-              <div className="font-normal text-slate-700">
-                Page {page} of {totalPages}
-              </div>
+            {/* Pagination */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3">
+              <p className="tabular-nums">
+                {sortedContacts.length === 0
+                  ? "No contacts"
+                  : <>Showing <span className="text-ink-2">{rangeStart}–{rangeEnd}</span> of <span className="text-ink-2">{sortedContacts.length.toLocaleString()}</span></>}
+              </p>
 
-              {/* Right: Page size dropdown, Prev, Page 1, Next */}
-              <div className="flex items-center gap-2">
-                <div className="relative">
+              <div className="flex items-center gap-3">
+                <div className="relative flex items-center gap-2">
+                  <span>Rows per page</span>
                   <button
                     type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={showPageSizeDropdown}
+                    aria-label={`Rows per page: ${pageSize}`}
                     onClick={() => setShowPageSizeDropdown(!showPageSizeDropdown)}
-                    className="flex items-center gap-1.5 border border-slate-200 rounded px-2.5 py-1 text-xs hover:bg-slate-50 font-normal text-slate-700 shadow-2xs"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-line-2 bg-surface-1 px-2 tabular-nums text-ink-2 transition-colors hover:bg-surface-3"
                   >
-                    <span>{pageSize}</span>
-                    <ChevronDown className="w-3 h-3 text-slate-500" />
+                    {pageSize}
+                    <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-3" />
                   </button>
-
                   {showPageSizeDropdown && (
-                    <div className="absolute bottom-8 right-0 bg-white border border-slate-200 rounded-xl shadow-xl z-20 py-1 min-w-[80px] animate-in fade-in duration-100">
+                    <div role="listbox" className={cn(MENU, "bottom-9 right-0 w-24")}>
                       {PAGE_SIZE_OPTIONS.map(s => (
                         <button
                           key={s}
+                          role="option"
+                          aria-selected={pageSize === s}
                           type="button"
                           onClick={() => { setPageSize(s); setPage(1); setShowPageSizeDropdown(false); }}
-                          className={cn(
-                            "w-full text-left px-3 py-1.5 text-xs hover:bg-slate-50",
-                            pageSize === s && "text-[#188bf6] font-bold bg-blue-50/50"
-                          )}
+                          className={cn(MENU_ITEM, "justify-between tabular-nums", pageSize === s && "text-ink")}
                         >
                           {s}
+                          {pageSize === s && <Check aria-hidden="true" className="!text-blue-400" />}
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                  className="px-3 py-1 border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-40 font-normal text-slate-700 transition-colors shadow-2xs"
-                >
-                  Prev
-                </button>
+                <span className="tabular-nums">Page {page} of {totalPages}</span>
 
-                <span className="px-2.5 py-1 border border-blue-500 text-blue-600 rounded font-semibold text-xs bg-white">
-                  {page}
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  disabled={page === totalPages}
-                  className="px-3 py-1 border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-40 font-normal text-slate-700 transition-colors shadow-2xs"
-                >
-                  Next
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Previous page"
+                    onClick={() => setPage(p => Math.max(1, p - 1))}
+                    disabled={page === 1}
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next page"
+                    onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                    disabled={page === totalPages}
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-line-2 bg-surface-1 text-ink-2 transition-colors hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
-
-          </div>
-
+          </section>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* ADD CONTACT SLIDE-OVER DRAWER */}
-      {/* ========================================================================= */}
+      {/* Add contact drawer */}
       {showAddDrawer && (
-        <div className="fixed inset-0 z-50 flex animate-in fade-in duration-200">
-          <div onClick={() => setShowAddDrawer(false)} className="flex-1 bg-black/40 backdrop-blur-[2px]" />
-          <div className="w-[440px] bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-white flex-shrink-0">
-              <h2 className="text-base font-bold text-slate-900">Add Contact</h2>
+        <div className="fixed inset-0 z-50 flex animate-in fade-in duration-150">
+          <div aria-hidden="true" onClick={() => setShowAddDrawer(false)} className="flex-1 bg-black/60" />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-contact-title"
+            className="flex h-full w-full max-w-[460px] flex-col border-l border-line-2 bg-surface-1 animate-in slide-in-from-right duration-200"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+              <div>
+                <h2 id="add-contact-title" className="text-[15px] font-semibold text-ink">Add Contact</h2>
+                <p className="mt-0.5 text-[12.5px] text-ink-3">Only first name is required. You can fill in the rest later.</p>
+              </div>
               <button
+                aria-label="Close"
                 type="button"
                 onClick={() => setShowAddDrawer(false)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                className="-mr-2 grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-slate-700">
-                  First name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  placeholder="Enter First name"
-                  value={addForm.first_name}
-                  onChange={e => handleAddFormChange("first_name", e.target.value)}
-                  className={cn(
-                    "w-full border rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white transition-colors",
-                    addFormErrors.first_name ? "border-red-400 focus:ring-red-400" : "border-slate-300"
-                  )}
-                />
-                {addFormErrors.first_name && (
-                  <p className="text-xs text-red-500 mt-1">{addFormErrors.first_name}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-slate-700">Last name</label>
-                <input
-                  placeholder="Enter Last name"
-                  value={addForm.last_name}
-                  onChange={e => handleAddFormChange("last_name", e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-slate-700">Email</label>
-                <input
-                  placeholder="name@company.com"
-                  value={addForm.email}
-                  onChange={e => handleAddFormChange("email", e.target.value)}
-                  className={cn(
-                    "w-full border rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white",
-                    addFormErrors.email ? "border-red-400" : "border-slate-300"
-                  )}
-                />
-                {addFormErrors.email && (
-                  <p className="text-xs text-red-500 mt-1">{addFormErrors.email}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-slate-700">Phone</label>
-                <PhoneInput
-                  placeholder="555 000-0000"
-                  value={addForm.phone}
-                  onChange={e => handleAddFormChange("phone", e.target.value)}
-                  error={Boolean(addFormErrors.phone)}
-                />
-                {addFormErrors.phone && (
-                  <p className="text-xs text-red-500 mt-1">{addFormErrors.phone}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-slate-700">Business name</label>
-                <input
-                  placeholder="e.g. Acme Corporation"
-                  value={addForm.company}
-                  onChange={e => handleAddFormChange("company", e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-slate-700">Job title</label>
-                <input
-                  placeholder="e.g. Sales Director"
-                  value={addForm.job_title}
-                  onChange={e => handleAddFormChange("job_title", e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold mb-1 block text-slate-700">Contact type</label>
-                  <select
-                    value={addForm.status}
-                    onChange={e => handleAddFormChange("status", e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white"
-                  >
-                    <option value="lead">Lead</option>
-                    <option value="prospect">Prospect</option>
-                    <option value="customer">Customer</option>
-                    <option value="churned">Churned</option>
-                    <option value="unqualified">Unqualified</option>
-                  </select>
+            <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+              <fieldset className="space-y-3">
+                <legend className="eyebrow mb-3">Person</legend>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="add-first-name" className={LABEL}>
+                      First Name <span className="text-red-400" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="add-first-name"
+                      name="first_name"
+                      autoComplete="given-name"
+                      required
+                      autoFocus
+                      aria-invalid={Boolean(addFormErrors.first_name)}
+                      aria-describedby={addFormErrors.first_name ? "add-first-name-err" : undefined}
+                      placeholder="Jordan"
+                      value={addForm.first_name}
+                      onChange={e => handleAddFormChange("first_name", e.target.value)}
+                      className={cn(FIELD, addFormErrors.first_name && "border-red-500/60")}
+                    />
+                    {addFormErrors.first_name && (
+                      <p id="add-first-name-err" className="mt-1 text-[12px] text-red-400">{addFormErrors.first_name}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="add-last-name" className={LABEL}>Last Name</label>
+                    <input
+                      id="add-last-name"
+                      name="last_name"
+                      autoComplete="family-name"
+                      placeholder="Lee"
+                      value={addForm.last_name}
+                      onChange={e => handleAddFormChange("last_name", e.target.value)}
+                      className={FIELD}
+                    />
+                  </div>
                 </div>
+              </fieldset>
 
+              <fieldset className="space-y-3">
+                <legend className="eyebrow mb-3">Reach</legend>
                 <div>
-                  <label className="text-xs font-semibold mb-1 block text-slate-700">Source</label>
-                  <select
-                    value={addForm.source}
-                    onChange={e => handleAddFormChange("source", e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white"
-                  >
-                    <option value="website">Website</option>
-                    <option value="referral">Referral</option>
-                    <option value="social_media">Social Media</option>
-                    <option value="cold_outreach">Cold Outreach</option>
-                    <option value="paid_ads">Paid Ads</option>
-                    <option value="event">Event</option>
-                    <option value="other">Other</option>
-                  </select>
+                  <label htmlFor="add-email" className={LABEL}>Email</label>
+                  <input
+                    id="add-email"
+                    name="email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    spellCheck={false}
+                    aria-invalid={Boolean(addFormErrors.email)}
+                    aria-describedby={addFormErrors.email ? "add-email-err" : undefined}
+                    placeholder="jordan@company.com"
+                    value={addForm.email}
+                    onChange={e => handleAddFormChange("email", e.target.value)}
+                    className={cn(FIELD, addFormErrors.email && "border-red-500/60")}
+                  />
+                  {addFormErrors.email && (
+                    <p id="add-email-err" className="mt-1 text-[12px] text-red-400">{addFormErrors.email}</p>
+                  )}
                 </div>
-              </div>
+                <div>
+                  <span className={LABEL} id="add-phone-label">Phone</span>
+                  <div aria-labelledby="add-phone-label" role="group">
+                    <PhoneInput
+                      placeholder="555 000-0000"
+                      value={addForm.phone}
+                      onChange={e => handleAddFormChange("phone", e.target.value)}
+                      error={Boolean(addFormErrors.phone)}
+                    />
+                  </div>
+                  {addFormErrors.phone && (
+                    <p className="mt-1 text-[12px] text-red-400">{addFormErrors.phone}</p>
+                  )}
+                </div>
+              </fieldset>
 
-              <div>
-                <label className="text-xs font-semibold mb-1 block text-slate-700">Tags</label>
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  {(addForm.tags || []).map(t => (
-                    <span
-                      key={t}
-                      className="flex items-center gap-1 text-xs bg-blue-50 text-[#188bf6] font-medium px-2.5 py-0.5 rounded-full border border-blue-200"
+              <fieldset className="space-y-3">
+                <legend className="eyebrow mb-3">Work</legend>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="add-company" className={LABEL}>Business Name</label>
+                    <input
+                      id="add-company"
+                      name="company"
+                      autoComplete="organization"
+                      placeholder="Acme Corporation"
+                      value={addForm.company}
+                      onChange={e => handleAddFormChange("company", e.target.value)}
+                      className={FIELD}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="add-job-title" className={LABEL}>Job Title</label>
+                    <input
+                      id="add-job-title"
+                      name="job_title"
+                      autoComplete="organization-title"
+                      placeholder="Sales Director"
+                      value={addForm.job_title}
+                      onChange={e => handleAddFormChange("job_title", e.target.value)}
+                      className={FIELD}
+                    />
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset className="space-y-3">
+                <legend className="eyebrow mb-3">Classification</legend>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="add-status" className={LABEL}>Contact Type</label>
+                    <select
+                      id="add-status"
+                      value={addForm.status}
+                      onChange={e => handleAddFormChange("status", e.target.value)}
+                      className={FIELD}
                     >
-                      {t}
-                      <button type="button" onClick={() => removeAddTag(t)}>
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
+                      <option value="lead">Lead</option>
+                      <option value="prospect">Prospect</option>
+                      <option value="customer">Customer</option>
+                      <option value="churned">Churned</option>
+                      <option value="unqualified">Unqualified</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="add-source" className={LABEL}>Source</label>
+                    <select
+                      id="add-source"
+                      value={addForm.source}
+                      onChange={e => handleAddFormChange("source", e.target.value)}
+                      className={FIELD}
+                    >
+                      <option value="website">Website</option>
+                      <option value="referral">Referral</option>
+                      <option value="social_media">Social Media</option>
+                      <option value="cold_outreach">Cold Outreach</option>
+                      <option value="paid_ads">Paid Ads</option>
+                      <option value="event">Event</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
                 </div>
-                <input
-                  placeholder="Type tag and press Enter or comma..."
-                  value={addTagInput}
-                  onChange={e => setAddTagInput(e.target.value)}
-                  onKeyDown={handleAddTagKey}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white"
-                />
-              </div>
+                <div>
+                  <label htmlFor="add-tags" className={LABEL}>Tags</label>
+                  {(addForm.tags || []).length > 0 && (
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {(addForm.tags || []).map(t => (
+                        <span key={t} className="inline-flex h-6 items-center gap-1 rounded-md border border-line-2 bg-surface-3 pl-2 pr-1 text-[12px] text-ink-2">
+                          {t}
+                          <button aria-label={`Remove tag ${t}`} type="button" onClick={() => removeAddTag(t)} className="grid h-4 w-4 place-items-center rounded text-ink-3 hover:bg-surface-4 hover:text-ink">
+                            <X aria-hidden="true" className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    id="add-tags"
+                    autoComplete="off"
+                    aria-describedby="add-tags-hint"
+                    placeholder="new lead, vip…"
+                    value={addTagInput}
+                    onChange={e => setAddTagInput(e.target.value)}
+                    onKeyDown={handleAddTagKey}
+                    className={FIELD}
+                  />
+                  <p id="add-tags-hint" className="mt-1 text-[12px] text-ink-4">Press Enter or comma to add a tag.</p>
+                </div>
+              </fieldset>
 
               {contactCustomFields.length > 0 && (
-                <div className="pt-3 border-t border-slate-200 space-y-3">
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Custom Fields</p>
+                <fieldset className="space-y-3">
+                  <legend className="eyebrow mb-3">Custom Fields</legend>
                   {contactCustomFields.map(cf => (
                     <div key={cf.id}>
-                      <label className="text-xs font-medium mb-1 block text-slate-700">{cf.field_name || cf.name}</label>
+                      <label htmlFor={`add-cf-${cf.id}`} className={LABEL}>{cf.field_name || cf.name}</label>
                       <input
+                        id={`add-cf-${cf.id}`}
                         type="text"
+                        autoComplete="off"
                         value={addCustomValues[cf.id] || ""}
                         onChange={e => setAddCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-[#188bf6] bg-white"
+                        className={FIELD}
                       />
                     </div>
                   ))}
-                </div>
+                </fieldset>
               )}
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-200 flex items-center justify-between bg-white flex-shrink-0">
-              <button
-                type="button"
-                onClick={() => saveNewContact(true)}
-                disabled={savingAdd}
-                className="text-xs font-semibold text-slate-500 hover:text-[#188bf6] transition-colors disabled:opacity-50"
-              >
-                Save and add another
-              </button>
-
+            <div className="flex items-center justify-between gap-2 border-t border-line px-6 py-3">
+              <Button type="button" variant="ghost" size="sm" onClick={() => saveNewContact(true)} disabled={savingAdd}>
+                Save and Add Another
+              </Button>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddDrawer(false)}
-                  className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-                >
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowAddDrawer(false)}>
                   Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => saveNewContact(false)}
-                  disabled={savingAdd}
-                  className="px-4 py-1.5 bg-[#188bf6] text-white rounded-lg text-xs font-semibold hover:bg-[#1578d6] disabled:opacity-60 flex items-center gap-1"
-                >
-                  {savingAdd ? "Saving..." : "Save Contact"}
-                </button>
+                </Button>
+                <Button type="button" size="sm" onClick={() => saveNewContact(false)} disabled={savingAdd}>
+                  {savingAdd ? "Saving…" : "Save Contact"}
+                </Button>
               </div>
             </div>
           </div>
@@ -2471,373 +2205,240 @@ export default function AccountContacts() {
 
       {/* ACTION MODALS */}
       {showAutomationModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-base mb-1">
-              <Workflow className="w-5 h-5 text-[#188bf6]" />
-              <h3>Trigger Automation</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Enroll {selected.length} selected contact{selected.length > 1 ? "s" : ""} into an automated workflow:
-            </p>
-
-            <div className="space-y-3 mb-6">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">Select Workflow</label>
-                {loadingWorkflows ? (
-                  <p className="text-xs text-slate-400">Loading workflows...</p>
-                ) : workflows.length > 0 ? (
-                  <select
-                    value={selectedWorkflowId}
-                    onChange={e => setSelectedWorkflowId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-[#188bf6]"
-                  >
-                    {workflows.map(w => (
-                      <option key={w.id} value={w.id}>{w.name || "Untitled Workflow"}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <select
-                    value={selectedWorkflowId}
-                    onChange={e => setSelectedWorkflowId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-[#188bf6]"
-                  >
-                    <option value="welcome_flow">Lead Nurture & Welcome Sequence</option>
-                    <option value="review_flow">Customer Review Follow-up Flow</option>
-                    <option value="reengage_flow">Re-engagement Drip Campaign</option>
-                  </select>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAutomationModal(false)}
-                className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleTriggerAutomation}
-                className="px-4 py-1.5 bg-[#188bf6] text-white text-xs font-semibold rounded-lg hover:bg-[#1578d6]"
-              >
-                Enroll Contacts
-              </button>
-            </div>
-          </div>
-        </div>
+        <ContactsDialog
+          title="Add to Workflow"
+          description={`Enroll ${selected.length} selected contact${selected.length === 1 ? "" : "s"} in an automation workflow.`}
+          onClose={() => setShowAutomationModal(false)}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowAutomationModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleTriggerAutomation}>Enroll Contacts</Button>
+            </>
+          }
+        >
+          <label htmlFor="bulk-workflow" className={LABEL}>Workflow</label>
+          {loadingWorkflows ? (
+            <p className="text-[13px] text-ink-3">Loading workflows…</p>
+          ) : workflows.length > 0 ? (
+            <select id="bulk-workflow" value={selectedWorkflowId} onChange={e => setSelectedWorkflowId(e.target.value)} className={FIELD}>
+              {workflows.map(w => (
+                <option key={w.id} value={w.id}>{w.name || "Untitled Workflow"}</option>
+              ))}
+            </select>
+          ) : (
+            <select id="bulk-workflow" value={selectedWorkflowId} onChange={e => setSelectedWorkflowId(e.target.value)} className={FIELD}>
+              <option value="welcome_flow">Lead Nurture & Welcome Sequence</option>
+              <option value="review_flow">Customer Review Follow-up Flow</option>
+              <option value="reengage_flow">Re-engagement Drip Campaign</option>
+            </select>
+          )}
+        </ContactsDialog>
       )}
 
       {showManageCompaniesModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-base mb-1">
-              <Building2 className="w-5 h-5 text-[#188bf6]" />
-              <h3>Manage Companies</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Assign or update the business name for {selected.length} selected contact{selected.length > 1 ? "s" : ""}:
-            </p>
-
-            <div className="mb-6">
-              <label className="text-xs font-semibold text-slate-700 block mb-1">Business Name</label>
-              <input
-                type="text"
-                placeholder="e.g. Five Star Mechanical"
-                value={newCompanyName}
-                onChange={e => setNewCompanyName(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-[#188bf6]"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowManageCompaniesModal(false)}
-                className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveCompanies}
-                className="px-4 py-1.5 bg-[#188bf6] text-white text-xs font-semibold rounded-lg hover:bg-[#1578d6]"
-              >
-                Update Company
-              </button>
-            </div>
-          </div>
-        </div>
+        <ContactsDialog
+          title="Set Company"
+          description={`Set the business name on ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
+          onClose={() => setShowManageCompaniesModal(false)}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowManageCompaniesModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleSaveCompanies}>Update Company</Button>
+            </>
+          }
+        >
+          <label htmlFor="bulk-company" className={LABEL}>Business Name</label>
+          <input
+            id="bulk-company"
+            type="text"
+            autoComplete="organization"
+            placeholder="Five Star Mechanical"
+            value={newCompanyName}
+            onChange={e => setNewCompanyName(e.target.value)}
+            className={FIELD}
+          />
+        </ContactsDialog>
       )}
 
       {showManageOpportunitiesModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-base mb-1">
-              <Briefcase className="w-5 h-5 text-[#188bf6]" />
-              <h3>Manage Opportunities</h3>
+        <ContactsDialog
+          title="Create Opportunities"
+          description={`Open a pipeline deal for each of the ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
+          onClose={() => setShowManageOpportunitiesModal(false)}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowManageOpportunitiesModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleSaveOpportunities}>Create Deals</Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <div>
+              <label htmlFor="bulk-pipeline" className={LABEL}>Pipeline</label>
+              <select id="bulk-pipeline" value={oppPipeline} onChange={e => setOppPipeline(e.target.value)} className={FIELD}>
+                <option value="Default Sales Pipeline">Default Sales Pipeline</option>
+                <option value="Franchise Sales Pipeline">Franchise Sales Pipeline</option>
+                <option value="Customer Retention Pipeline">Customer Retention Pipeline</option>
+              </select>
             </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Create pipeline deals for {selected.length} selected contact{selected.length > 1 ? "s" : ""}:
-            </p>
-
-            <div className="space-y-3 mb-6">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">Pipeline</label>
-                <select
-                  value={oppPipeline}
-                  onChange={e => setOppPipeline(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-[#188bf6]"
-                >
-                  <option value="Default Sales Pipeline">Default Sales Pipeline</option>
-                  <option value="Franchise Sales Pipeline">Franchise Sales Pipeline</option>
-                  <option value="Customer Retention Pipeline">Customer Retention Pipeline</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">Stage</label>
-                <select
-                  value={oppStage}
-                  onChange={e => setOppStage(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-[#188bf6]"
-                >
-                  <option value="Lead In">Lead In</option>
-                  <option value="Contact Made">Contact Made</option>
-                  <option value="Demo Scheduled">Demo Scheduled</option>
-                  <option value="Proposal Sent">Proposal Sent</option>
-                  <option value="Won">Won</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">Monetary Value ($)</label>
-                <input
-                  type="number"
-                  placeholder="e.g. 1500"
-                  value={oppValue}
-                  onChange={e => setOppValue(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-[#188bf6]"
-                />
-              </div>
+            <div>
+              <label htmlFor="bulk-stage" className={LABEL}>Stage</label>
+              <select id="bulk-stage" value={oppStage} onChange={e => setOppStage(e.target.value)} className={FIELD}>
+                <option value="Lead In">Lead In</option>
+                <option value="Contact Made">Contact Made</option>
+                <option value="Demo Scheduled">Demo Scheduled</option>
+                <option value="Proposal Sent">Proposal Sent</option>
+                <option value="Won">Won</option>
+              </select>
             </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowManageOpportunitiesModal(false)}
-                className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveOpportunities}
-                className="px-4 py-1.5 bg-[#188bf6] text-white text-xs font-semibold rounded-lg hover:bg-[#1578d6]"
-              >
-                Create Deals
-              </button>
+            <div>
+              <label htmlFor="bulk-value" className={LABEL}>Value (USD)</label>
+              <input
+                id="bulk-value"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                placeholder="1500"
+                value={oppValue}
+                onChange={e => setOppValue(e.target.value)}
+                className={cn(FIELD, "tabular-nums")}
+              />
             </div>
           </div>
-        </div>
+        </ContactsDialog>
       )}
 
       {showReviewsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-base mb-1">
-              <Star className="w-5 h-5 text-amber-500" />
-              <h3>Request Reviews</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Send an automated Google/Facebook review request via SMS and email to {selected.length} contact{selected.length > 1 ? "s" : ""}.
-            </p>
-
-            <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 mb-6 text-xs text-amber-800">
-              <p className="font-semibold mb-1">Preview Message:</p>
-              <p className="italic">
-                "Hi there! Thank you for choosing us. Could you take 30 seconds to share your experience with a quick review? [Link]"
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowReviewsModal(false)}
-                className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSendReviews}
-                className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg"
-              >
-                Send Request
-              </button>
-            </div>
-          </div>
-        </div>
+        <ContactsDialog
+          title="Request Reviews"
+          description={`Send a review request by SMS and email to ${selected.length} contact${selected.length === 1 ? "" : "s"}.`}
+          onClose={() => setShowReviewsModal(false)}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowReviewsModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleSendReviews}>Send Request</Button>
+            </>
+          }
+        >
+          <p className="eyebrow mb-2">Message Preview</p>
+          <p className="rounded-lg border border-line bg-surface-2 p-3 text-[13px] leading-5 text-ink-2">
+            Hi there! Thank you for choosing us. Could you take 30 seconds to share your experience with a quick review? [Link]
+          </p>
+        </ContactsDialog>
       )}
 
       {showRemoveTagsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-base mb-1">
-              <Tag className="w-5 h-5 text-slate-500" />
-              <h3>Remove Tag</h3>
+        <ContactsDialog
+          title="Remove Tag"
+          description={`Pick a tag to remove from ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
+          onClose={() => { setShowRemoveTagsModal(false); setTagToRemove(""); }}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => { setShowRemoveTagsModal(false); setTagToRemove(""); }}>Cancel</Button>
+              <Button variant="destructive" size="sm" disabled={!tagToRemove} onClick={handleRemoveTag}>Remove Tag</Button>
+            </>
+          }
+        >
+          {tagsOnSelected.length > 0 ? (
+            <div role="radiogroup" aria-label="Tag to remove" className="max-h-56 space-y-1 overflow-y-auto">
+              {tagsOnSelected.map(t => (
+                <label
+                  key={t}
+                  className={cn(
+                    "flex h-9 cursor-pointer items-center justify-between rounded-lg border px-3 text-[13px] transition-colors",
+                    tagToRemove === t ? "border-primary/40 bg-primary/10 text-ink" : "border-line text-ink-2 hover:bg-surface-2"
+                  )}
+                >
+                  <span>{t}</span>
+                  <input
+                    type="radio"
+                    name="remove-tag-radio"
+                    checked={tagToRemove === t}
+                    onChange={() => setTagToRemove(t)}
+                    className="h-3.5 w-3.5 accent-[#2563eb]"
+                  />
+                </label>
+              ))}
             </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Select a tag to remove from {selected.length} selected contact{selected.length > 1 ? "s" : ""}:
-            </p>
-
-            {tagsOnSelected.length > 0 ? (
-              <div className="mb-6 space-y-2 max-h-48 overflow-y-auto">
-                {tagsOnSelected.map(t => (
-                  <label
-                    key={t}
-                    className={cn(
-                      "flex items-center justify-between p-2 rounded-lg border cursor-pointer text-xs",
-                      tagToRemove === t ? "border-[#188bf6] bg-blue-50 text-[#188bf6] font-semibold" : "border-slate-200 hover:bg-slate-50 text-slate-700"
-                    )}
-                  >
-                    <span>{t}</span>
-                    <input
-                      type="radio"
-                      name="remove-tag-radio"
-                      checked={tagToRemove === t}
-                      onChange={() => setTagToRemove(t)}
-                      className="text-[#188bf6] focus:ring-[#188bf6]"
-                    />
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400 italic mb-6">None of the selected contacts have tags.</p>
-            )}
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => { setShowRemoveTagsModal(false); setTagToRemove(""); }}
-                className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!tagToRemove}
-                onClick={handleRemoveTag}
-                className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
-              >
-                Remove Tag
-              </button>
-            </div>
-          </div>
-        </div>
+          ) : (
+            <p className="text-[13px] text-ink-3">None of the selected contacts have tags.</p>
+          )}
+        </ContactsDialog>
       )}
 
       {showMergeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-white rounded-2xl p-6 w-[520px] shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-base mb-1">
-              <GitMerge className="w-5 h-5 text-[#188bf6]" />
-              <h3>Merge Contacts</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Select which contact to preserve as primary. Tags and data from both records will be merged.
-            </p>
-
-            <div className="grid grid-cols-2 gap-3 mb-6">
-              {contacts.filter(c => selected.includes(c.id)).map(c => {
-                const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || "Unnamed Contact";
-                const isPrimary = mergePrimaryId === c.id;
-
-                return (
-                  <div
-                    key={c.id}
-                    onClick={() => setMergePrimaryId(c.id)}
-                    className={cn(
-                      "p-3 rounded-xl border cursor-pointer text-xs space-y-1 transition-all",
-                      isPrimary
-                        ? "border-[#188bf6] bg-blue-50/60 ring-2 ring-[#188bf6]/20"
-                        : "border-slate-200 hover:border-slate-300"
-                    )}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full", isPrimary ? "bg-[#188bf6] text-white" : "bg-slate-100 text-slate-600")}>
-                        {isPrimary ? "Primary Contact" : "Secondary Contact"}
-                      </span>
-                      {isPrimary && <Check className="w-4 h-4 text-[#188bf6]" />}
-                    </div>
-                    <p className="font-bold text-slate-800 text-sm truncate">{fullName}</p>
-                    <p className="text-slate-500 truncate">{c.email || "No email"}</p>
-                    <p className="text-slate-500 truncate">{c.phone || "No phone"}</p>
-                    <p className="text-slate-500 truncate">{c.company || "No company"}</p>
+        <ContactsDialog
+          width="max-w-xl"
+          title="Merge Contacts"
+          description="Pick the record to keep. Tags and details from the other record are merged into it."
+          onClose={() => setShowMergeModal(false)}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowMergeModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={confirmMerge}>Merge into Primary</Button>
+            </>
+          }
+        >
+          <div role="radiogroup" aria-label="Primary contact" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {contacts.filter(c => selected.includes(c.id)).map(c => {
+              const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || "Unnamed Contact";
+              const isPrimary = mergePrimaryId === c.id;
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isPrimary}
+                  key={c.id}
+                  onClick={() => setMergePrimaryId(c.id)}
+                  className={cn(
+                    "rounded-xl border p-3 text-left text-[12.5px] transition-colors",
+                    isPrimary ? "border-primary/50 bg-primary/[0.07]" : "border-line hover:border-line-2 hover:bg-surface-2"
+                  )}
+                >
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className={cn("text-[11px] font-medium", isPrimary ? "text-blue-300" : "text-ink-3")}>
+                      {isPrimary ? "Primary" : "Merge into primary"}
+                    </span>
+                    {isPrimary && <Check aria-hidden="true" className="h-3.5 w-3.5 text-blue-400" />}
                   </div>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowMergeModal(false)}
-                className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmMerge}
-                className="px-4 py-1.5 bg-[#188bf6] text-white text-xs font-semibold rounded-lg hover:bg-[#1578d6]"
-              >
-                Merge into Primary
-              </button>
-            </div>
+                  <div className="flex items-center gap-2">
+                    <ContactAvatar name={fullName} />
+                    <p className="truncate text-[13.5px] font-medium text-ink">{fullName}</p>
+                  </div>
+                  <div className="mt-2 space-y-0.5 text-ink-3">
+                    <p className="truncate">{c.email || "No email"}</p>
+                    <p className="truncate tabular-nums">{c.phone || "No phone"}</p>
+                    <p className="truncate">{c.company || "No company"}</p>
+                  </div>
+                </button>
+              );
+            })}
           </div>
-        </div>
+        </ContactsDialog>
       )}
 
       {showWhatsAppModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-white rounded-2xl p-6 w-96 shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-base mb-1">
-              <MessageCircle className="w-5 h-5 text-emerald-500" />
-              <h3>Send WhatsApp Message</h3>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Broadcast WhatsApp message to {selected.length} selected contact{selected.length > 1 ? "s" : ""}:
-            </p>
-
-            <textarea
-              rows={4}
-              value={whatsAppText}
-              onChange={e => setWhatsAppText(e.target.value)}
-              placeholder="Type your WhatsApp message..."
-              className="w-full border border-slate-300 rounded-lg p-3 text-xs outline-none focus:ring-1 focus:ring-emerald-500 mb-6"
-            />
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowWhatsAppModal(false)}
-                className="px-3.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSendWhatsApp}
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg"
-              >
-                Send WhatsApp
-              </button>
-            </div>
-          </div>
-        </div>
+        <ContactsDialog
+          title="Send WhatsApp Message"
+          description={`Send one message to ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
+          onClose={() => setShowWhatsAppModal(false)}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowWhatsAppModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleSendWhatsApp}>Send Message</Button>
+            </>
+          }
+        >
+          <label htmlFor="bulk-whatsapp" className={LABEL}>Message</label>
+          <textarea
+            id="bulk-whatsapp"
+            rows={4}
+            value={whatsAppText}
+            onChange={e => setWhatsAppText(e.target.value)}
+            placeholder="Type your message…"
+            className={cn(FIELD, "h-auto resize-y py-2 leading-5")}
+          />
+        </ContactsDialog>
       )}
 
       {/* Common Modals */}
@@ -2936,6 +2537,6 @@ export default function AccountContacts() {
         deleting={deletingBulk}
       />
 
-    </div>
+    </Page>
   );
 }

@@ -221,14 +221,14 @@ export default function PipelineManagerModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl z-50 p-6">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl z-50 p-6">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <Settings className="w-5 h-5" />
+              <Settings aria-hidden="true" className="w-5 h-5" />
             </div>
             <div>
-              <DialogTitle className="text-lg font-bold text-foreground">
+              <DialogTitle className="text-lg font-semibold text-foreground">
                 Pipeline & Stage Manager
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
@@ -244,26 +244,26 @@ export default function PipelineManagerModal({
             type="button"
             onClick={() => setActiveTab("edit")}
             className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all",
+              "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition",
               activeTab === "edit"
-                ? "bg-primary text-primary-foreground shadow-xs"
+                ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
-            <Layers className="w-3.5 h-3.5" />
+            <Layers aria-hidden="true" className="w-3.5 h-3.5" />
             <span>Edit Current Pipeline</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("create")}
             className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all",
+              "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition",
               activeTab === "create"
-                ? "bg-primary text-primary-foreground shadow-xs"
+                ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
-            <FolderPlus className="w-3.5 h-3.5" />
+            <FolderPlus aria-hidden="true" className="w-3.5 h-3.5" />
             <span>+ Create New Pipeline</span>
           </button>
         </div>
@@ -300,20 +300,20 @@ export default function PipelineManagerModal({
                     className="flex items-center gap-2 pt-2 first:pt-0 pb-1"
                   >
                     {/* Order index pill */}
-                    <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0">
+                    <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold text-muted-foreground shrink-0">
                       {idx + 1}
                     </span>
 
                     {/* Color picker dropdown */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <button
+                        <button aria-label="Change stage color"
                           type="button"
                           className="w-7 h-7 rounded-lg border border-border/60 flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
                           style={{ backgroundColor: stage.color }}
                           title="Change stage color"
                         >
-                          <Palette className="w-3 h-3 text-white drop-shadow-sm opacity-80" />
+                          <Palette aria-hidden="true" className="w-3 h-3 text-white drop-shadow-sm opacity-80" />
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start" className="p-2 grid grid-cols-4 gap-1.5 w-48 z-50">
@@ -327,7 +327,7 @@ export default function PipelineManagerModal({
                             title={c.name}
                           >
                             {stage.color === c.value && (
-                              <Check className="w-4 h-4 text-white drop-shadow-sm" />
+                              <Check aria-hidden="true" className="w-4 h-4 text-white drop-shadow-sm" />
                             )}
                           </button>
                         ))}
@@ -344,7 +344,7 @@ export default function PipelineManagerModal({
 
                     {/* Move Up / Down Buttons */}
                     <div className="flex items-center gap-0.5 shrink-0">
-                      <Button
+                      <Button aria-label="Move stage up"
                         type="button"
                         variant="ghost"
                         size="icon"
@@ -353,9 +353,9 @@ export default function PipelineManagerModal({
                         className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
                         title="Move stage up"
                       >
-                        <ArrowUp className="w-3.5 h-3.5" />
+                        <ArrowUp aria-hidden="true" className="w-3.5 h-3.5" />
                       </Button>
-                      <Button
+                      <Button aria-label="Move stage down"
                         type="button"
                         variant="ghost"
                         size="icon"
@@ -364,11 +364,11 @@ export default function PipelineManagerModal({
                         className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
                         title="Move stage down"
                       >
-                        <ArrowDown className="w-3.5 h-3.5" />
+                        <ArrowDown aria-hidden="true" className="w-3.5 h-3.5" />
                       </Button>
 
                       {/* Delete button */}
-                      <Button
+                      <Button aria-label="Delete stage"
                         type="button"
                         variant="ghost"
                         size="icon"
@@ -377,7 +377,7 @@ export default function PipelineManagerModal({
                         className="h-7 w-7 rounded-md text-muted-foreground hover:text-destructive"
                         title="Delete stage"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </Button>
                     </div>
                   </div>
@@ -391,7 +391,7 @@ export default function PipelineManagerModal({
                 onClick={handleAddStage}
                 className="w-full rounded-xl text-xs gap-1.5 border-dashed border-border hover:border-primary hover:text-primary"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                 <span>Add Another Stage</span>
               </Button>
             </div>
@@ -400,7 +400,7 @@ export default function PipelineManagerModal({
             {showDeleteConfirm && (
               <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0" />
                   <span>
                     Are you sure you want to delete &ldquo;{name}&rdquo;? Active deals will remain in the database.
                   </span>
@@ -439,7 +439,7 @@ export default function PipelineManagerModal({
                     onClick={() => setShowDeleteConfirm(true)}
                     className="text-destructive hover:bg-destructive/10 hover:text-destructive rounded-xl text-xs gap-1.5"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Delete Pipeline</span>
                   </Button>
                 )}
@@ -461,8 +461,8 @@ export default function PipelineManagerModal({
                 >
                   {saving ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving...</span>
+                      <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving…</span>
                     </>
                   ) : (
                     <span>Save Pipeline Changes</span>
@@ -518,8 +518,8 @@ export default function PipelineManagerModal({
               >
                 {saving ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Creating...</span>
+                    <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
+                    <span>Creating…</span>
                   </>
                 ) : (
                   <span>Create Pipeline</span>

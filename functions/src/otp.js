@@ -383,7 +383,9 @@ async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }
       success: true,
       status: verification.status || "pending",
       message: "If the phone number is valid, an OTP has been sent via SMS.",
-      phoneNumber: normalizedPhone,
+      // When the caller only typed an e-mail, show a masked number - never the full one.
+      phoneNumber: phoneNumber ? normalizedPhone : null,
+      phoneHint: `•••• ${normalizedPhone.slice(-4)}`,
     };
   } catch (err) {
     console.error("Twilio Verify send error:", err.code || err.status, err.message);
@@ -455,18 +457,27 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
     }
   }
 
-  // 2. Try looking up Firebase Auth user by email if provided
+  // 2. (Removed) Looking the account up by the e-mail typed into the OTP form let anyone log in
+  //    as any account without a phone: type its e-mail + your own phone, verify your own phone.
+  //    A typed e-mail may only be ATTACHED to a brand-new account, and only if nobody owns it.
   if (!firebaseUser && userEmail) {
-    try {
-      firebaseUser = await admin.auth().getUserByEmail(userEmail);
-    } catch (err) {
-      if (err.code !== "auth/user-not-found") {
-        console.warn("Error looking up user by email:", err.message);
-      }
+    let emailTaken = false;
+    try { await admin.auth().getUserByEmail(userEmail); emailTaken = true; } catch (err) {
+      if (err.code !== "auth/user-not-found") console.warn("Error looking up user by email:", err.message);
+    }
+    if (!emailTaken) {
+      const owned = await db.collection("Users").where("email", "==", userEmail).limit(1).get();
+      emailTaken = !owned.empty;
+    }
+    if (emailTaken) {
+      throw new HttpsError(
+        "already-exists",
+        "That email already belongs to an account. Sign in with your email and password, then add this phone number in your profile."
+      );
     }
   }
 
-  // 3. Query Firestore Users collection for pre-invited profile documents
+  // 3. Pre-invited profile documents - matched by the verified phone only.
   try {
     const phoneMatch = await findUserDocByPhone(normalizedPhone);
     if (phoneMatch) {
@@ -479,26 +490,15 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
           // Document exists in Firestore under placeholder UID
         }
       }
-    } else if (userEmail) {
-      const snap = await db
-        .collection("Users")
-        .where("email", "==", userEmail)
-        .limit(1)
-        .get();
-      if (!snap.empty) {
-        matchedInvitedDoc = snap.docs[0].data();
-        matchedInvitedDocId = snap.docs[0].id;
-        if (!firebaseUser) {
-          try {
-            firebaseUser = await admin.auth().getUser(matchedInvitedDocId);
-          } catch (uErr) {
-            // Document exists in Firestore under placeholder UID
-          }
-        }
-      }
     }
   } catch (dbErr) {
-    console.warn("Error checking Firestore for phone/email:", dbErr.message);
+    console.warn("Error checking Firestore for phone:", dbErr.message);
+  }
+
+  // Signing IN with a phone nobody has registered must not silently create an agency (GHL: "no
+  // account found"). Only the sign-up form creates accounts.
+  if (!firebaseUser && !matchedInvitedDoc && extra.mode === "login") {
+    throw new HttpsError("not-found", "No account is registered with this phone number. Sign up first, or sign in with your email and password.");
   }
 
   // 4. If no user exists, create a new Firebase Auth user
@@ -534,7 +534,6 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
   } else {
     const updates = {};
     if (displayName && !firebaseUser.displayName) updates.displayName = displayName;
-    if (userEmail && !firebaseUser.email) updates.email = userEmail;
     if (Object.keys(updates).length > 0) {
       try {
         firebaseUser = await admin.auth().updateUser(firebaseUser.uid, updates);
@@ -558,12 +557,12 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
       userProfile = {
         phone_number: normalizedPhone,
         phone: normalizedPhone,
-        email: userEmail || matchedInvitedDoc.email || firebaseUser.email || null,
+        email: matchedInvitedDoc.email || firebaseUser.email || null,
         display_name: displayName || matchedInvitedDoc.display_name || firebaseUser.displayName || `User ${normalizedPhone.slice(-4)}`,
         first_name: extra.firstName || matchedInvitedDoc.first_name || null,
         last_name: extra.lastName || matchedInvitedDoc.last_name || null,
         photo_url: firebaseUser.photoURL || matchedInvitedDoc.photo_url || null,
-        status: matchedInvitedDoc.status || "active",
+        status: ["suspended", "removed", "disabled", "rejected", "deleted"].includes(matchedInvitedDoc.status) ? matchedInvitedDoc.status : "active",
         role: matchedInvitedDoc.role || ROLES.STAFF,
         agency_id: matchedInvitedDoc.agency_id || null,
         assigned_subaccounts: Array.isArray(matchedInvitedDoc.assigned_subaccounts) ? matchedInvitedDoc.assigned_subaccounts : [],
@@ -581,11 +580,9 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
       }
     } else {
       // Check fallback User collection (e.g. from Launchpad invite)
-      let fallbackUserInvite = null;
-      if (userEmail) {
-        const uSnap = await db.collection("User").where("email", "==", userEmail).limit(1).get();
-        if (!uSnap.empty) fallbackUserInvite = uSnap.docs[0].data();
-      }
+      // Invites addressed to an e-mail are claimed through a verified e-mail sign-in, never through
+      // an address typed into the SMS form.
+      const fallbackUserInvite = null;
 
       const isStaffOrInvited = fallbackUserInvite || [ROLES.STAFF, ROLES.VIEWER, ROLES.SUB_ACCOUNT_ADMIN].includes(extra.role);
 
@@ -611,13 +608,14 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
         await userRef.set(userProfile);
       } else {
         // Truly brand-new independent user (not invited): Create an Agency and assign as Agency Owner
-        const adminSnap = await db
-          .collection("Users")
-          .where("status", "==", "active")
-          .where("role", "==", ROLES.PLATFORM_ADMIN)
-          .limit(1)
-          .get();
-        const isFirstUser = adminSnap.empty;
+        // Only the very first user of a fresh install becomes platform admin. Before, a stranger
+        // signing up while every admin happened to be suspended became platform admin.
+        const [adminSnap, bootSnap] = await Promise.all([
+          db.collection("Users").where("role", "==", ROLES.PLATFORM_ADMIN).limit(1).get(),
+          db.collection("System").doc("bootstrap").get(),
+        ]);
+        const isFirstUser = adminSnap.empty && !bootSnap.exists;
+        if (isFirstUser) await db.collection("System").doc("bootstrap").set({ via: "otp", created_at: now });
 
         const resolvedName = displayName || firebaseUser.displayName || userEmail || normalizedPhone;
         let agencyId = null;
@@ -710,7 +708,7 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
 /**
  * Core verify OTP logic.
  */
-async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName }) {
+async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode }) {
   const cleanEmail = email ? email.trim().toLowerCase() : null;
   let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
 
@@ -795,6 +793,7 @@ async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstNam
   try {
     const authResult = await resolveOrCreateOtpUser(normalizedPhone, {
       email,
+      mode: mode === "login" ? "login" : "signup",
       firstName,
       lastName,
       displayName: displayName || fullName || (firstName || lastName ? `${firstName || ""} ${lastName || ""}`.trim() : null),
@@ -819,6 +818,45 @@ async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstNam
 // --------------------------------------------------------------------------
 
 /**
+ * Public, read-only facts the sign-in pages need before anyone is signed in:
+ *   sms_enabled     - can we text a login / verification code at all? (otherwise sign-up and
+ *                     sign-in fall back to email + password, and phone verification is skipped)
+ *   needs_bootstrap - has this install never had a platform admin? (only then is the
+ *                     "I'm setting this up - make me admin" button shown)
+ * Cached briefly per instance; never returns any credential.
+ */
+let _authConfigCache = null;
+async function computeAuthConfig(now = Date.now()) {
+  if (_authConfigCache && now - _authConfigCache.at < 60 * 1000) return _authConfigCache.value;
+  let smsEnabled = Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_VERIFY_SERVICE_SID);
+  if (!smsEnabled) {
+    try {
+      const own = await getTwilioCredDoc("agency_default");
+      if (own?.account_sid && own?.auth_token) smsEnabled = true;
+      else smsEnabled = (await listTwilioCredDocs()).some((d) => d.account_sid && d.auth_token); // same fallback the sender uses
+    } catch (e) {
+      console.warn("[authConfig] credential check failed:", e.message);
+    }
+  }
+  let needsBootstrap = false;
+  try {
+    const [lock, admins] = await Promise.all([
+      db.collection("System").doc("bootstrap").get(),
+      db.collection("Users").where("status", "==", "active").where("role", "==", ROLES.PLATFORM_ADMIN).limit(1).get(),
+    ]);
+    needsBootstrap = !lock.exists && admins.empty;
+  } catch (e) {
+    console.warn("[authConfig] admin check failed:", e.message);
+  }
+  const value = { sms_enabled: smsEnabled, needs_bootstrap: needsBootstrap };
+  _authConfigCache = { at: now, value };
+  return value;
+}
+
+// Small and cached: a low instance cap keeps it out of the project's regional CPU quota.
+const authConfig = onCall({ cors: true, maxInstances: 3 }, async () => computeAuthConfig());
+
+/**
  * Callable: Send OTP
  */
 const sendOtp = onCall({ cors: true }, async (request) => {
@@ -831,8 +869,8 @@ const sendOtp = onCall({ cors: true }, async (request) => {
  * Callable: Verify OTP
  */
 const verifyOtp = onCall({ cors: true }, async (request) => {
-  const { phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName } = request.data || {};
-  return handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName });
+  const { phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode } = request.data || {};
+  return handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode });
 });
 
 /**
@@ -891,14 +929,12 @@ const linkPhoneNumber = onCall({ cors: true }, async (request) => {
   await recordVerificationAttempt(normalizedPhone, true);
 
   // Uniqueness check: ensure phone is not owned by another user
-  const phoneSnap = await db.collection("Users").where("phone_number", "==", normalizedPhone).get();
-  for (const doc of phoneSnap.docs) {
-    if (doc.id !== uid) {
-      throw new HttpsError(
-        "already-exists",
-        "This phone number is already linked to another account. Please use a different phone number."
-      );
-    }
+  const phoneOwner = await findUserDocByPhone(normalizedPhone);
+  if (phoneOwner && phoneOwner.id !== uid) {
+    throw new HttpsError(
+      "already-exists",
+      "This phone number is already linked to another account. Please use a different phone number."
+    );
   }
 
   const now = new Date().toISOString();
@@ -909,6 +945,7 @@ const linkPhoneNumber = onCall({ cors: true }, async (request) => {
   await userRef.set(
     {
       phone_number: normalizedPhone,
+      phone: normalizedPhone,
       updated_at: now,
     },
     { merge: true }
@@ -991,8 +1028,8 @@ const authOtpVerify = onRequest(async (req, res) => {
   }
 
   try {
-    const { phoneNumber, code, countryCode } = req.body || {};
-    const result = await handleVerifyOtp({ phoneNumber, code, countryCode });
+    const { phoneNumber, code, countryCode, mode } = req.body || {};
+    const result = await handleVerifyOtp({ phoneNumber, code, countryCode, mode });
     res.status(200).json(result);
   } catch (err) {
     const status = err.httpErrorCode?.status || 400;
@@ -1001,6 +1038,8 @@ const authOtpVerify = onRequest(async (req, res) => {
 });
 
 module.exports = {
+  authConfig,
+  computeAuthConfig,
   sendOtp,
   verifyOtp,
   linkPhoneNumber,

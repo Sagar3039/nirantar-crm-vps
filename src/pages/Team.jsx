@@ -3,8 +3,8 @@ import { useAuth } from "@/lib/AuthContext";
 import {
   Users, UserCheck, Eye, Search, Check, Shield, Building2,
   RefreshCw, MoreVertical, UserPlus, AlertCircle,
-  ShieldCheck, Clock, UserX, Copy, CheckCircle2, Sparkles, Lock, Grid, CheckSquare, Square,
-  Mail, Key, Phone, PhoneCall, MessageSquare, Calendar, TrendingUp, Zap, Sliders, ChevronDown, ChevronUp
+  ShieldCheck, Clock, UserX, Copy, CheckCircle2, Lock,
+  Mail, PhoneCall, MessageSquare, Calendar, TrendingUp, Zap, ChevronDown, ChevronUp
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,10 +18,20 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { Page, PageHeader, PageTabs, Segmented, Section, StatCard, StatGrid, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
 import { functions, db } from "@/lib/firebase";
 import { httpsCallable } from "firebase/functions";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
+
+// Keyboard activation for non-button clickable containers (Enter / Space).
+const onKeyActivate = (handler) => (e) => {
+  if (e.target !== e.currentTarget) return;
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    handler(e);
+  }
+};
 
 const PERMISSION_CATEGORIES = [
   {
@@ -29,7 +39,7 @@ const PERMISSION_CATEGORIES = [
     title: "Calling & Phone System",
     description: "In-browser VoIP calling, incoming ring, and call recordings",
     icon: PhoneCall,
-    color: "text-emerald-700 bg-emerald-50 border-emerald-200",
+    color: "text-emerald-300 bg-emerald-500/10 border-emerald-500/30",
     permissions: [
       { key: "make_calls", label: "Make Outbound Calls", description: "Allow user to place browser calls via Twilio dialer" },
       { key: "receive_calls", label: "Receive Inbound Calls", description: "Ring browser device on incoming customer calls" },
@@ -41,7 +51,7 @@ const PERMISSION_CATEGORIES = [
     title: "Messaging & 2-Way Inbox",
     description: "SMS, WhatsApp, and 2-way conversation threads",
     icon: MessageSquare,
-    color: "text-blue-700 bg-blue-50 border-blue-200",
+    color: "text-blue-300 bg-blue-500/10 border-blue-500/30",
     permissions: [
       { key: "view", label: "View Conversations", description: "Access inbox threads and message history" },
       { key: "send", label: "Send SMS & WhatsApp", description: "Compose and dispatch outbound messages" },
@@ -53,7 +63,7 @@ const PERMISSION_CATEGORIES = [
     title: "Contacts & Leads",
     description: "Customer database, contact editing, and CSV export",
     icon: Users,
-    color: "text-indigo-700 bg-indigo-50 border-indigo-200",
+    color: "text-blue-300 bg-blue-500/10 border-blue-500/30",
     permissions: [
       { key: "view", label: "View Contacts", description: "Browse contacts, smart lists, and contact details" },
       { key: "create", label: "Create Contacts", description: "Add new contacts manually or through import" },
@@ -67,7 +77,7 @@ const PERMISSION_CATEGORIES = [
     title: "Calendars & Appointments",
     description: "Booking, appointment management, and schedules",
     icon: Calendar,
-    color: "text-amber-700 bg-amber-50 border-amber-200",
+    color: "text-amber-300 bg-amber-500/10 border-amber-500/30",
     permissions: [
       { key: "view", label: "View Calendars", description: "View schedule and team booking calendars" },
       { key: "book", label: "Book Appointments", description: "Schedule appointments with contacts" },
@@ -79,7 +89,7 @@ const PERMISSION_CATEGORIES = [
     title: "Opportunities & Pipelines",
     description: "Sales pipelines, deal stages, and revenue tracking",
     icon: TrendingUp,
-    color: "text-purple-700 bg-purple-50 border-purple-200",
+    color: "text-blue-300 bg-blue-500/10 border-blue-500/30",
     permissions: [
       { key: "view", label: "View Pipelines", description: "View opportunity boards and deal stages" },
       { key: "edit", label: "Create & Update Deals", description: "Move deal stages and change deal values" },
@@ -91,7 +101,7 @@ const PERMISSION_CATEGORIES = [
     title: "Automations & Marketing",
     description: "Workflows, triggers, and automated marketing campaigns",
     icon: Zap,
-    color: "text-rose-700 bg-rose-50 border-rose-200",
+    color: "text-rose-300 bg-rose-500/10 border-rose-500/30",
     permissions: [
       { key: "view", label: "View Automations", description: "View active workflow triggers and campaigns" },
       { key: "edit", label: "Edit & Trigger Campaigns", description: "Publish or modify workflows and campaigns" },
@@ -149,6 +159,51 @@ const COUNTRY_CODES = [
   { code: "971", flag: "🇦🇪", label: "+971 (UAE)" },
   { code: "61", flag: "🇦🇺", label: "+61 (AU)" },
   { code: "1", flag: "🇨🇦", label: "+1 (CA)" },
+];
+
+const selectCls =
+  "h-8 cursor-pointer rounded-lg border border-line-2 bg-surface-3 px-2.5 text-[12.5px] text-ink-2 transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-50";
+const roleChipCls =
+  "inline-flex items-center gap-1 rounded-md border border-line-2 bg-surface-3 px-2 py-0.5 text-[12px] font-medium text-ink-2";
+const fieldLabel = "block text-[12.5px] font-medium text-ink-2";
+const checkboxCls = "h-4 w-4 flex-shrink-0 cursor-pointer rounded border-line-2 bg-surface-3 accent-[#2563eb]";
+
+const ROLE_GUIDE = [
+  {
+    title: "Platform Admin",
+    icon: Shield,
+    summary: "The whole platform. The only role that crosses agency boundaries.",
+    can: ["Create, suspend and delete agencies", "Full access to every agency's data", "Manage platform users and roles", "Platform settings and audit logs"],
+    cannot: [],
+  },
+  {
+    title: "Agency Owner",
+    icon: Building2,
+    summary: "Full control of their own agency, never another agency's data.",
+    can: ["Full access to all sub-accounts in their agency", "Invite members, assign roles, suspend members", "Manage agency billing and settings"],
+    cannot: ["No access to other agencies"],
+  },
+  {
+    title: "Sub-Account Admin",
+    icon: UserCheck,
+    summary: "Full admin of their assigned sub-accounts only.",
+    can: ["Invite and remove staff on assigned sub-accounts", "Assign roles and permissions in the sub-account", "Full CRM access on assigned sub-accounts"],
+    cannot: ["Cannot create sub-accounts or manage the agency"],
+  },
+  {
+    title: "Staff",
+    icon: Users,
+    summary: "Permission-based access to assigned sub-accounts.",
+    can: ["Create and edit contacts, conversations, opportunities", "Two-way conversations and the dialer"],
+    cannot: ["No delete access unless granted", "No team, billing or settings access"],
+  },
+  {
+    title: "Viewer",
+    icon: Eye,
+    summary: "Read-only access to assigned sub-accounts.",
+    can: ["View dashboard, contacts, conversations, opportunities and reports"],
+    cannot: ["Cannot create, edit, delete or send", "No staff or settings management"],
+  },
 ];
 
 export default function Team({ inSettings = false }) {
@@ -221,17 +276,19 @@ export default function Team({ inSettings = false }) {
         { value: "viewer", label: "Viewer" },
       ]
     : [
+        // GHL "Agency Admin": an owner can add co-owners to their own agency.
+        { value: "agency_owner", label: "Agency Owner (co-admin)" },
         { value: "sub_account_admin", label: "Sub-Account Admin" },
         { value: "staff", label: "Staff" },
         { value: "viewer", label: "Viewer" },
       ];
   const ROLE_META = {
-    platform_admin: { label: "Platform Admin", style: "text-purple-700 bg-purple-50 border-purple-200" },
-    agency_owner: { label: "Agency Owner", style: "text-indigo-700 bg-indigo-50 border-indigo-200" },
-    sub_account_admin: { label: "Sub-Account Admin", style: "text-blue-700 bg-blue-50 border-blue-200" },
-    sub_account_owner: { label: "Sub-Account Owner", style: "text-blue-700 bg-blue-50 border-blue-200" },
-    staff: { label: "Staff", style: "text-slate-700 bg-slate-100 border-slate-200" },
-    viewer: { label: "Viewer", style: "text-amber-700 bg-amber-50 border-amber-200" },
+    platform_admin: { label: "Platform Admin", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+    agency_owner: { label: "Agency Owner", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+    sub_account_admin: { label: "Sub-Account Admin", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+    sub_account_owner: { label: "Sub-Account Owner", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+    staff: { label: "Staff", style: "text-ink-2 bg-surface-3 border-line" },
+    viewer: { label: "Viewer", style: "text-amber-300 bg-amber-500/10 border-amber-500/30" },
   };
 
   const load = async () => {
@@ -244,7 +301,8 @@ export default function Team({ inSettings = false }) {
         const agList = (agSnap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
         setAgencies(agList);
         if (agList.length > 0 && !inviteAgencyId) {
-          setInviteAgencyId(agList[0].id);
+          // Default to the agency the platform admin is currently looking at, not just the first one.
+          setInviteAgencyId(activeAgencyId && agList.some((a) => a.id === activeAgencyId) ? activeAgencyId : agList[0].id);
         }
       }
 
@@ -486,7 +544,8 @@ export default function Team({ inSettings = false }) {
         phoneNumber: cleanPhone,
         role: inviteRole,
         agencyId: user?.isPlatformAdmin ? (inviteAgencyId || activeAgencyId) : (user?.agency_id || null),
-        assignedSubaccounts: inviteSubAccounts.length > 0 ? inviteSubAccounts : subAccounts.map((a) => a.id),
+        // Exactly what was ticked. (Ticking nothing used to grant EVERY sub-account.)
+        assignedSubaccounts: inviteSubAccounts,
         permissions: invitePermissions,
         password: autoGeneratePassword ? undefined : customPassword.trim(),
       });
@@ -600,318 +659,188 @@ export default function Team({ inSettings = false }) {
     [agencyMembers]
   );
 
+  const viewTabs = [
+    { key: "roster", label: "Members", count: agencyMembers.length },
+    { key: "matrix", label: "Sub-Account Access", count: agencySubAccounts.length },
+    { key: "roles", label: "Roles & Permissions" },
+  ];
+
+  const openInvite = () => {
+    setInviteSubAccounts(subAccounts.map((a) => a.id));
+    setInviteModalOpen(true);
+  };
+
   if (!isAdmin) {
     return (
-      <div className={cn("max-w-7xl mx-auto space-y-6", inSettings ? "pb-12" : "p-6")}>
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-white shadow-2xl relative overflow-hidden">
-          <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-600/20 rounded-full blur-3xl"></div>
-          <AlertCircle className="w-12 h-12 text-amber-400 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold tracking-tight">Admin Access Required</h2>
-          <p className="text-sm text-slate-400 mt-2 max-w-md mx-auto">
-            You are logged in with staff permissions. Only agency administrators can view and manage team member access control.
-          </p>
-        </div>
-      </div>
+      <Page width="wide">
+        <PageHeader title="Team" description="Manage who can access your agency and its sub-accounts." />
+        <Section>
+          <EmptyState
+            icon={Lock}
+            title="Admin access required"
+            body="Only agency admins can view and manage team access. Ask an agency owner to change your role."
+          />
+        </Section>
+      </Page>
     );
   }
 
   return (
-    <div className={cn("max-w-7xl mx-auto space-y-6", inSettings ? "pb-12" : "p-6")}>
-      {/* Hero Header Banner */}
-      <div className="relative overflow-hidden bg-slate-900 text-white rounded-3xl p-6 md:p-8 shadow-xl border border-slate-800">
-        {/* Subtle background glow circles */}
-        <div className="absolute -top-16 -right-16 w-64 h-64 bg-blue-600/20 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute -bottom-16 -left-16 w-64 h-64 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
-
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="flex items-center gap-2">
-              <span className="bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-blue-400" />
-                Agency Governance
-              </span>
-              {pendingCount > 0 && (
-                <span className="bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full animate-pulse flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-amber-400" />
-                  {pendingCount} Pending Approval
-                </span>
-              )}
-            </div>
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white">
-              Team & Permission Management
-            </h1>
-            <p className="text-xs md:text-sm text-slate-300 leading-relaxed">
-              Control member roles, delegate agency-level view permissions, and assign targeted sub-accounts across your organization.
-            </p>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex items-center gap-3 flex-shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={load}
-              disabled={loading}
-              className="rounded-xl text-xs gap-1.5 h-10 bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700 hover:text-white transition-all"
-            >
-              <RefreshCw className={cn("w-3.5 h-3.5 text-slate-400", loading && "animate-spin")} />
+    <Page width="wide">
+      <PageHeader
+        title="Team"
+        description="Manage member roles, feature permissions and which sub-accounts each person can open."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+              <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
               Refresh
             </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                setInviteSubAccounts(subAccounts.map((a) => a.id));
-                setInviteModalOpen(true);
-              }}
-              className="rounded-xl text-xs gap-2 h-10 px-5 bg-blue-600 hover:bg-blue-700 text-white shadow-lg font-semibold transition-all border border-blue-500"
-            >
-              <UserPlus className="w-4 h-4" />
-              Invite Team Member
+            <Button size="sm" onClick={openInvite}>
+              <UserPlus aria-hidden="true" />
+              Invite Member
             </Button>
-          </div>
-        </div>
+          </>
+        }
+      >
+        <PageTabs items={viewTabs} value={activeTab} onChange={setActiveTab} />
+      </PageHeader>
 
-        {/* View Navigation Tabs */}
-        <div className="relative z-10 flex items-center gap-2 mt-8 pt-4 border-t border-slate-800/80 overflow-x-auto">
-          {[
-            { id: "roster", label: "Team Members Roster", icon: Users, badge: agencyMembers.length },
-            { id: "matrix", label: "Sub-Account Access Matrix", icon: Grid, badge: `${agencySubAccounts.length} Accs` },
-            { id: "roles", label: "Roles & Permissions", icon: ShieldCheck },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "px-4 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 whitespace-nowrap",
-                activeTab === tab.id
-                  ? "bg-white/10 text-white shadow-xs border border-white/20"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-white/5"
-              )}
-            >
-              <tab.icon className={cn("w-4 h-4", activeTab === tab.id ? "text-blue-400" : "text-slate-400")} />
-              <span>{tab.label}</span>
-              {tab.badge !== undefined && (
-                <span className={cn(
-                  "text-[10px] px-2 py-0.2 rounded-full font-bold",
-                  activeTab === tab.id ? "bg-blue-500/30 text-blue-200" : "bg-slate-800 text-slate-400"
-                )}>
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </div>
+      <StatGrid>
+        <StatCard label="Members" value={agencyMembers.length} hint={`${adminCount} admin${adminCount === 1 ? "" : "s"}`} icon={Users} />
+        <StatCard
+          label="Active"
+          value={activeCount}
+          hint={`${agencyMembers.length ? Math.round((activeCount / agencyMembers.length) * 100) : 0}% of members`}
+          icon={ShieldCheck}
+        />
+        <StatCard label="Pending Approval" value={pendingCount} hint={pendingCount > 0 ? "Needs review" : "All approved"} icon={Clock} />
+        <StatCard label="Sub-Accounts" value={agencySubAccounts.length} hint="Available to assign" icon={Building2} />
+      </StatGrid>
 
-      {/* Analytics Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs relative overflow-hidden group hover:border-blue-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Members</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{agencyMembers.length}</span>
-            <span className="text-[11px] text-slate-500 font-medium">({adminCount} Admins)</span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs relative overflow-hidden group hover:border-emerald-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Status</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{activeCount}</span>
-            <span className="text-[11px] font-semibold text-emerald-600">
-              {agencyMembers.length ? Math.round((activeCount / agencyMembers.length) * 100) : 0}% Active
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs relative overflow-hidden group hover:border-amber-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Approval</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{pendingCount}</span>
-            {pendingCount > 0 ? (
-              <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                Needs Review
-              </span>
-            ) : (
-              <span className="text-[11px] text-slate-400">All Approved</span>
-            )}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs relative overflow-hidden group hover:border-indigo-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Client Accounts</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Building2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{agencySubAccounts.length}</span>
-            <span className="text-[11px] text-slate-500">Available</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ERROR MESSAGE IF ANY */}
       {error && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 flex items-center justify-between">
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-2.5 text-[13px] text-red-300">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
+            <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </div>
-          <Button variant="ghost" size="xs" onClick={() => setError("")} className="text-red-700">Dismiss</Button>
+          <Button variant="ghost" size="sm" onClick={() => setError("")} className="h-7 text-red-300 hover:text-red-200">Dismiss</Button>
         </div>
       )}
 
-      {/* ================= TAB 1: MEMBERS ROSTER ================= */}
+      {/* ================= MEMBERS ================= */}
       {activeTab === "roster" && (
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden">
-          {/* Roster Controls & Filters */}
-          <div className="p-4 border-b border-slate-200 bg-slate-50/60 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            {/* Search Input */}
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+        <Section flush>
+          <Toolbar className="border-b border-line px-4 py-3">
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" aria-hidden="true" />
               <Input
+                type="search"
+                aria-label="Search members"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search team by name, email, or role..."
-                className="pl-10 text-xs h-10 rounded-xl bg-white border-slate-200 shadow-2xs focus:bg-white"
+                placeholder="Search by name, email or role…"
+                className="h-8 pl-9 text-[13px]"
               />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-3 top-3 text-xs text-slate-400 hover:text-slate-600"
-                >
-                  Clear
-                </button>
-              )}
             </div>
-
-            {/* Filter Pills */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Platform Admin Agency Filter */}
+            <div className="ml-auto flex flex-wrap items-center gap-2">
               {user?.isPlatformAdmin && agencies.length > 0 && (
-                <div className="flex items-center gap-1.5 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 px-2.5 py-1 rounded-xl text-xs">
-                  <Shield className="w-3.5 h-3.5 text-purple-600 flex-shrink-0" />
-                  <select
-                    value={selectedAgencyFilter}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedAgencyFilter(val);
-                      if (val !== "all") setActiveAgencyId(val);
-                      else setActiveAgencyId(null);
-                    }}
-                    className="bg-transparent text-xs font-semibold text-purple-900 dark:text-purple-200 outline-none cursor-pointer"
-                  >
-                    <option value="all">All Agencies ({members.length})</option>
-                    {agencies.map((ag) => {
-                      const agCount = members.filter(m => m.agency_id === ag.id).length;
-                      return (
-                        <option key={ag.id} value={ag.id}>
-                          🏢 {ag.name} ({agCount})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                <select
+                  aria-label="Filter by agency"
+                  value={selectedAgencyFilter}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedAgencyFilter(val);
+                    if (val !== "all") setActiveAgencyId(val);
+                    else setActiveAgencyId(null);
+                  }}
+                  className={selectCls}
+                >
+                  <option value="all">All agencies ({members.length})</option>
+                  {agencies.map((ag) => {
+                    const agCount = members.filter(m => m.agency_id === ag.id).length;
+                    return (
+                      <option key={ag.id} value={ag.id}>
+                        {ag.name} ({agCount})
+                      </option>
+                    );
+                  })}
+                </select>
               )}
-
-              {/* Status filter */}
-              <div className="flex items-center bg-slate-200/60 p-1 rounded-xl">
-                {[
-                  { id: "all", label: "All Status" },
-                  { id: "active", label: "Active" },
-                  { id: "pending", label: `Pending (${pendingCount})` },
-                  { id: "suspended", label: "Suspended" },
-                ].map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setStatusFilter(st.id)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
-                      statusFilter === st.id
-                        ? "bg-white text-slate-900 shadow-2xs"
-                        : "text-slate-500 hover:text-slate-800"
-                    )}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Role filter */}
-              <div className="flex items-center bg-slate-200/60 p-1 rounded-xl">
-                {[
-                  { id: "all", label: "All Roles" },
-                  { id: "platform_admin", label: "Platform Admin" },
-                  { id: "agency_owner", label: "Agency Owner" },
-                  { id: "sub_account_admin", label: "Sub-Acct Admin" },
-                  { id: "staff", label: "Staff" },
-                  { id: "viewer", label: "Viewer" },
-                ].map((rf) => (
-                  <button
-                    key={rf.id}
-                    type="button"
-                    onClick={() => setRoleFilter(rf.id)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
-                      roleFilter === rf.id
-                        ? "bg-white text-slate-900 shadow-2xs"
-                        : "text-slate-500 hover:text-slate-800"
-                    )}
-                  >
-                    {rf.label}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                items={[
+                  { key: "all", label: "All" },
+                  { key: "active", label: "Active" },
+                  { key: "pending", label: `Pending${pendingCount ? ` ${pendingCount}` : ""}` },
+                  { key: "suspended", label: "Suspended" },
+                ]}
+                value={statusFilter}
+                onChange={setStatusFilter}
+              />
+              <select
+                aria-label="Filter by role"
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className={selectCls}
+              >
+                <option value="all">All roles</option>
+                <option value="platform_admin">Platform Admin</option>
+                <option value="agency_owner">Agency Owner</option>
+                <option value="sub_account_admin">Sub-Account Admin</option>
+                <option value="staff">Staff</option>
+                <option value="viewer">Viewer</option>
+              </select>
             </div>
-          </div>
+          </Toolbar>
 
-          {/* Members Data Table */}
           {loading ? (
-            <div className="py-24 text-center text-xs text-slate-400 flex flex-col items-center gap-3">
-              <RefreshCw className="w-8 h-8 animate-spin text-blue-600" />
-              <p className="font-semibold text-slate-600">Loading team members...</p>
+            <div className="divide-y divide-line" aria-busy="true" aria-label="Loading members…">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex h-11 items-center gap-3 px-4">
+                  <div className="h-7 w-7 rounded-full bg-surface-3" />
+                  <div className="h-3 w-40 rounded bg-surface-3" />
+                  <div className="ml-auto h-3 w-24 rounded bg-surface-3" />
+                </div>
+              ))}
             </div>
           ) : filteredMembers.length === 0 ? (
-            <div className="py-20 text-center text-xs text-slate-500 space-y-2">
-              <Users className="w-10 h-10 text-slate-300 mx-auto" />
-              <p className="font-bold text-slate-700 text-sm">No team members match criteria</p>
-              <p className="text-slate-400 max-w-sm mx-auto">
-                Try adjusting your search terms or filter selections.
-              </p>
-            </div>
+            agencyMembers.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title="No team members yet"
+                body="Invite a colleague to give them access to your agency and its sub-accounts."
+                action={
+                  <Button size="sm" onClick={openInvite}>
+                    <UserPlus aria-hidden="true" /> Invite Member
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={Search}
+                title="No members match these filters"
+                body="Change the search or filters to see more members."
+                action={
+                  <Button variant="outline" size="sm" onClick={() => { setSearchQuery(""); setStatusFilter("all"); setRoleFilter("all"); }}>
+                    Clear Filters
+                  </Button>
+                }
+              />
+            )
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[760px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-100/50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3.5 px-4">Member Info</th>
-                    {user?.isPlatformAdmin && <th className="py-3.5 px-4">Agency</th>}
-                    <th className="py-3.5 px-4">Role</th>
-                    <th className="py-3.5 px-4">Status</th>
-                    <th className="py-3.5 px-4">Sub-Account Access</th>
-                    <th className="py-3.5 px-4 text-right">Actions</th>
+                  <tr className="border-b border-line text-[12px] text-ink-3">
+                    <th scope="col" className="h-9 px-4 font-medium">Member</th>
+                    {user?.isPlatformAdmin && <th scope="col" className="h-9 px-4 font-medium">Agency</th>}
+                    <th scope="col" className="h-9 px-4 font-medium">Role</th>
+                    <th scope="col" className="h-9 px-4 font-medium">Status</th>
+                    <th scope="col" className="h-9 px-4 font-medium">Sub-Account Access</th>
+                    <th scope="col" className="h-9 px-4 text-right font-medium"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
+                <tbody className="divide-y divide-line text-[13px]">
                   {filteredMembers.map((m) => {
                     const isSelf = m.id === user?.uid;
                     const isMemberAdmin = m.role === "platform_admin" || m.role === "agency_owner";
@@ -925,212 +854,148 @@ export default function Team({ inSettings = false }) {
                     const effectiveAssigned = Array.from(new Set([...(m.assigned_subaccounts || []), ...ownedAccIds]));
                     const assignedCount = effectiveAssigned.length;
                     const initials = (m.display_name || m.email || "?")[0]?.toUpperCase();
+                    const memberName = m.display_name || m.email?.split("@")[0];
 
                     return (
-                      <tr key={m.id} className="hover:bg-slate-50/90 transition-colors group">
-                        {/* Member Info */}
-                        <td className="py-4 px-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white font-bold text-sm flex items-center justify-center shadow-xs flex-shrink-0">
+                      <tr key={m.id} className="transition-colors hover:bg-surface-2">
+                        <td className="px-4 py-2">
+                          <div className="flex items-center gap-2.5">
+                            <div aria-hidden="true" className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[12px] font-semibold text-ink-2">
                               {initials}
                             </div>
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-slate-900 text-sm truncate">
-                                  {m.display_name || m.email?.split("@")[0]}
-                                </span>
-                                {isSelf && (
-                                  <span className="text-[10px] font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
-                                    You
-                                  </span>
-                                )}
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-medium text-ink">{memberName}</span>
+                                {isSelf && <span className="text-[11.5px] text-ink-4">(you)</span>}
                               </div>
-                              <p className="text-xs text-slate-500 truncate mt-0.5">{m.email}</p>
+                              <p className="truncate text-[12px] text-ink-3">{m.email}</p>
                             </div>
                           </div>
                         </td>
 
-                        {/* Agency (for Platform Admin) */}
                         {user?.isPlatformAdmin && (
-                          <td className="py-4 px-4">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                              🏢 {agencies.find((ag) => ag.id === m.agency_id)?.name || m.agency_id || "Global"}
-                            </span>
+                          <td className="px-4 py-2 text-ink-2">
+                            {agencies.find((ag) => ag.id === m.agency_id)?.name || m.agency_id || "Global"}
                           </td>
                         )}
 
-                        {/* Role */}
-                        <td className="py-4 px-4">
+                        <td className="px-4 py-2">
                           {canEditRole && !isSelf ? (
                             <select
+                              aria-label={`Role for ${memberName}`}
                               value={m.role}
                               disabled={working === m.id}
                               onChange={(e) => updateStatus(m.id, { role: e.target.value })}
-                              className={cn(
-                                "text-xs font-bold px-2.5 py-1.5 rounded-xl border outline-none cursor-pointer",
-                                roleMeta.style
-                              )}
+                              className={cn(selectCls, "h-7")}
                             >
                               {ROLE_OPTIONS.map((opt) => (
                                 <option key={opt.value} value={opt.value}>{opt.label}</option>
                               ))}
                             </select>
                           ) : (
-                            <span className={cn(
-                              "inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-xl border",
-                              roleMeta.style
-                            )}>
-                              {isMemberAdmin && <Shield className="w-3.5 h-3.5" />}
+                            <span className={roleChipCls}>
+                              {isMemberAdmin && <Shield className="h-3 w-3 text-ink-3" aria-hidden="true" />}
                               {roleMeta.label}
                             </span>
                           )}
                         </td>
 
-                        {/* Status */}
-                        <td className="py-4 px-4">
-                          {m.status === "active" && (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
-                              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                              Active
-                            </span>
-                          )}
-                          {m.status === "pending" && (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-full">
-                              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
-                              Pending Approval
-                            </span>
-                          )}
-                          {m.status === "suspended" && (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 px-2.5 py-1 rounded-full">
-                              <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                              Suspended
-                            </span>
-                          )}
+                        <td className="px-4 py-2">
+                          {m.status === "active" && <StatusPill tone="green">Active</StatusPill>}
+                          {m.status === "pending" && <StatusPill tone="amber">Pending</StatusPill>}
+                          {m.status === "suspended" && <StatusPill tone="red">Suspended</StatusPill>}
                         </td>
 
-                        {/* Sub-account Access */}
-                        <td className="py-4 px-4">
+                        <td className="px-4 py-2">
                           {isMemberAdmin ? (
-                            <span className="text-xs font-semibold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-200">
-                              All Sub-Accounts (Admin Access)
-                            </span>
+                            <span className="text-ink-3">All sub-accounts</span>
                           ) : assignedCount > 0 ? (
-                            <div className="flex items-center gap-1.5 flex-wrap">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               {effectiveAssigned.slice(0, 2).map((accId) => (
-                                <span key={accId} className="bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md text-xs font-medium truncate max-w-[120px]">
+                                <span key={accId} className="max-w-[140px] truncate rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[12px] text-ink-2">
                                   {subAccountLookup[accId] || accId}
                                 </span>
                               ))}
                               {assignedCount > 2 && (
-                                <span className="text-[10px] font-bold text-slate-600 bg-slate-200 px-1.5 py-0.5 rounded-md">
-                                  +{assignedCount - 2} more
-                                </span>
+                                <span className="text-[12px] tabular-nums text-ink-3">+{assignedCount - 2}</span>
                               )}
                               <button
                                 type="button"
                                 onClick={() => openAssignModal(m)}
-                                className="text-xs text-blue-600 hover:text-blue-800 font-bold ml-1 hover:underline"
+                                aria-label={`Edit sub-accounts for ${memberName}`}
+                                className="rounded px-1 text-[12px] font-medium text-blue-400 hover:text-blue-300 hover:underline"
                               >
                                 Edit
                               </button>
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
-                                Zero Assigned
-                              </span>
+                              <StatusPill tone="amber">None assigned</StatusPill>
                               {m.status !== "pending" && (
-                                <Button
-                                  size="xs"
-                                  variant="outline"
+                                <button
+                                  type="button"
                                   onClick={() => openAssignModal(m)}
-                                  className="h-7 text-xs text-blue-600 border-blue-200 hover:bg-blue-50 font-semibold px-2 rounded-lg"
+                                  className="rounded px-1 text-[12px] font-medium text-blue-400 hover:text-blue-300 hover:underline"
                                 >
-                                  + Assign
-                                </Button>
+                                  Assign
+                                </button>
                               )}
                             </div>
                           )}
                         </td>
 
-                        {/* Action Menu */}
-                        <td className="py-4 px-4 text-right whitespace-nowrap">
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => openPermissionsModal(m)}
-                            className="h-8 px-2.5 text-xs text-indigo-700 bg-indigo-50/60 hover:bg-indigo-100/80 border-indigo-200 rounded-xl font-semibold gap-1 inline-flex mr-1.5 transition-colors"
-                          >
-                            <Shield className="w-3.5 h-3.5 text-indigo-600" />
-                            Permissions
-                          </Button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="sm" className="h-8 w-8 p-0 rounded-xl hover:bg-slate-200/80">
-                                <MoreVertical className="w-4 h-4 text-slate-500" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-56 p-1.5 rounded-2xl text-xs shadow-xl border-slate-200">
-                              <DropdownMenuLabel className="font-bold text-[10px] text-slate-400 uppercase tracking-wider px-2 py-1">
-                                User Governance
-                              </DropdownMenuLabel>
-                              <DropdownMenuSeparator />
-
-                              {/* Feature Permissions */}
-                              <DropdownMenuItem
-                                onClick={() => openPermissionsModal(m)}
-                                className="cursor-pointer text-indigo-700 font-semibold focus:bg-indigo-50 rounded-xl py-2"
-                              >
-                                <Shield className="w-4 h-4 mr-2 text-indigo-600" />
-                                Feature Permissions
-                              </DropdownMenuItem>
-
-                              {/* Approve */}
-                              {m.status === "pending" && (
-                                <DropdownMenuItem
-                                  onClick={() => updateStatus(m.id, { status: "active" })}
-                                  className="cursor-pointer text-emerald-700 font-bold focus:bg-emerald-50 rounded-xl py-2"
-                                >
-                                  <UserCheck className="w-4 h-4 mr-2 text-emerald-600" />
-                                  Approve Member Account
+                        <td className="whitespace-nowrap px-4 py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openPermissionsModal(m)}
+                              className="h-7 px-2 text-[12.5px]"
+                            >
+                              <Shield className="text-ink-3" aria-hidden="true" />
+                              Permissions
+                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button aria-label={`More actions for ${memberName}`} variant="ghost" size="icon" className="h-7 w-7">
+                                  <MoreVertical className="text-ink-3" aria-hidden="true" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-56">
+                                <DropdownMenuLabel className="text-[11.5px] font-medium text-ink-3">{memberName}</DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => openPermissionsModal(m)} className="cursor-pointer">
+                                  <Shield className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
+                                  Edit Permissions
                                 </DropdownMenuItem>
-                              )}
-
-                              {/* Assign Subaccounts */}
-                              {!isMemberAdmin && m.status !== "pending" && (
-                                <DropdownMenuItem
-                                  onClick={() => openAssignModal(m)}
-                                  className="cursor-pointer text-blue-700 font-semibold focus:bg-blue-50 rounded-xl py-2"
-                                >
-                                  <Building2 className="w-4 h-4 mr-2 text-blue-600" />
-                                  Assign Sub-Accounts ({assignedCount})
-                                </DropdownMenuItem>
-                              )}
-
-                              <DropdownMenuSeparator />
-
-                              {/* Suspend / Reinstate */}
-                              {m.status === "active" && !isSelf && (
-                                <DropdownMenuItem
-                                  onClick={() => updateStatus(m.id, { status: "suspended" })}
-                                  className="cursor-pointer text-red-600 font-medium focus:bg-red-50 rounded-xl py-2"
-                                >
-                                  <UserX className="w-4 h-4 mr-2" />
-                                  Suspend Account Access
-                                </DropdownMenuItem>
-                              )}
-
-                              {m.status === "suspended" && (
-                                <DropdownMenuItem
-                                  onClick={() => updateStatus(m.id, { status: "active" })}
-                                  className="cursor-pointer text-emerald-600 font-medium focus:bg-emerald-50 rounded-xl py-2"
-                                >
-                                  <CheckCircle2 className="w-4 h-4 mr-2" />
-                                  Reinstate Member
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                                {m.status === "pending" && (
+                                  <DropdownMenuItem onClick={() => updateStatus(m.id, { status: "active" })} className="cursor-pointer">
+                                    <UserCheck className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
+                                    Approve Member
+                                  </DropdownMenuItem>
+                                )}
+                                {!isMemberAdmin && m.status !== "pending" && (
+                                  <DropdownMenuItem onClick={() => openAssignModal(m)} className="cursor-pointer">
+                                    <Building2 className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
+                                    Assign Sub-Accounts ({assignedCount})
+                                  </DropdownMenuItem>
+                                )}
+                                {((m.status === "active" && !isSelf) || m.status === "suspended") && <DropdownMenuSeparator />}
+                                {m.status === "active" && !isSelf && (
+                                  <DropdownMenuItem onClick={() => updateStatus(m.id, { status: "suspended" })} className="cursor-pointer text-red-400 focus:bg-red-500/10 focus:text-red-300">
+                                    <UserX className="mr-2 h-4 w-4" aria-hidden="true" />
+                                    Suspend Member
+                                  </DropdownMenuItem>
+                                )}
+                                {m.status === "suspended" && (
+                                  <DropdownMenuItem onClick={() => updateStatus(m.id, { status: "active" })} className="cursor-pointer">
+                                    <CheckCircle2 className="mr-2 h-4 w-4 text-ink-3" aria-hidden="true" />
+                                    Reinstate Member
+                                  </DropdownMenuItem>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1139,59 +1004,50 @@ export default function Team({ inSettings = false }) {
               </table>
             </div>
           )}
-        </div>
+        </Section>
       )}
 
-      {/* ================= TAB 2: SUB-ACCOUNT MATRIX ================= */}
+      {/* ================= SUB-ACCOUNT ACCESS MATRIX ================= */}
       {activeTab === "matrix" && (
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Grid className="w-4 h-4 text-blue-600" />
-                Sub-Account Permission Matrix
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Click any cell to grant or revoke specific sub-account access for staff members in real time.
-              </p>
-            </div>
-          </div>
-
+        <Section
+          flush
+          title="Sub-Account Access"
+          description="Select a cell to grant or remove a member's access to a sub-account. Changes save right away. Admins can open every sub-account."
+        >
           {agencySubAccounts.length === 0 ? (
-            <p className="text-xs text-slate-400 py-12 text-center">No sub-accounts exist to assign.</p>
+            <EmptyState
+              icon={Building2}
+              title="No sub-accounts to assign"
+              body="Create a sub-account first, then come back to choose who can open it."
+              className="border-t border-line"
+            />
           ) : (
-            <div className="overflow-x-auto border border-slate-200 rounded-2xl">
-              <table className="w-full text-left border-collapse min-w-[700px]">
+            <div className="overflow-x-auto border-t border-line">
+              <table className="w-full min-w-[700px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                    <th className="py-3 px-4 min-w-[200px] sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
-                      Team Member
+                  <tr className="border-b border-line text-[12px] text-ink-3">
+                    <th scope="col" className="sticky left-0 z-10 h-9 min-w-[220px] border-r border-line bg-surface-1 px-4 font-medium">
+                      Member
                     </th>
                     {agencySubAccounts.map((acc) => (
-                      <th key={acc.id} className="py-3 px-4 text-center min-w-[140px] truncate">
+                      <th scope="col" key={acc.id} className="h-9 min-w-[130px] max-w-[180px] truncate px-3 text-center font-medium">
                         {acc.name}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
+                <tbody className="divide-y divide-line text-[13px]">
                   {agencyMembers.map((m) => {
                     const isMemberAdmin = m.role === "platform_admin" || m.role === "agency_owner";
+                    const memberName = m.display_name || m.email;
                     return (
-                      <tr key={m.id} className="hover:bg-slate-50/60">
-                        {/* Member Column */}
-                        <td className="py-3 px-4 font-bold text-slate-900 sticky left-0 bg-white group-hover:bg-slate-50/60 z-10 border-r border-slate-200 truncate">
+                      <tr key={m.id} className="group transition-colors hover:bg-surface-2">
+                        <th scope="row" className="sticky left-0 z-10 h-11 truncate border-r border-line bg-surface-1 px-4 text-left font-medium text-ink transition-colors group-hover:bg-surface-2">
                           <div className="flex items-center gap-2">
-                            <span className="truncate">{m.display_name || m.email}</span>
-                            {isMemberAdmin && (
-                              <span className="text-[10px] bg-purple-100 text-purple-700 px-1.5 py-0.2 rounded font-bold">
-                                Admin
-                              </span>
-                            )}
+                            <span className="truncate">{memberName}</span>
+                            {isMemberAdmin && <span className="text-[11.5px] font-normal text-ink-4">Admin</span>}
                           </div>
-                        </td>
-
-                        {/* Sub-account matrix cells */}
+                        </th>
                         {agencySubAccounts.map((acc) => {
                           const isOwnerOfThis =
                             acc.owner_uid === m.id ||
@@ -1200,34 +1056,24 @@ export default function Team({ inSettings = false }) {
                           const isAssigned = isMemberAdmin || isOwnerOfThis || (m.assigned_subaccounts || []).includes(acc.id);
 
                           return (
-                            <td key={acc.id} className="py-3 px-4 text-center">
+                            <td key={acc.id} className="px-3 text-center">
                               {isMemberAdmin ? (
-                                <span className="text-[10px] text-purple-600 font-bold bg-purple-50 px-2 py-1 rounded-md border border-purple-200">
-                                  Full (Admin)
-                                </span>
+                                <span className="text-[12px] text-ink-4">Full access</span>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => toggleMatrixAssignment(m, acc.id)}
+                                  aria-pressed={isAssigned}
+                                  aria-label={`${isAssigned ? "Remove" : "Grant"} ${memberName} access to ${acc.name}`}
+                                  title={isAssigned ? `Remove access to ${acc.name}` : `Grant access to ${acc.name}`}
                                   className={cn(
-                                    "p-1.5 rounded-lg border transition-all inline-flex items-center gap-1 text-xs font-semibold",
+                                    "inline-grid h-7 w-7 place-items-center rounded-md border transition-colors",
                                     isAssigned
-                                      ? "bg-blue-600 text-white border-blue-600 shadow-2xs hover:bg-blue-700"
-                                      : "bg-slate-50 text-slate-400 border-slate-200 hover:border-slate-400 hover:text-slate-600"
+                                      ? "border-primary bg-primary text-white hover:bg-[#3b76f6]"
+                                      : "border-line-2 bg-surface-3 text-ink-4 hover:border-[#3e3e44] hover:text-ink-2"
                                   )}
-                                  title={isAssigned ? `Click to revoke access to ${acc.name}` : `Click to assign access to ${acc.name}`}
                                 >
-                                  {isAssigned ? (
-                                    <>
-                                      <CheckSquare className="w-4 h-4 text-white" />
-                                      <span>Assigned</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Square className="w-4 h-4 text-slate-400" />
-                                      <span>No Access</span>
-                                    </>
-                                  )}
+                                  {isAssigned ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <span aria-hidden="true" className="h-px w-2.5 bg-current" />}
                                 </button>
                               )}
                             </td>
@@ -1240,233 +1086,166 @@ export default function Team({ inSettings = false }) {
               </table>
             </div>
           )}
-        </div>
+        </Section>
       )}
 
-      {/* ================= TAB 3: ROLES & GOVERNANCE ================= */}
+      {/* ================= ROLES ================= */}
       {activeTab === "roles" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
-            <div className="w-10 h-10 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center">
-              <Shield className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Platform Admin</h3>
-              <p className="text-xs text-slate-500 mt-1">Entire platform. The only role that crosses agency boundaries.</p>
-            </div>
-            <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-purple-600" /> Create, suspend, delete agencies</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-purple-600" /> Full access to every agency's data</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-purple-600" /> Manage platform users & roles</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-purple-600" /> Platform settings & audit logs</li>
-            </ul>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-              <Building2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Agency Owner</h3>
-              <p className="text-xs text-slate-500 mt-1">Full control of their own agency only - never another agency's data.</p>
-            </div>
-            <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-indigo-600" /> Full access to all sub-accounts in their agency</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-indigo-600" /> Invite, assign roles, suspend agency members</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-indigo-600" /> Manage agency billing & settings</li>
-              <li className="flex items-center gap-2 text-slate-400"><Lock className="w-3.5 h-3.5" /> Blocked from every other agency</li>
-            </ul>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
-            <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
-              <UserCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Sub-Account Admin</h3>
-              <p className="text-xs text-slate-500 mt-1">Full admin of only their assigned sub-account(s).</p>
-            </div>
-            <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-blue-600" /> Invite/remove staff on assigned sub-accounts</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-blue-600" /> Assign roles & permissions within the sub-account</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-blue-600" /> Full CRM access on assigned sub-accounts</li>
-              <li className="flex items-center gap-2 text-slate-400"><Lock className="w-3.5 h-3.5" /> Cannot create sub-accounts or manage the agency</li>
-            </ul>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
-            <div className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Staff</h3>
-              <p className="text-xs text-slate-500 mt-1">Permission-based access to assigned sub-account(s), not full-admin.</p>
-            </div>
-            <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-slate-700" /> Create & edit contacts, conversations, opportunities</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-slate-700" /> 2-way conversations & dialer</li>
-              <li className="flex items-center gap-2 text-slate-400"><Lock className="w-3.5 h-3.5" /> No delete access unless explicitly granted</li>
-              <li className="flex items-center gap-2 text-slate-400"><Lock className="w-3.5 h-3.5" /> No team, billing, or settings access</li>
-            </ul>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
-            <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
-              <Eye className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Viewer</h3>
-              <p className="text-xs text-slate-500 mt-1">Simple read-only role for assigned sub-account(s).</p>
-            </div>
-            <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-600" /> View dashboard, contacts, conversations, opportunities, reports</li>
-              <li className="flex items-center gap-2 text-slate-400"><Lock className="w-3.5 h-3.5" /> No create, edit, delete, or send</li>
-              <li className="flex items-center gap-2 text-slate-400"><Lock className="w-3.5 h-3.5" /> No staff or settings management</li>
-            </ul>
-          </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {ROLE_GUIDE.map((r) => (
+            <section key={r.title} className="panel p-5">
+              <div className="flex items-center gap-2">
+                <r.icon className="h-4 w-4 text-ink-4" aria-hidden="true" />
+                <h3 className="text-[14px] font-semibold text-ink">{r.title}</h3>
+              </div>
+              <p className="mt-1 text-[12.5px] text-ink-3">{r.summary}</p>
+              <ul className="mt-4 space-y-2 border-t border-line pt-4 text-[13px]">
+                {r.can.map((t) => (
+                  <li key={t} className="flex items-start gap-2 text-ink-2">
+                    <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-emerald-400" aria-hidden="true" /> {t}
+                  </li>
+                ))}
+                {r.cannot.map((t) => (
+                  <li key={t} className="flex items-start gap-2 text-ink-3">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" /> {t}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
       )}
 
-
-      {/* Add Team Member Dialog */}
+      {/* Invite Member Dialog */}
       <Dialog open={inviteModalOpen} onOpenChange={setInviteModalOpen}>
-        <DialogContent className="max-w-xl rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-xl font-extrabold text-slate-900 flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
-                <UserPlus className="w-5 h-5" />
-              </div>
-              Add New Team Member
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
-              Create an account with instant credentials and automatically email them their login details.
+            <DialogTitle>Invite Team Member</DialogTitle>
+            <DialogDescription>
+              We create their account and email them how to sign in.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreateTeamMember} className="space-y-4 py-2">
+          <form onSubmit={handleCreateTeamMember} className="space-y-5 pt-1">
             {user?.isPlatformAdmin && agencies.length > 0 && (
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Assign to Agency *</label>
+                <label htmlFor="invite-agency" className={fieldLabel}>Agency</label>
                 <select
+                  id="invite-agency"
                   value={inviteAgencyId}
                   onChange={(e) => setInviteAgencyId(e.target.value)}
-                  className="w-full h-10 px-3 text-xs rounded-xl border border-slate-200 bg-white"
+                  className={cn(selectCls, "h-9 w-full")}
                 >
                   {agencies.map((ag) => (
-                    <option key={ag.id} value={ag.id}>
-                      {ag.name}
-                    </option>
+                    <option key={ag.id} value={ag.id}>{ag.name}</option>
                   ))}
                 </select>
               </div>
             )}
 
-            {/* Name Fields */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">First Name</label>
+                <label htmlFor="invite-first-name" className={fieldLabel}>First name</label>
                 <Input
+                  id="invite-first-name"
                   type="text"
+                  autoComplete="off"
                   placeholder="Jane"
                   value={inviteFirstName}
                   onChange={(e) => setInviteFirstName(e.target.value)}
-                  className="text-xs rounded-xl h-10 border-slate-200"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Last Name</label>
+                <label htmlFor="invite-last-name" className={fieldLabel}>Last name</label>
                 <Input
+                  id="invite-last-name"
                   type="text"
+                  autoComplete="off"
                   placeholder="Doe"
                   value={inviteLastName}
                   onChange={(e) => setInviteLastName(e.target.value)}
-                  className="text-xs rounded-xl h-10 border-slate-200"
                 />
               </div>
             </div>
 
-            {/* Email & Phone */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                  <Mail className="w-3.5 h-3.5 text-slate-400" />
-                  Email Address *
+                <label htmlFor="invite-email" className={fieldLabel}>
+                  Email <span className="text-ink-4">(required)</span>
                 </label>
                 <Input
+                  id="invite-email"
                   required
                   type="email"
                   placeholder="colleague@company.com"
+                  name="invite-email"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
-                  className="text-xs rounded-xl h-10 border-slate-200"
                 />
               </div>
-
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" />
-                  Phone (for OTP Login)
-                </label>
+                <label htmlFor="invite-phone" className={fieldLabel}>Phone <span className="text-ink-4">(for code sign-in)</span></label>
                 <div className="flex gap-2">
                   <select
+                    aria-label="Country code"
                     value={inviteCountryCode}
                     onChange={(e) => setInviteCountryCode(e.target.value)}
-                    className="w-24 h-10 px-2 text-xs rounded-xl border border-slate-200 bg-white"
+                    className={cn(selectCls, "h-9 w-24")}
                   >
                     {COUNTRY_CODES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.flag} +{c.code}
-                      </option>
+                      <option key={c.label} value={c.code}>{c.flag} +{c.code}</option>
                     ))}
                   </select>
                   <Input
+                    id="invite-phone"
                     type="tel"
+                    inputMode="tel"
                     placeholder="9876543210"
+                    name="invite-phone"
+                    autoComplete="off"
                     value={invitePhone}
                     onChange={(e) => setInvitePhone(e.target.value)}
-                    className="text-xs rounded-xl h-10 border-slate-200 flex-1"
+                    className="flex-1"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Role Selection */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                <Shield className="w-3.5 h-3.5 text-slate-400" />
-                Team Role *
-              </label>
+            <fieldset>
+              <legend className={cn(fieldLabel, "mb-1.5")}>Role</legend>
               <div className="grid grid-cols-2 gap-2">
-                {ROLE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setInviteRole(opt.value);
-                      applyPresetToInvite(opt.value);
-                    }}
-                    className={cn(
-                      "p-3 rounded-xl border text-left transition-all",
-                      inviteRole === opt.value
-                        ? "border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20"
-                        : "border-slate-200 hover:bg-slate-50"
-                    )}
-                  >
-                    <p className="text-xs font-bold text-slate-900">{opt.label}</p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">{(ROLE_META[opt.value] || {}).hint || ""}</p>
-                  </button>
-                ))}
+                {ROLE_OPTIONS.map((opt) => {
+                  const selected = inviteRole === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setInviteRole(opt.value);
+                        applyPresetToInvite(opt.value);
+                      }}
+                      className={cn(
+                        "flex h-9 items-center justify-between rounded-lg border px-3 text-left text-[13px] font-medium transition-colors",
+                        selected
+                          ? "border-primary/60 bg-surface-3 text-ink"
+                          : "border-line bg-surface-1 text-ink-2 hover:border-line-2 hover:bg-surface-2"
+                      )}
+                    >
+                      {opt.label}
+                      {selected && <Check className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
               </div>
-            </div>
+            </fieldset>
 
-            {/* Sub-Account Assignments */}
             {subAccounts.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-                    <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                    Sub-Account Access
-                  </label>
+              <fieldset>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <legend className={fieldLabel}>Sub-account access</legend>
                   <button
                     type="button"
                     onClick={() => {
@@ -1476,18 +1255,18 @@ export default function Team({ inSettings = false }) {
                         setInviteSubAccounts(subAccounts.map((a) => a.id));
                       }
                     }}
-                    className="text-[11px] text-blue-600 font-bold hover:underline"
+                    className="rounded px-1 text-[12px] font-medium text-blue-400 hover:text-blue-300"
                   >
-                    {inviteSubAccounts.length === subAccounts.length ? "Deselect All" : "Select All"}
+                    {inviteSubAccounts.length === subAccounts.length ? "Clear All" : "Select All"}
                   </button>
                 </div>
-                <div className="max-h-32 overflow-y-auto border border-slate-200 rounded-xl p-2 divide-y divide-slate-100">
+                <div className="max-h-36 divide-y divide-line overflow-y-auto rounded-lg border border-line">
                   {subAccounts.map((acc) => {
                     const isChecked = inviteSubAccounts.includes(acc.id);
                     return (
                       <label
                         key={acc.id}
-                        className="flex items-center gap-2.5 p-2 text-xs hover:bg-slate-50 rounded-lg cursor-pointer select-none"
+                        className="flex h-9 cursor-pointer select-none items-center gap-2.5 px-3 text-[13px] transition-colors hover:bg-surface-2"
                       >
                         <input
                           type="checkbox"
@@ -1497,172 +1276,120 @@ export default function Team({ inSettings = false }) {
                               isChecked ? prev.filter((id) => id !== acc.id) : [...prev, acc.id]
                             );
                           }}
-                          className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500"
+                          className={checkboxCls}
                         />
-                        <span className="font-medium text-slate-800 truncate">{acc.name}</span>
-                        {acc.city && <span className="text-[10px] text-slate-400">({acc.city})</span>}
+                        <span className="truncate text-ink">{acc.name}</span>
+                        {acc.city && <span className="text-[12px] text-ink-4">{acc.city}</span>}
                       </label>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
             )}
 
-            {/* Password Configuration */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer select-none">
+            <div className="space-y-2.5 rounded-lg border border-line bg-surface-2 p-3">
+              <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-ink">
                 <input
                   type="checkbox"
                   checked={autoGeneratePassword}
                   onChange={(e) => setAutoGeneratePassword(e.target.checked)}
-                  className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500"
+                  className={checkboxCls}
                 />
-                <span>Auto-generate secure temporary password (Recommended)</span>
+                Generate a temporary password <span className="text-ink-4">(recommended)</span>
               </label>
-
               {!autoGeneratePassword && (
-                <div className="space-y-1 pt-1">
-                  <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                    <Key className="w-3 h-3 text-slate-400" />
-                    Custom Password (min 6 characters) *
-                  </label>
+                <div className="space-y-1.5">
+                  <label htmlFor="invite-password" className={fieldLabel}>Temporary password</label>
                   <Input
+                    id="invite-password"
                     type="text"
-                    placeholder="Enter temporary password"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    placeholder="At least 6 characters"
                     value={customPassword}
                     onChange={(e) => setCustomPassword(e.target.value)}
-                    className="text-xs rounded-xl h-9 border-slate-300 bg-white"
+                    aria-describedby="invite-password-hint"
                   />
+                  <p id="invite-password-hint" className="text-[12px] text-ink-3">Use at least 6 characters. They can change it after signing in.</p>
                 </div>
               )}
             </div>
 
-            {/* Expandable Feature Permissions Accordion */}
-            <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/50">
+            <div className="overflow-hidden rounded-lg border border-line">
               <button
                 type="button"
+                aria-expanded={showInvitePerms}
                 onClick={() => setShowInvitePerms(!showInvitePerms)}
-                className="w-full p-3.5 flex items-center justify-between text-left hover:bg-slate-100/70 transition-colors"
+                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
               >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                    <Sliders className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">Custom Feature Permissions (Optional)</p>
-                    <p className="text-[10px] text-slate-500">
-                      Calling, Messaging, Contacts, Appointments, Deals & Automations
-                    </p>
-                  </div>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-ink">Feature permissions</p>
+                  <p className="truncate text-[12px] text-ink-3">Using the {ROLE_META[inviteRole]?.label || inviteRole} preset. Expand to fine-tune.</p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
-                    Preset: {ROLE_META[inviteRole]?.label || inviteRole}
-                  </span>
-                  {showInvitePerms ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                </div>
+                {showInvitePerms ? <ChevronUp className="h-4 w-4 flex-shrink-0 text-ink-3" aria-hidden="true" /> : <ChevronDown className="h-4 w-4 flex-shrink-0 text-ink-3" aria-hidden="true" />}
               </button>
 
               {showInvitePerms && (
-                <div className="p-4 pt-2 border-t border-slate-200 bg-white space-y-4 max-h-72 overflow-y-auto">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                    <p className="text-[11px] text-slate-500">
-                      Fine-tune individual permissions for this member:
-                    </p>
+                <div className="max-h-72 space-y-3 overflow-y-auto border-t border-line p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[12px] text-ink-3">Apply a preset, then adjust single permissions.</p>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => applyPresetToInvite("sub_account_admin")}
-                        className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 bg-blue-50 px-2 py-0.5 rounded"
-                      >
+                      <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[12px]" onClick={() => applyPresetToInvite("sub_account_admin")}>
                         Grant All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyPresetToInvite("viewer")}
-                        className="text-[10px] font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 px-2 py-0.5 rounded"
-                      >
+                      </Button>
+                      <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[12px]" onClick={() => applyPresetToInvite("viewer")}>
                         Read Only
-                      </button>
+                      </Button>
                     </div>
                   </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {PERMISSION_CATEGORIES.map((cat) => {
-                      const Icon = cat.icon;
-                      return (
-                        <div key={cat.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50/40 space-y-2">
-                          <div className="flex items-center gap-2">
-                            <div className={cn("w-6 h-6 rounded-lg flex items-center justify-center border", cat.color)}>
-                              <Icon className="w-3.5 h-3.5" />
-                            </div>
-                            <div>
-                              <h4 className="text-xs font-bold text-slate-900">{cat.title}</h4>
-                              <p className="text-[9px] text-slate-500 leading-tight">{cat.description}</p>
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                            {cat.permissions.map((perm) => {
-                              const isEnabled = Boolean(invitePermissions?.[cat.id]?.[perm.key]);
-                              return (
-                                <label
-                                  key={perm.key}
-                                  className="flex items-center justify-between p-1.5 rounded-lg hover:bg-white text-xs cursor-pointer select-none transition-colors"
-                                >
-                                  <div className="pr-2">
-                                    <p className="text-[11px] font-semibold text-slate-800">{perm.label}</p>
-                                    <p className="text-[9px] text-slate-400">{perm.description}</p>
-                                  </div>
-                                  <input
-                                    type="checkbox"
-                                    checked={isEnabled}
-                                    onChange={() => handleToggleInvitePerm(cat.id, perm.key)}
-                                    className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 shrink-0"
-                                  />
-                                </label>
-                              );
-                            })}
-                          </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {PERMISSION_CATEGORIES.map((cat) => (
+                      <div key={cat.id} className="rounded-lg border border-line bg-surface-2 p-3">
+                        <h4 className="text-[12.5px] font-semibold text-ink">{cat.title}</h4>
+                        <div className="mt-2 space-y-1">
+                          {cat.permissions.map((perm) => {
+                            const isEnabled = Boolean(invitePermissions?.[cat.id]?.[perm.key]);
+                            return (
+                              <label
+                                key={perm.key}
+                                title={perm.description}
+                                className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-md px-1.5 py-1 text-[12.5px] text-ink-2 transition-colors hover:bg-surface-3"
+                              >
+                                {perm.label}
+                                <input
+                                  type="checkbox"
+                                  checked={isEnabled}
+                                  onChange={() => handleToggleInvitePerm(cat.id, perm.key)}
+                                  className={checkboxCls}
+                                />
+                              </label>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="p-3 bg-blue-50/70 border border-blue-200/80 rounded-2xl flex items-start gap-2 text-[11px] text-blue-800">
-              <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-              <span>
-                A branded welcome email containing their login email, password, and instructions for password/OTP login will be automatically dispatched to their inbox.
-              </span>
-            </div>
+            <p className="flex items-start gap-2 text-[12.5px] text-ink-3">
+              <Mail className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
+              They get a welcome email with their sign-in email, a password or set-password link, and how to sign in with a code.
+            </p>
 
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setInviteModalOpen(false)}
-                className="rounded-xl text-xs"
-              >
+            <DialogFooter className="gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setInviteModalOpen(false)}>
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                disabled={sendingInvite}
-                className="rounded-xl text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5 shadow-sm"
-              >
+              <Button type="submit" disabled={sendingInvite}>
                 {sendingInvite ? (
                   <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    Adding Member...
+                    <RefreshCw className="animate-spin" aria-hidden="true" />
+                    Sending Invite…
                   </>
                 ) : (
-                  <>
-                    <UserPlus className="w-4 h-4" />
-                    Add Member & Send Credentials
-                  </>
+                  "Send Invite"
                 )}
               </Button>
             </DialogFooter>
@@ -1670,384 +1397,256 @@ export default function Team({ inSettings = false }) {
         </DialogContent>
       </Dialog>
 
-      {/* Created Member Credentials Modal */}
+      {/* Created Member Credentials Dialog */}
       <Dialog
         open={Boolean(createdMemberResult)}
         onOpenChange={(open) => !open && setCreatedMemberResult(null)}
       >
-        <DialogContent className="max-w-md rounded-3xl p-6 shadow-2xl">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-2">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <DialogTitle className="text-xl font-extrabold text-slate-900 text-center">
-              Team Member Added!
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 text-center mt-1">
-              {createdMemberResult?.emailSent ? (
-                <span className="text-emerald-700 font-medium">
-                  A welcome email with login credentials has been sent to{" "}
-                  <strong>{createdMemberResult?.member?.email}</strong>.
-                </span>
-              ) : (
-                <span className="text-amber-800 font-medium leading-relaxed block bg-amber-50 border border-amber-200 rounded-xl p-3 text-left">
-                  <strong>Account created successfully!</strong>
-                  <br />
-                  <span className="text-amber-700">
+            <DialogTitle>Member added</DialogTitle>
+            <DialogDescription asChild>
+              <div>
+                {createdMemberResult?.emailSent ? (
+                  <p>
+                    We sent a welcome email with sign-in details to{" "}
+                    <span className="font-medium text-ink-2">{createdMemberResult?.member?.email}</span>.
+                  </p>
+                ) : (
+                  <p className="mt-1 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-left text-[12.5px] text-amber-300">
                     {/verified Sender Identity/i.test(createdMemberResult?.emailError || "")
-                      ? "Note: The welcome email could not be delivered because your SendGrid 'From' email is not yet verified in SendGrid. Please share the credentials below directly with the user, and verify your sender email in SendGrid & Settings → Email Services."
-                      : `Note: Email delivery notice (${createdMemberResult?.emailError || "Email service pending"}). Please share the credentials below directly with the user.`}
-                  </span>
-                </span>
-              )}
+                      ? "The account is ready, but the welcome email was not sent because your SendGrid sender email is not verified. Share the details below with them, then verify the sender in Settings → Email Services."
+                      : `The account is ready, but the welcome email was not sent (${createdMemberResult?.emailError || "email service pending"}). Share the details below with them.`}
+                  </p>
+                )}
+              </div>
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 my-3">
-            {/* Credentials Card */}
-            <div className="p-4 bg-slate-900 text-white rounded-2xl space-y-3 border border-slate-800">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Account Login Credentials
-                </span>
-                <span className="text-[10px] bg-blue-500/20 text-blue-300 font-bold px-2 py-0.5 rounded-full border border-blue-400/30 uppercase">
-                  {createdMemberResult?.member?.role || "Staff"}
-                </span>
-              </div>
-
-              {/* Email */}
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[10px] text-slate-400">Login Email</p>
-                  <p className="text-xs font-mono font-bold text-white truncate max-w-[220px]">
-                    {createdMemberResult?.member?.email}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => copyToClipboard(createdMemberResult?.member?.email, "Email")}
-                  className="h-8 px-2.5 text-xs rounded-xl bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-                >
-                  {copiedField === "Email" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span className="ml-1 text-[11px]">{copiedField === "Email" ? "Copied" : "Copy"}</span>
-                </Button>
-              </div>
-
-              {/* Password */}
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[10px] text-slate-400">Temporary Password</p>
-                  <p className="text-xs font-mono font-bold text-blue-400">
-                    {createdMemberResult?.tempPassword}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => copyToClipboard(createdMemberResult?.tempPassword, "Password")}
-                  className="h-8 px-2.5 text-xs rounded-xl bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-                >
-                  {copiedField === "Password" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span className="ml-1 text-[11px]">{copiedField === "Password" ? "Copied" : "Copy"}</span>
-                </Button>
-              </div>
-
-              {/* Login URL */}
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
-                <div>
-                  <p className="text-[10px] text-slate-400">Login URL</p>
-                  <p className="text-xs text-slate-300 font-mono">
-                    {window.location.origin}/login
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => copyToClipboard(`${window.location.origin}/login`, "Login URL")}
-                  className="h-8 px-2.5 text-xs rounded-xl bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-                >
-                  {copiedField === "Login URL" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span className="ml-1 text-[11px]">{copiedField === "Login URL" ? "Copied" : "Copy"}</span>
-                </Button>
-              </div>
+          <div className="divide-y divide-line rounded-lg border border-line bg-surface-2">
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-[12px] text-ink-3">Role</span>
+              <span className={roleChipCls}>{ROLE_META[createdMemberResult?.member?.role]?.label || createdMemberResult?.member?.role || "Staff"}</span>
             </div>
-
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 space-y-1">
-              <p className="font-bold text-slate-800">Login Support:</p>
-              <p>The user can log in immediately using the <strong>Password</strong> above, or via <strong>OTP</strong> using their registered phone/email.</p>
-            </div>
+            <CredentialRow
+              label="Sign-in email"
+              value={createdMemberResult?.member?.email}
+              copied={copiedField === "Email"}
+              onCopy={() => copyToClipboard(createdMemberResult?.member?.email, "Email")}
+            />
+            {createdMemberResult?.tempPassword ? (
+              <CredentialRow
+                label="Temporary password"
+                value={createdMemberResult?.tempPassword}
+                copied={copiedField === "Password"}
+                onCopy={() => copyToClipboard(createdMemberResult?.tempPassword, "Password")}
+              />
+            ) : (
+              <p className="px-3 py-2 text-[12.5px] text-ink-3">
+                {createdMemberResult?.isNew ? "We emailed them a link to set their password." : "They already had an account and keep their own password."}
+              </p>
+            )}
+            <CredentialRow
+              label="Sign-in URL"
+              value={`${window.location.origin}/login`}
+              copied={copiedField === "Login URL"}
+              onCopy={() => copyToClipboard(`${window.location.origin}/login`, "Login URL")}
+            />
           </div>
+          <p className="text-[12.5px] text-ink-3">
+            They can sign in now with the password, or with a one-time code sent to their phone or email.
+          </p>
 
-          <DialogFooter className="pt-1">
-            <Button
-              onClick={() => setCreatedMemberResult(null)}
-              className="w-full rounded-xl text-xs bg-slate-900 hover:bg-slate-800 text-white font-bold h-10"
-            >
-              Done & View Roster
+          <DialogFooter>
+            <Button onClick={() => setCreatedMemberResult(null)} className="w-full sm:w-auto">
+              Done
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Sub-Account Assignment Modal */}
+      {/* Sub-Account Assignment Dialog */}
       <Dialog open={Boolean(assignModalUser)} onOpenChange={(isOpen) => !isOpen && setAssignModalUser(null)}>
-        <DialogContent className="max-w-xl rounded-3xl max-h-[85vh] flex flex-col p-0 overflow-hidden shadow-2xl">
-          <DialogHeader className="p-6 pb-4 border-b border-slate-200 bg-slate-50">
-            <DialogTitle className="text-base font-bold flex items-center gap-2.5 text-slate-900">
-              <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
-                <Building2 className="w-4 h-4" />
-              </div>
-              Assign Sub-Accounts
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
-              Select which sub-accounts <strong className="text-slate-900">{assignModalUser?.display_name || assignModalUser?.email}</strong> can access.
+        <DialogContent className="flex max-h-[85vh] max-w-xl flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-b border-line px-5 pb-4 pt-5">
+            <DialogTitle>Assign Sub-Accounts</DialogTitle>
+            <DialogDescription>
+              Choose which sub-accounts <span className="font-medium text-ink-2">{assignModalUser?.display_name || assignModalUser?.email}</span> can open.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="p-5 space-y-4 flex-1 overflow-hidden flex flex-col">
-            {/* Search & Bulk Select Controls */}
-            <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-1 flex-col gap-3 overflow-hidden p-5">
+            <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" aria-hidden="true" />
                 <Input
+                  type="search"
+                  aria-label="Search sub-accounts"
                   value={subAccountSearch}
                   onChange={(e) => setSubAccountSearch(e.target.value)}
-                  placeholder="Search sub-accounts..."
-                  className="pl-9 text-xs h-9 rounded-xl border-slate-200"
+                  placeholder="Search sub-accounts…"
+                  className="h-8 pl-9 text-[13px]"
                 />
               </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <Button type="button" size="sm" variant="outline" onClick={selectAllSubAccounts} className="text-xs h-9 rounded-xl">
-                  Select All
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={deselectAllSubAccounts} className="text-xs h-9 rounded-xl">
-                  Clear
-                </Button>
-              </div>
+              <Button type="button" size="sm" variant="outline" onClick={selectAllSubAccounts}>Select All</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={deselectAllSubAccounts}>Clear</Button>
             </div>
 
-            {/* Selected Count Indicator */}
-            <div className="flex items-center justify-between text-xs text-slate-500 px-1">
-              <span className="font-medium">{selectedSubAccountIds.length} of {subAccounts.length} locations assigned</span>
-              {selectedSubAccountIds.length === 0 && (
-                <span className="text-amber-600 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">Zero access</span>
-              )}
-            </div>
-
-            {/* Accounts Checklist */}
-            <div className="flex-1 overflow-y-auto border border-slate-200 rounded-2xl divide-y divide-slate-100 max-h-72">
+            <div className="max-h-72 flex-1 divide-y divide-line overflow-y-auto rounded-lg border border-line">
               {filteredSubAccountsInModal.map((acc) => {
                 const isSelected = selectedSubAccountIds.includes(acc.id);
                 return (
                   <div
                     key={acc.id}
                     onClick={() => toggleSubAccountSelection(acc.id)}
+                    role="checkbox"
+                    aria-checked={isSelected}
+                    tabIndex={0}
+                    onKeyDown={onKeyActivate(() => toggleSubAccountSelection(acc.id))}
                     className={cn(
-                      "flex items-center gap-3.5 p-3.5 text-xs cursor-pointer transition-colors hover:bg-slate-50 select-none",
-                      isSelected ? "bg-blue-50/80" : ""
+                      "flex h-11 cursor-pointer select-none items-center gap-3 px-3 text-[13px] transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
+                      isSelected && "bg-surface-2"
                     )}
                   >
-                    <div className={cn(
-                      "w-5 h-5 rounded-lg border flex items-center justify-center transition-colors flex-shrink-0",
-                      isSelected ? "bg-blue-600 border-blue-600 text-white shadow-2xs" : "border-slate-300 bg-white"
-                    )}>
-                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                    </div>
-                    <div className="w-8 h-8 bg-blue-100 rounded-xl flex items-center justify-center font-bold text-blue-700 uppercase text-xs flex-shrink-0">
-                      {acc.name?.[0] || "A"}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-slate-900 truncate">{acc.name}</p>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        {[acc.city, acc.business_type].filter(Boolean).join(" • ") || "Sub Account Location"}
-                      </p>
-                    </div>
-                    {isSelected && (
-                      <span className="text-[10px] bg-blue-600 text-white font-bold px-2.5 py-0.5 rounded-full">
-                        Assigned
-                      </span>
-                    )}
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "grid h-4 w-4 flex-shrink-0 place-items-center rounded border transition-colors",
+                        isSelected ? "border-primary bg-primary text-white" : "border-line-2 bg-surface-3"
+                      )}
+                    >
+                      {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                    </span>
+                    <p className="min-w-0 flex-1 truncate font-medium text-ink">{acc.name}</p>
+                    <span className="truncate text-[12px] text-ink-4">
+                      {[acc.city, acc.business_type].filter(Boolean).join(" · ")}
+                    </span>
                   </div>
                 );
               })}
-
               {filteredSubAccountsInModal.length === 0 && (
-                <div className="p-8 text-center text-xs text-slate-400">
-                  No sub-accounts match "{subAccountSearch}"
-                </div>
+                <EmptyState compact icon={Search} title="No matching sub-accounts" body={`Nothing matches "${subAccountSearch}". Try another name or city.`} />
               )}
             </div>
           </div>
 
-          <DialogFooter className="p-4 border-t border-slate-200 bg-slate-50 flex sm:justify-between items-center gap-2">
-            <p className="text-xs font-medium text-slate-500">
-              {selectedSubAccountIds.length} location{selectedSubAccountIds.length !== 1 ? "s" : ""} selected
+          <DialogFooter className="flex items-center gap-2 border-t border-line px-5 py-3 sm:justify-between">
+            <p className="text-[12.5px] tabular-nums text-ink-3">
+              {selectedSubAccountIds.length} of {subAccounts.length} selected
+              {selectedSubAccountIds.length === 0 && <span className="text-amber-300"> · no access</span>}
             </p>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setAssignModalUser(null)} className="rounded-xl text-xs">
-                Cancel
-              </Button>
-              <Button size="sm" onClick={handleSaveAssignments} disabled={savingAssignments} className="rounded-xl text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs">
-                {savingAssignments ? "Saving..." : "Save Assignments"}
+              <Button variant="outline" size="sm" onClick={() => setAssignModalUser(null)}>Cancel</Button>
+              <Button size="sm" onClick={handleSaveAssignments} disabled={savingAssignments}>
+                {savingAssignments ? "Saving…" : "Save Access"}
               </Button>
             </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Dedicated Member Permissions Modal */}
+      {/* Member Feature Permissions Dialog */}
       <Dialog open={Boolean(permModalUser)} onOpenChange={(isOpen) => !isOpen && setPermModalUser(null)}>
-        <DialogContent className="max-w-3xl rounded-3xl max-h-[90vh] flex flex-col p-0 overflow-hidden shadow-2xl">
-          <DialogHeader className="p-6 pb-4 border-b border-slate-200 bg-slate-50">
-            <div className="flex items-center justify-between">
-              <DialogTitle className="text-base font-bold flex items-center gap-2.5 text-slate-900">
-                <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <span>Feature Permissions</span>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-xs font-medium text-slate-600">
-                      {permModalUser?.display_name || permModalUser?.email}
-                    </span>
-                    <span className={cn(
-                      "text-[10px] font-bold px-2 py-0.5 rounded-full border",
-                      ROLE_META[permModalUser?.role]?.style || "bg-slate-100 text-slate-700"
-                    )}>
-                      {ROLE_META[permModalUser?.role]?.label || permModalUser?.role}
-                    </span>
-                  </div>
-                </div>
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-xs text-slate-500 mt-2">
-              Enable or disable specific features (browser calling, 2-way messaging, contact editing, calendar booking, deal pipelines, and automations) for this user.
+        <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-b border-line px-5 pb-4 pt-5">
+            <DialogTitle>Feature Permissions</DialogTitle>
+            <DialogDescription>
+              Choose what <span className="font-medium text-ink-2">{permModalUser?.display_name || permModalUser?.email}</span>
+              {" "}({ROLE_META[permModalUser?.role]?.label || permModalUser?.role}) can do in their sub-accounts.
             </DialogDescription>
-
-            {/* Quick Presets Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-200">
-              <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                Quick Role Presets:
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => applyPresetToMember("sub_account_admin")}
-                  className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors border border-indigo-200"
-                >
-                  Full Access (Admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPresetToMember("staff")}
-                  className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors border border-slate-200"
-                >
-                  Standard Staff
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPresetToMember("viewer")}
-                  className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors border border-amber-200"
-                >
-                  Read-Only (Viewer)
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center gap-2 pt-3">
+              <span className="text-[12px] text-ink-3">Apply preset</span>
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12.5px]" onClick={() => applyPresetToMember("sub_account_admin")}>
+                Full Access
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12.5px]" onClick={() => applyPresetToMember("staff")}>
+                Standard Staff
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12.5px]" onClick={() => applyPresetToMember("viewer")}>
+                Read Only
+              </Button>
             </div>
           </DialogHeader>
 
-          {/* Category Cards Grid */}
-          <div className="p-6 space-y-4 flex-1 overflow-y-auto">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {PERMISSION_CATEGORIES.map((cat) => {
-                const Icon = cat.icon;
-                return (
-                  <div
-                    key={cat.id}
-                    className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 hover:bg-slate-50 transition-colors space-y-3"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className={cn("w-8 h-8 rounded-xl flex items-center justify-center border shadow-2xs", cat.color)}>
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900">{cat.title}</h4>
-                        <p className="text-[10px] text-slate-500">{cat.description}</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 pt-2 border-t border-slate-200">
-                      {cat.permissions.map((perm) => {
-                        const isChecked = Boolean(memberPermissions?.[cat.id]?.[perm.key]);
-                        return (
-                          <div
-                            key={perm.key}
-                            onClick={() => handleToggleMemberPerm(cat.id, perm.key)}
-                            className={cn(
-                              "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer select-none",
-                              isChecked
-                                ? "bg-white border-blue-300 shadow-2xs"
-                                : "bg-white/60 border-slate-200/60 opacity-60 hover:opacity-100"
-                            )}
-                          >
-                            <div className="pr-3">
-                              <p className={cn("text-xs font-bold", isChecked ? "text-slate-900" : "text-slate-500")}>
-                                {perm.label}
-                              </p>
-                              <p className="text-[10px] text-slate-400 leading-snug">{perm.description}</p>
-                            </div>
-                            <div className={cn(
-                              "w-5 h-5 rounded-md border flex items-center justify-center transition-colors flex-shrink-0",
-                              isChecked ? "bg-blue-600 border-blue-600 text-white shadow-2xs" : "border-slate-300 bg-white"
-                            )}>
-                              {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                            </div>
-                          </div>
-                        );
-                      })}
+          <div className="flex-1 overflow-y-auto p-5">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {PERMISSION_CATEGORIES.map((cat) => (
+                <div key={cat.id} className="rounded-xl border border-line bg-surface-2">
+                  <div className="flex items-start gap-2.5 border-b border-line px-4 py-3">
+                    <cat.icon className="mt-0.5 h-4 w-4 flex-shrink-0 text-ink-4" aria-hidden="true" />
+                    <div>
+                      <h4 className="text-[13px] font-semibold text-ink">{cat.title}</h4>
+                      <p className="text-[12px] text-ink-3">{cat.description}</p>
                     </div>
                   </div>
-                );
-              })}
+                  <div className="p-1.5">
+                    {cat.permissions.map((perm) => {
+                      const isChecked = Boolean(memberPermissions?.[cat.id]?.[perm.key]);
+                      return (
+                        <div
+                          key={perm.key}
+                          onClick={() => handleToggleMemberPerm(cat.id, perm.key)}
+                          role="checkbox"
+                          aria-checked={isChecked}
+                          tabIndex={0}
+                          onKeyDown={onKeyActivate(() => handleToggleMemberPerm(cat.id, perm.key))}
+                          className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                        >
+                          <div className="min-w-0">
+                            <p className={cn("text-[13px] font-medium", isChecked ? "text-ink" : "text-ink-3")}>{perm.label}</p>
+                            <p className="text-[12px] leading-snug text-ink-4">{perm.description}</p>
+                          </div>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "grid h-4 w-4 flex-shrink-0 place-items-center rounded border transition-colors",
+                              isChecked ? "border-primary bg-primary text-white" : "border-line-2 bg-surface-3"
+                            )}
+                          >
+                            {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
-          <DialogFooter className="p-4 border-t border-slate-200 bg-slate-50 flex sm:justify-between items-center gap-2">
-            <p className="text-xs text-slate-500">
-              Permissions take effect immediately for this member.
-            </p>
+          <DialogFooter className="flex items-center gap-2 border-t border-line px-5 py-3 sm:justify-between">
+            <p className="text-[12.5px] text-ink-3">Changes apply as soon as you save.</p>
             <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPermModalUser(null)}
-                className="rounded-xl text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleSavePermissions}
-                disabled={savingPermissions}
-                className="rounded-xl text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
-              >
+              <Button variant="outline" size="sm" onClick={() => setPermModalUser(null)}>Cancel</Button>
+              <Button size="sm" onClick={handleSavePermissions} disabled={savingPermissions}>
                 {savingPermissions ? (
                   <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    Saving...
+                    <RefreshCw className="animate-spin" aria-hidden="true" />
+                    Saving…
                   </>
                 ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    Save Permissions
-                  </>
+                  "Save Permissions"
                 )}
               </Button>
             </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Page>
+  );
+}
+
+function CredentialRow({ label, value, copied, onCopy }) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-3 py-2">
+      <div className="min-w-0">
+        <p className="text-[12px] text-ink-3">{label}</p>
+        <p className="truncate font-mono text-[12.5px] text-ink">{value}</p>
+      </div>
+      <Button type="button" size="sm" variant="ghost" onClick={onCopy} className="h-7 px-2 text-[12px]" aria-label={`Copy ${label.toLowerCase()}`}>
+        {copied ? <Check className="text-emerald-400" aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        {copied ? "Copied" : "Copy"}
+      </Button>
     </div>
   );
 }

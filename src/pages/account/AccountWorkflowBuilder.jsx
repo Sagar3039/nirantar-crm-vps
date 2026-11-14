@@ -345,13 +345,13 @@ export default function AccountWorkflowBuilder() {
   });
 
   // ---- render ---------------------------------------------------------------
-  if (loadState === "loading") return <FullScreen><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></FullScreen>;
+  if (loadState === "loading") return <FullScreen><Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-ink-3" /></FullScreen>;
   if (loadState !== "ready") {
     return (
       <FullScreen>
         <div className="text-center">
-          <p className="text-base font-medium text-slate-900">{loadState === "missing" ? "This workflow doesn't exist in this sub-account." : "Couldn't load this workflow."}</p>
-          <button type="button" onClick={() => navigate(`/account/${accountId}/automation`)} className="mt-3 text-sm font-medium text-blue-600 hover:text-blue-700">Back to workflows</button>
+          <p className="text-[14px] font-semibold text-ink">{loadState === "missing" ? "This workflow doesn't exist in this sub-account." : "Couldn't load this workflow."}</p>
+          <button type="button" onClick={() => navigate(`/account/${accountId}/automation`)} className="mt-3 text-[13px] font-medium text-blue-400 hover:text-blue-300">Back to Workflows</button>
         </div>
       </FullScreen>
     );
@@ -389,15 +389,16 @@ export default function AccountWorkflowBuilder() {
     : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-50 font-sans">
+    // Fills the content area of the sub-account layout (it used to cover the whole screen), so the main sidebar stays visible.
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-canvas font-sans">
       {/* top bar */}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface-1 px-3">
         <button
           type="button"
           onClick={async () => { await flushSave(); navigate(`/account/${accountId}/automation`); }}
-          className="inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
         >
-          <ArrowLeft className="h-4 w-4" /> Workflows list
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Workflows
         </button>
         <div className="mx-auto flex min-w-0 items-center gap-2">
           {editingName ? (
@@ -406,19 +407,20 @@ export default function AccountWorkflowBuilder() {
               defaultValue={workflow.name}
               onBlur={(e) => rename(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEditingName(false); }}
-              className="w-72 rounded-md border border-blue-500 px-2 py-1 text-center text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              aria-label="Workflow name"
+              className="h-8 w-72 rounded-lg border border-primary/60 bg-surface-2 px-2 text-center text-[13.5px] font-medium text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             />
           ) : (
-            <button type="button" onClick={() => setEditingName(true)} className="group inline-flex max-w-[420px] items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-slate-900 hover:bg-slate-100">
+            <button type="button" onClick={() => setEditingName(true)} aria-label={`Rename workflow ${workflow.name}`} className="group inline-flex h-8 max-w-[420px] items-center gap-2 rounded-lg px-2 text-[13.5px] font-semibold text-ink transition-colors hover:bg-surface-3">
               <span className="truncate">{workflow.name}</span>
-              <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-600" />
+              <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3 group-hover:text-ink-2" />
             </button>
           )}
         </div>
         <SaveIndicator state={saveState} onRetry={flushSave} />
         <div className="flex items-center gap-1">
-          <IconButton label="Undo (Ctrl+Z)" disabled={!history.past.length} onClick={undo}><Undo2 className="h-4 w-4" /></IconButton>
-          <IconButton label="Redo (Ctrl+Shift+Z)" disabled={!history.future.length} onClick={redo}><Redo2 className="h-4 w-4" /></IconButton>
+          <IconButton label="Undo (Ctrl+Z)" disabled={!history.past.length} onClick={undo}><Undo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
+          <IconButton label="Redo (Ctrl+Shift+Z)" disabled={!history.future.length} onClick={redo}><Redo2 aria-hidden="true" className="h-4 w-4" /></IconButton>
         </div>
         <button
           type="button"
@@ -427,26 +429,26 @@ export default function AccountWorkflowBuilder() {
             if (!(await flushSave())) return;
             setTestOpen(true);
           }}
-          className="inline-flex items-center gap-2 rounded-md bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:border-[#3e3e44] hover:bg-surface-3"
         >
-          <FlaskConical className="h-4 w-4" /> Test workflow
+          <FlaskConical aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> Test Workflow
         </button>
-        <div className="flex items-center gap-2 text-sm">
-          <span className={cn("font-medium", published ? "text-slate-400" : "text-slate-900")}>Draft</span>
+        <div className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 text-[13px]">
+          <span className={cn("font-medium", published ? "text-ink-3" : "text-ink")}>Draft</span>
           <Switch checked={published} disabled={publishing} onCheckedChange={togglePublish} aria-label="Publish workflow" />
-          <span className={cn("font-medium", published ? "text-emerald-700" : "text-slate-400")}>Publish</span>
+          <span className={cn("font-medium", published ? "text-emerald-300" : "text-ink-3")}>Publish</span>
         </div>
       </header>
 
       {/* tabs */}
-      <nav className="flex h-11 shrink-0 items-end justify-center gap-8 border-b border-slate-200 bg-white" aria-label="Workflow sections">
+      <nav className="flex h-10 shrink-0 items-end justify-center gap-1 border-b border-line bg-surface-1" aria-label="Workflow sections">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
             aria-current={tab === t.id ? "page" : undefined}
-            className={cn("border-b-2 px-1 pb-2.5 text-sm font-medium transition", tab === t.id ? "border-blue-600 text-blue-600" : "border-transparent text-slate-600 hover:text-slate-900")}
+            className={cn("relative h-10 px-3 text-[13px] font-medium transition-colors after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full", tab === t.id ? "text-ink after:bg-primary" : "text-ink-3 after:bg-transparent hover:text-ink-2")}
           >
             {t.label}
           </button>
@@ -460,8 +462,8 @@ export default function AccountWorkflowBuilder() {
           {tab === "builder" && (
             <>
               {published && issues.length > 0 && (
-                <div role="alert" className="absolute inset-x-0 top-0 z-30 flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
-                  <AlertTriangle className="h-4 w-4 shrink-0" /> This live workflow has problems, so your latest edits are not saved yet: {issues[0].message}
+                <div role="alert" className="absolute inset-x-0 top-0 z-30 flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-300">
+                  <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" /> This live workflow has problems, so your latest edits are not saved yet: {issues[0].message}
                 </div>
               )}
               <CanvasSurface
@@ -484,7 +486,7 @@ export default function AccountWorkflowBuilder() {
                 onDeleteTrigger={deleteTrigger}
               />
               {!published && issues.length > 0 && workflow.triggers.length > 0 && workflow.steps.length > 0 && (
-                <p className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-white px-4 py-1.5 text-xs text-slate-600 shadow ring-1 ring-slate-200">
+                <p className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-line-2 bg-surface-2 px-3.5 py-1.5 text-[12px] text-ink-2">
                   {issues.length} thing{issues.length > 1 ? "s" : ""} to fix before publishing
                 </p>
               )}
@@ -504,12 +506,12 @@ export default function AccountWorkflowBuilder() {
 }
 
 function FullScreen({ children }) {
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-50">{children}</div>;
+  return <div className="flex h-full min-h-[60vh] items-center justify-center bg-canvas">{children}</div>;
 }
 
 function IconButton({ label, children, ...props }) {
   return (
-    <button type="button" aria-label={label} title={label} className="rounded-md p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent" {...props}>
+    <button type="button" aria-label={label} title={label} className="rounded-lg p-2 text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent" {...props}>
       {children}
     </button>
   );
@@ -517,14 +519,14 @@ function IconButton({ label, children, ...props }) {
 
 function SaveIndicator({ state, onRetry }) {
   const map = {
-    saved: { icon: <Cloud className="h-4 w-4" />, text: "Saved", tone: "text-slate-500" },
-    saving: { icon: <Loader2 className="h-4 w-4 animate-spin" />, text: "Saving…", tone: "text-slate-500" },
-    dirty: { icon: <Cloud className="h-4 w-4" />, text: "Unsaved changes", tone: "text-slate-500" },
-    blocked: { icon: <AlertTriangle className="h-4 w-4" />, text: "Fix issues to save", tone: "text-amber-600" },
-    error: { icon: <CloudOff className="h-4 w-4" />, text: "Not saved - retry", tone: "text-rose-600" },
+    saved: { icon: <Cloud aria-hidden="true" className="h-4 w-4" />, text: "Saved", tone: "text-ink-3" },
+    saving: { icon: <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />, text: "Saving…", tone: "text-ink-3" },
+    dirty: { icon: <Cloud aria-hidden="true" className="h-4 w-4" />, text: "Unsaved changes", tone: "text-ink-3" },
+    blocked: { icon: <AlertTriangle aria-hidden="true" className="h-4 w-4" />, text: "Fix issues to save", tone: "text-amber-400" },
+    error: { icon: <CloudOff aria-hidden="true" className="h-4 w-4" />, text: "Not saved. Retry", tone: "text-red-300" },
   }[state];
   return (
-    <button type="button" disabled={state !== "error"} onClick={onRetry} className={cn("inline-flex items-center gap-1.5 text-sm", map.tone)} aria-live="polite">
+    <button type="button" disabled={state !== "error"} onClick={onRetry} className={cn("inline-flex items-center gap-1.5 text-[12.5px]", map.tone)} aria-live="polite">
       {map.icon} {map.text}
     </button>
   );
@@ -534,18 +536,18 @@ function SettingsTab({ workflow, commit, issues }) {
   const settings = workflow.settings || {};
   const setSetting = (patch) => commit((w) => ({ ...w, settings: { ...(w.settings || {}), ...patch } }));
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-6">
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-4 text-base font-semibold text-slate-900">General</h2>
+    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
+      <section className="panel p-5">
+        <h2 className="mb-4 text-[14px] font-semibold text-ink">General</h2>
         <div className="space-y-4">
           <Field label="Workflow name"><TextInput defaultValue={workflow.name} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== workflow.name && commit((w) => ({ ...w, name: e.target.value.trim() }))} /></Field>
           <Field label="Description" hint="Only visible to your team."><TextArea defaultValue={workflow.description || ""} onBlur={(e) => e.target.value !== (workflow.description || "") && commit((w) => ({ ...w, description: e.target.value }))} /></Field>
-          <div className="flex items-center gap-3 text-sm text-slate-600">Status <StatusPill status={isPublished(workflow) ? "published" : "draft"}>{statusLabel(workflow)}</StatusPill></div>
+          <div className="flex items-center gap-3 text-sm text-ink-2">Status <StatusPill status={isPublished(workflow) ? "published" : "draft"}>{statusLabel(workflow)}</StatusPill></div>
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-4 text-base font-semibold text-slate-900">Enrollment</h2>
+      <section className="panel p-5">
+        <h2 className="mb-4 text-[14px] font-semibold text-ink">Enrollment</h2>
         <div className="space-y-5">
           <ToggleRow
             title="Allow re-entry"
@@ -562,15 +564,15 @@ function SettingsTab({ workflow, commit, issues }) {
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-4 text-base font-semibold text-slate-900">Time window</h2>
+      <section className="panel p-5">
+        <h2 className="mb-4 text-[14px] font-semibold text-ink">Time Window</h2>
         <TimeWindowSettings settings={settings} onChange={setSetting} />
       </section>
 
       {issues.length > 0 && (
-        <section className="rounded-xl border border-amber-200 bg-amber-50 p-5">
-          <h2 className="mb-2 text-base font-semibold text-amber-900">Needs attention</h2>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-amber-900">{issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
+        <section className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5">
+          <h2 className="mb-2 text-[14px] font-semibold text-amber-300">Needs Attention</h2>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-amber-300">{issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
         </section>
       )}
     </div>
@@ -581,8 +583,8 @@ function ToggleRow({ title, desc, checked, onChange }) {
   return (
     <div className="flex items-start justify-between gap-6">
       <div>
-        <p className="text-sm font-medium text-slate-900">{title}</p>
-        <p className="mt-0.5 text-sm text-slate-500">{desc}</p>
+        <p className="text-[13.5px] font-medium text-ink">{title}</p>
+        <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{desc}</p>
       </div>
       <Switch checked={checked} onCheckedChange={onChange} aria-label={title} />
     </div>
@@ -613,21 +615,21 @@ function TestDialog({ accountId, workflow, contacts, onClose, onDone }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Test workflow">
-      <div className="w-full max-w-lg rounded-xl bg-white shadow-xl">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">Test workflow</h2>
-          <p className="mt-0.5 text-sm text-slate-500">Runs every step once for the contact you pick.</p>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Test workflow">
+      <div className="w-full max-w-lg rounded-xl border border-line-2 bg-surface-1">
+        <div className="border-b border-line px-5 py-4">
+          <h2 className="text-[15px] font-semibold text-ink">Test Workflow</h2>
+          <p className="mt-0.5 text-[13px] text-ink-3">Runs every step once for the contact you pick.</p>
         </div>
         <div className="space-y-4 px-5 py-4">
           {!result ? (
             <>
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
                 This is a <strong>real</strong> run: SMS and emails are actually sent to this contact, tags and fields are changed, tasks are created. Wait steps are skipped.
               </div>
-              <TextInput placeholder="Search contacts" value={q} onChange={(e) => setQ(e.target.value)} />
+              <TextInput aria-label="Search contacts" placeholder="Search contacts…" value={q} onChange={(e) => setQ(e.target.value)} />
               {filtered.length === 0 ? (
-                <p className="text-sm text-slate-500">No contacts found. Add a contact first.</p>
+                <p className="text-sm text-ink-3">No contacts found. Add a contact first.</p>
               ) : (
                 <NativeSelect size={6} value={contactId} onChange={(e) => setContactId(e.target.value)} aria-label="Contact">
                   {filtered.map((c) => <option key={c.id} value={c.id}>{`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || c.phone || c.id}{c.email ? ` - ${c.email}` : ""}</option>)}
@@ -636,25 +638,25 @@ function TestDialog({ accountId, workflow, contacts, onClose, onDone }) {
             </>
           ) : (
             <div>
-              <div className="mb-3 flex items-center gap-2 text-sm text-slate-700">Result <StatusPill status={result.status} /></div>
+              <div className="mb-3 flex items-center gap-2 text-sm text-ink-2">Result <StatusPill status={result.status} /></div>
               <ol className="max-h-72 space-y-2 overflow-y-auto">
                 {result.steps.map((s) => (
-                  <li key={s.index} className="flex gap-2 rounded-lg border border-slate-200 p-2.5 text-sm">
-                    <span className="mt-0.5">{s.status === "success" ? <Check className="h-4 w-4 text-emerald-600" /> : s.status === "failed" ? <AlertTriangle className="h-4 w-4 text-rose-600" /> : <Minus className="h-4 w-4 text-slate-400" />}</span>
-                    <span><span className="font-medium text-slate-900">{s.name || s.type}</span><span className="block text-slate-600">{s.message}</span></span>
+                  <li key={s.index} className="flex gap-2 rounded-lg border border-line p-2.5 text-sm">
+                    <span className="mt-0.5">{s.status === "success" ? <Check aria-hidden="true" className="h-4 w-4 text-emerald-400" /> : s.status === "failed" ? <AlertTriangle aria-hidden="true" className="h-4 w-4 text-red-400" /> : <Minus aria-hidden="true" className="h-4 w-4 text-ink-3" />}</span>
+                    <span><span className="font-medium text-ink">{s.name || s.type}</span><span className="block text-ink-2">{s.message}</span></span>
                   </li>
                 ))}
               </ol>
             </div>
           )}
         </div>
-        <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
-          <button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">{result ? "Close" : "Cancel"}</button>
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
+          <button type="button" onClick={onClose} className="h-8 rounded-lg px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">{result ? "Close" : "Cancel"}</button>
           {result ? (
-            <button type="button" onClick={() => { onDone(); onClose(); }} className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">View execution logs</button>
+            <button type="button" onClick={() => { onDone(); onClose(); }} className="h-8 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6]">View Execution Logs</button>
           ) : (
-            <button type="button" disabled={!contactId || running} onClick={run} className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
-              {running && <Loader2 className="h-4 w-4 animate-spin" />} Run test
+            <button type="button" disabled={!contactId || running} onClick={run} className="inline-flex h-8 items-center gap-2 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50">
+              {running && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />} {running ? "Running…" : "Run Test"}
             </button>
           )}
         </div>

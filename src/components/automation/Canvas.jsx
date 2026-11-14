@@ -5,15 +5,15 @@ import { STEP_BY_TYPE, TRIGGER_BY_TYPE, describeStep, describeTrigger, flattenSt
 import { StepIcon } from "./ui";
 
 const KIND_TONE = {
-  trigger: "bg-emerald-50 text-emerald-600",
-  action: "bg-blue-50 text-blue-600",
-  wait: "bg-amber-50 text-amber-600",
-  if_else: "bg-violet-50 text-violet-600",
-  go_to: "bg-slate-100 text-slate-600",
+  trigger: "text-emerald-300",
+  action: "text-blue-300",
+  wait: "text-amber-300",
+  if_else: "text-blue-300",
+  go_to: "text-ink-2",
 };
 
 function Line({ className }) {
-  return <div className={cn("mx-auto w-px bg-slate-300", className)} />;
+  return <div className={cn("mx-auto w-px bg-line-2", className)} />;
 }
 
 function AddButton({ onClick, label = "Add action", loc, ctx }) {
@@ -34,15 +34,15 @@ function AddButton({ onClick, label = "Add action", loc, ctx }) {
         data-drop-slot={loc?.slot || "root"}
         data-drop-index={loc?.index ?? ""}
         className={cn(
-          "relative z-10 flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition-[transform,background-color,border-color,opacity] focus:outline-none focus:ring-2 focus:ring-blue-500/40",
-          !dragging && "border-slate-300 bg-white text-slate-500 hover:border-blue-500 hover:bg-blue-500 hover:text-white",
-          dragging && !valid && "border-slate-200 bg-slate-100 text-slate-300 opacity-40",
-          valid && !target && "scale-110 border-2 border-dashed border-blue-400 bg-blue-50 text-blue-500",
-          target && "scale-125 border-2 border-blue-600 bg-blue-600 text-white shadow-lg"
+          "relative z-10 flex h-6 w-6 items-center justify-center rounded-full border transition-[transform,background-color,border-color,opacity] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+          !dragging && "border-line-2 bg-surface-1 text-ink-3 hover:border-primary hover:bg-primary hover:text-white",
+          dragging && !valid && "border-line bg-surface-3 text-ink-3 opacity-40",
+          valid && !target && "scale-110 border-2 border-dashed border-blue-400 bg-blue-500/10 text-blue-500",
+          target && "scale-125 border-2 border-primary bg-primary text-white"
         )}
       >
-        <Plus className="h-3.5 w-3.5" />
-        {target && <span className="pointer-events-none absolute left-full top-1/2 ml-2 -translate-y-1/2 whitespace-nowrap rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-lg">Drop here</span>}
+        <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+        {target && <span className="pointer-events-none absolute left-full top-1/2 ml-2 -translate-y-1/2 whitespace-nowrap rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-medium text-white">Drop here</span>}
       </button>
       <Line className="h-5" />
     </div>
@@ -56,23 +56,23 @@ function NodeCard({ tone, icon, title, subtitle, selected, hasIssue, highlight, 
       data-trigger-id={triggerId || undefined}
       data-node-kind={kind}
       onPointerDown={onPointerDown}
-      className={cn("group relative w-[300px] rounded-xl border bg-white shadow-sm transition", dragging && "opacity-40", onPointerDown && "cursor-grab active:cursor-grabbing", selected ? "border-blue-500 ring-2 ring-blue-500/25" : highlight ? "border-amber-400 ring-2 ring-amber-300/50" : "border-slate-200 hover:border-slate-300 hover:shadow")}>
-      <button type="button" onClick={onClick} className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40">
-        {onPointerDown && <GripVertical className="-ml-1.5 h-4 w-4 shrink-0 text-slate-300 group-hover:text-slate-500" aria-hidden />}
-        <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", KIND_TONE[tone])}>
-          <StepIcon name={icon} className="h-[18px] w-[18px]" />
+      className={cn("group relative w-[300px] rounded-xl border bg-surface-1 transition-[border-color,background-color,opacity]", dragging && "opacity-40", onPointerDown && "cursor-grab active:cursor-grabbing", selected ? "border-primary ring-2 ring-primary/25" : highlight ? "border-amber-400/70 ring-2 ring-amber-400/25" : "border-line-2 hover:border-[#3e3e44] hover:bg-surface-2")}>
+      <button type="button" onClick={onClick} className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
+        {onPointerDown && <GripVertical className="-ml-1.5 h-4 w-4 shrink-0 text-ink-3 group-hover:text-ink-3" aria-hidden />}
+        <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-3", KIND_TONE[tone])}>
+          <StepIcon name={icon} className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-slate-900">{title}</span>
-          <span className="block truncate text-xs text-slate-500">{subtitle}</span>
+          <span className="block truncate text-[13.5px] font-medium text-ink">{title}</span>
+          <span className="block truncate text-[12px] text-ink-3">{subtitle}</span>
         </span>
-        {hasIssue && <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-label="Needs attention" />}
+        {hasIssue && <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-label="Needs attention" />}
       </button>
       <div data-nodrag className="absolute -right-2 -top-2 hidden gap-1 group-hover:flex group-focus-within:flex">
         {onDuplicate && (
-          <button type="button" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate} className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-500 shadow-sm hover:text-blue-600"><Copy className="h-3 w-3" /></button>
+          <button type="button" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate} className="rounded-full border border-line-2 bg-surface-2 p-1.5 text-ink-3 transition-colors hover:text-ink"><Copy aria-hidden="true" className="h-3 w-3" /></button>
         )}
-        <button type="button" aria-label="Delete" title="Delete" onClick={onDelete} className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-500 shadow-sm hover:text-rose-600"><Trash2 className="h-3 w-3" /></button>
+        <button type="button" aria-label="Delete" title="Delete" onClick={onDelete} className="rounded-full border border-line-2 bg-surface-2 p-1.5 text-ink-3 transition-colors hover:text-red-300"><Trash2 aria-hidden="true" className="h-3 w-3" /></button>
       </div>
     </div>
   );
@@ -128,17 +128,17 @@ function StepNode({ step, ctx }) {
         {columns.map((col, i) => (
           <div key={col.key} className="relative flex min-w-[320px] flex-col items-center px-2">
             {/* horizontal rail that joins the branch columns */}
-            <div className={cn("absolute top-0 h-px bg-slate-300", i === 0 ? "left-1/2 right-0" : i === columns.length - 1 ? "left-0 right-1/2" : "left-0 right-0")} />
+            <div className={cn("absolute top-0 h-px bg-line-2", i === 0 ? "left-1/2 right-0" : i === columns.length - 1 ? "left-0 right-1/2" : "left-0 right-0")} />
             <Line className="h-4" />
             <button
               type="button"
               onClick={() => ctx.onSelect({ kind: "step", id: step.id })}
-              className={cn("rounded-full border px-3 py-1 text-xs font-medium", col.slot === "else" ? "border-slate-300 bg-slate-50 text-slate-600" : "border-violet-200 bg-violet-50 text-violet-700")}
+              className={cn("rounded-full border px-3 py-1 text-xs font-medium", col.slot === "else" ? "border-line-2 bg-surface-2 text-ink-2" : "border-blue-500/30 bg-blue-500/10 text-blue-300")}
             >
               {col.title}
             </button>
             <StepList steps={col.steps} parentId={step.id} slot={col.slot} ctx={ctx} />
-            <div className={cn("absolute bottom-0 h-px bg-slate-300", i === 0 ? "left-1/2 right-0" : i === columns.length - 1 ? "left-0 right-1/2" : "left-0 right-0")} />
+            <div className={cn("absolute bottom-0 h-px bg-line-2", i === 0 ? "left-1/2 right-0" : i === columns.length - 1 ? "left-0 right-1/2" : "left-0 right-0")} />
           </div>
         ))}
       </div>
@@ -183,21 +183,21 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
           type="button"
           onClick={onAddTrigger}
           className={cn(
-            "flex h-[62px] items-center justify-center gap-2 rounded-xl border-2 border-dashed text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
-            triggers.length ? "w-[180px] border-slate-300 text-slate-500 hover:border-blue-400 hover:text-blue-600" : "w-[300px] border-blue-300 bg-blue-50/40 text-blue-600 hover:bg-blue-50"
+            "flex h-[58px] items-center justify-center gap-2 rounded-xl border border-dashed text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+            triggers.length ? "w-[180px] border-line-2 text-ink-3 hover:border-[#3e3e44] hover:text-ink" : "w-[300px] border-primary/40 bg-primary/5 text-blue-300 hover:bg-primary/10"
           )}
         >
-          <Plus className="h-4 w-4" /> {triggers.length ? "Add trigger" : "Add new trigger"}
+          <Plus aria-hidden="true" className="h-4 w-4" /> {triggers.length ? "Add trigger" : "Add new trigger"}
         </button>
       </div>
 
       {triggers.length > 0 && (
         <>
           <StepList steps={workflow.steps || []} parentId={null} slot="root" ctx={ctx} />
-          <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-slate-600">END</span>
+          <span className="rounded-full bg-surface-4 px-3 py-1 text-xs font-medium text-ink-2">END</span>
         </>
       )}
-      {triggers.length === 0 && <p className="mt-4 max-w-xs text-center text-sm text-slate-500">Start with a trigger. It decides when a contact enters this workflow.</p>}
+      {triggers.length === 0 && <p className="mt-4 max-w-xs text-center text-sm text-ink-3">Start with a trigger. It decides when a contact enters this workflow.</p>}
     </div>
   );
 }

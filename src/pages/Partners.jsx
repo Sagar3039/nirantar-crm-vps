@@ -1,34 +1,34 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, CreditCard, Phone, Mail, Target, Megaphone, Zap } from "lucide-react";
+import { Page, PageHeader } from "@/components/app/kit";
 
 const partners = [
-  { name: "Stripe", category: "Payments", desc: "Accept payments and manage subscriptions", logo: "💳" },
-  { name: "Twilio", category: "SMS & Voice", desc: "SMS, voice calls, and phone number provisioning", logo: "📱" },
-  { name: "Mailgun", category: "Email", desc: "Transactional and bulk email delivery", logo: "📧" },
-  { name: "Google Ads", category: "Advertising", desc: "Manage and track Google ad campaigns", logo: "🎯" },
-  { name: "Facebook Ads", category: "Advertising", desc: "Facebook and Instagram ad integration", logo: "📘" },
-  { name: "Zapier", category: "Automation", desc: "Connect to 5,000+ apps", logo: "⚡" },
+  { name: "Stripe", category: "Payments", desc: "Accept payments and manage subscriptions.", icon: CreditCard },
+  { name: "Twilio", category: "SMS & Voice", desc: "SMS, voice calls and phone number provisioning.", icon: Phone },
+  { name: "Mailgun", category: "Email", desc: "Transactional and bulk email delivery.", icon: Mail },
+  { name: "Google Ads", category: "Advertising", desc: "Manage and track Google ad campaigns.", icon: Target },
+  { name: "Facebook Ads", category: "Advertising", desc: "Facebook and Instagram ad integration.", icon: Megaphone },
+  { name: "Zapier", category: "Automation", desc: "Connect to 5,000+ apps.", icon: Zap },
 ];
 
 export default function Partners() {
   return (
-    <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Partners</h1>
-        <p className="text-sm text-muted-foreground mt-1">Integrations and technology partners</p>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {partners.map(p => (
-          <div key={p.name} className="bg-card border border-border rounded-2xl p-5 hover:shadow-md transition-all">
-            <div className="flex items-start justify-between mb-3">
-              <div className="text-3xl">{p.logo}</div>
-              <ExternalLink className="w-4 h-4 text-muted-foreground" />
+    <Page>
+      <PageHeader title="Partners" description="Integrations and technology partners that work with Nirantar." />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {partners.map((p) => (
+          <article key={p.name} className="panel panel-hover flex flex-col p-4">
+            <div className="flex items-start justify-between gap-3">
+              <span className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-surface-2">
+                <p.icon className="h-4 w-4 text-ink-3" aria-hidden="true" />
+              </span>
+              <ExternalLink className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />
             </div>
-            <h3 className="font-semibold text-foreground">{p.name}</h3>
-            <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">{p.category}</span>
-            <p className="text-xs text-muted-foreground mt-2">{p.desc}</p>
-          </div>
+            <h3 className="mt-3 text-[14px] font-semibold text-ink">{p.name}</h3>
+            <p className="text-[12px] font-medium text-ink-3">{p.category}</p>
+            <p className="mt-2 text-[13px] text-ink-2">{p.desc}</p>
+          </article>
         ))}
       </div>
-    </div>
+    </Page>
   );
 }

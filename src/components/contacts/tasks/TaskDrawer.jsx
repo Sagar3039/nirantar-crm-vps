@@ -43,7 +43,7 @@ const TEXT_COLORS = [
   { label: "Green", value: "#16a34a" },
   { label: "Red", value: "#dc2626" },
   { label: "Orange", value: "#ea580c" },
-  { label: "Purple", value: "#9333ea" }
+  { label: "Purple", value: "#3b82f6" }
 ];
 
 const WEEK_DAYS = [
@@ -339,7 +339,7 @@ export default function TaskDrawer({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-[1px] animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 animate-in fade-in duration-200">
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Slide-over panel */}
@@ -349,23 +349,23 @@ export default function TaskDrawer({
         aria-modal="true"
         onClick={e => e.stopPropagation()}
       >
-        <div className="w-screen max-w-[500px] bg-white shadow-2xl flex flex-col h-full border-l border-slate-200 animate-in slide-in-from-right duration-300">
+        <div className="w-screen max-w-[500px] bg-surface-1 shadow-2xl flex flex-col h-full border-l border-line animate-in slide-in-from-right duration-300">
           
           {/* 1. Header */}
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-white flex-shrink-0">
+          <div className="px-6 py-4 border-b border-line flex items-center justify-between bg-surface-1 flex-shrink-0">
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-blue-50 border border-blue-200 text-[#188bf6] flex items-center justify-center font-bold text-sm shadow-xs">
-                <Plus className="w-4 h-4" />
+              <div className="w-7 h-7 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 flex items-center justify-center font-semibold text-sm">
+                <Plus aria-hidden="true" className="w-4 h-4" />
               </div>
-              <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              <h2 className="text-lg font-semibold text-ink tracking-tight">
                 {taskToEdit ? "Edit task" : "New task"}
               </h2>
             </div>
-            <button
+            <button aria-label="Close"
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+              className="p-1.5 text-ink-3 hover:text-ink-2 rounded-lg hover:bg-surface-3 transition-colors"
             >
-              <X className="w-5 h-5" />
+              <X aria-hidden="true" className="w-5 h-5" />
             </button>
           </div>
 
@@ -374,8 +374,8 @@ export default function TaskDrawer({
             
             {/* Title field */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">
-                Title <span className="text-red-500 font-bold">*</span>
+              <label className="block text-xs font-semibold text-ink-2">
+                Title <span className="text-red-500 font-semibold">*</span>
               </label>
               <Input
                 ref={titleInputRef}
@@ -386,13 +386,13 @@ export default function TaskDrawer({
                 }}
                 placeholder="Enter"
                 className={cn(
-                  "h-10 border-slate-200 text-sm focus-visible:ring-1 focus-visible:ring-[#188bf6] focus-visible:border-[#188bf6] bg-white",
+                  "h-10 border-line text-sm focus-visible:ring-1 focus-visible:ring-[#2563eb] focus-visible:border-primary bg-surface-1",
                   errors.title && "border-red-400 focus-visible:ring-red-400"
                 )}
               />
               {errors.title && (
                 <p className="text-xs text-red-500 flex items-center gap-1 mt-1">
-                  <AlertCircle className="w-3.5 h-3.5" /> {errors.title}
+                  <AlertCircle aria-hidden="true" className="w-3.5 h-3.5" /> {errors.title}
                 </p>
               )}
             </div>
@@ -403,31 +403,31 @@ export default function TaskDrawer({
                 <button
                   type="button"
                   onClick={() => setHasDescription(!hasDescription)}
-                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-ink-2 hover:text-ink transition-colors"
                 >
                   {hasDescription ? (
                     <>
-                      <MinusCircle className="w-4 h-4 text-slate-500" />
+                      <MinusCircle aria-hidden="true" className="w-4 h-4 text-ink-3" />
                       <span>Remove description</span>
                     </>
                   ) : (
                     <>
-                      <PlusCircle className="w-4 h-4 text-[#188bf6]" />
-                      <span className="text-[#188bf6]">Add description</span>
+                      <PlusCircle aria-hidden="true" className="w-4 h-4 text-blue-400" />
+                      <span className="text-blue-400">Add description</span>
                     </>
                   )}
                 </button>
               </div>
 
               {hasDescription && (
-                <div className="border border-slate-200 rounded-lg overflow-hidden focus-within:border-[#188bf6] focus-within:ring-1 focus-within:ring-[#188bf6] transition-all bg-white">
+                <div className="border border-line rounded-lg overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-[#2563eb] transition bg-surface-1">
                   {/* Toolbar */}
-                  <div className="flex flex-wrap items-center gap-0.5 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 text-slate-600 select-none">
+                  <div className="flex flex-wrap items-center gap-0.5 px-2.5 py-1.5 bg-surface-2 border-b border-line text-ink-2 select-none">
                     <button
                       type="button"
                       title="Bold"
                       onClick={() => wrapSelection("**")}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 font-bold text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 font-semibold text-xs w-6 h-6 flex items-center justify-center"
                     >
                       B
                     </button>
@@ -435,7 +435,7 @@ export default function TaskDrawer({
                       type="button"
                       title="Underline"
                       onClick={() => wrapSelection("<u>", "</u>")}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 text-xs w-6 h-6 flex items-center justify-center underline decoration-slate-700"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center underline decoration-slate-700"
                     >
                       U
                     </button>
@@ -443,7 +443,7 @@ export default function TaskDrawer({
                       type="button"
                       title="Italic"
                       onClick={() => wrapSelection("*")}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 italic text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 italic text-xs w-6 h-6 flex items-center justify-center"
                     >
                       I
                     </button>
@@ -451,12 +451,12 @@ export default function TaskDrawer({
                       type="button"
                       title="Strikethrough"
                       onClick={() => wrapSelection("~~")}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 line-through text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 line-through text-xs w-6 h-6 flex items-center justify-center"
                     >
                       S
                     </button>
 
-                    <div className="h-4 w-[1px] bg-slate-300 mx-1" />
+                    <div className="h-4 w-[1px] bg-line-2 mx-1" />
 
                     {/* Font Color dropdown */}
                     <DropdownMenu>
@@ -464,14 +464,14 @@ export default function TaskDrawer({
                         <button
                           type="button"
                           title="Text color"
-                          className="p-1 hover:bg-slate-200/80 rounded text-slate-700 text-xs flex flex-col items-center justify-center w-6 h-6 relative"
+                          className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs flex flex-col items-center justify-center w-6 h-6 relative"
                         >
-                          <span className="font-bold text-[11px] leading-none">A</span>
+                          <span className="font-semibold text-[11px] leading-none">A</span>
                           <span className="w-3.5 h-[2px] bg-red-500 rounded-full mt-0.5" />
                         </button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-36 p-1.5 bg-white">
-                        <div className="text-[11px] font-semibold text-slate-400 px-2 py-1 uppercase">Colors</div>
+                      <DropdownMenuContent align="start" className="w-36 p-1.5 bg-surface-1">
+                        <div className="text-[11px] font-semibold text-ink-3 px-2 py-1 uppercase">Colors</div>
                         {TEXT_COLORS.map(c => (
                           <DropdownMenuItem
                             key={c.label}
@@ -480,60 +480,60 @@ export default function TaskDrawer({
                             }}
                             className="flex items-center gap-2 text-xs py-1.5 cursor-pointer"
                           >
-                            <span className="w-3.5 h-3.5 rounded-full border border-slate-200" style={{ backgroundColor: c.value || "#334155" }} />
+                            <span className="w-3.5 h-3.5 rounded-full border border-line" style={{ backgroundColor: c.value || "#334155" }} />
                             <span>{c.label}</span>
                           </DropdownMenuItem>
                         ))}
                       </DropdownMenuContent>
                     </DropdownMenu>
 
-                    <button
+                    <button aria-label="Insert Link"
                       type="button"
                       title="Insert Link"
                       onClick={handleAddLink}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center"
                     >
-                      <LinkIcon className="w-3.5 h-3.5" />
+                      <LinkIcon aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
 
-                    <div className="h-4 w-[1px] bg-slate-300 mx-1" />
+                    <div className="h-4 w-[1px] bg-line-2 mx-1" />
 
-                    <button
+                    <button aria-label="Bulleted list"
                       type="button"
                       title="Bulleted list"
                       onClick={() => insertPrefixToLine("• ")}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center"
                     >
-                      <List className="w-3.5 h-3.5" />
+                      <List aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Numbered list"
                       type="button"
                       title="Numbered list"
                       onClick={() => insertPrefixToLine("1. ")}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center"
                     >
-                      <ListOrdered className="w-3.5 h-3.5" />
+                      <ListOrdered aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
 
-                    <div className="h-4 w-[1px] bg-slate-300 mx-1" />
+                    <div className="h-4 w-[1px] bg-line-2 mx-1" />
 
-                    <button
+                    <button aria-label="Undo"
                       type="button"
                       title="Undo"
                       onClick={handleUndo}
                       disabled={historyIndex <= 0}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 disabled:opacity-40 text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 disabled:opacity-40 text-xs w-6 h-6 flex items-center justify-center"
                     >
-                      <Undo2 className="w-3.5 h-3.5" />
+                      <Undo2 aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Redo"
                       type="button"
                       title="Redo"
                       onClick={handleRedo}
                       disabled={historyIndex >= descHistory.length - 1}
-                      className="p-1 hover:bg-slate-200/80 rounded text-slate-700 disabled:opacity-40 text-xs w-6 h-6 flex items-center justify-center"
+                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 disabled:opacity-40 text-xs w-6 h-6 flex items-center justify-center"
                     >
-                      <Redo2 className="w-3.5 h-3.5" />
+                      <Redo2 aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
@@ -544,14 +544,14 @@ export default function TaskDrawer({
                     value={description}
                     onChange={e => handleDescChange(e.target.value)}
                     placeholder="Enter task description"
-                    className="w-full p-3 text-sm text-slate-800 placeholder:text-slate-400 outline-none resize-y min-h-[110px]"
+                    className="w-full p-3 text-sm text-ink placeholder:text-ink-4 outline-none resize-y min-h-[110px]"
                   />
 
                   {/* Character counter */}
-                  <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+                  <div className="px-3 py-1.5 bg-surface-2 border-t border-line flex justify-end">
                     <span className={cn(
                       "text-[11px] font-medium",
-                      description.length >= 1950 ? "text-red-500 font-bold" : "text-slate-400"
+                      description.length >= 1950 ? "text-red-500 font-semibold" : "text-ink-3"
                     )}>
                       {description.length} / 2000 characters
                     </span>
@@ -562,7 +562,7 @@ export default function TaskDrawer({
 
             {/* Due date and time */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-xs font-semibold text-ink-2">
                 Due date and time ({timezone})
               </label>
               <div className="grid grid-cols-2 gap-3">
@@ -572,9 +572,9 @@ export default function TaskDrawer({
                     type="date"
                     value={dueDate}
                     onChange={e => setDueDate(e.target.value)}
-                    className="h-10 border-slate-200 text-sm focus-visible:ring-1 focus-visible:ring-[#188bf6] focus-visible:border-[#188bf6] bg-white pr-9"
+                    className="h-10 border-line text-sm focus-visible:ring-1 focus-visible:ring-[#2563eb] focus-visible:border-primary bg-surface-1 pr-9"
                   />
-                  <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+                  <Calendar aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-3 top-3 pointer-events-none" />
                 </div>
 
                 {/* Time Picker */}
@@ -582,46 +582,46 @@ export default function TaskDrawer({
                   <select
                     value={dueTime}
                     onChange={e => setDueTime(e.target.value)}
-                    className="w-full h-10 border border-slate-200 rounded-md text-sm text-slate-800 px-3 pr-8 focus:ring-1 focus:ring-[#188bf6] focus:border-[#188bf6] outline-none bg-white appearance-none cursor-pointer"
+                    className="w-full h-10 border border-line rounded-md text-sm text-ink px-3 pr-8 focus-visible:ring-1 focus-visible:ring-[#2563eb] focus:border-primary outline-none bg-surface-1 appearance-none cursor-pointer"
                   >
                     {TIME_OPTIONS.map(time => (
                       <option key={time} value={time}>{time}</option>
                     ))}
                   </select>
-                  <Clock className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+                  <Clock aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-3 top-3 pointer-events-none" />
                 </div>
               </div>
             </div>
 
             {/* Setup recurring tasks toggle */}
-            <div className="border border-slate-100 rounded-lg p-3.5 bg-slate-50/60 space-y-3">
+            <div className="border border-line rounded-lg p-3.5 bg-surface-2/60 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-800">
+                <span className="text-xs font-semibold text-ink">
                   Setup recurring tasks
                 </span>
                 <Switch
                   checked={isRecurring}
                   onCheckedChange={setIsRecurring}
-                  className="data-[state=checked]:bg-[#188bf6]"
+                  className="data-[state=checked]:bg-primary"
                 />
               </div>
 
               {isRecurring && (
-                <div className="pt-2 border-t border-slate-200/70 space-y-3.5 animate-in fade-in duration-150">
+                <div className="pt-2 border-t border-line/70 space-y-3.5 animate-in fade-in duration-150">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-600 font-medium">Repeat every</span>
+                    <span className="text-xs text-ink-2 font-medium">Repeat every</span>
                     <input
                       type="number"
                       min="1"
                       max="99"
                       value={repeatInterval}
                       onChange={e => setRepeatInterval(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-14 h-8 border border-slate-200 rounded px-2 text-xs font-semibold text-center outline-none focus:border-[#188bf6]"
+                      className="w-14 h-8 border border-line rounded px-2 text-xs font-semibold text-center focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                     />
                     <select
                       value={repeatUnit}
                       onChange={e => setRepeatUnit(e.target.value)}
-                      className="h-8 border border-slate-200 rounded px-2 text-xs font-medium text-slate-700 outline-none focus:border-[#188bf6] bg-white"
+                      className="h-8 border border-line rounded px-2 text-xs font-medium text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                     >
                       <option value="days">Day(s)</option>
                       <option value="weeks">Week(s)</option>
@@ -632,7 +632,7 @@ export default function TaskDrawer({
 
                   {repeatUnit === "weeks" && (
                     <div className="space-y-1.5">
-                      <span className="text-[11px] font-semibold text-slate-500 uppercase">Repeat on</span>
+                      <span className="text-[11px] font-semibold text-ink-3 uppercase">Repeat on</span>
                       <div className="flex items-center gap-1.5">
                         {WEEK_DAYS.map(day => {
                           const active = repeatDays.includes(day.key);
@@ -642,10 +642,10 @@ export default function TaskDrawer({
                               type="button"
                               onClick={() => toggleRepeatDay(day.key)}
                               className={cn(
-                                "w-7 h-7 rounded-full text-xs font-bold transition-all border",
+                                "w-7 h-7 rounded-full text-xs font-semibold transition border",
                                 active
-                                  ? "bg-[#188bf6] text-white border-[#188bf6]"
-                                  : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                                  ? "bg-primary text-white border-primary"
+                                  : "bg-surface-1 text-ink-2 border-line hover:border-line-2"
                               )}
                               title={day.label}
                             >
@@ -658,25 +658,25 @@ export default function TaskDrawer({
                   )}
 
                   <div className="space-y-2">
-                    <span className="text-[11px] font-semibold text-slate-500 uppercase">Ends</span>
+                    <span className="text-[11px] font-semibold text-ink-3 uppercase">Ends</span>
                     <div className="space-y-1.5">
-                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
                         <input
                           type="radio"
                           name="recurringEnds"
                           checked={recurringEnds === "never"}
                           onChange={() => setRecurringEnds("never")}
-                          className="text-[#188bf6] focus:ring-[#188bf6]"
+                          className="text-blue-400 focus-visible:ring-[#2563eb]"
                         />
                         <span>Never</span>
                       </label>
-                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
                         <input
                           type="radio"
                           name="recurringEnds"
                           checked={recurringEnds === "date"}
                           onChange={() => setRecurringEnds("date")}
-                          className="text-[#188bf6] focus:ring-[#188bf6]"
+                          className="text-blue-400 focus-visible:ring-[#2563eb]"
                         />
                         <span>On date</span>
                         {recurringEnds === "date" && (
@@ -684,17 +684,17 @@ export default function TaskDrawer({
                             type="date"
                             value={recurringEndsDate}
                             onChange={e => setRecurringEndsDate(e.target.value)}
-                            className="h-7 border border-slate-200 rounded px-2 text-xs ml-2 outline-none focus:border-[#188bf6]"
+                            className="h-7 border border-line rounded px-2 text-xs ml-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                           />
                         )}
                       </label>
-                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
                         <input
                           type="radio"
                           name="recurringEnds"
                           checked={recurringEnds === "count"}
                           onChange={() => setRecurringEnds("count")}
-                          className="text-[#188bf6] focus:ring-[#188bf6]"
+                          className="text-blue-400 focus-visible:ring-[#2563eb]"
                         />
                         <span>After</span>
                         {recurringEnds === "count" && (
@@ -705,9 +705,9 @@ export default function TaskDrawer({
                               max="999"
                               value={recurringEndsCount}
                               onChange={e => setRecurringEndsCount(Math.max(1, parseInt(e.target.value) || 1))}
-                              className="w-12 h-7 border border-slate-200 rounded px-2 text-xs text-center outline-none focus:border-[#188bf6]"
+                              className="w-12 h-7 border border-line rounded px-2 text-xs text-center focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                             />
-                            <span className="text-xs text-slate-500">occurrences</span>
+                            <span className="text-xs text-ink-3">occurrences</span>
                           </div>
                         )}
                       </label>
@@ -719,7 +719,7 @@ export default function TaskDrawer({
 
             {/* Assign to field */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-xs font-semibold text-ink-2">
                 Assign to
               </label>
               
@@ -727,12 +727,12 @@ export default function TaskDrawer({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="w-full h-10 border border-slate-200 rounded-md px-3 text-sm flex items-center justify-between bg-white hover:border-slate-300 transition-colors text-left focus:ring-1 focus:ring-[#188bf6]"
+                    className="w-full h-10 border border-line rounded-md px-3 text-sm flex items-center justify-between bg-surface-1 hover:border-line-2 transition-colors text-left focus-visible:ring-1 focus-visible:ring-[#2563eb]"
                   >
-                    <span className={selectedAssignee ? "text-slate-800 font-medium" : "text-slate-400"}>
+                    <span className={selectedAssignee ? "text-ink font-medium" : "text-ink-3"}>
                       {selectedAssignee ? (
                         <div className="flex items-center gap-2">
-                          <div className="w-5 h-5 rounded-full bg-blue-100 text-[#188bf6] text-[10px] font-bold flex items-center justify-center">
+                          <div className="w-5 h-5 rounded-full bg-blue-500/15 text-blue-400 text-[11px] font-semibold flex items-center justify-center">
                             {(selectedAssignee.name || selectedAssignee.email || "U")[0].toUpperCase()}
                           </div>
                           <span>{selectedAssignee.name || selectedAssignee.display_name || selectedAssignee.email}</span>
@@ -741,20 +741,20 @@ export default function TaskDrawer({
                         "Select assignee"
                       )}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                    <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
                   </button>
                 </DropdownMenuTrigger>
                 
-                <DropdownMenuContent align="start" className="w-[450px] p-2 bg-white max-h-[300px] overflow-y-auto">
+                <DropdownMenuContent align="start" className="w-[450px] p-2 bg-surface-1 max-h-[300px] overflow-y-auto">
                   {/* Search assignees */}
                   <div className="relative mb-2">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-2.5 pointer-events-none" />
                     <input
                       type="text"
-                      placeholder="Search assignee..."
+                      placeholder="Search assignee…"
                       value={assigneeSearch}
                       onChange={e => setAssigneeSearch(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded outline-none focus:border-[#188bf6]"
+                      className="w-full pl-8 pr-3 py-1.5 text-xs border border-line rounded focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                     />
                   </div>
 
@@ -765,8 +765,8 @@ export default function TaskDrawer({
                     }}
                     className="flex items-center justify-between text-xs py-2 px-2.5 rounded cursor-pointer"
                   >
-                    <span className="text-slate-500 font-medium">Unassigned</span>
-                    {!assigneeId && <Check className="w-4 h-4 text-[#188bf6]" />}
+                    <span className="text-ink-3 font-medium">Unassigned</span>
+                    {!assigneeId && <Check aria-hidden="true" className="w-4 h-4 text-blue-400" />}
                   </DropdownMenuItem>
 
                   <DropdownMenuSeparator className="my-1" />
@@ -787,18 +787,18 @@ export default function TaskDrawer({
                             setAssigneeId(id);
                             setAssigneeDropdownOpen(false);
                           }}
-                          className="flex items-center justify-between text-xs py-2 px-2.5 rounded cursor-pointer hover:bg-slate-50"
+                          className="flex items-center justify-between text-xs py-2 px-2.5 rounded cursor-pointer hover:bg-surface-2"
                         >
                           <div className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-full bg-blue-50 border border-blue-200 text-[#188bf6] text-xs font-bold flex items-center justify-center">
+                            <div className="w-6 h-6 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-xs font-semibold flex items-center justify-center">
                               {initial}
                             </div>
                             <div>
-                              <p className="font-semibold text-slate-800">{m.name || m.display_name || m.email}</p>
-                              {m.email && m.name && <p className="text-[10px] text-slate-400">{m.email}</p>}
+                              <p className="font-semibold text-ink">{m.name || m.display_name || m.email}</p>
+                              {m.email && m.name && <p className="text-[11px] text-ink-3">{m.email}</p>}
                             </div>
                           </div>
-                          {isSelected && <Check className="w-4 h-4 text-[#188bf6]" />}
+                          {isSelected && <Check aria-hidden="true" className="w-4 h-4 text-blue-400" />}
                         </DropdownMenuItem>
                       );
                     })}
@@ -810,13 +810,13 @@ export default function TaskDrawer({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-700">Associated objects</span>
+                  <span className="text-xs font-semibold text-ink-2">Associated objects</span>
                   <TooltipProvider>
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <Info className="w-3.5 h-3.5 text-slate-400 cursor-pointer" />
+                        <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 cursor-pointer" />
                       </TooltipTrigger>
-                      <TooltipContent className="text-xs bg-slate-900 text-white">
+                      <TooltipContent className="text-xs bg-surface-2 text-white">
                         Link this task to contacts, opportunities, or companies.
                       </TooltipContent>
                     </Tooltip>
@@ -828,34 +828,34 @@ export default function TaskDrawer({
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      className="text-xs font-semibold text-[#188bf6] hover:text-blue-700 flex items-center gap-1 transition-colors"
+                      className="text-xs font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1 transition-colors"
                     >
-                      Associate to <ChevronDown className="w-3.5 h-3.5" />
+                      Associate to <ChevronDown aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48 p-1 bg-white">
-                    <DropdownMenuLabel className="text-[11px] font-semibold text-slate-400 uppercase px-2 py-1">
+                  <DropdownMenuContent align="end" className="w-48 p-1 bg-surface-1">
+                    <DropdownMenuLabel className="text-[11px] font-semibold text-ink-3 uppercase px-2 py-1">
                       Other objects
                     </DropdownMenuLabel>
                     <DropdownMenuItem
                       onClick={() => setActiveAssociateType("contacts")}
                       className="flex items-center gap-2 text-xs py-2 px-2.5 cursor-pointer"
                     >
-                      <User className="w-4 h-4 text-slate-500" />
+                      <User aria-hidden="true" className="w-4 h-4 text-ink-3" />
                       <span>Contacts</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => setActiveAssociateType("opportunities")}
                       className="flex items-center gap-2 text-xs py-2 px-2.5 cursor-pointer"
                     >
-                      <Briefcase className="w-4 h-4 text-slate-500" />
+                      <Briefcase aria-hidden="true" className="w-4 h-4 text-ink-3" />
                       <span>Opportunities</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => setActiveAssociateType("companies")}
                       className="flex items-center gap-2 text-xs py-2 px-2.5 cursor-pointer"
                     >
-                      <Building2 className="w-4 h-4 text-slate-500" />
+                      <Building2 aria-hidden="true" className="w-4 h-4 text-ink-3" />
                       <span>Companies</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -864,32 +864,32 @@ export default function TaskDrawer({
 
               {/* Selector Popover when user selects object type */}
               {activeAssociateType && (
-                <div className="p-3 border border-blue-200 rounded-lg bg-blue-50/50 space-y-2 animate-in fade-in duration-150">
+                <div className="p-3 border border-blue-500/30 rounded-lg bg-blue-500/5 space-y-2 animate-in fade-in duration-150">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 capitalize">
+                    <span className="text-xs font-semibold text-ink capitalize">
                       Select {activeAssociateType}
                     </span>
-                    <button
+                    <button aria-label="Clear search"
                       type="button"
                       onClick={() => { setActiveAssociateType(null); setObjectSearch(""); }}
-                      className="text-slate-400 hover:text-slate-600"
+                      className="text-ink-3 hover:text-ink-2"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-2.5 pointer-events-none" />
                     <input
                       type="text"
-                      placeholder={`Search ${activeAssociateType}...`}
+                      placeholder={`Search ${activeAssociateType}…`}
                       value={objectSearch}
                       onChange={e => setObjectSearch(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded bg-white outline-none focus:border-[#188bf6]"
+                      className="w-full pl-8 pr-3 py-1.5 text-xs border border-line rounded bg-surface-1 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                     />
                   </div>
 
-                  <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 bg-white rounded border border-slate-200">
+                  <div className="max-h-36 overflow-y-auto divide-y divide-line bg-surface-1 rounded border border-line">
                     {activeAssociateType === "contacts" && (
                       contactsList
                         .filter(c => {
@@ -898,13 +898,13 @@ export default function TaskDrawer({
                         })
                         .slice(0, 20)
                         .map(c => (
-                          <div
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             key={c.id}
                             onClick={() => handleAddAssociation("contact", c)}
-                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer"
+                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-surface-2 cursor-pointer"
                           >
-                            <span className="font-semibold text-slate-800">{c.first_name || c.name || "Contact"} {c.last_name || ""}</span>
-                            <span className="text-[11px] text-slate-400">{c.email || c.phone || ""}</span>
+                            <span className="font-semibold text-ink">{c.first_name || c.name || "Contact"} {c.last_name || ""}</span>
+                            <span className="text-[11px] text-ink-3">{c.email || c.phone || ""}</span>
                           </div>
                         ))
                     )}
@@ -914,13 +914,13 @@ export default function TaskDrawer({
                         .filter(o => (o.name || o.title || "").toLowerCase().includes(objectSearch.toLowerCase()))
                         .slice(0, 20)
                         .map(o => (
-                          <div
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             key={o.id}
                             onClick={() => handleAddAssociation("opportunity", o)}
-                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer"
+                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-surface-2 cursor-pointer"
                           >
-                            <span className="font-semibold text-slate-800">{o.name || o.title || "Deal"}</span>
-                            <span className="text-[11px] text-slate-400">{o.monetary_value ? `$${o.monetary_value}` : ""}</span>
+                            <span className="font-semibold text-ink">{o.name || o.title || "Deal"}</span>
+                            <span className="text-[11px] text-ink-3">{o.monetary_value ? `$${o.monetary_value}` : ""}</span>
                           </div>
                         ))
                     )}
@@ -930,13 +930,13 @@ export default function TaskDrawer({
                         .filter(co => (co.name || "").toLowerCase().includes(objectSearch.toLowerCase()))
                         .slice(0, 20)
                         .map(co => (
-                          <div
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             key={co.id}
                             onClick={() => handleAddAssociation("company", co)}
-                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-50 cursor-pointer"
+                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-surface-2 cursor-pointer"
                           >
-                            <span className="font-semibold text-slate-800">{co.name}</span>
-                            <span className="text-[11px] text-slate-400">{co.industry || co.phone || ""}</span>
+                            <span className="font-semibold text-ink">{co.name}</span>
+                            <span className="text-[11px] text-ink-3">{co.industry || co.phone || ""}</span>
                           </div>
                         ))
                     )}
@@ -950,37 +950,37 @@ export default function TaskDrawer({
                   {associatedObjects.map(obj => (
                     <div
                       key={`${obj.type}-${obj.id}`}
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200"
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-surface-3 text-ink-2 border border-line"
                     >
-                      {obj.type === "contact" && <User className="w-3.5 h-3.5 text-blue-500" />}
-                      {obj.type === "opportunity" && <Briefcase className="w-3.5 h-3.5 text-emerald-500" />}
-                      {obj.type === "company" && <Building2 className="w-3.5 h-3.5 text-purple-500" />}
+                      {obj.type === "contact" && <User aria-hidden="true" className="w-3.5 h-3.5 text-blue-500" />}
+                      {obj.type === "opportunity" && <Briefcase aria-hidden="true" className="w-3.5 h-3.5 text-emerald-500" />}
+                      {obj.type === "company" && <Building2 aria-hidden="true" className="w-3.5 h-3.5 text-blue-500" />}
                       <span className="truncate max-w-[200px]">{obj.name}</span>
-                      <button
+                      <button aria-label="Remove association"
                         type="button"
                         onClick={() => handleRemoveAssociation(obj.type, obj.id)}
-                        className="text-slate-400 hover:text-slate-600 ml-0.5"
+                        className="text-ink-3 hover:text-ink-2 ml-0.5"
                       >
-                        <X className="w-3 h-3" />
+                        <X aria-hidden="true" className="w-3 h-3" />
                       </button>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-400 italic">No associated objects yet</p>
+                <p className="text-[11px] text-ink-3 italic">No associated objects yet</p>
               )}
             </div>
 
           </div>
 
           {/* 3. Sticky Footer */}
-          <div className="px-6 py-4 border-t border-slate-200 bg-white flex items-center justify-between flex-shrink-0">
+          <div className="px-6 py-4 border-t border-line bg-surface-1 flex items-center justify-between flex-shrink-0">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
               disabled={isSaving}
-              className="h-9 px-4 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-50"
+              className="h-9 px-4 text-xs font-semibold text-ink-2 border-line hover:bg-surface-2"
             >
               Cancel
             </Button>
@@ -992,7 +992,7 @@ export default function TaskDrawer({
                   variant="outline"
                   onClick={() => handleSubmit(true)}
                   disabled={isSaving}
-                  className="h-9 px-3.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-50"
+                  className="h-9 px-3.5 text-xs font-semibold text-ink-2 border-line hover:bg-surface-2"
                 >
                   Save and add another
                 </Button>
@@ -1001,9 +1001,9 @@ export default function TaskDrawer({
                 type="button"
                 onClick={() => handleSubmit(false)}
                 disabled={isSaving}
-                className="h-9 px-5 text-xs font-semibold bg-[#188bf6] hover:bg-blue-600 text-white shadow-xs"
+                className="h-9 px-5 text-xs font-semibold bg-primary hover:bg-[#3b76f6] text-white"
               >
-                {isSaving ? "Saving..." : "Save"}
+                {isSaving ? "Saving…" : "Save"}
               </Button>
             </div>
           </div>

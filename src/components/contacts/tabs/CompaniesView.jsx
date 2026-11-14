@@ -12,22 +12,21 @@ import {
   Check,
   Edit3,
   ExternalLink,
-  Filter,
   List,
   LayoutGrid,
   Mail,
   UserPlus,
   Trash2,
   Eye,
-  Download,
-} from "lucide-react";
+  Download, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { collection, addDoc, updateDoc, doc, getDocs, query, where, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import PhoneInput from "@/components/ui/phone-input";
 import { requestDialer } from "@/lib/dialerStore";
 import { useNavigate } from "react-router-dom";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Section, EmptyState, Toolbar, Segmented, StatCard, StatGrid } from "@/components/app/kit";
 import ImportCompaniesModal from "@/components/contacts/ImportCompaniesModal";
 import ImportCompanyConfirmModal from "@/components/contacts/ImportCompanyConfirmModal";
 import {
@@ -401,13 +400,13 @@ export default function CompaniesView({
     const { companies: parsed, fileName, startedAt } = csvPreview;
 
     setCsvImporting(true);
-    toast.loading(`Importing ${parsed.length} companies...`, { id: "import-companies" });
+    toast.loading(`Importing ${parsed.length} companies…`, { id: "import-companies" });
 
     try {
       const { imported, updated, errors, skippedDuplicates, createdIds } = await batchImportCompanies(
         parsed,
         (done, total) => {
-          toast.loading(`Importing ${done} of ${total} companies...`, { id: "import-companies" });
+          toast.loading(`Importing ${done} of ${total} companies…`, { id: "import-companies" });
         },
         businessList,
         accountId,
@@ -435,7 +434,7 @@ export default function CompaniesView({
 
       const undoImport = async () => {
         if (!createdIds || createdIds.length === 0) return;
-        toast.loading("Reverting imported companies...", { id: "undo-import" });
+        toast.loading("Reverting imported companies…", { id: "undo-import" });
         try {
           await Promise.all(createdIds.map((id) => deleteDoc(doc(db, "Company", id))));
           await fetchDbCompanies();
@@ -527,311 +526,236 @@ export default function CompaniesView({
     return businessList.find((b) => b.name.toLowerCase() === selectedCompanyDrawer.name.toLowerCase()) || selectedCompanyDrawer;
   }, [selectedCompanyDrawer, businessList]);
 
-  return (
-    <div className="flex-1 overflow-auto p-6 bg-background select-none">
-      {/* Top Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-blue-600/10 text-blue-600 flex items-center justify-center">
-              <Building2 className="w-4 h-4" />
-            </div>
-            <h1 className="text-lg font-bold text-foreground tracking-tight">Companies</h1>
-            <span className="text-xs font-semibold bg-primary/10 text-primary border border-primary/20 px-2.5 py-0.5 rounded-full">
-              {businessList.length} Companies
-            </span>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            GoHighLevel-style B2B company accounts, organizational data, and contact associations
-          </p>
-        </div>
+  const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink";
+  const TH = "h-9 whitespace-nowrap border-b border-line px-4 text-[12px] font-medium text-ink-3";
+  const TD = "h-11 border-b border-line px-4 text-[13px] text-ink-2";
 
-        <div className="flex items-center flex-wrap gap-2.5">
-          {/* Search Input */}
-          <div className="flex items-center gap-2 border border-border rounded-xl px-3 py-1.5 bg-card shadow-2xs">
-            <Search className="w-3.5 h-3.5 text-muted-foreground" />
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Hidden CSV File Input */}
+      <input
+        type="file"
+        accept=".csv"
+        ref={fileInputRef}
+        onChange={handleImportCsv}
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+
+      {/* Metrics */}
+      <StatGrid>
+        <StatCard label="Companies" value={metrics.totalBiz} />
+        <StatCard label="Linked Contacts" value={metrics.totalContactsLinked} />
+        <StatCard label="Contacts per Company" value={metrics.avgContacts} />
+        <StatCard label="Top Industry" value={<span className="block truncate text-[18px] leading-8">{metrics.topIndustry}</span>} />
+      </StatGrid>
+
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <div className="relative w-full sm:w-64">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <input
+              type="search"
+              aria-label="Search companies"
+              autoComplete="off"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search companies, city, industry..."
-              className="text-xs outline-none bg-transparent w-48 text-foreground placeholder:text-muted-foreground"
+              placeholder="Search name, city or industry…"
+              className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-8 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
             />
             {search && (
-              <button type="button" onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
-                <X className="w-3 h-3" />
+              <button aria-label="Clear search" type="button" onClick={() => setSearch("")} className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                <X aria-hidden="true" className="h-3 w-3" />
               </button>
             )}
           </div>
 
-          {/* Industry Filter */}
           {industries.length > 0 && (
-            <div className="flex items-center gap-1 border border-border rounded-xl px-2.5 py-1.5 bg-card text-xs">
-              <Filter className="w-3 h-3 text-muted-foreground" />
+            <label className="inline-flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 pl-2.5 pr-1 text-[12.5px]">
+              <span className="text-ink-3">Industry</span>
               <select
                 value={industryFilter}
                 onChange={(e) => setIndustryFilter(e.target.value)}
-                className="bg-transparent text-xs font-medium outline-none text-foreground cursor-pointer"
+                className="h-7 cursor-pointer rounded-md bg-transparent pr-1 font-medium text-ink focus-visible:outline-none"
               >
-                <option value="all">All Industries</option>
+                <option value="all">Any</option>
                 {industries.map((ind) => (
                   <option key={ind} value={ind}>{ind}</option>
                 ))}
               </select>
-            </div>
+            </label>
           )}
 
-          {/* View Mode Toggle: Table vs Cards */}
-          <div className="flex items-center border border-border rounded-xl p-0.5 bg-card">
-            <button
-              type="button"
-              onClick={() => setViewMode("table")}
-              className={cn(
-                "p-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
-                viewMode === "table" ? "bg-primary text-primary-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-              )}
-              title="Table View (GoHighLevel Default)"
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("cards")}
-              className={cn(
-                "p-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
-                viewMode === "cards" ? "bg-primary text-primary-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-              )}
-              title="Card View"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-            </button>
+          <span className="text-[12.5px] tabular-nums text-ink-3">
+            {filteredBusinesses.length} {filteredBusinesses.length === 1 ? "company" : "companies"}
+          </span>
+
+          <div className="ml-auto flex items-center gap-2">
+            <Segmented
+              items={[
+                { key: "table", label: <span className="inline-flex items-center gap-1.5"><List aria-hidden="true" className="h-3.5 w-3.5" />Table</span> },
+                { key: "cards", label: <span className="inline-flex items-center gap-1.5"><LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />Cards</span> },
+              ]}
+              value={viewMode}
+              onChange={setViewMode}
+            />
+            <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
+              <Download aria-hidden="true" className="!h-3.5 !w-3.5" /> Import
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleExportCsv}>
+              <Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> Export
+            </Button>
+            {businessList.length > 0 && (
+              <Button size="sm" onClick={handleOpenAddModal}>
+                <Plus aria-hidden="true" /> Add Company
+              </Button>
+            )}
           </div>
-
-          {/* Hidden CSV File Input */}
-          <input
-            type="file"
-            accept=".csv"
-            ref={fileInputRef}
-            onChange={handleImportCsv}
-            className="hidden"
-          />
-
-          {/* Import Companies Button */}
-          <button
-            type="button"
-            onClick={() => setShowImportModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-xl text-xs font-semibold text-foreground hover:bg-muted transition-colors shadow-2xs cursor-pointer"
-            title="Import Companies from CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-muted-foreground" />
-            <span>Import</span>
-          </button>
-
-          {/* Export Companies Button */}
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-xl text-xs font-semibold text-foreground hover:bg-muted transition-colors shadow-2xs cursor-pointer"
-            title="Export Companies to CSV"
-          >
-            <Download className="w-3.5 h-3.5 rotate-180 text-muted-foreground" />
-            <span>Export</span>
-          </button>
-
-          {/* Add Company Button */}
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 transition-all shadow-xs cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Company</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-        <div className="p-3.5 rounded-xl border border-border bg-card shadow-2xs">
-          <p className="text-[11px] font-semibold text-muted-foreground">Total Companies</p>
-          <p className="text-lg font-bold text-foreground mt-0.5">{metrics.totalBiz}</p>
-        </div>
-        <div className="p-3.5 rounded-xl border border-border bg-card shadow-2xs">
-          <p className="text-[11px] font-semibold text-muted-foreground">Contacts in Companies</p>
-          <p className="text-lg font-bold text-blue-600 dark:text-blue-400 mt-0.5">{metrics.totalContactsLinked}</p>
-        </div>
-        <div className="p-3.5 rounded-xl border border-border bg-card shadow-2xs">
-          <p className="text-[11px] font-semibold text-muted-foreground">Avg. Contacts / Company</p>
-          <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{metrics.avgContacts}</p>
-        </div>
-        <div className="p-3.5 rounded-xl border border-border bg-card shadow-2xs">
-          <p className="text-[11px] font-semibold text-muted-foreground">Top Industry</p>
-          <p className="text-sm font-bold text-foreground truncate mt-1">{metrics.topIndustry}</p>
-        </div>
-      </div>
+        </Toolbar>
 
       {/* Main Companies View: Empty state or Table / Cards */}
       {filteredBusinesses.length === 0 ? (
-        <div className="border border-border rounded-2xl bg-card p-12 text-center max-w-md mx-auto my-8 space-y-3 shadow-xs">
-          <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <h3 className="text-sm font-bold text-foreground">No Companies Found</h3>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {search
-              ? `No companies matching "${search}". Try searching for another name or keyword.`
-              : "Add or bulk import your first company records to organize B2B client accounts and contact associations."}
-          </p>
-          <div className="flex items-center justify-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setShowImportModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-border rounded-xl text-xs font-semibold hover:bg-muted transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Import CSV
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Company
-            </button>
-          </div>
-        </div>
+        <Section flush>
+          {search || industryFilter !== "all" ? (
+            <EmptyState
+              icon={Search}
+              title="No companies match this search"
+              body="Try another name, city or industry, or clear the filters."
+              action={<Button variant="outline" size="sm" onClick={() => { setSearch(""); setIndustryFilter("all"); }}>Clear Search</Button>}
+            />
+          ) : (
+            <EmptyState
+              icon={Building2}
+              title="No companies yet"
+              body="Add a company, or import a CSV, to group contacts who work at the same business."
+              action={
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
+                    <Download aria-hidden="true" className="!h-3.5 !w-3.5" /> Import CSV
+                  </Button>
+                  <Button size="sm" onClick={handleOpenAddModal}>
+                    <Plus aria-hidden="true" /> Add Company
+                  </Button>
+                </>
+              }
+            />
+          )}
+        </Section>
       ) : viewMode === "table" ? (
-        /* ── TABLE VIEW (GHL-Style CRM View) ── */
-        <div className="border border-border rounded-2xl bg-card overflow-hidden shadow-2xs">
+        <Section flush className="overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead className="bg-muted/40 border-b border-border text-muted-foreground font-semibold uppercase text-[10px] tracking-wider select-none">
+            <table className="w-full border-separate border-spacing-0 text-left">
+              <thead>
                 <tr>
-                  <th className="py-3 px-4">Company Name</th>
-                  <th className="py-3 px-4">Phone</th>
-                  <th className="py-3 px-4">Email</th>
-                  <th className="py-3 px-4">Website</th>
-                  <th className="py-3 px-4">Location</th>
-                  <th className="py-3 px-4">Associated Contacts</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th scope="col" className={TH}>Company</th>
+                  <th scope="col" className={TH}>Phone</th>
+                  <th scope="col" className={TH}>Email</th>
+                  <th scope="col" className={TH}>Website</th>
+                  <th scope="col" className={TH}>Location</th>
+                  <th scope="col" className={TH}>Contacts</th>
+                  <th scope="col" className={TH}><span className="sr-only">Row actions</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {filteredBusinesses.map((b) => {
                   const initials = b.name.slice(0, 2).toUpperCase();
                   return (
                     <tr
                       key={b.name}
                       onClick={() => setSelectedCompanyDrawer(b)}
-                      className="hover:bg-muted/30 transition-colors group cursor-pointer"
+                      className="group cursor-pointer transition-colors hover:bg-surface-2"
                     >
-                      <td className="py-3 px-4">
+                      <td className={TD}>
                         <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 font-extrabold text-xs flex items-center justify-center flex-shrink-0">
+                          <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-md border border-line bg-surface-3 text-[10.5px] font-medium text-ink-2">
                             {initials}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-bold text-foreground text-xs group-hover:text-primary transition-colors truncate">
-                              {b.name}
-                            </p>
-                            {b.industry && (
-                              <span className="inline-block mt-0.5 text-[10px] bg-muted px-1.5 py-0.2 rounded font-medium text-muted-foreground">
-                                {b.industry}
-                              </span>
-                            )}
-                          </div>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setSelectedCompanyDrawer(b); }}
+                            className="truncate rounded text-left font-medium text-ink hover:underline hover:decoration-line-2 hover:underline-offset-4"
+                          >
+                            {b.name}
+                          </button>
+                          {b.industry && (
+                            <span className="inline-flex h-5 shrink-0 items-center rounded-md border border-line-2 bg-surface-3 px-1.5 text-[11.5px] text-ink-3">
+                              {b.industry}
+                            </span>
+                          )}
                         </div>
                       </td>
-                      <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                      <td className={TD} onClick={(e) => e.stopPropagation()}>
                         {b.phone ? (
                           <button
                             type="button"
                             onClick={() => requestDialer(b.phone, true)}
-                            className="flex items-center gap-1 text-foreground hover:text-emerald-600 font-medium cursor-pointer"
+                            aria-label={`Call ${b.name}`}
+                            className="-mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 tabular-nums transition-colors hover:bg-surface-3 hover:text-ink"
                           >
-                            <Phone className="w-3 h-3 text-emerald-600 flex-shrink-0" />
+                            <Phone aria-hidden="true" className="h-3 w-3 text-ink-4" />
                             <span>{b.phone}</span>
                           </button>
                         ) : (
-                          <span className="text-muted-foreground/50">—</span>
+                          <span className="text-ink-4">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                      <td className={TD} onClick={(e) => e.stopPropagation()}>
                         {b.email ? (
-                          <a
-                            href={`mailto:${b.email}`}
-                            className="flex items-center gap-1.5 text-foreground hover:text-primary font-medium"
-                          >
-                            <Mail className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                            <span className="truncate max-w-[130px]">{b.email}</span>
+                          <a href={`mailto:${b.email}`} className="block max-w-[180px] truncate hover:text-ink hover:underline hover:underline-offset-4">
+                            {b.email}
                           </a>
                         ) : (
-                          <span className="text-muted-foreground/50">—</span>
+                          <span className="text-ink-4">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                      <td className={TD} onClick={(e) => e.stopPropagation()}>
                         {b.website ? (
                           <a
                             href={b.website.startsWith("http") ? b.website : `https://${b.website}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="flex items-center gap-1 text-primary hover:underline font-medium"
+                            className="inline-flex max-w-[160px] items-center gap-1 hover:text-ink hover:underline hover:underline-offset-4"
                           >
-                            <Globe className="w-3 h-3 flex-shrink-0" />
-                            <span className="truncate max-w-[120px]">{b.website.replace(/^https?:\/\//, "")}</span>
-                            <ExternalLink className="w-2.5 h-2.5 opacity-60" />
+                            <span className="truncate">{b.website.replace(/^https?:\/\//, "")}</span>
+                            <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-4" />
                           </a>
                         ) : (
-                          <span className="text-muted-foreground/50">—</span>
+                          <span className="text-ink-4">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {[b.city, b.state].filter(Boolean).join(", ") || "—"}
+                      <td className={`${TD} text-ink-3`}>
+                        {[b.city, b.state].filter(Boolean).join(", ") || <span className="text-ink-4">—</span>}
                       </td>
-                      <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-2">
+                      <td className={TD} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => setSelectedCompanyDrawer(b)}
-                            className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 hover:opacity-80 transition-opacity"
+                            className="rounded-md px-1.5 py-0.5 tabular-nums transition-colors hover:bg-surface-3 hover:text-ink"
                           >
-                            {b.contacts.length} {b.contacts.length === 1 ? "Contact" : "Contacts"}
+                            {b.contacts.length} {b.contacts.length === 1 ? "contact" : "contacts"}
                           </button>
-                          <button
+                          <button aria-label={`Link a contact to ${b.name}`}
                             type="button"
                             onClick={() => setShowAddContactModal(b.name)}
-                            className="text-muted-foreground hover:text-primary p-1 rounded hover:bg-muted transition-colors cursor-pointer"
-                            title="Link Contact"
+                            className={ICON_BTN}
+                            title="Link contact"
                           >
-                            <UserPlus className="w-3.5 h-3.5" />
+                            <UserPlus aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedCompanyDrawer(b)}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-                            title="Open Company Details"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
+                      <td className={`${TD} text-right`} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          <button aria-label={`Open ${b.name}`} type="button" onClick={() => setSelectedCompanyDrawer(b)} className={ICON_BTN} title="Open company">
+                            <Eye aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(b)}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                            title="Edit Company"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
+                          <button aria-label={`Edit ${b.name}`} type="button" onClick={() => handleOpenEditModal(b)} className={ICON_BTN} title="Edit company">
+                            <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCompany(b)}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                            title="Delete Company"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
+                          <button aria-label={`Delete ${b.name}`} type="button" onClick={() => handleDeleteCompany(b)} className={`${ICON_BTN} hover:bg-red-500/10 hover:text-red-300`} title="Delete company">
+                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </td>
@@ -841,7 +765,7 @@ export default function CompaniesView({
               </tbody>
             </table>
           </div>
-        </div>
+        </Section>
       ) : (
         /* ── CARD / GRID VIEW ── */
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -850,31 +774,31 @@ export default function CompaniesView({
             return (
               <div
                 key={b.name}
-                className="border border-border rounded-2xl bg-card p-4 hover:border-primary/50 hover:shadow-md transition-all flex flex-col justify-between space-y-3 group"
+                className="panel panel-hover flex flex-col justify-between space-y-3 p-4 group"
               >
                 <div>
                   {/* Card Header */}
                   <div className="flex items-start justify-between gap-2">
-                    <div
+                    <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                       onClick={() => setSelectedCompanyDrawer(b)}
                       className="flex items-center gap-2.5 min-w-0 cursor-pointer"
                     >
-                      <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 font-extrabold text-sm flex items-center justify-center flex-shrink-0">
+                      <div className="w-10 h-10 rounded-xl border border-line bg-surface-3 text-ink-2 font-medium text-sm flex items-center justify-center flex-shrink-0">
                         {initials}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                        <p className="text-sm font-semibold text-ink truncate group-hover:text-ink transition-colors">
                           {b.name}
                         </p>
-                        <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
+                        <div className="flex items-center gap-2 text-[11px] text-ink-3 mt-0.5">
                           {b.industry ? (
-                            <span className="bg-muted px-1.5 py-0.2 rounded font-medium text-[10px]">
+                            <span className="bg-surface-3 px-1.5 py-0.2 rounded font-medium text-[11px]">
                               {b.industry}
                             </span>
                           ) : null}
                           {(b.city || b.state) && (
                             <span className="flex items-center gap-0.5 truncate">
-                              <MapPin className="w-2.5 h-2.5 flex-shrink-0" />
+                              <MapPin aria-hidden="true" className="w-2.5 h-2.5 flex-shrink-0" />
                               {[b.city, b.state].filter(Boolean).join(", ")}
                             </span>
                           )}
@@ -883,54 +807,54 @@ export default function CompaniesView({
                     </div>
 
                     <div className="flex items-center gap-0.5">
-                      <button
+                      <button aria-label="View Company"
                         type="button"
                         onClick={() => setSelectedCompanyDrawer(b)}
-                        className="p-1 text-muted-foreground hover:text-primary hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                        className="p-1 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
                         title="View Company"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
-                      <button
+                      <button aria-label="Edit Company"
                         type="button"
                         onClick={() => handleOpenEditModal(b)}
-                        className="p-1 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                        className="p-1 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
                         title="Edit Company"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
-                      <button
+                      <button aria-label="Delete Company"
                         type="button"
                         onClick={() => handleDeleteCompany(b)}
-                        className="p-1 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        className="p-1 text-ink-3 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
                         title="Delete Company"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
 
                   {/* Web & Phone details */}
-                  <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-3 pt-2.5 border-t border-border/60">
+                  <div className="flex items-center gap-3 text-[11px] text-ink-3 mt-3 pt-2.5 border-t border-line">
                     {b.website && (
                       <a
                         href={b.website.startsWith("http") ? b.website : `https://${b.website}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center gap-1 hover:text-primary truncate"
+                        className="flex items-center gap-1 hover:text-ink truncate"
                       >
-                        <Globe className="w-3 h-3 flex-shrink-0" />
+                        <Globe aria-hidden="true" className="w-3 h-3 flex-shrink-0" />
                         <span className="truncate">{b.website.replace(/^https?:\/\//, "")}</span>
-                        <ExternalLink className="w-2.5 h-2.5 opacity-60 flex-shrink-0" />
+                        <ExternalLink aria-hidden="true" className="w-2.5 h-2.5 opacity-60 flex-shrink-0" />
                       </a>
                     )}
                     {b.phone && (
                       <button
                         type="button"
                         onClick={() => requestDialer(b.phone, true)}
-                        className="flex items-center gap-1 hover:text-emerald-600 cursor-pointer"
+                        className="flex items-center gap-1 hover:text-ink cursor-pointer"
                       >
-                        <Phone className="w-3 h-3 text-emerald-600 flex-shrink-0" />
+                        <Phone aria-hidden="true" className="w-3 h-3 text-ink-4 flex-shrink-0" />
                         <span>{b.phone}</span>
                       </button>
                     )}
@@ -938,14 +862,14 @@ export default function CompaniesView({
 
                   {/* Associated Contacts */}
                   <div className="mt-3 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-ink-3">
                       <span className="flex items-center gap-1">
-                        <Users className="w-3 h-3" /> Contacts ({b.contacts.length})
+                        <Users aria-hidden="true" className="w-3 h-3" /> Contacts ({b.contacts.length})
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowAddContactModal(b.name)}
-                        className="text-[10px] text-primary hover:underline font-bold cursor-pointer"
+                        className="text-[11px] text-blue-400 hover:underline font-semibold cursor-pointer"
                       >
                         + Link Contact
                       </button>
@@ -955,20 +879,20 @@ export default function CompaniesView({
                       {b.contacts.map((ct) => {
                         const ctName = `${ct.first_name || ""} ${ct.last_name || ""}`.trim() || ct.phone || "Contact";
                         return (
-                          <div
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             key={ct.id}
                             onClick={() => accountId && navigate(`/account/${accountId}/contacts/${ct.id}`)}
-                            className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/70 cursor-pointer transition-colors group/ct"
+                            className="flex items-center justify-between p-1.5 rounded-lg hover:bg-surface-2 cursor-pointer transition-colors group/ct"
                           >
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold text-foreground truncate group-hover/ct:text-primary">
+                              <p className="text-xs font-semibold text-ink truncate group-hover/ct:text-blue-400">
                                 {ctName}
                               </p>
                               {ct.job_title && (
-                                <p className="text-[10px] text-muted-foreground truncate">{ct.job_title}</p>
+                                <p className="text-[11px] text-ink-3 truncate">{ct.job_title}</p>
                               )}
                             </div>
-                            <ChevronRight className="w-3 h-3 text-muted-foreground group-hover/ct:text-primary group-hover/ct:translate-x-0.5 transition-all flex-shrink-0" />
+                            <ChevronRight aria-hidden="true" className="w-3 h-3 text-ink-3 group-hover/ct:text-blue-400 group-hover/ct:translate-x-0.5 transition flex-shrink-0" />
                           </div>
                         );
                       })}
@@ -977,23 +901,23 @@ export default function CompaniesView({
                 </div>
 
                 {/* Card Actions */}
-                <div className="pt-2 border-t border-border flex items-center gap-2">
+                <div className="pt-2 border-t border-line flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setSelectedCompanyDrawer(b)}
-                    className="flex-1 py-1.5 px-3 bg-primary/10 hover:bg-primary/20 text-primary rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 py-1.5 px-3 border border-line-2 bg-surface-1 text-ink hover:bg-surface-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5" />
+                    <Eye aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>Company Details</span>
                   </button>
                   {b.phone && (
-                    <button
+                    <button aria-label="Call Company"
                       type="button"
                       onClick={() => requestDialer(b.phone, true)}
-                      className="p-1.5 border border-border rounded-xl text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950 transition-colors cursor-pointer"
+                      className="p-1.5 border border-line rounded-xl text-ink-2 hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
                       title="Call Company"
                     >
-                      <Phone className="w-3.5 h-3.5" />
+                      <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -1002,60 +926,61 @@ export default function CompaniesView({
           })}
         </div>
       )}
+      </div>
 
-      {/* ── Slide-Over Drawer: Company Details (GoHighLevel style) ── */}
+      {/* ── Slide-Over Drawer: Company Details ── */}
       {activeDrawerCompany && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 animate-in fade-in duration-150"
           onClick={() => setSelectedCompanyDrawer(null)}
         >
           <div
-            className="w-full max-w-md bg-card h-full shadow-2xl border-l border-border flex flex-col animate-in slide-in-from-right duration-200"
+            className="w-full max-w-md bg-surface-1 h-full shadow-2xl border-l border-line flex flex-col animate-in slide-in-from-right duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drawer Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-muted/20">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-2">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-blue-600/10 text-blue-600 font-extrabold text-sm flex items-center justify-center flex-shrink-0">
+                <div className="w-10 h-10 rounded-xl border border-line bg-surface-3 text-ink-2 font-semibold text-sm flex items-center justify-center flex-shrink-0">
                   {activeDrawerCompany.name.slice(0, 2).toUpperCase()}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-foreground truncate">{activeDrawerCompany.name}</h3>
+                    <h3 className="text-sm font-semibold text-ink truncate">{activeDrawerCompany.name}</h3>
                     {activeDrawerCompany.industry && (
-                      <span className="text-[10px] font-semibold bg-muted px-2 py-0.5 rounded text-muted-foreground flex-shrink-0">
+                      <span className="text-[11px] font-semibold bg-surface-3 px-2 py-0.5 rounded text-ink-3 flex-shrink-0">
                         {activeDrawerCompany.industry}
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-muted-foreground truncate">
+                  <p className="text-[11px] text-ink-3 truncate">
                     {[activeDrawerCompany.city, activeDrawerCompany.state, activeDrawerCompany.country].filter(Boolean).join(", ") || "No address set"}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                <button
+                <button aria-label="Edit Company"
                   type="button"
                   onClick={() => handleOpenEditModal(activeDrawerCompany)}
-                  className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                  className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
                   title="Edit Company"
                 >
-                  <Edit3 className="w-4 h-4" />
+                  <Edit3 aria-hidden="true" className="w-4 h-4" />
                 </button>
-                <button
+                <button aria-label="Delete Company"
                   type="button"
                   onClick={() => handleDeleteCompany(activeDrawerCompany)}
-                  className="p-1.5 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                  className="p-1.5 text-ink-3 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
                   title="Delete Company"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 aria-hidden="true" className="w-4 h-4" />
                 </button>
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={() => setSelectedCompanyDrawer(null)}
-                  className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                  className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X aria-hidden="true" className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -1068,24 +993,24 @@ export default function CompaniesView({
                   <button
                     type="button"
                     onClick={() => requestDialer(activeDrawerCompany.phone, true)}
-                    className="p-2.5 rounded-xl border border-border bg-card hover:border-emerald-500/50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                    className="p-2.5 rounded-xl border border-line bg-surface-1 hover:border-emerald-500/50 flex items-center gap-2 text-left transition-colors cursor-pointer"
                   >
-                    <Phone className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                    <Phone aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 flex-shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[10px] text-muted-foreground">Phone</p>
-                      <p className="font-semibold text-foreground truncate">{activeDrawerCompany.phone}</p>
+                      <p className="text-[11px] text-ink-3">Phone</p>
+                      <p className="font-semibold text-ink truncate">{activeDrawerCompany.phone}</p>
                     </div>
                   </button>
                 )}
                 {activeDrawerCompany.email && (
                   <a
                     href={`mailto:${activeDrawerCompany.email}`}
-                    className="p-2.5 rounded-xl border border-border bg-card hover:border-primary/50 flex items-center gap-2 text-left transition-colors"
+                    className="p-2.5 rounded-xl border border-line bg-surface-1 hover:border-primary/50 flex items-center gap-2 text-left transition-colors"
                   >
-                    <Mail className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                    <Mail aria-hidden="true" className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[10px] text-muted-foreground">Email</p>
-                      <p className="font-semibold text-foreground truncate">{activeDrawerCompany.email}</p>
+                      <p className="text-[11px] text-ink-3">Email</p>
+                      <p className="font-semibold text-ink truncate">{activeDrawerCompany.email}</p>
                     </div>
                   </a>
                 )}
@@ -1094,14 +1019,14 @@ export default function CompaniesView({
                     href={activeDrawerCompany.website.startsWith("http") ? activeDrawerCompany.website : `https://${activeDrawerCompany.website}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="p-2.5 rounded-xl border border-border bg-card hover:border-blue-500/50 flex items-center gap-2 text-left transition-colors col-span-2"
+                    className="p-2.5 rounded-xl border border-line bg-surface-1 hover:border-blue-500/50 flex items-center gap-2 text-left transition-colors col-span-2"
                   >
-                    <Globe className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
+                    <Globe aria-hidden="true" className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[10px] text-muted-foreground">Website</p>
-                      <p className="font-semibold text-primary truncate flex items-center gap-1">
+                      <p className="text-[11px] text-ink-3">Website</p>
+                      <p className="font-semibold text-blue-400 truncate flex items-center gap-1">
                         <span>{activeDrawerCompany.website}</span>
-                        <ExternalLink className="w-2.5 h-2.5" />
+                        <ExternalLink aria-hidden="true" className="w-2.5 h-2.5" />
                       </p>
                     </div>
                   </a>
@@ -1112,23 +1037,23 @@ export default function CompaniesView({
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-muted-foreground" />
-                    <h4 className="text-xs font-bold text-foreground">
+                    <Users aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
+                    <h4 className="text-xs font-semibold text-ink">
                       Associated Contacts ({activeDrawerCompany.contacts.length})
                     </h4>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowAddContactModal(activeDrawerCompany.name)}
-                    className="text-[11px] text-primary font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    <UserPlus className="w-3 h-3" />
+                    <UserPlus aria-hidden="true" className="w-3 h-3" />
                     <span>Link Contact</span>
                   </button>
                 </div>
 
                 {activeDrawerCompany.contacts.length === 0 ? (
-                  <div className="border border-dashed border-border rounded-xl p-4 text-center text-xs text-muted-foreground">
+                  <div className="border border-dashed border-line rounded-xl p-4 text-center text-xs text-ink-3">
                     No contacts associated yet.
                   </div>
                 ) : (
@@ -1138,19 +1063,19 @@ export default function CompaniesView({
                       return (
                         <div
                           key={c.id}
-                          className="border border-border rounded-xl p-3 bg-card hover:border-primary/40 transition-colors flex items-center justify-between gap-3"
+                          className="border border-line rounded-xl p-3 bg-surface-1 hover:border-primary/40 transition-colors flex items-center justify-between gap-3"
                         >
-                          <div
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             onClick={() => navigate(`/account/${accountId}/contacts/${c.id}`)}
                             className="min-w-0 cursor-pointer flex-1"
                           >
-                            <p className="text-xs font-bold text-foreground hover:text-primary transition-colors truncate">
+                            <p className="text-xs font-semibold text-ink hover:text-ink transition-colors truncate">
                               {cName}
                             </p>
                             {c.job_title && (
-                              <p className="text-[10px] text-muted-foreground truncate">{c.job_title}</p>
+                              <p className="text-[11px] text-ink-3 truncate">{c.job_title}</p>
                             )}
-                            <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-1">
+                            <div className="flex items-center gap-2 text-[11px] text-ink-3 mt-1">
                               {c.email && <span className="truncate">{c.email}</span>}
                               {c.phone && <span>• {c.phone}</span>}
                             </div>
@@ -1158,30 +1083,30 @@ export default function CompaniesView({
 
                           <div className="flex items-center gap-1 flex-shrink-0">
                             {c.phone && (
-                              <button
+                              <button aria-label="Call Contact"
                                 type="button"
                                 onClick={() => requestDialer(c.phone, true)}
-                                className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950 rounded-lg cursor-pointer"
+                                className="p-1.5 text-ink-2 hover:bg-surface-3 hover:text-ink rounded-lg cursor-pointer"
                                 title="Call Contact"
                               >
-                                <Phone className="w-3.5 h-3.5" />
+                                <Phone aria-hidden="true" className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            <button
+                            <button aria-label="View Contact Profile"
                               type="button"
                               onClick={() => navigate(`/account/${accountId}/contacts/${c.id}`)}
-                              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg cursor-pointer"
+                              className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg cursor-pointer"
                               title="View Contact Profile"
                             >
-                              <ChevronRight className="w-3.5 h-3.5" />
+                              <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
-                            <button
+                            <button aria-label="Unlink from Company"
                               type="button"
                               onClick={() => handleUnlinkContact(c.id, activeDrawerCompany.name)}
-                              className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950 rounded-lg cursor-pointer"
+                              className="p-1.5 text-ink-3 hover:text-red-400 hover:bg-red-500/10 :bg-red-950 rounded-lg cursor-pointer"
                               title="Unlink from Company"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -1192,11 +1117,11 @@ export default function CompaniesView({
               </div>
 
               {/* Full Address Details */}
-              <div className="border-t border-border pt-4">
-                <h4 className="text-xs font-bold text-foreground mb-2 flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-muted-foreground" /> Address Details
+              <div className="border-t border-line pt-4">
+                <h4 className="text-xs font-semibold text-ink mb-2 flex items-center gap-1.5">
+                  <MapPin aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" /> Address Details
                 </h4>
-                <div className="space-y-1 text-xs text-muted-foreground bg-muted/20 p-3 rounded-xl border border-border/60">
+                <div className="space-y-1 text-xs text-ink-3 bg-surface-2 p-3 rounded-xl border border-line">
                   {activeDrawerCompany.address && <p>{activeDrawerCompany.address}</p>}
                   <p>
                     {[activeDrawerCompany.city, activeDrawerCompany.state, activeDrawerCompany.postal_code].filter(Boolean).join(", ") || "City / State not specified"}
@@ -1207,21 +1132,21 @@ export default function CompaniesView({
             </div>
 
             {/* Drawer Footer */}
-            <div className="p-4 border-t border-border flex items-center justify-between bg-muted/20">
+            <div className="p-4 border-t border-line flex items-center justify-between bg-surface-2">
               <button
                 type="button"
                 onClick={() => {
                   onOpenCompany?.(activeDrawerCompany.name);
                   setSelectedCompanyDrawer(null);
                 }}
-                className="text-xs text-primary font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-xs text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
               >
-                <Users className="w-3.5 h-3.5" /> View Contacts in List
+                <Users aria-hidden="true" className="w-3.5 h-3.5" /> View Contacts in List
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedCompanyDrawer(null)}
-                className="px-4 py-1.5 bg-muted text-foreground text-xs font-semibold rounded-xl hover:bg-muted/80 cursor-pointer"
+                className="px-4 py-1.5 bg-surface-3 text-ink text-xs font-semibold rounded-xl hover:bg-surface-2 cursor-pointer"
               >
                 Close
               </button>
@@ -1232,66 +1157,66 @@ export default function CompaniesView({
 
       {/* ── MODAL 1: Add / Edit Business Modal ── */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-card rounded-2xl w-[520px] max-h-[85vh] flex flex-col shadow-2xl border border-border animate-in zoom-in-95 duration-150 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="bg-surface-1 rounded-xl w-[520px] max-h-[85vh] flex flex-col shadow-2xl border border-line animate-in zoom-in-95 duration-150 overflow-hidden">
             {/* Modal Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-card">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-                  <Building2 className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-xl bg-primary/10 text-blue-400 flex items-center justify-center">
+                  <Building2 aria-hidden="true" className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-bold text-foreground">
+                <h3 className="text-sm font-semibold text-ink">
                   {editingBusiness ? `Edit Business: ${editingBusiness.name}` : "Add New Business"}
                 </h3>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground"
+                className="p-1 hover:bg-surface-3 rounded-lg text-ink-3 hover:text-ink"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
             {/* Modal Body */}
             <form onSubmit={handleSaveBusiness} className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
-                <label className="text-xs font-bold text-foreground mb-1 block">
-                  Business Name <span className="text-red-500">*</span>
+                <label className="text-xs font-semibold text-ink mb-1 block">
+                  Business Name <span className="text-red-400" aria-hidden="true">*</span>
                 </label>
                 <input
                   required
                   value={bForm.name}
                   onChange={(e) => setBForm((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="e.g. Acme Corporation"
-                  className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                  className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-foreground mb-1 block">Industry</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">Industry</label>
                   <input
                     value={bForm.industry}
                     onChange={(e) => setBForm((prev) => ({ ...prev, industry: e.target.value }))}
                     placeholder="e.g. Technology, Healthcare"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-foreground mb-1 block">Website</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">Website</label>
                   <input
                     value={bForm.website}
                     onChange={(e) => setBForm((prev) => ({ ...prev, website: e.target.value }))}
                     placeholder="https://acme.com"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-foreground mb-1 block">Business Phone</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">Business Phone</label>
                   <PhoneInput
                     value={bForm.phone}
                     onChange={(e) => setBForm((prev) => ({ ...prev, phone: e.target.value }))}
@@ -1300,68 +1225,68 @@ export default function CompaniesView({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-foreground mb-1 block">Business Email</label>
-                  <input
+                  <label className="text-xs font-semibold text-ink mb-1 block">Business Email</label>
+                  <input spellCheck={false}
                     type="email"
                     value={bForm.email}
                     onChange={(e) => setBForm((prev) => ({ ...prev, email: e.target.value }))}
                     placeholder="contact@acme.com"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-foreground mb-1 block">Street Address</label>
+                <label className="text-xs font-semibold text-ink mb-1 block">Street Address</label>
                 <input
                   value={bForm.address}
                   onChange={(e) => setBForm((prev) => ({ ...prev, address: e.target.value }))}
                   placeholder="123 Market St, Suite 100"
-                  className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                  className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-foreground mb-1 block">City</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">City</label>
                   <input
                     value={bForm.city}
                     onChange={(e) => setBForm((prev) => ({ ...prev, city: e.target.value }))}
                     placeholder="New York"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-foreground mb-1 block">State</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">State</label>
                   <input
                     value={bForm.state}
                     onChange={(e) => setBForm((prev) => ({ ...prev, state: e.target.value }))}
                     placeholder="NY"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-foreground mb-1 block">Postal Code</label>
+                  <label className="text-xs font-semibold text-ink mb-1 block">Postal Code</label>
                   <input
                     value={bForm.postal_code}
                     onChange={(e) => setBForm((prev) => ({ ...prev, postal_code: e.target.value }))}
                     placeholder="10001"
-                    className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-primary bg-background text-foreground"
+                    className="w-full border border-line-2 rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary bg-canvas text-ink"
                   />
                 </div>
               </div>
 
               {/* Assign Contacts */}
               <div>
-                <label className="text-xs font-bold text-foreground mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-semibold text-ink mb-1.5 flex items-center justify-between">
                   <span>Assign Contacts to this Business</span>
-                  <span className="text-[10px] text-muted-foreground font-normal">
+                  <span className="text-[11px] text-ink-3 font-normal">
                     {bForm.selectedContactIds.length} selected
                   </span>
                 </label>
-                <div className="max-h-36 overflow-y-auto border border-input rounded-xl p-2 divide-y divide-border/60 bg-muted/20">
+                <div className="max-h-36 overflow-y-auto border border-line-2 rounded-xl p-2 divide-y divide-border/60 bg-surface-2">
                   {contacts.length === 0 ? (
-                    <p className="text-xs text-muted-foreground p-2">No contacts in account</p>
+                    <p className="text-xs text-ink-3 p-2">No contacts in account</p>
                   ) : (
                     contacts.map((c) => {
                       const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Contact";
@@ -1369,7 +1294,7 @@ export default function CompaniesView({
                       return (
                         <label
                           key={c.id}
-                          className="flex items-center justify-between py-1.5 px-1 cursor-pointer hover:bg-muted rounded"
+                          className="flex items-center justify-between py-1.5 px-1 cursor-pointer hover:bg-surface-3 rounded"
                         >
                           <div className="flex items-center gap-2">
                             <input
@@ -1383,11 +1308,11 @@ export default function CompaniesView({
                                     : prev.selectedContactIds.filter((id) => id !== c.id),
                                 }));
                               }}
-                              className="rounded text-primary h-3.5 w-3.5"
+                              className="rounded text-blue-400 h-3.5 w-3.5"
                             />
-                            <span className="text-xs font-medium text-foreground">{cName}</span>
+                            <span className="text-xs font-medium text-ink">{cName}</span>
                           </div>
-                          <span className="text-[10px] text-muted-foreground">
+                          <span className="text-[11px] text-ink-3">
                             {c.company ? `(${c.company})` : "Unassigned"}
                           </span>
                         </label>
@@ -1398,20 +1323,20 @@ export default function CompaniesView({
               </div>
 
               {/* Footer */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 border border-border rounded-xl text-xs font-medium hover:bg-muted text-foreground"
+                  className="px-4 py-2 border border-line rounded-xl text-xs font-medium hover:bg-surface-3 text-ink"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary/90 disabled:opacity-60 flex items-center gap-1.5"
+                  className="px-5 py-2 bg-primary text-white rounded-xl text-xs font-semibold hover:bg-[#3b76f6] disabled:opacity-60 flex items-center gap-1.5"
                 >
-                  {saving ? "Saving..." : <><Check className="w-3.5 h-3.5" /> Save Business</>}
+                  {saving ? "Saving…" : <><Check aria-hidden="true" className="w-3.5 h-3.5" /> Save Business</>}
                 </button>
               </div>
             </form>
@@ -1421,25 +1346,25 @@ export default function CompaniesView({
 
       {/* ── MODAL 2: Link Contact to Business Modal ── */}
       {showAddContactModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="bg-card rounded-2xl w-[440px] max-h-[80vh] flex flex-col shadow-2xl border border-border animate-in zoom-in-95 duration-150 overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-card">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="bg-surface-1 rounded-xl w-[440px] max-h-[80vh] flex flex-col shadow-2xl border border-line animate-in zoom-in-95 duration-150 overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">
               <div>
-                <h3 className="text-sm font-bold text-foreground">Link Contact to {showAddContactModal}</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Select an unlinked contact to associate with this business</p>
+                <h3 className="text-sm font-semibold text-ink">Link Contact to {showAddContactModal}</h3>
+                <p className="text-xs text-ink-3 mt-0.5">Select an unlinked contact to associate with this business</p>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setShowAddContactModal(null)}
-                className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground"
+                className="p-1 hover:bg-surface-3 rounded-lg text-ink-3 hover:text-ink"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 divide-y divide-border/60">
               {unlinkedContacts.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-6">
+                <p className="text-xs text-ink-3 text-center py-6">
                   All current contacts already have a business assigned!
                 </p>
               ) : (
@@ -1448,16 +1373,16 @@ export default function CompaniesView({
                   return (
                     <div
                       key={c.id}
-                      className="flex items-center justify-between py-2 px-2 hover:bg-muted rounded-lg transition-colors"
+                      className="flex items-center justify-between py-2 px-2 hover:bg-surface-3 rounded-lg transition-colors"
                     >
                       <div>
-                        <p className="text-xs font-semibold text-foreground">{cName}</p>
-                        <p className="text-[10px] text-muted-foreground">{c.phone || c.email || "No details"}</p>
+                        <p className="text-xs font-semibold text-ink">{cName}</p>
+                        <p className="text-[11px] text-ink-3">{c.phone || c.email || "No details"}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleLinkContact(c.id, showAddContactModal)}
-                        className="px-3 py-1 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                        className="px-3 py-1 border border-line-2 bg-surface-1 text-ink hover:bg-surface-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                       >
                         Link
                       </button>

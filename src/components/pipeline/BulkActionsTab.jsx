@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import {
-  CheckCircle2,
   Clock,
   RotateCcw,
   FileSpreadsheet
@@ -8,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { Section, EmptyState, StatusPill } from "@/components/app/kit";
 
 export default function BulkActionsTab({
   accountId,
@@ -55,77 +55,55 @@ export default function BulkActionsTab({
   }, [accountId]);
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-        <div>
-          <h2 className="text-base font-bold text-slate-900">Opportunities Bulk Actions</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Audit logs and status history of mass updates, imports, and pipeline automations
-          </p>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={loadBulkActions}
-          className="text-xs gap-1.5 border-slate-200 text-slate-700 hover:text-slate-900 cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>Refresh History</span>
+    <Section
+      flush
+      title="Bulk Action History"
+      description="Imports and batch updates applied to opportunities in this account."
+      actions={
+        <Button variant="outline" size="sm" onClick={loadBulkActions} disabled={loading}>
+          <RotateCcw aria-hidden="true" className={loading ? "animate-spin" : undefined} />
+          {loading ? "Refreshing…" : "Refresh"}
         </Button>
-      </div>
-
-      {/* History Table */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] tracking-wider">
-            <tr>
-              <th className="px-5 py-3.5">Operation Name</th>
-              <th className="px-4 py-3.5">Pipeline Scope</th>
-              <th className="px-4 py-3.5">Records Affected</th>
-              <th className="px-4 py-3.5">Status</th>
-              <th className="px-5 py-3.5 text-right">Executed Date</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {actionsList.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="py-12 text-center text-slate-400">
-                  <Clock className="w-8 h-8 mx-auto text-slate-300 mb-2" />
-                  <p>No bulk actions recorded yet</p>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    When you import CSV files or apply batch updates, details will appear here.
-                  </p>
-                </td>
+      }
+    >
+      {actionsList.length === 0 ? (
+        <div className="border-t border-line">
+          <EmptyState
+            icon={Clock}
+            title={loading ? "Loading History…" : "No Bulk Actions Yet"}
+            body={loading ? undefined : "When you import a CSV or update many opportunities at once, each run is listed here."}
+          />
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead className="border-y border-line text-[12px] text-ink-3">
+              <tr className="h-9 whitespace-nowrap">
+                <th scope="col" className="px-5 font-medium">Operation</th>
+                <th scope="col" className="px-3 font-medium">Pipeline</th>
+                <th scope="col" className="px-3 text-right font-medium">Records</th>
+                <th scope="col" className="px-3 font-medium">Status</th>
+                <th scope="col" className="px-5 text-right font-medium">Run At</th>
               </tr>
-            ) : (
-              actionsList.map((item) => (
-                <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="px-5 py-3.5 font-bold text-slate-900 flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-blue-50 border border-blue-150 flex items-center justify-center text-[#155eef]">
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
+            </thead>
+            <tbody className="divide-y divide-line">
+              {actionsList.map((item) => (
+                <tr key={item.id} className="h-12 transition-colors hover:bg-surface-2">
+                  <td className="px-5">
+                    <div className="flex items-center gap-2.5">
+                      <FileSpreadsheet aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-ink">{item.action_name}</p>
+                        {item.user_email && <p className="truncate text-[12px] text-ink-3">{item.user_email}</p>}
+                      </div>
                     </div>
-                    <div>
-                      <span>{item.action_name}</span>
-                      {item.user_email && (
-                        <p className="text-[10px] text-slate-400 font-normal">By: {item.user_email}</p>
-                      )}
-                    </div>
                   </td>
-                  <td className="px-4 py-3.5 text-slate-600 font-medium">
-                    {item.pipeline_name || activePipeline?.name || "Global"}
+                  <td className="px-3 text-ink-2">{item.pipeline_name || activePipeline?.name || "All Pipelines"}</td>
+                  <td className="px-3 text-right text-ink tabular-nums">{item.count || 0}</td>
+                  <td className="px-3">
+                    <StatusPill tone="green">{item.status || "Completed"}</StatusPill>
                   </td>
-                  <td className="px-4 py-3.5 font-mono font-bold text-slate-800">
-                    {item.count || 0} opportunities
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      {item.status || "Completed"}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono text-slate-500 text-[11px]">
+                  <td className="px-5 text-right text-[12.5px] text-ink-3 tabular-nums">
                     {item.executed_at
                       ? new Date(item.executed_at).toLocaleString([], {
                           month: "short",
@@ -137,11 +115,12 @@ export default function BulkActionsTab({
                       : "—"}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
   );
 }
+

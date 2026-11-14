@@ -1,8 +1,12 @@
 import { useState, useEffect, useMemo } from "react";
 import {
-  Trash2, LayoutGrid, Plus, Search, Edit2, Copy,
-  ArrowRight, Filter, ExternalLink
+  Trash2, ListFilter, Plus, Search, Edit2, Copy, ExternalLink
 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Section, EmptyState, Toolbar } from "@/components/app/kit";
+
+const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink";
 import { toast } from "sonner";
 import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
@@ -132,178 +136,131 @@ export default function SmartListsView({
     return lists.filter(l => l.name?.toLowerCase().includes(q) || l.tag?.toLowerCase().includes(q) || l.status?.toLowerCase().includes(q));
   }, [lists, search]);
 
+  const criteriaChip = "inline-flex h-5 items-center rounded-md border border-line-2 bg-surface-3 px-1.5 text-[11.5px] text-ink-2";
+
   return (
-    <div className="flex-1 overflow-auto p-6 bg-[#f8fafc]">
-      {/* Header matching GHL Manager view */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-800 tracking-tight">Smart Lists</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Manage saved segment filters, default views, and automated contact lists
-          </p>
+    <div className="flex flex-col gap-3">
+      <Toolbar>
+        <div className="relative w-full sm:w-64">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+          <input
+            type="search"
+            aria-label="Search smart lists"
+            autoComplete="off"
+            placeholder="Search smart lists…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+          />
         </div>
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search smart lists..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg outline-none bg-white focus:border-[#188bf6] focus:ring-1 focus:ring-[#188bf6] w-48 transition-all"
+        <span className="text-[12.5px] tabular-nums text-ink-3">
+          {filteredLists.length} {filteredLists.length === 1 ? "list" : "lists"}
+        </span>
+        {(loading || lists.length > 0) && (
+          <Button size="sm" className="ml-auto" onClick={handleOpenCreate}>
+            <Plus aria-hidden="true" /> New Smart List
+          </Button>
+        )}
+      </Toolbar>
+
+      <Section flush>
+        {loading ? (
+          <div className="divide-y divide-line" aria-busy="true" aria-label="Loading smart lists">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="flex h-11 items-center gap-4 px-4">
+                <span className="h-2.5 w-40 animate-pulse rounded bg-surface-3" />
+                <span className="h-2.5 w-24 animate-pulse rounded bg-surface-3" />
+              </div>
+            ))}
+          </div>
+        ) : filteredLists.length === 0 ? (
+          search.trim() ? (
+            <EmptyState
+              icon={Search}
+              title="No smart lists match your search"
+              body="Try a different name, tag or status."
+              action={<Button variant="outline" size="sm" onClick={() => setSearch("")}>Clear Search</Button>}
             />
-          </div>
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#188bf6] text-white rounded-lg text-xs font-semibold hover:bg-blue-600 transition-colors shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add smart list
-          </button>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="w-6 h-6 border-2 border-[#188bf6]/30 border-t-[#188bf6] rounded-full animate-spin" />
-        </div>
-      ) : filteredLists.length === 0 ? (
-        <div className="border border-slate-200 rounded-xl bg-white p-12 text-center shadow-xs">
-          <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#188bf6] flex items-center justify-center mx-auto mb-3">
-            <LayoutGrid className="w-6 h-6" />
-          </div>
-          <p className="text-sm font-bold text-slate-800">No smart lists found</p>
-          <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-            Smart lists allow you to save contact filter segments for one-click access and automations.
-          </p>
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#188bf6] text-white rounded-lg text-xs font-semibold hover:bg-blue-600 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" /> Create your first smart list
-          </button>
-        </div>
-      ) : (
-        <div className="border border-slate-200 rounded-xl bg-white overflow-hidden shadow-xs">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-3">List Name</th>
-                <th className="px-4 py-3">Filter Criteria</th>
-                <th className="px-4 py-3">Contacts</th>
-                <th className="px-4 py-3">Created</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredLists.map(l => (
-                <tr key={l.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() => onOpenList ? onOpenList(l.name) : handleOpenEdit(l)}
-                      className="flex items-center gap-2.5 font-semibold text-slate-800 hover:text-[#188bf6] text-xs transition-colors group text-left"
-                    >
-                      <span className="w-7 h-7 rounded-md bg-blue-50 text-[#188bf6] flex items-center justify-center flex-shrink-0 group-hover:bg-[#188bf6] group-hover:text-white transition-colors">
-                        <LayoutGrid className="w-3.5 h-3.5" />
-                      </span>
-                      <span>{l.name}</span>
-                    </button>
-                  </td>
-
-                  <td className="px-4 py-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {l.import_file ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-purple-50 text-purple-700 border border-purple-200">
-                          Import ({l.import_file})
-                        </span>
-                      ) : null}
-                      {l.status && l.status !== "all" ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200 capitalize">
-                          Status: {l.status}
-                        </span>
-                      ) : null}
-                      {l.tag ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                          Tag: {l.tag}
-                        </span>
-                      ) : null}
-                      {l.source && l.source !== "all" ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 capitalize">
-                          Source: {l.source}
-                        </span>
-                      ) : null}
-                      {l.hasPhone ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700">
-                          Has Phone
-                        </span>
-                      ) : null}
-                      {l.hasEmail ? (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700">
-                          Has Email
-                        </span>
-                      ) : null}
-                      {!l.status && !l.tag && !l.source && !l.import_file && !l.hasPhone && !l.hasEmail && (
-                        <span className="text-slate-400 text-xs">All Contacts</span>
-                      )}
-                    </div>
-                  </td>
-
-                  <td className="px-4 py-3 text-xs font-bold text-slate-700">
-                    <span className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full">
-                      {countForList(l)}
-                    </span>
-                  </td>
-
-                  <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
-                    {l.created_at ? new Date(l.created_at).toLocaleDateString() : "—"}
-                  </td>
-
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      {onOpenList && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenList(l.name)}
-                          className="p-1.5 text-slate-500 hover:text-[#188bf6] hover:bg-blue-50 rounded-md transition-colors"
-                          title="Open Smart List"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(l)}
-                        className="p-1.5 text-slate-500 hover:text-[#188bf6] hover:bg-blue-50 rounded-md transition-colors"
-                        title="Edit Smart List"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDuplicate(l)}
-                        className="p-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
-                        title="Duplicate Smart List"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => remove(l.id, l.name)}
-                        className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
-                        title="Delete Smart List"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
+          ) : (
+            <EmptyState
+              icon={ListFilter}
+              title="No smart lists yet"
+              body="Save a set of filters as a smart list to reopen that view of your contacts in one click."
+              action={<Button size="sm" onClick={handleOpenCreate}><Plus aria-hidden="true" /> New Smart List</Button>}
+            />
+          )
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-separate border-spacing-0 text-left">
+              <thead>
+                <tr>
+                  {["Name", "Filters", "Contacts", "Created"].map(h => (
+                    <th key={h} scope="col" className={cn("h-9 whitespace-nowrap border-b border-line px-4 text-[12px] font-medium text-ink-3", h === "Contacts" && "text-right")}>{h}</th>
+                  ))}
+                  <th scope="col" className="h-9 border-b border-line px-4"><span className="sr-only">Actions</span></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {filteredLists.map(l => (
+                  <tr key={l.id} className="group transition-colors hover:bg-surface-2">
+                    <td className="h-11 border-b border-line px-4">
+                      <button
+                        type="button"
+                        onClick={() => onOpenList ? onOpenList(l.name) : handleOpenEdit(l)}
+                        className="inline-flex items-center gap-2.5 rounded text-left text-[13px] font-medium text-ink hover:underline hover:decoration-line-2 hover:underline-offset-4"
+                      >
+                        <ListFilter aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+                        {l.name}
+                      </button>
+                    </td>
+
+                    <td className="h-11 border-b border-line px-4">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {l.import_file ? <span className={criteriaChip}>Import: {l.import_file}</span> : null}
+                        {l.status && l.status !== "all" ? <span className={cn(criteriaChip, "capitalize")}>Status: {l.status}</span> : null}
+                        {l.tag ? <span className={criteriaChip}>Tag: {l.tag}</span> : null}
+                        {l.source && l.source !== "all" ? <span className={cn(criteriaChip, "capitalize")}>Source: {String(l.source).replace(/_/g, " ")}</span> : null}
+                        {l.hasPhone ? <span className={criteriaChip}>Has Phone</span> : null}
+                        {l.hasEmail ? <span className={criteriaChip}>Has Email</span> : null}
+                        {!l.status && !l.tag && !l.source && !l.import_file && !l.hasPhone && !l.hasEmail && (
+                          <span className="text-[12.5px] text-ink-3">All contacts</span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="h-11 border-b border-line px-4 text-right text-[13px] tabular-nums text-ink-2">
+                      {countForList(l).toLocaleString()}
+                    </td>
+
+                    <td className="h-11 whitespace-nowrap border-b border-line px-4 text-[13px] tabular-nums text-ink-3">
+                      {l.created_at ? new Date(l.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                    </td>
+
+                    <td className="h-11 border-b border-line px-3 text-right">
+                      <div className="flex items-center justify-end gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        {onOpenList && (
+                          <button aria-label={`Open ${l.name}`} title="Open list" type="button" onClick={() => onOpenList(l.name)} className={ICON_BTN}>
+                            <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button aria-label={`Edit ${l.name}`} title="Edit list" type="button" onClick={() => handleOpenEdit(l)} className={ICON_BTN}>
+                          <Edit2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                        <button aria-label={`Duplicate ${l.name}`} title="Duplicate list" type="button" onClick={() => handleDuplicate(l)} className={ICON_BTN}>
+                          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                        <button aria-label={`Delete ${l.name}`} title="Delete list" type="button" onClick={() => remove(l.id, l.name)} className={cn(ICON_BTN, "hover:bg-red-500/10 hover:text-red-300")}>
+                          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
 
       {/* Slide-over panel for Creating / Editing Smart List */}
       {panelOpen && (

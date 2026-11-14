@@ -1,22 +1,23 @@
-import { db, functions } from "@/lib/firebase";
+import { functions } from "@/lib/firebase";
 import { useState, useEffect } from "react";
-import { Plus, Mail, MessageSquare, MoreHorizontal, Send, Pause, Edit, Trash2 } from "lucide-react";
+import { Plus, Mail, MailOpen, Megaphone, MessageSquare, MoreHorizontal, Send, Pause, Play, Edit, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 import { httpsCallable } from "firebase/functions";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 
-const STATUS_COLORS = {
-  draft: "bg-gray-100 text-gray-600",
-  scheduled: "bg-blue-100 text-blue-700",
-  active: "bg-green-100 text-green-700",
-  paused: "bg-orange-100 text-orange-700",
-  completed: "bg-purple-100 text-purple-700",
+const STATUS_TONE = {
+  draft: "neutral",
+  scheduled: "blue",
+  active: "green",
+  paused: "amber",
+  completed: "neutral",
 };
 
 const TYPE_ICONS = { email: Mail, sms: MessageSquare };
@@ -87,104 +88,106 @@ export default function Campaigns() {
   };
 
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Campaigns</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Email & SMS marketing campaigns</p>
-        </div>
-        <Button onClick={openNew} className="gap-2 rounded-xl">
-          <Plus className="w-4 h-4" /> New Campaign
-        </Button>
-      </div>
+    <Page>
+      <PageHeader
+        title="Campaigns"
+        description="Email and SMS campaigns sent to your contacts."
+        actions={
+          <Button size="sm" onClick={openNew}>
+            <Plus aria-hidden="true" /> Create Campaign
+          </Button>
+        }
+      />
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: "Total Campaigns", value: stats.total },
-          { label: "Active", value: stats.active },
-          { label: "Total Sent", value: stats.totalSent.toLocaleString() },
-          { label: "Avg Open Rate", value: `${stats.avgOpenRate}%` },
-        ].map(s => (
-          <div key={s.label} className="bg-card border border-border rounded-2xl p-4">
-            <p className="text-xs text-muted-foreground font-medium">{s.label}</p>
-            <p className="text-2xl font-bold text-foreground mt-1">{s.value}</p>
+      <StatGrid>
+        <StatCard label="Campaigns" value={stats.total} icon={Megaphone} />
+        <StatCard label="Active" value={stats.active} icon={Send} />
+        <StatCard label="Messages Sent" value={stats.totalSent.toLocaleString()} icon={Mail} />
+        <StatCard label="Avg. Open Rate" value={`${stats.avgOpenRate}%`} icon={MailOpen} />
+      </StatGrid>
+
+      <Section title="All Campaigns" flush>
+        {loading ? (
+          <div className="divide-y divide-line border-t border-line" aria-busy="true">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex h-16 items-center px-5">
+                <div className="h-3 w-48 animate-pulse rounded bg-surface-3" />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-
-      {/* Campaign Cards */}
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
-        </div>
-      ) : campaigns.length === 0 ? (
-        <div className="text-center py-20 bg-card rounded-2xl border border-border text-muted-foreground">
-          <Mail className="w-10 h-10 mx-auto mb-3 opacity-30" />
-          <p className="font-medium">No campaigns yet</p>
-          <p className="text-sm mt-1">Create your first campaign to start reaching leads</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {campaigns.map(c => {
-            const TypeIcon = TYPE_ICONS[c.type] || Mail;
-            const openRate = c.sent_count ? Math.round((c.open_count / c.sent_count) * 100) : 0;
-            return (
-              <div key={c.id} className="bg-card border border-border rounded-2xl p-5 hover:shadow-sm transition-all">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                      <TypeIcon className="w-4 h-4 text-primary" />
+        ) : campaigns.length === 0 ? (
+          <EmptyState
+            icon={Megaphone}
+            title="No campaigns yet"
+            body="Create an email or SMS campaign to reach your contacts."
+            action={<Button size="sm" variant="outline" onClick={openNew}><Plus aria-hidden="true" /> Create Campaign</Button>}
+          />
+        ) : (
+          <ul className="divide-y divide-line border-t border-line">
+            {campaigns.map((c) => {
+              const TypeIcon = TYPE_ICONS[c.type] || Mail;
+              const openRate = c.sent_count ? Math.round((c.open_count / c.sent_count) * 100) : 0;
+              return (
+                <li key={c.id} className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-surface-2">
+                  <TypeIcon aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate text-[13.5px] font-medium text-ink">{c.name}</h3>
+                      <StatusPill tone={STATUS_TONE[c.status] || "neutral"} className="capitalize">{c.status || "draft"}</StatusPill>
+                      <span className="text-[12px] uppercase text-ink-4">{c.type}</span>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-semibold text-foreground text-sm">{c.name}</h3>
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium capitalize ${STATUS_COLORS[c.status]}`}>{c.status}</span>
-                        <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full capitalize">{c.type}</span>
-                      </div>
-                      {c.subject && <p className="text-xs text-muted-foreground mt-0.5 truncate">{c.subject}</p>}
-                      <div className="flex items-center gap-4 mt-3 flex-wrap">
-                        <span className="text-xs text-muted-foreground">Sent: <span className="font-medium text-foreground">{c.sent_count || 0}</span></span>
-                        <span className="text-xs text-muted-foreground">Opens: <span className="font-medium text-green-600">{openRate}%</span></span>
-                        <span className="text-xs text-muted-foreground">Clicks: <span className="font-medium text-blue-600">{c.click_count || 0}</span></span>
-                      </div>
-                    </div>
+                    {c.subject && <p className="mt-0.5 truncate text-[12.5px] text-ink-3">{c.subject}</p>}
                   </div>
+                  <dl className="hidden items-center gap-6 text-right text-[12px] sm:flex">
+                    <div>
+                      <dt className="text-ink-3">Sent</dt>
+                      <dd className="font-medium tabular-nums text-ink">{(c.sent_count || 0).toLocaleString()}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-3">Opens</dt>
+                      <dd className="font-medium tabular-nums text-ink">{openRate}%</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-3">Clicks</dt>
+                      <dd className="font-medium tabular-nums text-ink">{(c.click_count || 0).toLocaleString()}</dd>
+                    </div>
+                  </dl>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="w-8 h-8 rounded-lg flex-shrink-0">
-                        <MoreHorizontal className="w-4 h-4" />
+                      <Button aria-label={`Actions for ${c.name}`} variant="ghost" size="icon" className="h-7 w-7 flex-shrink-0 text-ink-4 hover:text-ink">
+                        <MoreHorizontal aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => openEdit(c)}><Edit className="w-4 h-4 mr-2" />Edit</DropdownMenuItem>
-                      {c.type === "sms" && <DropdownMenuItem onClick={() => executeCampaign(c)}><Send className="w-4 h-4 mr-2" />Send Now</DropdownMenuItem>}
-                      {c.status === "draft" && <DropdownMenuItem onClick={() => updateStatus(c.id, "active")}><Send className="w-4 h-4 mr-2" />Activate</DropdownMenuItem>}
-                      {c.status === "active" && <DropdownMenuItem onClick={() => updateStatus(c.id, "paused")}><Pause className="w-4 h-4 mr-2" />Pause</DropdownMenuItem>}
-                      <DropdownMenuItem onClick={() => handleDelete(c.id)} className="text-destructive"><Trash2 className="w-4 h-4 mr-2" />Delete</DropdownMenuItem>
+                    <DropdownMenuContent align="end" className="w-44 p-1">
+                      <DropdownMenuItem onClick={() => openEdit(c)} className="cursor-pointer gap-2 text-[13px]"><Edit className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />Edit Campaign</DropdownMenuItem>
+                      {c.type === "sms" && <DropdownMenuItem onClick={() => executeCampaign(c)} className="cursor-pointer gap-2 text-[13px]"><Send className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />Send Now</DropdownMenuItem>}
+                      {c.status === "draft" && <DropdownMenuItem onClick={() => updateStatus(c.id, "active")} className="cursor-pointer gap-2 text-[13px]"><Play className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />Activate</DropdownMenuItem>}
+                      {c.status === "active" && <DropdownMenuItem onClick={() => updateStatus(c.id, "paused")} className="cursor-pointer gap-2 text-[13px]"><Pause className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />Pause</DropdownMenuItem>}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => handleDelete(c.id)} className="cursor-pointer gap-2 text-[13px] text-red-300 focus:text-red-300"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Delete Campaign</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Section>
 
       {/* Form Dialog */}
       <Dialog open={showForm} onOpenChange={setShowForm}>
-        <DialogContent className="max-w-lg rounded-2xl">
-          <DialogHeader><DialogTitle>{editing ? "Edit Campaign" : "New Campaign"}</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>{editing ? "Edit Campaign" : "Create Campaign"}</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <Label className="text-xs font-medium">Campaign Name *</Label>
-              <Input value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} className="mt-1 rounded-xl" placeholder="e.g. Summer Sale Email Blast" />
+              <Label htmlFor="camp-name" className="text-[12.5px] font-medium">Campaign Name</Label>
+              <Input id="camp-name" value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} className="mt-1" placeholder="e.g. Summer Sale" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs font-medium">Type</Label>
+                <Label className="text-[12.5px] font-medium">Type</Label>
                 <Select value={form.type} onValueChange={v => setForm(f => ({...f, type: v}))}>
-                  <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="email">Email</SelectItem>
                     <SelectItem value="sms">SMS</SelectItem>
@@ -193,9 +196,9 @@ export default function Campaigns() {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-medium">Status</Label>
+                <Label className="text-[12.5px] font-medium">Status</Label>
                 <Select value={form.status} onValueChange={v => setForm(f => ({...f, status: v}))}>
-                  <SelectTrigger className="mt-1 rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {["draft","scheduled","active","paused","completed"].map(s => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}
                   </SelectContent>
@@ -205,32 +208,32 @@ export default function Campaigns() {
             {form.type === "email" && (
               <>
                 <div>
-                  <Label className="text-xs font-medium">Subject</Label>
-                  <Input value={form.subject || ""} onChange={e => setForm(f => ({...f, subject: e.target.value}))} className="mt-1 rounded-xl" />
+                  <Label htmlFor="camp-subject" className="text-[12.5px] font-medium">Subject</Label>
+                  <Input id="camp-subject" value={form.subject || ""} onChange={e => setForm(f => ({...f, subject: e.target.value}))} className="mt-1" />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <Label className="text-xs font-medium">From Name</Label>
-                    <Input value={form.from_name || ""} onChange={e => setForm(f => ({...f, from_name: e.target.value}))} className="mt-1 rounded-xl" />
+                    <Label htmlFor="camp-from-name" className="text-[12.5px] font-medium">From Name</Label>
+                    <Input id="camp-from-name" autoComplete="off" value={form.from_name || ""} onChange={e => setForm(f => ({...f, from_name: e.target.value}))} className="mt-1" />
                   </div>
                   <div>
-                    <Label className="text-xs font-medium">From Email</Label>
-                    <Input value={form.from_email || ""} onChange={e => setForm(f => ({...f, from_email: e.target.value}))} className="mt-1 rounded-xl" />
+                    <Label htmlFor="camp-from-email" className="text-[12.5px] font-medium">From Email</Label>
+                    <Input id="camp-from-email" type="email" autoComplete="off" spellCheck={false} value={form.from_email || ""} onChange={e => setForm(f => ({...f, from_email: e.target.value}))} className="mt-1" />
                   </div>
                 </div>
               </>
             )}
             <div>
-              <Label className="text-xs font-medium">Content / Message</Label>
-              <Textarea value={form.content || ""} onChange={e => setForm(f => ({...f, content: e.target.value}))} className="mt-1 rounded-xl" rows={4} />
+              <Label htmlFor="camp-content" className="text-[12.5px] font-medium">Message</Label>
+              <Textarea id="camp-content" value={form.content || ""} onChange={e => setForm(f => ({...f, content: e.target.value}))} className="mt-1" rows={4} />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowForm(false)} className="rounded-xl">Cancel</Button>
-            <Button onClick={handleSave} disabled={saving || !form.name} className="rounded-xl">{saving ? "Saving..." : "Save"}</Button>
+            <Button variant="ghost" onClick={() => setShowForm(false)}>Cancel</Button>
+            <Button onClick={handleSave} disabled={saving || !form.name} >{saving ? "Saving…" : editing ? "Save Changes" : "Create Campaign"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

@@ -223,7 +223,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
   // Funnel Stages: Delivered (100%), Opened (38%), Clicked (11%), Ordered (1%)
   funnel: [
     { key: "delivered", label: "Delivered", count: 24580, percentage: 100, color: "bg-blue-600" },
-    { key: "opened", label: "Opened", count: 9232, percentage: 38, color: "bg-indigo-600" },
+    { key: "opened", label: "Opened", count: 9232, percentage: 38, color: "bg-blue-400" },
     { key: "clicked", label: "Clicked", count: 2704, percentage: 11, color: "bg-emerald-600" },
     { key: "ordered", label: "Ordered", count: 246, percentage: 1, color: "bg-amber-600" },
   ],
@@ -231,7 +231,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
   // Channel Distribution
   channels: [
     { key: "email_campaign", label: "Email Campaign", count: 14200, percentage: 57.8, color: "#3b82f6" },
-    { key: "workflow_campaign", label: "Workflow Campaign", count: 5800, percentage: 23.6, color: "#6366f1" },
+    { key: "workflow_campaign", label: "Workflow Campaign", count: 5800, percentage: 23.6, color: "#60a5fa" },
     { key: "bulk_action", label: "Bulk Action Campaign", count: 3200, percentage: 13.0, color: "#10b981" },
     { key: "email_sequences", label: "Email sequences", count: 1380, percentage: 5.6, color: "#f59e0b" },
   ],
@@ -246,7 +246,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
       subtext: "Delivery rate",
       tooltip: KPI_CARD_TOOLTIPS.delivered,
       icon: "CheckCircle2",
-      color: "text-blue-600",
+      color: "text-blue-400",
     },
     {
       id: "bounced",
@@ -256,7 +256,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
       subtext: "Hard & soft bounces",
       tooltip: KPI_CARD_TOOLTIPS.bounced,
       icon: "AlertOctagon",
-      color: "text-rose-600",
+      color: "text-rose-400",
     },
     {
       id: "unsubscribed",
@@ -266,7 +266,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
       subtext: "Opt-outs",
       tooltip: KPI_CARD_TOOLTIPS.unsubscribed,
       icon: "UserMinus",
-      color: "text-amber-600",
+      color: "text-amber-400",
     },
     {
       id: "spam",
@@ -276,7 +276,7 @@ export const SAMPLE_EMAIL_STATISTICS = {
       subtext: "Reported as spam",
       tooltip: KPI_CARD_TOOLTIPS.spam,
       icon: "ShieldAlert",
-      color: "text-red-600",
+      color: "text-red-400",
     },
   ],
 

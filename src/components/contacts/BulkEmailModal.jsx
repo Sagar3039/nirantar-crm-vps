@@ -14,7 +14,7 @@ const MERGE_TAGS = [
   { label: "First Name", tag: "first_name" }, { label: "Last Name", tag: "last_name" }, { label: "Full Name", tag: "full_name" },
   { label: "Email", tag: "email" }, { label: "Phone", tag: "phone" }, { label: "Company", tag: "company" }, { label: "Job Title", tag: "job_title" },
 ];
-const control = "w-full rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/30";
+const control = "w-full rounded-lg border border-line bg-surface-1 px-3 py-2 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:ring-1 focus-visible:ring-primary/30";
 const looksLikeHtml = (s) => /<\/?(?:p|div|br|a|b|i|u|strong|em|ul|ol|li|table|tr|td|span|h[1-6]|img|html|body)\b[^>]*>/i.test(s || "");
 
 /**
@@ -122,38 +122,38 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="Send bulk email">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-border bg-slate-50 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Send bulk email">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-line bg-surface-1 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-line bg-surface-2 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600"><Mail className="h-5 w-5" /></div>
-            <div><h2 className="text-base font-bold text-foreground">Send Bulk Email</h2><p className="text-xs text-muted-foreground">Email {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}</p></div>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400"><Mail aria-hidden="true" className="h-5 w-5" /></div>
+            <div><h2 className="text-base font-semibold text-ink">Send Bulk Email</h2><p className="text-xs text-ink-3">Email {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}</p></div>
           </div>
-          <button type="button" onClick={onClose} disabled={sending} aria-label="Close" className="rounded-lg p-1.5 text-muted-foreground hover:bg-slate-200 disabled:opacity-50"><X className="h-4 w-4" /></button>
+          <button type="button" onClick={onClose} disabled={sending} aria-label="Close" className="rounded-lg p-1.5 text-ink-3 hover:bg-surface-4 disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /></button>
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
           <RecipientSummary selected={selectedContacts.length} eligible={summary.eligible.length} counts={summary.counts} labels={SKIP_LABELS} channelLabel="email" />
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-foreground">Action name
+            <label className="text-xs font-semibold text-ink">Action name
               <input className={`${control} mt-1`} value={actionName} maxLength={100} placeholder="e.g. October newsletter" onChange={(e) => setActionName(e.target.value)} />
             </label>
-            <label className="text-xs font-semibold text-foreground">Send from
+            <label className="text-xs font-semibold text-ink">Send from
               {mailboxes.connections.length > 1 ? (
                 <select className={`${control} mt-1`} value={mailboxes.selectedProvider || ""} onChange={(e) => mailboxes.setSelectedProvider(e.target.value)}>
                   {mailboxes.connections.map((c) => <option key={c.provider} value={c.provider}>{c.email} ({c.label || c.provider})</option>)}
                 </select>
               ) : (
-                <p className={`${control} mt-1 flex items-center gap-1.5 bg-slate-50 text-muted-foreground`}>{mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />{senderLine}</> : <span className="text-amber-700">No mailbox connected</span>}</p>
+                <p className={`${control} mt-1 flex items-center gap-1.5 bg-surface-2 text-ink-3`}>{mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />{senderLine}</> : <span className="text-amber-300">No mailbox connected</span>}</p>
               )}
             </label>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-foreground">From name <span className="font-normal text-muted-foreground">(optional)</span>
+            <label className="text-xs font-semibold text-ink">From name <span className="font-normal text-ink-3">(optional)</span>
               <input className={`${control} mt-1`} value={fromName} maxLength={100} placeholder="Your name or company" onChange={(e) => setFromName(e.target.value)} />
             </label>
-            <label className="text-xs font-semibold text-foreground">Template
+            <label className="text-xs font-semibold text-ink">Template
               <select className={`${control} mt-1`} value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) { setSubject(t.subject || ""); setBody(t.body || ""); } }}>
                 <option value="">Start from scratch…</option>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
@@ -161,50 +161,50 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
             </label>
           </div>
 
-          <label className="block text-xs font-semibold text-foreground">Subject
+          <label className="block text-xs font-semibold text-ink">Subject
             <input ref={subjectRef} className={`${control} mt-1`} value={subject} maxLength={300} onFocus={() => setActiveField("subject")} onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
           </label>
-          <label className="block text-xs font-semibold text-foreground">Preview text <span className="font-normal text-muted-foreground">(optional - the grey line after the subject in the inbox)</span>
+          <label className="block text-xs font-semibold text-ink">Preview text <span className="font-normal text-ink-3">(optional - the grey line after the subject in the inbox)</span>
             <input className={`${control} mt-1`} value={previewText} maxLength={200} onChange={(e) => setPreviewText(e.target.value)} />
           </label>
 
           <div>
-            <label htmlFor="bulk-email-body" className="mb-1 block text-xs font-semibold text-foreground">Email</label>
+            <label htmlFor="bulk-email-body" className="mb-1 block text-xs font-semibold text-ink">Email</label>
             <textarea id="bulk-email-body" ref={bodyRef} rows={9} className={`${control} resize-y font-mono text-[13px]`} value={body} onFocus={() => setActiveField("body")} onChange={(e) => setBody(e.target.value)} placeholder="Write plain text, or paste HTML." />
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className="rounded-md border border-border bg-slate-50 px-2 py-0.5 text-[11px] hover:bg-slate-100">+ {t.label}</button>)}
-              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-700 hover:bg-blue-100"><Link2 className="h-3 w-3" />{l.name}</button>)}
+              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className="rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11px] hover:bg-surface-3">+ {t.label}</button>)}
+              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[11px] text-blue-300 hover:bg-blue-500/15"><Link2 aria-hidden="true" className="h-3 w-3" />{l.name}</button>)}
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground">An unsubscribe link is added to every email (or use {"{{unsubscribe_link}}"} where you want it), and opens and clicks are tracked.</p>
+            <p className="mt-2 text-[11px] text-ink-3">An unsubscribe link is added to every email (or use {"{{unsubscribe_link}}"} where you want it), and opens and clicks are tracked.</p>
           </div>
 
-          <div className="rounded-xl border border-border">
-            <button type="button" onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-foreground">
+          <div className="rounded-xl border border-line">
+            <button type="button" onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-ink">
               <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.email || "the first contact"}</span>
-              {showPreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5" />}
             </button>
             {showPreview && (
-              <div className="border-t border-border">
-                <p className="border-b border-border bg-slate-50 px-3 py-1.5 text-xs"><span className="text-muted-foreground">Subject: </span><strong>{renderedSubject}</strong></p>
+              <div className="border-t border-line">
+                <p className="border-b border-line bg-surface-2 px-3 py-1.5 text-xs"><span className="text-ink-3">Subject: </span><strong>{renderedSubject}</strong></p>
                 {looksLikeHtml(renderedBody)
-                  ? <iframe title="Email preview" sandbox="" srcDoc={renderedBody} className="h-56 w-full bg-white" />
+                  ? <iframe title="Email preview" sandbox="" srcDoc={renderedBody} className="h-56 w-full bg-surface-1" />
                   : <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-3 py-2.5 text-sm">{renderedBody || "(empty email)"}</p>}
               </div>
             )}
           </div>
 
           <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
-          {problems[0] && subject.trim() && body.trim() && <p className="flex items-center gap-1.5 text-xs text-amber-700"><AlertTriangle className="h-3.5 w-3.5" />{problems[0]}</p>}
+          {problems[0] && subject.trim() && body.trim() && <p className="flex items-center gap-1.5 text-xs text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />{problems[0]}</p>}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border bg-slate-50 px-6 py-3">
-          <button type="button" onClick={handleTest} disabled={testing || sending} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-3 py-2 text-sm font-medium text-foreground hover:bg-slate-50 disabled:opacity-50">
-            {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Send test to me
+        <div className="flex items-center justify-between gap-3 border-t border-line bg-surface-2 px-6 py-3">
+          <button type="button" onClick={handleTest} disabled={testing || sending} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-3 py-2 text-sm font-medium text-ink hover:bg-surface-2 disabled:opacity-50">
+            {testing ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="h-4 w-4" />} Send test to me
           </button>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} disabled={sending} className="rounded-lg px-3.5 py-2 text-sm font-medium text-foreground hover:bg-slate-200 disabled:opacity-50">Cancel</button>
-            <button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50">
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+            <button type="button" onClick={onClose} disabled={sending} className="rounded-lg px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-4 disabled:opacity-50">Cancel</button>
+            <button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-[#3b76f6] disabled:opacity-50">
+              {sending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Mail aria-hidden="true" className="h-4 w-4" />}
               {delivery.mode === "scheduled" ? "Schedule email" : delivery.mode === "drip" ? "Start drip" : "Send email"}{summary.eligible.length ? ` to ${summary.eligible.length}` : ""}
             </button>
           </div>

@@ -1,39 +1,61 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700;800&display=swap');
-
+/* Nirantar design system: the landing page's Linear-style dark language (awesome-design-md/linear.app),
+   with the brand's Electric Blue as the one accent. Fonts load in index.html (Manrope + JetBrains Mono). */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    --background: 220 14% 96%;
-    --foreground: 224 71% 4%;
-    --card: 0 0% 100%;
-    --card-foreground: 224 71% 4%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 224 71% 4%;
+    color-scheme: dark;
+    /* the ladder (hex in comments): canvas #08090a, surfaces #0f1011 #141516 #18191a #1c1d1f */
+    --canvas: 210 11% 3%;
+    --surface-1: 200 6% 6%;
+    --surface-2: 210 4% 8%;
+    --surface-3: 210 4% 10%;
+    --surface-4: 220 5% 12%;
+    /* ink: #f7f8f8 #d0d6e0 #8a8f98 #62666d ; hairlines #23252a #34343a */
+    --ink: 180 7% 97%;
+    --ink-2: 217 19% 85%;
+    --ink-3: 219 6% 57%;
+    --ink-4: 218 5% 41%;
+    --line: 223 9% 15%;
+    --line-2: 240 5% 21%;
+
+    /* shadcn tokens mapped onto the ladder */
+    --background: var(--canvas);
+    --foreground: var(--ink);
+    --card: var(--surface-1);
+    --card-foreground: var(--ink);
+    --popover: var(--surface-2);
+    --popover-foreground: var(--ink);
     --primary: 221 83% 53%; /* Electric Blue #2563EB */
     --primary-foreground: 0 0% 100%;
-    --secondary: 220 14% 94%;
-    --secondary-foreground: 220 9% 36%;
-    --muted: 220 14% 94%;
-    --muted-foreground: 220 9% 46%;
-    --accent: 217 91% 95%; /* Ice Blue */
-    --accent-foreground: 221 83% 53%;
-    --destructive: 0 84% 60%;
+    --secondary: var(--surface-3);
+    --secondary-foreground: var(--ink);
+    --muted: var(--surface-2);
+    --muted-foreground: var(--ink-3);
+    --accent: var(--surface-3);
+    --accent-foreground: var(--ink);
+    --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
-    --border: 220 13% 90%;
-    --input: 220 13% 90%;
+    --border: var(--line);
+    --input: var(--line-2);
     --ring: 221 83% 53%;
-    --radius: 1rem;
-    --sidebar-bg: 0 0% 100%;
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 224 71% 10%;
+    --radius: 0.5rem;
+    --chart-1: 221 83% 60%;
+    --chart-2: 160 60% 45%;
+    --chart-3: 38 92% 55%;
+    --chart-4: 190 70% 50%;
+    --chart-5: 340 75% 60%;
+    --sidebar-bg: var(--surface-1);
+    --sidebar-background: var(--surface-1);
+    --sidebar-foreground: var(--ink-2);
     --sidebar-primary: 221 83% 53%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 217 91% 95%;
-    --sidebar-accent-foreground: 221 83% 53%;
-    --sidebar-border: 220 13% 91%;
+    --sidebar-accent: var(--surface-3);
+    --sidebar-accent-foreground: var(--ink);
+    --sidebar-border: var(--line);
+    --sidebar-ring: 221 83% 53%;
     --sidebar-width: 260px;
   }
 }
@@ -42,8 +64,43 @@
   * {
     @apply border-border outline-ring/50;
   }
+  html { background: hsl(var(--canvas)); }
   body {
-    @apply bg-[#F4F5F7] text-foreground font-sans antialiased selection:bg-[#2563EB] selection:text-white;
-    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    @apply bg-canvas text-ink antialiased selection:bg-primary selection:text-white;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: "cv11", "ss01";
   }
+  h1, h2, h3 { letter-spacing: -0.02em; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  html { -webkit-tap-highlight-color: transparent; }
+  @media (pointer: fine) { html { overscroll-behavior: none; } }
+  button, a, [role="button"], input, select, textarea, label { touch-action: manipulation; }
+  /* one focus ring everywhere (keyboard only) */
+  :focus-visible { outline: 2px solid hsl(var(--primary) / 0.7); outline-offset: 2px; }
+  table, [data-numeric], .stat-value { font-variant-numeric: tabular-nums; }
+  [role="dialog"], [data-radix-scroll-area-viewport] { overscroll-behavior: contain; }
+  /* native controls on the dark ground (Windows draws them light otherwise) */
+  select, option { background-color: hsl(var(--surface-2)); color: hsl(var(--ink)); }
+  input::placeholder, textarea::placeholder { color: hsl(var(--ink-4)); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: hsl(var(--line-2)); border-radius: 999px; border: 2px solid hsl(var(--canvas)); }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+/* Honour "reduce motion" app-wide (Web Interface Guidelines): animations and transitions settle at once. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  /* Linear-style lifted panel: surface-1, hairline, faint top-edge highlight */
+  .panel { @apply rounded-xl border border-line bg-surface-1; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03); }
+  .panel-hover { transition: border-color .15s ease, background-color .15s ease, transform .15s ease; }
+  .panel-hover:hover { @apply border-line-2 bg-surface-2; }
+  a.panel-hover:hover, button.panel-hover:hover { transform: translateY(-2px); }
+  .eyebrow { @apply text-[11px] font-semibold uppercase text-ink-3; letter-spacing: 0.06em; }
 }

@@ -1,10 +1,9 @@
 import React from "react";
 import { useParams } from "react-router-dom";
 import {
-  Check, CheckCheck, Clock, AlertCircle, RotateCw,
-  Mail, Lock, StickyNote, FileText, Image as ImageIcon,
-  MessageCircle, Phone, PhoneIncoming, PhoneOutgoing,
-  PhoneMissed, Timer, ArrowUpRight, ArrowDownLeft, Voicemail,
+  Check, CheckCheck, Clock, AlertCircle,
+  Mail, Lock, FileText, PhoneIncoming, PhoneOutgoing,
+  PhoneMissed, Timer,
   Mic, Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -90,7 +89,7 @@ export function BubbleAvatar({ name = "", photoUrl = "", isMe = false, size = "w
         onError={() => setImgError(true)}
         className={cn(
           size,
-          "rounded-full object-cover shrink-0 border border-slate-200/80 shadow-2xs"
+          "rounded-full object-cover shrink-0 border border-line/80"
         )}
       />
     );
@@ -100,11 +99,11 @@ export function BubbleAvatar({ name = "", photoUrl = "", isMe = false, size = "w
     <div
       className={cn(
         size,
-        "rounded-full flex items-center justify-center shrink-0 font-bold shadow-2xs select-none border",
-        (size.includes("w-9") || size.includes("w-10") || size.includes("w-8")) ? "text-xs" : "text-[10px]",
+        "rounded-full flex items-center justify-center shrink-0 font-semibold select-none border",
+        (size.includes("w-9") || size.includes("w-10") || size.includes("w-8")) ? "text-[11px]" : "text-[9.5px]",
         isMe
-          ? "bg-blue-100 text-blue-700 border-blue-200/80"
-          : "bg-slate-100 text-slate-700 border-slate-200/80"
+          ? "bg-primary/15 text-blue-300 border-primary/30"
+          : "bg-surface-4 text-ink-2 border-line-2"
       )}
     >
       {initials}
@@ -228,14 +227,14 @@ function formatCallDurationShort(totalSeconds) {
 
 function getCallStatusConfig(status, direction) {
   const s = (status || "").toLowerCase();
-  if (s === "completed") return { label: "Completed", color: "bg-emerald-100 text-emerald-700 border-emerald-200", accent: "border-l-emerald-500", bg: "bg-emerald-50/50" };
-  if (s === "no-answer" || s === "no_answer") return { label: "No Answer", color: "bg-amber-100 text-amber-700 border-amber-200", accent: "border-l-amber-500", bg: "bg-amber-50/50" };
-  if (s === "missed") return { label: "Missed", color: "bg-red-100 text-red-700 border-red-200", accent: "border-l-red-500", bg: "bg-red-50/50" };
-  if (s === "busy") return { label: "Busy", color: "bg-orange-100 text-orange-700 border-orange-200", accent: "border-l-orange-500", bg: "bg-orange-50/50" };
-  if (s === "failed" || s === "canceled") return { label: s === "canceled" ? "Canceled" : "Failed", color: "bg-red-100 text-red-700 border-red-200", accent: "border-l-red-500", bg: "bg-red-50/50" };
-  if (s === "ringing" || s === "initiated" || s === "in-progress") return { label: s === "ringing" ? "Ringing" : s === "initiated" ? "Dialing" : "In Progress", color: "bg-blue-100 text-blue-700 border-blue-200", accent: "border-l-blue-500", bg: "bg-blue-50/50" };
-  if (s === "voicemail") return { label: "Voicemail", color: "bg-purple-100 text-purple-700 border-purple-200", accent: "border-l-purple-500", bg: "bg-purple-50/50" };
-  return { label: status || "Call", color: "bg-slate-100 text-slate-600 border-slate-200", accent: "border-l-slate-400", bg: "bg-slate-50/50" };
+  if (s === "completed") return { label: "Completed", color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30", accent: "border-l-emerald-500", bg: "bg-emerald-500/5" };
+  if (s === "no-answer" || s === "no_answer") return { label: "No Answer", color: "bg-amber-500/15 text-amber-300 border-amber-500/30", accent: "border-l-amber-500", bg: "bg-amber-500/5" };
+  if (s === "missed") return { label: "Missed", color: "bg-red-500/15 text-red-300 border-red-500/30", accent: "border-l-red-500", bg: "bg-red-500/5" };
+  if (s === "busy") return { label: "Busy", color: "bg-amber-500/15 text-amber-300 border-amber-500/30", accent: "border-l-amber-500", bg: "bg-amber-500/5" };
+  if (s === "failed" || s === "canceled") return { label: s === "canceled" ? "Canceled" : "Failed", color: "bg-red-500/15 text-red-300 border-red-500/30", accent: "border-l-red-500", bg: "bg-red-500/5" };
+  if (s === "ringing" || s === "initiated" || s === "in-progress") return { label: s === "ringing" ? "Ringing" : s === "initiated" ? "Dialing" : "In Progress", color: "bg-blue-500/15 text-blue-300 border-blue-500/30", accent: "border-l-blue-500", bg: "bg-blue-500/5" };
+  if (s === "voicemail") return { label: "Voicemail", color: "bg-blue-500/15 text-blue-300 border-blue-500/30", accent: "border-l-blue-400", bg: "bg-blue-500/5" };
+  return { label: status || "Call", color: "bg-surface-3 text-ink-2 border-line", accent: "border-l-line-2", bg: "bg-surface-2/50" };
 }
 
 function CallBubble({ message, time, currentUser, accountId }) {
@@ -429,43 +428,30 @@ function CallBubble({ message, time, currentUser, accountId }) {
 
   return (
     <div className="flex justify-center w-full my-1">
-      <div className={cn(
-        "w-full max-w-[85%] sm:max-w-[70%] rounded-2xl border shadow-xs overflow-hidden transition-all",
-        "border-l-[3px]",
-        config.accent,
-        config.bg,
-        "border-slate-200/80"
-      )}>
+      <div className="w-full max-w-[85%] sm:max-w-[68%] overflow-hidden rounded-xl border border-line bg-surface-1">
         {/* Main card content */}
-        <div className="px-4 py-3">
+        <div className="px-3.5 py-2.5">
           {/* Top row: Icon + label + status badge */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               {/* Direction icon */}
-              <div className={cn(
-                "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
-                isNegativeOutcome
-                  ? "bg-red-100 text-red-600"
-                  : isInbound
-                    ? "bg-blue-100 text-blue-600"
-                    : "bg-emerald-100 text-emerald-600"
-              )}>
-                <DirectionIcon className="w-4 h-4" />
+              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3">
+                <DirectionIcon aria-hidden="true" className={cn("h-4 w-4", isNegativeOutcome ? "text-red-400" : "text-ink-3")} />
               </div>
 
               <div className="min-w-0">
                 {/* Call type label */}
-                <p className="text-[13px] font-semibold text-slate-800 leading-tight">
+                <p className="text-[13px] font-medium text-ink leading-tight">
                   {isInbound ? "Inbound Call" : "Outbound Call"}
                 </p>
                 {/* Phone number and duration */}
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                   {phoneNumber && (
-                    <span className="text-xs text-slate-500 font-mono">{phoneNumber}</span>
+                    <span className="text-[12px] text-ink-3 tabular-nums">{phoneNumber}</span>
                   )}
                   {hasDuration && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-white/80 border border-slate-200/80 rounded-full px-2 py-0.5">
-                      <Timer className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1 text-[12px] text-ink-3 tabular-nums">
+                      <Timer aria-hidden="true" className="w-3 h-3" />
                       {formatCallDurationShort(durSec)}
                     </span>
                   )}
@@ -476,55 +462,55 @@ function CallBubble({ message, time, currentUser, accountId }) {
             {/* Right side: Status badge + time */}
             <div className="flex flex-col items-end gap-1 shrink-0">
               <span className={cn(
-                "inline-flex items-center text-[11px] font-bold rounded-full px-2.5 py-0.5 border leading-none",
+                "inline-flex items-center text-[11.5px] font-medium rounded-full px-2 py-0.5 border leading-4",
                 config.color
               )}>
                 {config.label}
               </span>
               {time && (
-                <span className="text-[10px] text-slate-400 font-medium">{time}</span>
+                <span className="text-[11.5px] text-ink-4 tabular-nums">{time}</span>
               )}
             </div>
           </div>
 
           {/* Voice recording player */}
           {recording && (
-            <div className="mt-3 pt-2.5 border-t border-slate-200/60">
+            <div className="mt-3 pt-2.5 border-t border-line/60">
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                  <Mic className="w-3.5 h-3.5 text-rose-500" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-2">
+                  <Mic aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   Voice Recording
                 </span>
                 {recording.duration_seconds > 0 && (
-                  <span className="text-[10px] font-mono text-slate-400">
+                  <span className="text-[10px] font-mono text-ink-3">
                     {formatCallDurationShort(recording.duration_seconds)}
                   </span>
                 )}
               </div>
-              <div className="bg-white/90 rounded-xl p-2.5 border border-slate-200/70 shadow-2xs">
+              <div className="rounded-lg border border-line bg-surface-2 p-2.5">
                 <RecordingPlayer recording={recording} compact={false} />
               </div>
             </div>
           )}
 
           {!recording && loadingRecording && (message.has_recording || callSid) && (
-            <div className="mt-2.5 pt-2 border-t border-slate-200/50 flex items-center gap-1.5 text-[11px] text-slate-400">
-              <Loader2 className="w-3 h-3 animate-spin text-slate-400" />
-              <span>Checking voice recording...</span>
+            <div className="mt-2.5 pt-2 border-t border-line/50 flex items-center gap-1.5 text-[11px] text-ink-3">
+              <Loader2 aria-hidden="true" className="w-3 h-3 animate-spin text-ink-3" />
+              <span>Checking voice recording…</span>
             </div>
           )}
 
           {/* Disposition & notes row */}
           {(message.disposition || message.call_notes) && (
-            <div className="mt-2.5 pt-2 border-t border-slate-200/50 flex flex-wrap items-start gap-2">
+            <div className="mt-2.5 pt-2 border-t border-line/50 flex flex-wrap items-start gap-2">
               {message.disposition && (
-                <span className="inline-flex items-center text-[11px] font-medium text-slate-600 bg-white border border-slate-200 rounded-md px-2 py-0.5">
+                <span className="inline-flex items-center text-[11px] font-medium text-ink-2 bg-surface-1 border border-line rounded-md px-2 py-0.5">
                   {message.disposition}
                 </span>
               )}
               {message.call_notes && (
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  <span className="font-medium text-slate-600">Notes:</span> {message.call_notes}
+                <p className="text-xs text-ink-3 leading-relaxed">
+                  <span className="font-medium text-ink-2">Notes:</span> {message.call_notes}
                 </p>
               )}
             </div>
@@ -590,15 +576,15 @@ export default function ConversationBubble({
   if (isNote) {
     return (
       <div className="flex flex-col items-center my-2 w-full">
-        <div className="w-full max-w-[85%] sm:max-w-[75%] rounded-2xl border border-amber-200/90 bg-amber-50/70 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between mb-1.5 text-xs text-amber-900 font-semibold">
+        <div className="w-full max-w-[85%] sm:max-w-[72%] rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-3 mb-1 text-[12px] text-amber-300 font-medium">
             <span className="flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-amber-700" />
+              <Lock aria-hidden="true" className="w-3 h-3" />
               Internal Note · {resolved.name || message.sender || message.contact_name || message.owner_email?.split("@")[0] || "Team Member"}
             </span>
-            {time && <span className="text-[11px] text-amber-700/80 font-normal">{time}</span>}
+            {time && <span className="text-[11.5px] text-ink-4 font-normal tabular-nums">{time}</span>}
           </div>
-          <p className="text-xs text-amber-950 whitespace-pre-wrap leading-relaxed">{text}</p>
+          <p className="text-[13px] text-ink-2 whitespace-pre-wrap leading-relaxed">{text}</p>
         </div>
       </div>
     );
@@ -609,18 +595,18 @@ export default function ConversationBubble({
     return (
       <div className="flex flex-col items-start w-full group">
         {/* Header: [Avatar] Name Time */}
-        <div className="flex items-center gap-2 mb-1.5">
-          <BubbleAvatar name={contactName} photoUrl={contactPhoto} isMe={false} size="w-7 h-7" />
-          <span className="text-xs font-semibold text-slate-800 tracking-tight">{contactName}</span>
-          {time && <span className="text-[11px] text-slate-400 font-normal">{time}</span>}
+        <div className="flex items-center gap-2 mb-1">
+          <BubbleAvatar name={contactName} photoUrl={contactPhoto} isMe={false} size="w-6 h-6" />
+          <span className="text-[12.5px] font-medium text-ink-2">{contactName}</span>
+          {time && <span className="text-[11.5px] text-ink-4 tabular-nums">{time}</span>}
         </div>
 
         {/* Message Bubble indented beneath name */}
-        <div className="ml-9 max-w-[85%] sm:max-w-[70%]">
-          <div className="rounded-2xl rounded-tl-sm bg-[#F3F4F6] border border-slate-200/60 px-4 py-2.5 text-slate-800 text-[13.5px] leading-relaxed shadow-2xs select-text">
+        <div className="ml-8 max-w-[85%] sm:max-w-[68%]">
+          <div className="rounded-xl rounded-tl-md bg-surface-2 border border-line px-3.5 py-2 text-ink text-[13.5px] leading-relaxed select-text">
             {isEmail && message.title && (
-              <div className="text-xs font-bold text-slate-900 pb-1.5 mb-1.5 border-b border-slate-200/60 flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-blue-600" />
+              <div className="text-[12.5px] font-medium text-ink pb-1.5 mb-1.5 border-b border-line flex items-center gap-1.5">
+                <Mail aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                 <span>{message.title}</span>
               </div>
             )}
@@ -629,12 +615,12 @@ export default function ConversationBubble({
 
             {/* Attachments if present */}
             {message.mediaUrl && (
-              <div className="mt-2 pt-2 border-t border-slate-200/60">
+              <div className="mt-2 pt-2 border-t border-line">
                 {message.mediaUrl.match(/\.(jpeg|jpg|gif|png|webp)/i) ? (
-                  <img
+                  <img role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                     src={message.mediaUrl}
                     alt="attachment"
-                    className="max-h-56 rounded-xl object-cover border border-slate-200 cursor-pointer hover:opacity-95"
+                    className="max-h-56 rounded-lg object-cover border border-line cursor-pointer hover:opacity-95"
                     onClick={() => window.open(message.mediaUrl, "_blank")}
                   />
                 ) : (
@@ -642,9 +628,9 @@ export default function ConversationBubble({
                     href={message.mediaUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-blue-600 hover:underline"
+                    className="inline-flex items-center gap-1.5 text-xs text-blue-400 hover:underline"
                   >
-                    <FileText className="w-4 h-4" />
+                    <FileText aria-hidden="true" className="w-4 h-4" />
                     <span>View Attachment</span>
                   </a>
                 )}
@@ -661,40 +647,40 @@ export default function ConversationBubble({
     <div className="flex flex-col items-end w-full group">
       {/* Header: Name Time [Avatar] */}
       <div className="flex items-center gap-2 mb-1.5">
-        <span className="text-xs font-medium text-slate-600 tracking-tight">{displayName}</span>
-        {time && <span className="text-[11px] text-slate-400 font-normal">{time}</span>}
+        <span className="text-[12.5px] font-medium text-ink-2">{displayName}</span>
+        {time && <span className="text-[11.5px] text-ink-4 tabular-nums">{time}</span>}
 
         {/* Delivery Status Indicator */}
         {status === "sending" && (
-          <Clock className="w-3 h-3 text-slate-400 animate-pulse" title="Sending..." />
+          <Clock aria-label="Sending" className="w-3 h-3 text-ink-4 animate-pulse" />
         )}
         {status === "sent" && (
-          <Check className="w-3.5 h-3.5 text-slate-400" title="Sent" />
+          <Check aria-label="Sent" className="w-3.5 h-3.5 text-ink-4" />
         )}
         {(status === "delivered" || status === "completed") && (
-          <CheckCheck className="w-3.5 h-3.5 text-blue-500" title="Delivered" />
+          <CheckCheck aria-label="Delivered" className="w-3.5 h-3.5 text-blue-400" />
         )}
         {(status === "failed" || status === "undelivered") && (
           <button
             type="button"
             onClick={() => onRetry?.(message)}
-            className="flex items-center gap-0.5 text-[10px] text-red-600 hover:text-red-700 font-medium"
-            title="Failed to deliver - click to retry"
+            className="flex items-center gap-1 rounded px-1 text-[11.5px] text-red-300 hover:bg-red-500/10 font-medium"
+            title="Not delivered. Click to retry."
           >
-            <AlertCircle className="w-3 h-3" />
-            <RotateCw className="w-2.5 h-2.5" />
+            <AlertCircle aria-hidden="true" className="w-3 h-3" />
+            Retry
           </button>
         )}
 
-        <BubbleAvatar name={effectiveSenderName} photoUrl={effectiveSenderPhoto} isMe={effectiveIsMe} size="w-7 h-7" />
+        <BubbleAvatar name={effectiveSenderName} photoUrl={effectiveSenderPhoto} isMe={effectiveIsMe} size="w-6 h-6" />
       </div>
 
       {/* Message Bubble aligned to right */}
-      <div className="mr-9 max-w-[85%] sm:max-w-[70%]">
-        <div className="rounded-2xl rounded-tr-sm bg-[#E8F1FD] border border-blue-100/90 px-4 py-2.5 text-slate-800 text-[13.5px] leading-relaxed shadow-2xs select-text">
+      <div className="mr-8 max-w-[85%] sm:max-w-[68%]">
+        <div className="rounded-xl rounded-tr-md bg-primary/[0.12] border border-primary/25 px-3.5 py-2 text-ink text-[13.5px] leading-relaxed select-text">
           {isEmail && message.title && (
-            <div className="text-xs font-bold text-slate-900 pb-1.5 mb-1.5 border-b border-blue-200/60 flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-blue-600" />
+            <div className="text-[12.5px] font-medium text-ink pb-1.5 mb-1.5 border-b border-primary/20 flex items-center gap-1.5">
+              <Mail aria-hidden="true" className="w-3.5 h-3.5 text-blue-300" />
               <span>{message.title}</span>
             </div>
           )}
@@ -703,12 +689,12 @@ export default function ConversationBubble({
 
           {/* Attachments if present */}
           {message.mediaUrl && (
-            <div className="mt-2 pt-2 border-t border-blue-200/50">
+            <div className="mt-2 pt-2 border-t border-primary/20">
               {message.mediaUrl.match(/\.(jpeg|jpg|gif|png|webp)/i) ? (
-                <img
+                <img role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                   src={message.mediaUrl}
                   alt="attachment"
-                  className="max-h-56 rounded-xl object-cover border border-blue-200 cursor-pointer hover:opacity-95"
+                  className="max-h-56 rounded-lg object-cover border border-primary/20 cursor-pointer hover:opacity-95"
                   onClick={() => window.open(message.mediaUrl, "_blank")}
                 />
               ) : (
@@ -716,9 +702,9 @@ export default function ConversationBubble({
                   href={message.mediaUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs text-blue-700 hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs text-blue-300 hover:underline"
                 >
-                  <FileText className="w-4 h-4" />
+                  <FileText aria-hidden="true" className="w-4 h-4" />
                   <span>View Attachment</span>
                 </a>
               )}

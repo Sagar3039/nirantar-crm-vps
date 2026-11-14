@@ -1,10 +1,30 @@
-import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback, useMemo } from 'react';
 import { auth, functions, db } from '@/lib/firebase';
 import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signInWithCustomToken } from 'firebase/auth';
 import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { setTenantContext } from '@/lib/tenantScope';
 import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi } from '@/lib/otpService';
+import { queryClientInstance } from '@/lib/query-client';
+
+/** Set by the invite page before sign-up so the first profile joins the inviting agency instead of creating one. */
+export const PENDING_INVITE_KEY = 'nirantar_pending_invite';
+const pendingInviteToken = () => { try { return sessionStorage.getItem(PENDING_INVITE_KEY) || undefined; } catch { return undefined; } };
+
+/** Everything the previous user left in this browser tab. */
+const USER_SCOPED_KEYS = {
+  local: ['nirantar_platform_active_agency', 'nirantar_last_active_account', 'nirantar_agency_company_profile', 'nirantar_last_caller_number'],
+  session: ['billing_preview_plan', PENDING_INVITE_KEY],
+};
+function clearUserScopedStorage() {
+  try {
+    USER_SCOPED_KEYS.local.forEach((k) => localStorage.removeItem(k));
+    Object.keys(localStorage).filter((k) => k.startsWith('nirantar_company_')).forEach((k) => localStorage.removeItem(k));
+    USER_SCOPED_KEYS.session.forEach((k) => sessionStorage.removeItem(k));
+    Object.keys(sessionStorage).filter((k) => /google|gcal|calendar/i.test(k)).forEach((k) => sessionStorage.removeItem(k));
+  } catch { /* storage unavailable */ }
+  try { queryClientInstance.clear(); } catch { /* no cache */ }
+}
 
 const AuthContext = createContext();
 
@@ -58,7 +78,9 @@ function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = nul
 
   const phone = firebaseUser.phoneNumber || data.phone_number || null;
   const fullName = firebaseUser.displayName || data.display_name || firebaseUser.email || phone || 'User';
-  const needsPhoneVerification = !phone || phone.trim() === '';
+  // Only people who signed themselves up (agency owners) must verify a phone; invited team members
+  // and platform admins are never forced through SMS (GHL: 2FA is optional).
+  const needsPhoneVerification = isAgencyOwner && (!phone || phone.trim() === '');
 
   return {
     uid,
@@ -117,12 +139,8 @@ export function hasSubAccountAccess(user, accountId, subAccountAgencyId = null, 
   if (user.isAgencyOwner && Boolean(subAccountAgencyId) && subAccountAgencyId === user.agency_id) {
     return true;
   }
-  const isOwner =
-    subAccount &&
-    (subAccount.owner_uid === user.uid ||
-      (subAccount.owner_email && user.email && subAccount.owner_email.toLowerCase() === user.email.toLowerCase()) ||
-      (subAccount.email && user.email && subAccount.email.toLowerCase() === user.email.toLowerCase()));
-  if (isOwner) return true;
+  // The owner is who the server stamped (owner_uid) - never an e-mail match, e-mails are editable.
+  if (subAccount && subAccount.owner_uid && subAccount.owner_uid === user.uid) return true;
   return (user.assigned_subaccounts || []).includes(accountId);
 }
 
@@ -138,6 +156,18 @@ export const AuthProvider = ({ children }) => {
   // Kept in sync during render (not in an effect) so child pages that fetch on
   // mount already see the current user.
   setTenantContext(user);
+
+  // Public facts from the server: is SMS set up? does the app still need its first admin?
+  // null until loaded. If it cannot be loaded we assume SMS is off so nobody gets stuck on a code
+  // that can never arrive.
+  const [authConfig, setAuthConfig] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    httpsCallable(functions, 'authConfig')({})
+      .then((r) => { if (!cancelled) setAuthConfig({ smsEnabled: Boolean(r.data?.sms_enabled), needsBootstrap: Boolean(r.data?.needs_bootstrap) }); })
+      .catch(() => { if (!cancelled) setAuthConfig({ smsEnabled: false, needsBootstrap: false }); });
+    return () => { cancelled = true; };
+  }, []);
 
   const [activeAgencyId, setActiveAgencyIdState] = useState(() => {
     return localStorage.getItem('nirantar_platform_active_agency') || null;
@@ -169,7 +199,7 @@ export const AuthProvider = ({ children }) => {
     try {
       let data = null;
       try {
-        const res = await httpsCallable(functions, 'ensureUserProfile')({});
+        const res = await httpsCallable(functions, 'ensureUserProfile')({ inviteToken: pendingInviteToken() });
         data = res.data;
       } catch (fnErr) {
         // Never fabricate roles/agencies in the browser: just read what the
@@ -200,8 +230,11 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let unsubsDoc = null;
+    let authSeq = 0;
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      const mySeq = ++authSeq;
+      const stale = () => mySeq !== authSeq;
       if (unsubsDoc) {
         unsubsDoc();
         unsubsDoc = null;
@@ -232,11 +265,12 @@ export const AuthProvider = ({ children }) => {
 
         // 2. Call ensureUserProfile to sync roles/agencies
         try {
-          const res = await httpsCallable(functions, 'ensureUserProfile')({});
+          const res = await httpsCallable(functions, 'ensureUserProfile')({ inviteToken: pendingInviteToken() });
           if (res?.data) {
             data = { ...data, ...res.data };
           }
         } catch (fnErr) {
+          if (stale()) return;
           // Do NOT self-assign a role or create an Agency from the browser.
           // Roles/agencies are only ever granted by the ensureUserProfile
           // Cloud Function; surface the failure instead.
@@ -250,6 +284,7 @@ export const AuthProvider = ({ children }) => {
           }
         }
 
+        if (stale()) return; // signed out (or someone else signed in) while we were loading
         const currentActiveAgency = localStorage.getItem('nirantar_platform_active_agency') || null;
         const userData = buildUserObject(firebaseUser.uid, firebaseUser, data, currentActiveAgency);
         setUser(userData);
@@ -290,13 +325,14 @@ export const AuthProvider = ({ children }) => {
           console.warn('Could not attach user snapshot listener:', snapErr);
         }
       } catch (error) {
+        if (stale()) return;
         console.error('Error checking account approval status:', error);
         setAuthError({ type: 'unknown', message: error.message });
         setIsAuthenticated(false);
         setUser(null);
       }
 
-      setIsLoadingAuth(false);
+      if (!stale()) setIsLoadingAuth(false);
     });
 
     return () => {
@@ -361,11 +397,8 @@ export const AuthProvider = ({ children }) => {
     // Explicitly guarantee user fields are merged into Firestore Users doc
     const uid = userCredential.user.uid;
     const now = new Date().toISOString();
-    const profilePatch = {
-      phone_number: phoneNumber,
-      updated_at: now,
-    };
-    if (extra.email) profilePatch.email = extra.email.trim().toLowerCase();
+    // phone / e-mail are identity fields the server sets from the verified sign-in.
+    const profilePatch = { updated_at: now };
     if (extra.firstName) profilePatch.first_name = extra.firstName.trim();
     if (extra.lastName) profilePatch.last_name = extra.lastName.trim();
     const resolvedName = extra.displayName || (extra.firstName || extra.lastName ? `${extra.firstName || ''} ${extra.lastName || ''}`.trim() : null);
@@ -385,6 +418,8 @@ export const AuthProvider = ({ children }) => {
       setUser(null);
       setIsAuthenticated(false);
       setAuthError(null);
+      clearUserScopedStorage();
+      setActiveAgencyIdState(null);
       await signOut(auth);
     } catch (error) {
       console.error('Logout error:', error);
@@ -424,13 +459,8 @@ export const AuthProvider = ({ children }) => {
   }, [refreshUserProfile]);
 
   const linkUserPhoneNumber = async (phoneNumber, code, countryCode = '91') => {
-    const result = await linkPhoneNumberApi(phoneNumber, code, countryCode);
+    const result = await linkPhoneNumberApi(phoneNumber, code, countryCode); // the server stores the verified number
     if (auth.currentUser) {
-      const now = new Date().toISOString();
-      await setDoc(doc(db, 'Users', auth.currentUser.uid), {
-        phone_number: result.phoneNumber || phoneNumber,
-        updated_at: now,
-      }, { merge: true }).catch(() => {});
       await refreshUserProfile();
     }
     return result;
@@ -501,9 +531,16 @@ export const AuthProvider = ({ children }) => {
     };
   }, [user]);
 
+  // Phone verification is only demanded when we can actually text a code.
+  const effectiveUser = useMemo(
+    () => (user && user.needsPhoneVerification && authConfig?.smsEnabled !== true ? { ...user, needsPhoneVerification: false } : user),
+    [user, authConfig],
+  );
+
   return (
     <AuthContext.Provider value={{
-      user,
+      user: effectiveUser,
+      authConfig,
       isAuthenticated,
       isLoadingAuth,
       isLoadingPublicSettings,

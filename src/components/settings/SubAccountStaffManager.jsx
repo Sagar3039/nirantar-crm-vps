@@ -20,21 +20,20 @@ import {
   Sliders,
   ShieldCheck,
   Link2,
-  Share2,
-  ExternalLink,
   Plus,
   Clock,
-  Sparkles,
   CheckCircle2
 } from "lucide-react";
 import { httpsCallable } from "firebase/functions";
 import { sendPasswordResetEmail } from "firebase/auth";
 import PhoneInput from "@/components/ui/phone-input";
-import { functions, auth } from "@/lib/firebase";
+import { functions, auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
+import { PageHeader, PageTabs, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 import {
   Tooltip,
   TooltipContent,
@@ -52,8 +51,7 @@ import {
 import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
 
 const AVATAR_COLORS = [
-  "bg-blue-600", "bg-purple-600", "bg-rose-600", "bg-amber-600",
-  "bg-emerald-600", "bg-indigo-600", "bg-pink-600", "bg-teal-600"
+  "bg-surface-4", "bg-surface-4", "bg-surface-4", "bg-surface-4"
 ];
 
 function getAvatarColor(str = "") {
@@ -182,22 +180,9 @@ export default function SubAccountStaffManager({ accountId }) {
     if (!accountId) return;
     setLoadingInvites(true);
     try {
-      try {
-        const res = await httpsCallable(functions, "listSubAccountInvites")({ accountId });
-        if (res.data?.invites) {
-          setInvites(res.data.invites);
-          setLoadingInvites(false);
-          return;
-        }
-      } catch (fnErr) {
-        console.warn("listSubAccountInvites error, trying direct query:", fnErr);
-      }
-
-      const { collection, query, where, getDocs } = await import("firebase/firestore");
-      const snap = await getDocs(query(collection(db, "SubAccountInvitations"), where("sub_account_id", "==", accountId)));
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
-      setInvites(list);
+      // Invitations are server-only (Firestore rules deny client reads), so only the callable can list them.
+      const res = await httpsCallable(functions, "listSubAccountInvites")({ accountId });
+      setInvites(res.data?.invites || []);
     } catch (err) {
       console.error("Error loading invites:", err);
     } finally {
@@ -742,136 +727,98 @@ export default function SubAccountStaffManager({ accountId }) {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="space-y-5 max-w-[1400px]">
+      <div className="flex flex-col gap-6">
 
         {/* =========================================================================
             SCREENSHOT 1: TABLE VIEW
            ========================================================================= */}
         {viewMode === "table" && (
-          <div className="space-y-4">
-            {/* My Staff Page Header & Active Tab Bar */}
-            <div className="border-b border-slate-200 flex items-center gap-6">
-              <button
-                type="button"
-                onClick={() => setTopTab("staff")}
-                className={cn(
-                  "pb-2.5 px-1 font-semibold text-sm tracking-tight cursor-pointer transition-colors relative",
-                  topTab === "staff" ? "text-blue-600 border-b-2 border-blue-600" : "text-slate-500 hover:text-slate-800"
-                )}
-              >
-                <span>My Staff</span>
-                <span className="ml-1.5 px-1.5 py-0.2 bg-slate-100 text-slate-600 text-[10px] rounded-full font-medium">
-                  {staff.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setTopTab("invites");
-                  loadInvites();
+          <div className="flex flex-col gap-4">
+            <PageHeader
+              title="My Staff"
+              description="People who can sign in to this sub-account, and links that let new people join with a preset role."
+              actions={
+                <>
+                  <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateInvite}>
+                    <Link2 aria-hidden="true" className="w-4 h-4" /> Create Invite Link
+                  </Button>
+                  <Button type="button" size="sm" onClick={handleOpenNewUser}>
+                    <Plus aria-hidden="true" className="w-4 h-4" /> Add User
+                  </Button>
+                </>
+              }
+            >
+              <PageTabs
+                value={topTab}
+                onChange={(k) => {
+                  setTopTab(k);
+                  if (k === "invites") loadInvites();
                 }}
-                className={cn(
-                  "pb-2.5 px-1 font-semibold text-sm tracking-tight cursor-pointer transition-colors flex items-center gap-1.5 relative",
-                  topTab === "invites" ? "text-blue-600 border-b-2 border-blue-600" : "text-slate-500 hover:text-slate-800"
-                )}
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Invitation Links</span>
-                {invites.length > 0 && (
-                  <span className="px-1.5 py-0.2 bg-blue-50 text-blue-600 text-[10px] rounded-full font-medium">
-                    {invites.filter(i => i.status === "active").length} active
-                  </span>
-                )}
-              </button>
-            </div>
+                items={[
+                  { key: "staff", label: "Staff", count: staff.length },
+                  { key: "invites", label: "Invitation Links", count: invites.length > 0 ? invites.filter(i => i.status === "active").length : undefined },
+                ]}
+              />
+            </PageHeader>
 
-            {/* Controls Bar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-              <div className="flex flex-1 items-center gap-3 w-full sm:w-auto">
-                {topTab === "staff" ? (
-                  <>
-                    {/* User Role Filter */}
-                    <select
-                      value={roleFilter}
-                      onChange={(e) => setRoleFilter(e.target.value)}
-                      className="h-10 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 min-w-[160px] cursor-pointer shadow-2xs"
-                    >
-                      <option value="all">User Role</option>
-                      <option value="ACCOUNT-ADMIN">ACCOUNT-ADMIN</option>
-                      <option value="ACCOUNT-USER">ACCOUNT-USER</option>
-                      <option value="AGENCY-ADMIN">AGENCY-ADMIN</option>
-                    </select>
-
-                    {/* Search Input */}
-                    <div className="relative flex-1 max-w-md w-full">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="name, email, phone, ids"
-                        className="w-full h-10 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 focus:border-blue-600 text-slate-800 shadow-2xs placeholder:text-slate-400"
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-xs text-slate-500 flex items-center gap-2">
-                    <span className="font-medium text-slate-700">Invite Anyone to Join:</span>
-                    <span>Share links with pre-assigned roles &amp; permissions. Users join instantly into this sub-account.</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={handleOpenCreateInvite}
-                  className="w-full sm:w-auto h-10 px-4 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-2xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+            {topTab === "staff" && (
+              <Toolbar>
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <Search aria-hidden="true" className="w-4 h-4 text-ink-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    aria-label="Search staff"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search by name, email, phone or ID"
+                    className="w-full h-8 pl-9 pr-3 text-[13px] bg-surface-1 border border-line rounded-lg text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  />
+                </div>
+                <select
+                  aria-label="Filter by user role"
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="h-8 px-2.5 text-[13px] text-ink-2 bg-surface-1 border border-line rounded-lg min-w-[150px] cursor-pointer transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
-                  <Link2 className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Invite via Link</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleOpenNewUser}
-                  className="w-full sm:w-auto h-10 px-5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>+ Add User</span>
-                </button>
-              </div>
-            </div>
+                  <option value="all">All roles</option>
+                  <option value="ACCOUNT-ADMIN">Account Admin</option>
+                  <option value="ACCOUNT-USER">Account User</option>
+                  <option value="AGENCY-ADMIN">Agency Admin</option>
+                </select>
+              </Toolbar>
+            )}
 
             {/* Staff Data Table */}
             {topTab === "staff" ? (
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+            <div className="panel overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-white text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                      <th className="py-3 px-4 font-semibold">Name</th>
-                      <th className="py-3 px-4 font-semibold">Email</th>
-                      <th className="py-3 px-4 font-semibold">Phone</th>
-                      <th className="py-3 px-4 font-semibold">User Type</th>
-                      <th className="py-3 px-4 font-semibold text-center w-28">Action</th>
+                    <tr className="border-b border-line text-[12px] text-ink-3">
+                      <th className="h-10 px-4 font-medium">Name</th>
+                      <th className="h-10 px-4 font-medium">Email</th>
+                      <th className="h-10 px-4 font-medium">Phone</th>
+                      <th className="h-10 px-4 font-medium">User Type</th>
+                      <th className="h-10 px-4 font-medium text-center w-28">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
+                  <tbody className="divide-y divide-line text-[13px]">
                     {loading ? (
                       <tr>
-                        <td colSpan={5} className="text-center py-16 text-slate-400">
-                          <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
-                          <p className="text-xs">Loading team members...</p>
+                        <td colSpan={5} className="text-center py-16 text-ink-3">
+                          <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto mb-2 text-ink-4" />
+                          <p className="text-xs">Loading team members…</p>
                         </td>
                       </tr>
                     ) : filteredStaff.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="text-center py-16 text-slate-400">
-                          <Users className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
-                          <p className="font-semibold text-slate-700">No staff members found</p>
-                          <p className="text-xs text-slate-400 mt-0.5">Click &quot;+ Add User&quot; to invite a team member to this location.</p>
+                        <td colSpan={5}>
+                          <EmptyState
+                            compact
+                            icon={Users}
+                            title="No staff match"
+                            body="Clear the search or role filter, or add a user to give someone access to this sub-account."
+                          />
                         </td>
                       </tr>
                     ) : (
@@ -891,45 +838,45 @@ export default function SubAccountStaffManager({ accountId }) {
                         const isDisabled = member.status === "disabled";
 
                         return (
-                          <tr key={member.id} className={cn("hover:bg-slate-50/70 transition-colors", isDisabled && "opacity-50 bg-slate-50/40")}>
+                          <tr key={member.id} className={cn("hover:bg-surface-2 transition-colors", isDisabled && "text-ink-3")}>
                             {/* Name Column with Avatar */}
-                            <td className="py-3.5 px-4">
+                            <td className="py-2.5 px-4">
                               <div className="flex items-center gap-3">
                                 {member.avatar_url || member.photo_url ? (
                                   <img
                                     src={member.avatar_url || member.photo_url}
                                     alt={name}
-                                    className="w-8 h-8 rounded-full object-cover shadow-2xs flex-shrink-0"
+                                    className="w-7 h-7 rounded-full object-cover flex-shrink-0"
                                   />
                                 ) : (
-                                  <div className={cn("w-8 h-8 rounded-full flex items-center justify-center text-white text-[11px] font-bold shadow-2xs flex-shrink-0", getAvatarColor(name))}>
+                                  <div className={cn("w-7 h-7 rounded-full flex items-center justify-center border border-line-2 bg-surface-3 text-ink-2 text-[11px] font-semibold flex-shrink-0")}>
                                     {getInitials(name)}
                                   </div>
                                 )}
                                 <div className="min-w-0">
-                                  <span className="font-semibold text-slate-900 truncate block">
-                                    {name} {isCurrent && <span className="text-[10px] text-blue-600 font-normal">(You)</span>}
+                                  <span className="font-semibold text-ink truncate block">
+                                    {name} {isCurrent && <span className="ml-1 text-[11px] text-ink-3 font-normal">(You)</span>}
                                   </span>
                                 </div>
                               </div>
                             </td>
 
                             {/* Email Column with Monospace ID & Copy Button */}
-                            <td className="py-3.5 px-4">
+                            <td className="py-2.5 px-4">
                               <div className="space-y-0.5">
-                                <p className="text-slate-800 font-medium">{member.email}</p>
-                                <div className="flex items-center gap-1 text-[11px] text-slate-400 font-mono">
+                                <p className="text-ink font-medium">{member.email}</p>
+                                <div className="flex items-center gap-1 text-[11px] text-ink-3 font-mono">
                                   <span>{member.id}</span>
                                   <button
                                     type="button"
                                     onClick={() => copyIdToClipboard(member.id)}
                                     title="Copy User ID"
-                                    className="hover:text-slate-700 p-0.5 rounded cursor-pointer"
+                                    className="hover:text-ink-2 p-0.5 rounded cursor-pointer"
                                   >
                                     {copiedId === member.id ? (
-                                      <Check className="w-3 h-3 text-emerald-600" />
+                                      <Check aria-hidden="true" className="w-3 h-3 text-emerald-400" />
                                     ) : (
-                                      <Copy className="w-3 h-3" />
+                                      <Copy aria-hidden="true" className="w-3 h-3" />
                                     )}
                                   </button>
                                 </div>
@@ -937,29 +884,30 @@ export default function SubAccountStaffManager({ accountId }) {
                             </td>
 
                             {/* Phone Column */}
-                            <td className="py-3.5 px-4 text-slate-600">
+                            <td className="py-2.5 px-4 text-ink-2">
                               {member.phone || member.phone_number || "—"}
                             </td>
 
                             {/* User Type Column */}
-                            <td className="py-3.5 px-4">
-                              <span className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">
-                                {userTypeBadge}
-                              </span>
+                            <td className="py-2.5 px-4">
+                              <StatusPill tone={userTypeBadge === "ACCOUNT-ADMIN" ? "blue" : "neutral"} dot={false}>
+                                {userTypeBadge === "ACCOUNT-ADMIN" ? "Account Admin" : "Account User"}
+                              </StatusPill>
+                              {isDisabled && <StatusPill tone="amber" className="ml-1.5">Disabled</StatusPill>}
                             </td>
 
                             {/* Action Column (Edit, Delete, Disable) */}
-                            <td className="py-3.5 px-4 text-center">
+                            <td className="py-2.5 px-4 text-center">
                               <div className="flex items-center justify-center gap-2">
-                                <button
+                                <button aria-label="Edit User"
                                   type="button"
                                   onClick={() => handleOpenEditUser(member)}
                                   title="Edit User"
-                                  className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                  className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
                                 >
-                                  <Edit2 className="w-3.5 h-3.5" />
+                                  <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
-                                <button
+                                <button aria-label={isCurrent ? "You cannot remove yourself" : `Delete ${name} from this sub-account`}
                                   type="button"
                                   disabled={isCurrent}
                                   onClick={() => setDeleteConfirmUser(member)}
@@ -967,24 +915,24 @@ export default function SubAccountStaffManager({ accountId }) {
                                   className={cn(
                                     "p-1.5 rounded-lg transition-colors cursor-pointer",
                                     isCurrent
-                                      ? "text-slate-300 cursor-not-allowed opacity-40"
-                                      : "text-slate-500 hover:text-rose-600 hover:bg-slate-100"
+                                      ? "text-ink-3 cursor-not-allowed opacity-40"
+                                      : "text-ink-3 hover:text-rose-400 hover:bg-surface-3"
                                   )}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
-                                <button
+                                <button aria-label={isDisabled ? "Re-activate User" : "Disable User"}
                                   type="button"
                                   onClick={() => handleToggleUserStatus(member)}
                                   title={isDisabled ? "Re-activate User" : "Disable User"}
                                   className={cn(
                                     "p-1.5 rounded-lg transition-colors cursor-pointer",
                                     isDisabled
-                                      ? "text-emerald-600 hover:bg-emerald-50"
-                                      : "text-slate-500 hover:text-amber-600 hover:bg-slate-100"
+                                      ? "text-emerald-400 hover:bg-emerald-500/10"
+                                      : "text-ink-3 hover:text-amber-400 hover:bg-surface-3"
                                   )}
                                 >
-                                  <Ban className="w-3.5 h-3.5" />
+                                  <Ban aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </td>
@@ -997,25 +945,25 @@ export default function SubAccountStaffManager({ accountId }) {
               </div>
 
               {/* Table Footer with Pagination */}
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 bg-white">
+              <div className="px-4 py-2.5 border-t border-line flex items-center justify-between text-[12.5px] text-ink-3">
                 <span>Page {page}</span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     disabled={page <= 1}
                     onClick={() => setPage(p => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    className="h-7 px-2.5 border border-line rounded-md text-ink-2 transition-colors hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
                   >
                     Previous
                   </button>
-                  <span className="w-8 h-8 flex items-center justify-center rounded-lg border border-blue-600 text-blue-600 font-bold bg-blue-50">
+                  <span aria-current="page" className="h-7 min-w-7 px-2 flex items-center justify-center rounded-md bg-surface-4 text-ink font-medium tabular-nums">
                     {page}
                   </span>
                   <button
                     type="button"
                     disabled={filteredStaff.length < 15}
                     onClick={() => setPage(p => p + 1)}
-                    className="px-3 py-1.5 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    className="h-7 px-2.5 border border-line rounded-md text-ink-2 transition-colors hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
                   >
                     Next
                   </button>
@@ -1026,42 +974,42 @@ export default function SubAccountStaffManager({ accountId }) {
             /* =========================================================================
                 INVITATION LINKS VIEW
                ========================================================================= */
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+            <div className="panel overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-white text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                      <th className="py-3 px-4 font-semibold">Invitation Link / Token</th>
-                      <th className="py-3 px-4 font-semibold">Assigned Role</th>
-                      <th className="py-3 px-4 font-semibold">Uses</th>
-                      <th className="py-3 px-4 font-semibold">Expires</th>
-                      <th className="py-3 px-4 font-semibold">Created By</th>
-                      <th className="py-3 px-4 font-semibold">Status</th>
-                      <th className="py-3 px-4 font-semibold text-center w-28">Action</th>
+                    <tr className="border-b border-line text-[12px] text-ink-3">
+                      <th className="h-10 px-4 font-medium">Invitation Link / Token</th>
+                      <th className="h-10 px-4 font-medium">Assigned Role</th>
+                      <th className="h-10 px-4 font-medium">Uses</th>
+                      <th className="h-10 px-4 font-medium">Expires</th>
+                      <th className="h-10 px-4 font-medium">Created By</th>
+                      <th className="h-10 px-4 font-medium">Status</th>
+                      <th className="h-10 px-4 font-medium text-center w-28">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
+                  <tbody className="divide-y divide-line text-[13px]">
                     {loadingInvites ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-16 text-slate-400">
-                          <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
-                          <p className="text-xs">Loading invitation links...</p>
+                        <td colSpan={7} className="text-center py-16 text-ink-3">
+                          <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto mb-2 text-ink-4" />
+                          <p className="text-xs">Loading invitation links…</p>
                         </td>
                       </tr>
                     ) : invites.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-16 text-slate-400">
-                          <Link2 className="w-8 h-8 mx-auto mb-2 opacity-30 text-blue-600" />
-                          <p className="font-semibold text-slate-700">No invitation links yet</p>
-                          <p className="text-xs text-slate-400 mt-0.5">Click &quot;Invite via Link&quot; to generate an invitation for anyone to join.</p>
-                          <button
-                            type="button"
-                            onClick={handleOpenCreateInvite}
-                            className="mt-3 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Create First Invite Link</span>
-                          </button>
+                        <td colSpan={7}>
+                          <EmptyState
+                            compact
+                            icon={Link2}
+                            title="No invitation links yet"
+                            body="Create a link with a preset role and share it. Anyone who opens it can join this sub-account."
+                            action={
+                              <Button type="button" size="sm" onClick={handleOpenCreateInvite}>
+                                <Plus aria-hidden="true" className="w-4 h-4" /> Create Invite Link
+                              </Button>
+                            }
+                          />
                         </td>
                       </tr>
                     ) : (
@@ -1073,93 +1021,85 @@ export default function SubAccountStaffManager({ accountId }) {
                         const isActive = !isRevoked && !isExpired && !isExhausted && inv.status === "active";
 
                         const statusBadge = isRevoked ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                            Revoked
-                          </span>
+                          <StatusPill tone="red">Revoked</StatusPill>
                         ) : isExhausted ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                            Max Uses Reached
-                          </span>
+                          <StatusPill tone="neutral">Max Uses Reached</StatusPill>
                         ) : isExpired ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                            Expired
-                          </span>
+                          <StatusPill tone="amber">Expired</StatusPill>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            Active
-                          </span>
+                          <StatusPill tone="green">Active</StatusPill>
                         );
 
                         return (
-                          <tr key={inv.id} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="py-3.5 px-4">
+                          <tr key={inv.id} className="hover:bg-surface-2/70 transition-colors">
+                            <td className="py-2.5 px-4">
                               <div className="space-y-0.5">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-mono text-slate-800 text-[11px] font-medium max-w-[200px] truncate block">
+                                  <span className="font-mono text-ink text-[11px] font-medium max-w-[200px] truncate block">
                                     /join/{inv.token}
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => copyInviteUrl(url, inv.id)}
                                     title="Copy Full Link"
-                                    className="hover:text-blue-600 text-slate-400 p-1 rounded cursor-pointer"
+                                    className="hover:text-blue-400 text-ink-3 p-1 rounded cursor-pointer"
                                   >
                                     {copiedLink === inv.id ? (
-                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                      <Check aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />
                                     ) : (
-                                      <Copy className="w-3.5 h-3.5" />
+                                      <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                                     )}
                                   </button>
                                 </div>
-                                {inv.label && <p className="text-[10px] text-slate-400">{inv.label}</p>}
+                                {inv.label && <p className="text-[10px] text-ink-3">{inv.label}</p>}
                                 {inv.restrict_email && (
-                                  <p className="text-[10px] text-amber-600 font-mono">Restricted: {inv.restrict_email}</p>
+                                  <p className="text-[10px] text-amber-400 font-mono">Restricted: {inv.restrict_email}</p>
                                 )}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4">
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
-                                <ShieldCheck className="w-3 h-3" />
+                            <td className="py-2.5 px-4">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium bg-surface-3 text-ink-2 border border-line-2">
+                                <ShieldCheck aria-hidden="true" className="w-3 h-3" />
                                 {inv.role === "sub_account_admin" ? "Sub-Account Admin" : inv.role === "viewer" ? "Viewer" : "Staff"}
                               </span>
                             </td>
-                            <td className="py-3.5 px-4 text-slate-700 font-medium">
+                            <td className="py-2.5 px-4 text-ink-2 font-medium">
                               {inv.used_count || 0} / {inv.max_uses > 0 ? inv.max_uses : "∞"}
                             </td>
-                            <td className="py-3.5 px-4 text-slate-600">
+                            <td className="py-2.5 px-4 text-ink-2">
                               {inv.expires_at ? (
                                 <span className="flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-slate-400" />
+                                  <Clock aria-hidden="true" className="w-3 h-3 text-ink-3" />
                                   {new Date(inv.expires_at).toLocaleDateString()}
                                 </span>
                               ) : (
-                                <span className="text-slate-400">Never</span>
+                                <span className="text-ink-3">Never</span>
                               )}
                             </td>
-                            <td className="py-3.5 px-4 text-slate-600">
+                            <td className="py-2.5 px-4 text-ink-2">
                               {inv.created_by_name || "Admin"}
                             </td>
-                            <td className="py-3.5 px-4">
+                            <td className="py-2.5 px-4">
                               {statusBadge}
                             </td>
-                            <td className="py-3.5 px-4 text-center">
+                            <td className="py-2.5 px-4 text-center">
                               <div className="flex items-center justify-center gap-1.5">
-                                <button
+                                <button aria-label="Copy Invitation Link"
                                   type="button"
                                   onClick={() => copyInviteUrl(url, inv.id)}
-                                  className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-blue-600 rounded-lg transition-colors cursor-pointer"
+                                  className="p-1.5 hover:bg-surface-3 text-ink-3 hover:text-ink rounded-lg transition-colors cursor-pointer"
                                   title="Copy Invitation Link"
                                 >
-                                  <Copy className="w-3.5 h-3.5" />
+                                  <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
                                 {isActive && (
-                                  <button
+                                  <button aria-label="Revoke Link"
                                     type="button"
                                     onClick={() => handleRevokeInvite(inv.id)}
-                                    className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
+                                    className="p-1.5 hover:bg-rose-500/10 text-ink-3 hover:text-rose-400 rounded-lg transition-colors cursor-pointer"
                                     title="Revoke Link"
                                   >
-                                    <Ban className="w-3.5 h-3.5" />
+                                    <Ban aria-hidden="true" className="w-3.5 h-3.5" />
                                   </button>
                                 )}
                               </div>
@@ -1182,8 +1122,8 @@ export default function SubAccountStaffManager({ accountId }) {
         {viewMode === "editor" && (
           <div className="space-y-4 animate-in fade-in duration-150">
             {/* Header with My Staff Tab & Persistent Action Buttons */}
-            <div className="border-b border-slate-200 flex items-center justify-between pb-2">
-              <div className="inline-block border-b-2 border-blue-600 pb-1.5 px-1 font-semibold text-sm text-blue-600 tracking-tight">
+            <div className="border-b border-line flex items-center justify-between pb-2">
+              <div className="inline-block border-b-2 border-blue-600 pb-1.5 px-1 font-semibold text-sm text-blue-400 tracking-tight">
                 My Staff
               </div>
               <div className="flex items-center gap-2">
@@ -1191,19 +1131,19 @@ export default function SubAccountStaffManager({ accountId }) {
                   <button
                     type="button"
                     onClick={() => setCopyPermModalOpen(true)}
-                    className="px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 border border-line bg-surface-1 hover:bg-surface-2 text-ink-2 text-xs font-semibold rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>Copy Permission</span>
-                    <Users className="w-3.5 h-3.5 text-slate-500" />
+                    <Users aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={handleSaveUser}
                   disabled={savingUser}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-4 py-1.5 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {savingUser && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {savingUser && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                   <span>Save Changes</span>
                 </button>
               </div>
@@ -1215,12 +1155,12 @@ export default function SubAccountStaffManager({ accountId }) {
                 <button
                   type="button"
                   onClick={() => setViewMode("table")}
-                  className="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer hover:underline"
+                  className="flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300 cursor-pointer hover:underline"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <ChevronLeft aria-hidden="true" className="w-4 h-4" />
                   <span>Back</span>
                 </button>
-                <h2 className="text-base font-bold text-slate-900 tracking-tight">
+                <h2 className="text-[14px] font-semibold text-ink tracking-tight">
                   Edit or manage your team
                 </h2>
               </div>
@@ -1230,7 +1170,7 @@ export default function SubAccountStaffManager({ accountId }) {
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start pt-1">
 
               {/* Left Sub-Tabs Menu (Sticky) */}
-              <div className="md:col-span-3 space-y-1 bg-white border border-slate-200 rounded-xl p-2 shadow-2xs sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+              <div className="md:col-span-3 space-y-1 bg-surface-1 border border-line rounded-xl p-2 shadow-2xs sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
                 {[
                   { id: "user_info", label: "User Info", icon: UserCheck },
                   { id: "roles_permissions", label: "Roles & Permissions", icon: ShieldCheck },
@@ -1248,19 +1188,19 @@ export default function SubAccountStaffManager({ accountId }) {
                         className={cn(
                           "w-full text-left px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer",
                           isActive
-                            ? "bg-blue-50 text-blue-600 font-bold"
-                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                            ? "bg-blue-500/10 text-blue-400 font-semibold"
+                            : "text-ink-2 hover:bg-surface-2 hover:text-ink"
                         )}
                       >
                         <span>{tab.label}</span>
                         {tab.id === "roles_permissions" && isActive && (
-                          <ChevronRight className="w-3.5 h-3.5 text-blue-600" />
+                          <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                         )}
                       </button>
 
                       {/* Expandable Module Sub-Items in Roles & Permissions (Screenshot 3) */}
                       {tab.id === "roles_permissions" && isActive && (
-                        <div className="pl-4 py-1 space-y-0.5 border-l-2 border-blue-200 ml-2 mt-1">
+                        <div className="pl-4 py-1 space-y-0.5 border-l-2 border-blue-500/30 ml-2 mt-1">
                           {MODULE_PERMISSIONS_CONFIG.map(mod => {
                             const isModSelected = selectedModuleInPermissions === mod.id;
                             const isModEnabled = userForm.permissions[mod.id]?.enabled !== false;
@@ -1272,11 +1212,11 @@ export default function SubAccountStaffManager({ accountId }) {
                                 className={cn(
                                   "w-full text-left px-2 py-1.5 rounded-md text-[11px] transition-colors flex items-center gap-1.5 truncate cursor-pointer",
                                   isModSelected
-                                    ? "bg-blue-50 text-blue-700 font-bold"
-                                    : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+                                    ? "bg-blue-500/10 text-blue-300 font-semibold"
+                                    : "text-ink-3 hover:text-ink hover:bg-surface-2"
                                 )}
                               >
-                                <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", isModEnabled ? "bg-blue-600" : "bg-slate-300")} />
+                                <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", isModEnabled ? "bg-blue-600" : "bg-line-2")} />
                                 <span className="truncate">{mod.name}</span>
                               </button>
                             );
@@ -1289,7 +1229,7 @@ export default function SubAccountStaffManager({ accountId }) {
               </div>
 
               {/* Right Content Panel */}
-              <div className="md:col-span-9 bg-white border border-slate-200 rounded-xl p-6 shadow-2xs min-h-[500px] flex flex-col justify-between">
+              <div className="md:col-span-9 bg-surface-1 border border-line rounded-xl p-6 shadow-2xs min-h-[500px] flex flex-col justify-between">
 
                 {/* =========================================================================
                     SUB-TAB 1: USER INFO (Screenshot 2)
@@ -1298,9 +1238,9 @@ export default function SubAccountStaffManager({ accountId }) {
                   <div className="space-y-6">
                     {/* Profile Image Section */}
                     <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
-                      <div
+                      <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                         onClick={() => fileInputRef.current?.click()}
-                        className="w-24 h-24 rounded-full border-2 border-dashed border-slate-300 hover:border-blue-500 bg-slate-50 flex items-center justify-center cursor-pointer relative overflow-hidden transition-colors flex-shrink-0 group"
+                        className="w-24 h-24 rounded-full border-2 border-dashed border-line-2 hover:border-blue-500 bg-surface-2 flex items-center justify-center cursor-pointer relative overflow-hidden transition-colors flex-shrink-0 group"
                         title="Click to upload profile photo"
                       >
                         {userForm.avatar_url ? (
@@ -1310,16 +1250,16 @@ export default function SubAccountStaffManager({ accountId }) {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <Users className="w-10 h-10 text-slate-400 group-hover:text-blue-500 transition-colors" />
+                          <Users aria-hidden="true" className="w-10 h-10 text-ink-3 group-hover:text-blue-500 transition-colors" />
                         )}
-                        <div className="absolute bottom-0 right-0 bg-white border border-slate-200 rounded-full p-1.5 shadow-2xs">
-                          <Camera className="w-3.5 h-3.5 text-slate-600" />
+                        <div className="absolute bottom-0 right-0 bg-surface-1 border border-line rounded-full p-1.5 shadow-2xs">
+                          <Camera aria-hidden="true" className="w-3.5 h-3.5 text-ink-2" />
                         </div>
                       </div>
 
                       <div className="space-y-1">
-                        <h3 className="text-sm font-bold text-slate-900">Profile Image</h3>
-                        <p className="text-xs text-slate-500">
+                        <h3 className="text-[13.5px] font-semibold text-ink">Profile Image</h3>
+                        <p className="text-xs text-ink-3">
                           The proposed size is 512*512 px no bigger than 2.5 MB
                         </p>
                         <input
@@ -1335,7 +1275,7 @@ export default function SubAccountStaffManager({ accountId }) {
                     {/* First Name & Last Name */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        <label className="text-xs font-semibold text-ink-2 block mb-1">
                           First Name <span className="text-red-500">*</span>
                         </label>
                         <input
@@ -1344,12 +1284,12 @@ export default function SubAccountStaffManager({ accountId }) {
                           onChange={(e) => setUserForm(p => ({ ...p, first_name: e.target.value }))}
                           placeholder="First Name"
                           required
-                          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                         />
                       </div>
 
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        <label className="text-xs font-semibold text-ink-2 block mb-1">
                           Last Name <span className="text-red-500">*</span>
                         </label>
                         <input
@@ -1358,7 +1298,7 @@ export default function SubAccountStaffManager({ accountId }) {
                           onChange={(e) => setUserForm(p => ({ ...p, last_name: e.target.value }))}
                           placeholder="Last Name"
                           required
-                          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                         />
                       </div>
                     </div>
@@ -1366,21 +1306,21 @@ export default function SubAccountStaffManager({ accountId }) {
                     {/* Email, Phone, Extension */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        <label className="text-xs font-semibold text-ink-2 block mb-1">
                           Email <span className="text-red-500">*</span>
                         </label>
-                        <input
+                        <input spellCheck={false}
                           type="email"
                           value={userForm.email}
                           onChange={(e) => setUserForm(p => ({ ...p, email: e.target.value }))}
                           placeholder="user@example.com"
                           required
-                          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                         />
                       </div>
 
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        <label className="text-xs font-semibold text-ink-2 block mb-1">
                           Phone
                         </label>
                         <PhoneInput
@@ -1393,7 +1333,7 @@ export default function SubAccountStaffManager({ accountId }) {
                       </div>
 
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        <label className="text-xs font-semibold text-ink-2 block mb-1">
                           Extension
                         </label>
                         <input
@@ -1401,7 +1341,7 @@ export default function SubAccountStaffManager({ accountId }) {
                           value={userForm.extension}
                           onChange={(e) => setUserForm(p => ({ ...p, extension: e.target.value }))}
                           placeholder="Extension"
-                          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                         />
                       </div>
                     </div>
@@ -1411,9 +1351,9 @@ export default function SubAccountStaffManager({ accountId }) {
                       <button
                         type="button"
                         onClick={handleForgotPassword}
-                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+                        className="px-4 py-2 bg-primary hover:bg-[#3b76f6] text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
                       >
-                        <Lock className="w-3.5 h-3.5" />
+                        <Lock aria-hidden="true" className="w-3.5 h-3.5" />
                         <span>Forgot Password</span>
                       </button>
                     </div>
@@ -1423,16 +1363,16 @@ export default function SubAccountStaffManager({ accountId }) {
                       <button
                         type="button"
                         onClick={() => setShowAdvancedUserInfo(p => !p)}
-                        className="text-xs font-semibold text-slate-700 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
+                        className="text-xs font-semibold text-ink-2 hover:text-ink flex items-center gap-1 cursor-pointer"
                       >
                         <span>Advanced Settings</span>
-                        <ChevronRight className={cn("w-3.5 h-3.5 transition-transform", showAdvancedUserInfo && "rotate-90")} />
+                        <ChevronRight aria-hidden="true" className={cn("w-3.5 h-3.5 transition-transform", showAdvancedUserInfo && "rotate-90")} />
                       </button>
 
                       {showAdvancedUserInfo && (
-                        <div className="mt-3 p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-3 animate-in fade-in duration-150">
+                        <div className="mt-3 p-4 border border-line rounded-xl bg-surface-2/50 space-y-3 animate-in fade-in duration-150">
                           <div>
-                            <label className="text-xs font-semibold text-slate-700 block mb-1">
+                            <label className="text-xs font-semibold text-ink-2 block mb-1">
                               Email Signature
                             </label>
                             <textarea
@@ -1440,7 +1380,7 @@ export default function SubAccountStaffManager({ accountId }) {
                               value={userForm.signature}
                               onChange={(e) => setUserForm(p => ({ ...p, signature: e.target.value }))}
                               placeholder="Best regards,&#10;Your Name&#10;Company"
-                              className="w-full border border-slate-200 rounded-lg p-2.5 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600"
+                              className="w-full border border-line rounded-lg p-2.5 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                             />
                           </div>
                         </div>
@@ -1455,12 +1395,12 @@ export default function SubAccountStaffManager({ accountId }) {
                 {editorSubTab === "roles_permissions" && (
                   <div className="space-y-5">
                     <div>
-                      <h3 className="text-base font-bold text-slate-900">Roles and Permissions</h3>
+                      <h3 className="text-[14px] font-semibold text-ink">Roles and Permissions</h3>
                     </div>
 
                     {/* User Role Dropdown (Admin vs User) */}
                     <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      <label className="text-xs font-semibold text-ink-2 block mb-1">
                         User Role
                       </label>
                       <select
@@ -1473,7 +1413,7 @@ export default function SubAccountStaffManager({ accountId }) {
                             user_type: r === "sub_account_admin" ? "ACCOUNT-ADMIN" : "ACCOUNT-USER"
                           }));
                         }}
-                        className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                        className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                       >
                         <option value="sub_account_admin">Admin</option>
                         <option value="staff">User</option>
@@ -1487,15 +1427,15 @@ export default function SubAccountStaffManager({ accountId }) {
                         id="restrict-assigned-data"
                         checked={userForm.restrict_assigned_data}
                         onChange={(e) => setUserForm(p => ({ ...p, restrict_assigned_data: e.target.checked }))}
-                        className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                        className="w-4 h-4 rounded text-blue-400 border-line-2 focus-visible:ring-blue-500 cursor-pointer"
                       />
-                      <label htmlFor="restrict-assigned-data" className="text-xs text-slate-700 flex items-center gap-1 cursor-pointer select-none">
+                      <label htmlFor="restrict-assigned-data" className="text-xs text-ink-2 flex items-center gap-1 cursor-pointer select-none">
                         <span>Restrict data visibility to only assigned data</span>
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                            <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 hover:text-ink-2 cursor-pointer" />
                           </TooltipTrigger>
-                          <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                          <TooltipContent className="bg-surface-2 text-white text-[11px] rounded-lg">
                             When checked, this staff member only sees records assigned to them
                           </TooltipContent>
                         </Tooltip>
@@ -1504,20 +1444,20 @@ export default function SubAccountStaffManager({ accountId }) {
 
                     {/* Search Permissions */}
                     <div className="relative max-w-sm pt-2">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-5 pointer-events-none" />
+                      <Search aria-hidden="true" className="w-4 h-4 text-ink-3 absolute left-3 top-5 pointer-events-none" />
                       <input
                         type="text"
                         value={permissionsSearch}
                         onChange={(e) => setPermissionsSearch(e.target.value)}
-                        placeholder="Search permissions..."
-                        className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-600 text-slate-800 placeholder:text-slate-400"
+                        placeholder="Search permissions…"
+                        className="w-full h-9 pl-9 pr-3 text-xs bg-surface-1 border border-line rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-blue-600 text-ink placeholder:text-ink-4"
                       />
                     </div>
 
                     {/* Quick Jump Bar for Modules */}
-                    <div className="pt-2 border-t border-slate-100">
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-100 scrollbar-none">
-                        <span className="text-[11px] font-bold text-slate-400 whitespace-nowrap mr-1 flex-shrink-0">Jump to:</span>
+                    <div className="pt-2 border-t border-line">
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-line scrollbar-none">
+                        <span className="text-[11px] font-semibold text-ink-3 whitespace-nowrap mr-1 flex-shrink-0">Jump to:</span>
                         {MODULE_PERMISSIONS_CONFIG.map(mod => (
                           <button
                             key={mod.id}
@@ -1526,8 +1466,8 @@ export default function SubAccountStaffManager({ accountId }) {
                             className={cn(
                               "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer border flex-shrink-0",
                               selectedModuleInPermissions === mod.id
-                                ? "bg-blue-600 text-white border-blue-600 shadow-2xs font-bold"
-                                : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900"
+                                ? "bg-primary text-white border-primary shadow-2xs font-semibold"
+                                : "bg-surface-2 text-ink-2 border-line hover:bg-surface-3 hover:text-ink"
                             )}
                           >
                             {mod.name}
@@ -1548,26 +1488,26 @@ export default function SubAccountStaffManager({ accountId }) {
                             key={mod.id}
                             id={`module-permission-${mod.id}`}
                             className={cn(
-                              "border rounded-xl p-4 transition-all scroll-mt-24",
+                              "border rounded-xl p-4 transition scroll-mt-24",
                               isCurrentActive
-                                ? "border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 shadow-xs"
-                                : "border-slate-200 bg-white hover:border-slate-300"
+                                ? "border-blue-500 ring-2 ring-blue-500/20 bg-blue-500/5 shadow-xs"
+                                : "border-line bg-surface-1 hover:border-line-2"
                             )}
                           >
                             {/* Module Header with Master Toggle */}
-                            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <div className="flex items-center justify-between pb-3 border-b border-line">
                               <div className="flex items-center gap-3">
                                 <Switch
                                   checked={isMasterEnabled}
                                   onCheckedChange={(checked) => handleToggleModuleMaster(mod.id, checked)}
                                 />
-                                <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                                  <mod.icon className="w-4 h-4 text-blue-600" />
+                                <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                                  <mod.icon className="w-4 h-4 text-blue-400" />
                                   <span>{mod.name}</span>
                                 </span>
                               </div>
 
-                              <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded uppercase", isMasterEnabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500")}>
+                              <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded uppercase", isMasterEnabled ? "bg-emerald-500/15 text-emerald-300" : "bg-surface-3 text-ink-3")}>
                                 {isMasterEnabled ? "Enabled" : "Disabled"}
                               </span>
                             </div>
@@ -1583,9 +1523,9 @@ export default function SubAccountStaffManager({ accountId }) {
                                         type="checkbox"
                                         checked={isChecked}
                                         onChange={(e) => handleToggleSubPermission(mod.id, sub.id, e.target.checked)}
-                                        className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                                        className="w-4 h-4 rounded text-blue-400 border-line-2 focus-visible:ring-blue-500 cursor-pointer"
                                       />
-                                      <span className="text-xs text-slate-700">{sub.label}</span>
+                                      <span className="text-xs text-ink-2">{sub.label}</span>
                                     </label>
                                   );
                                 })}
@@ -1603,11 +1543,11 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "call_settings" && (
                   <div className="space-y-6">
-                    <h3 className="text-base font-bold text-slate-900">Call & Voicemail Settings</h3>
+                    <h3 className="text-[14px] font-semibold text-ink">Call & Voicemail Settings</h3>
 
                     {/* Inbound Number */}
                     <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      <label className="text-xs font-semibold text-ink-2 block mb-1">
                         Inbound Number
                       </label>
                       <select
@@ -1616,21 +1556,21 @@ export default function SubAccountStaffManager({ accountId }) {
                           ...p,
                           call_settings: { ...p.call_settings, inbound_number: e.target.value }
                         }))}
-                        className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                        className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                       >
                         <option value="">Select Phone Number</option>
                         {twilioNumbers.map(n => (
                           <option key={n} value={n}>{n}</option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                      <p className="text-[11px] text-ink-3 mt-1 leading-relaxed">
                         This is only required if the users needs a dedicated number. Not required for voicemail or for routing the call to the assigned user.
                       </p>
                     </div>
 
                     {/* Forward Calls to (Checkboxes) */}
                     <div className="space-y-2">
-                      <label className="text-xs font-semibold text-slate-700 block">
+                      <label className="text-xs font-semibold text-ink-2 block">
                         Forward Calls to
                       </label>
                       <div className="flex flex-wrap items-center gap-6">
@@ -1656,11 +1596,11 @@ export default function SubAccountStaffManager({ accountId }) {
                                     call_settings: { ...p.call_settings, forward_calls_to: updated }
                                   }));
                                 }}
-                                className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                                className="w-4 h-4 rounded text-blue-400 border-line-2 focus-visible:ring-blue-500 cursor-pointer"
                               />
-                              <span className="text-xs text-slate-700 flex items-center gap-1">
+                              <span className="text-xs text-ink-2 flex items-center gap-1">
                                 <span>{target.label}</span>
-                                <Info className="w-3 h-3 text-slate-400" />
+                                <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
                               </span>
                             </label>
                           );
@@ -1669,8 +1609,8 @@ export default function SubAccountStaffManager({ accountId }) {
                     </div>
 
                     {/* Default Channel for Ring All */}
-                    <div className="space-y-2 pt-2 border-t border-slate-100">
-                      <label className="text-xs font-semibold text-slate-700 block">
+                    <div className="space-y-2 pt-2 border-t border-line">
+                      <label className="text-xs font-semibold text-ink-2 block">
                         Default Channel for Ring All
                       </label>
                       <div className="flex flex-wrap items-center gap-6">
@@ -1690,9 +1630,9 @@ export default function SubAccountStaffManager({ accountId }) {
                                   ...p,
                                   call_settings: { ...p.call_settings, ring_all_channel: target.id }
                                 }))}
-                                className="w-4 h-4 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                className="w-4 h-4 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
                               />
-                              <span className="text-xs text-slate-700">{target.label}</span>
+                              <span className="text-xs text-ink-2">{target.label}</span>
                             </label>
                           );
                         })}
@@ -1700,8 +1640,8 @@ export default function SubAccountStaffManager({ accountId }) {
                     </div>
 
                     {/* Default Channel for IVR */}
-                    <div className="space-y-2 pt-2 border-t border-slate-100">
-                      <label className="text-xs font-semibold text-slate-700 block">
+                    <div className="space-y-2 pt-2 border-t border-line">
+                      <label className="text-xs font-semibold text-ink-2 block">
                         Default Channel for IVR
                       </label>
                       <select
@@ -1710,7 +1650,7 @@ export default function SubAccountStaffManager({ accountId }) {
                           ...p,
                           call_settings: { ...p.call_settings, ivr_channel: e.target.value }
                         }))}
-                        className="w-full max-w-xs border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 outline-none bg-white text-slate-800"
+                        className="w-full max-w-xs border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 outline-none bg-surface-1 text-ink"
                       >
                         <option value="web_app">Web App</option>
                         <option value="mobile_app">Mobile App</option>
@@ -1726,14 +1666,14 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "availability" && (
                   <div className="space-y-5">
-                    <h3 className="text-base font-bold text-slate-900">User Availability</h3>
-                    <p className="text-xs text-slate-500">
+                    <h3 className="text-[14px] font-semibold text-ink">User Availability</h3>
+                    <p className="text-xs text-ink-3">
                       Set working days and hours for appointment booking and automatic lead assignment.
                     </p>
 
                     {/* Days Selection */}
                     <div className="space-y-2">
-                      <label className="text-xs font-semibold text-slate-700 block">Available Working Days</label>
+                      <label className="text-xs font-semibold text-ink-2 block">Available Working Days</label>
                       <div className="flex flex-wrap gap-2">
                         {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(day => {
                           const isChecked = (userForm.availability?.days || []).includes(day);
@@ -1747,10 +1687,10 @@ export default function SubAccountStaffManager({ accountId }) {
                                 setUserForm(p => ({ ...p, availability: { ...p.availability, days: updated } }));
                               }}
                               className={cn(
-                                "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+                                "px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer",
                                 isChecked
-                                  ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
-                                  : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                                  ? "bg-primary text-white border-primary shadow-2xs"
+                                  : "bg-surface-1 text-ink-2 border-line hover:border-line-2"
                               )}
                             >
                               {day.slice(0, 3)}
@@ -1763,21 +1703,21 @@ export default function SubAccountStaffManager({ accountId }) {
                     {/* Hours */}
                     <div className="grid grid-cols-2 gap-4 max-w-sm">
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 block mb-1">From</label>
+                        <label className="text-xs font-semibold text-ink-2 block mb-1">From</label>
                         <input
                           type="time"
                           value={userForm.availability?.start_time || "09:00"}
                           onChange={(e) => setUserForm(p => ({ ...p, availability: { ...p.availability, start_time: e.target.value } }))}
-                          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-blue-600"
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                         />
                       </div>
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 block mb-1">To</label>
+                        <label className="text-xs font-semibold text-ink-2 block mb-1">To</label>
                         <input
                           type="time"
                           value={userForm.availability?.end_time || "17:00"}
                           onChange={(e) => setUserForm(p => ({ ...p, availability: { ...p.availability, end_time: e.target.value } }))}
-                          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-blue-600"
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                         />
                       </div>
                     </div>
@@ -1789,16 +1729,16 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "calendar" && (
                   <div className="space-y-5">
-                    <h3 className="text-base font-bold text-slate-900">Calendar Configuration</h3>
-                    <p className="text-xs text-slate-500">
+                    <h3 className="text-[14px] font-semibold text-ink">Calendar Configuration</h3>
+                    <p className="text-xs text-ink-3">
                       Configure calendars linked to this user for bookings and two-way sync.
                     </p>
 
                     <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      <label className="text-xs font-semibold text-ink-2 block mb-1">
                         Primary Booking Calendar
                       </label>
-                      <select className="w-full max-w-sm border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 outline-none bg-white text-slate-800">
+                      <select className="w-full max-w-sm border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 outline-none bg-surface-1 text-ink">
                         <option value="main">Default Team Calendar</option>
                         <option value="demo">Product Demos Calendar</option>
                         <option value="onboarding">Customer Onboarding Calendar</option>
@@ -1810,9 +1750,9 @@ export default function SubAccountStaffManager({ accountId }) {
                         <input
                           type="checkbox"
                           defaultChecked
-                          className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                          className="w-4 h-4 rounded text-blue-400 border-line-2 focus-visible:ring-blue-500 cursor-pointer"
                         />
-                        <span className="text-xs text-slate-700">Check for booking conflicts across all linked calendars</span>
+                        <span className="text-xs text-ink-2">Check for booking conflicts across all linked calendars</span>
                       </label>
                     </div>
                   </div>
@@ -1823,8 +1763,8 @@ export default function SubAccountStaffManager({ accountId }) {
                    ========================================================================= */}
                 {editorSubTab === "notifications" && (
                   <div className="space-y-5">
-                    <h3 className="text-base font-bold text-slate-900">Notification Settings</h3>
-                    <p className="text-xs text-slate-500">
+                    <h3 className="text-[14px] font-semibold text-ink">Notification Settings</h3>
+                    <p className="text-xs text-ink-3">
                       Control how this team member receives alert dispatches.
                     </p>
 
@@ -1836,8 +1776,8 @@ export default function SubAccountStaffManager({ accountId }) {
                         { key: "new_lead", label: "Notify when a new contact is created" },
                         { key: "appointment_booked", label: "Notify when an appointment is booked" },
                       ].map(item => (
-                        <div key={item.key} className="flex items-center justify-between py-2 border-b border-slate-100">
-                          <span className="text-xs font-medium text-slate-700">{item.label}</span>
+                        <div key={item.key} className="flex items-center justify-between py-2 border-b border-line">
+                          <span className="text-xs font-medium text-ink-2">{item.label}</span>
                           <Switch
                             checked={userForm.notifications?.[item.key] !== false}
                             onCheckedChange={(val) => setUserForm(p => ({
@@ -1852,11 +1792,11 @@ export default function SubAccountStaffManager({ accountId }) {
                 )}
 
                 {/* Bottom Action Buttons (Cancel / Save or Next) */}
-                <div className="pt-6 mt-6 border-t border-slate-100 flex items-center justify-end gap-3">
+                <div className="pt-6 mt-6 border-t border-line flex items-center justify-end gap-3">
                   <button
                     type="button"
                     onClick={() => setViewMode("table")}
-                    className="px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    className="px-4 py-2 border border-line-2 bg-surface-1 hover:bg-surface-2 text-ink-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1864,9 +1804,9 @@ export default function SubAccountStaffManager({ accountId }) {
                     type="button"
                     onClick={handleSaveUser}
                     disabled={savingUser}
-                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-5 py-2 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
                   >
-                    {savingUser && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {savingUser && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                     <span>Save</span>
                   </button>
                 </div>
@@ -1881,25 +1821,25 @@ export default function SubAccountStaffManager({ accountId }) {
             COPY PERMISSIONS MODAL (Screenshot 3 top-right action)
            ========================================================================= */}
         <Dialog open={copyPermModalOpen} onOpenChange={setCopyPermModalOpen}>
-          <DialogContent className="max-w-md rounded-2xl p-6 bg-white border-slate-200">
+          <DialogContent className="max-w-md rounded-xl p-6 bg-surface-1 border-line">
             <DialogHeader>
-              <DialogTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-4 h-4 text-blue-600" />
+              <DialogTitle className="text-[13.5px] font-semibold text-ink flex items-center gap-2">
+                <Users aria-hidden="true" className="w-4 h-4 text-blue-400" />
                 Copy Permissions
               </DialogTitle>
-              <DialogDescription className="text-xs text-slate-500">
+              <DialogDescription className="text-xs text-ink-3">
                 Clone access permissions from an existing staff member to this user.
               </DialogDescription>
             </DialogHeader>
 
             <div className="py-3 space-y-2">
-              <label className="text-xs font-semibold text-slate-700 block">
+              <label className="text-xs font-semibold text-ink-2 block">
                 Select Team Member
               </label>
               <select
                 value={copySourceUserId}
                 onChange={(e) => setCopySourceUserId(e.target.value)}
-                className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 outline-none bg-white text-slate-800"
+                className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 outline-none bg-surface-1 text-ink"
               >
                 <option value="">-- Choose a team member --</option>
                 {staff
@@ -1916,7 +1856,7 @@ export default function SubAccountStaffManager({ accountId }) {
               <button
                 type="button"
                 onClick={() => setCopyPermModalOpen(false)}
-                className="px-3.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                className="px-3.5 py-1.5 border border-line text-ink-2 rounded-lg text-xs font-semibold hover:bg-surface-2 cursor-pointer"
               >
                 Cancel
               </button>
@@ -1924,7 +1864,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 type="button"
                 onClick={handleCopyPermissions}
                 disabled={!copySourceUserId}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs disabled:opacity-50"
+                className="px-4 py-1.5 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs disabled:opacity-50"
               >
                 Copy Permissions
               </button>
@@ -1936,15 +1876,15 @@ export default function SubAccountStaffManager({ accountId }) {
             DELETE USER CONFIRMATION MODAL
            ========================================================================= */}
         <Dialog open={Boolean(deleteConfirmUser)} onOpenChange={(open) => !open && setDeleteConfirmUser(null)}>
-          <DialogContent className="max-w-sm rounded-2xl p-6 bg-white border-slate-200">
+          <DialogContent className="max-w-sm rounded-xl p-6 bg-surface-1 border-line">
             <DialogHeader>
-              <DialogTitle className="text-sm font-bold text-slate-900 flex items-center gap-2 text-rose-600">
-                <Trash2 className="w-4 h-4" />
+              <DialogTitle className="text-[13.5px] font-semibold text-ink flex items-center gap-2 text-rose-400">
+                <Trash2 aria-hidden="true" className="w-4 h-4" />
                 Remove Staff Member
               </DialogTitle>
-              <DialogDescription className="text-xs text-slate-600 pt-1 leading-relaxed">
+              <DialogDescription className="text-xs text-ink-2 pt-1 leading-relaxed">
                 Are you sure you want to remove{" "}
-                <strong className="text-slate-900 font-bold">
+                <strong className="text-ink font-semibold">
                   {deleteConfirmUser?.full_name || deleteConfirmUser?.display_name || deleteConfirmUser?.email}
                 </strong>{" "}
                 from this sub-account? They will no longer have access to this location.
@@ -1955,7 +1895,7 @@ export default function SubAccountStaffManager({ accountId }) {
               <button
                 type="button"
                 onClick={() => setDeleteConfirmUser(null)}
-                className="px-3.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                className="px-3.5 py-1.5 border border-line text-ink-2 rounded-lg text-xs font-semibold hover:bg-surface-2 cursor-pointer"
               >
                 Cancel
               </button>
@@ -1965,7 +1905,7 @@ export default function SubAccountStaffManager({ accountId }) {
                 disabled={deletingUser}
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
               >
-                {deletingUser && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {deletingUser && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                 <span>Remove User</span>
               </button>
             </DialogFooter>
@@ -1976,47 +1916,47 @@ export default function SubAccountStaffManager({ accountId }) {
             CREATE INVITATION LINK DIALOG (GoHighLevel Style)
            ========================================================================= */}
         <Dialog open={createInviteOpen} onOpenChange={setCreateInviteOpen}>
-          <DialogContent className="max-w-xl rounded-2xl p-6 bg-white border-slate-200 max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-w-xl rounded-xl p-6 bg-surface-1 border-line max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Link2 className="w-5 h-5 text-blue-600" />
+              <DialogTitle className="text-[14px] font-semibold text-ink flex items-center gap-2">
+                <Link2 aria-hidden="true" className="w-5 h-5 text-blue-400" />
                 Create Sub-Account Invitation Link
               </DialogTitle>
-              <DialogDescription className="text-xs text-slate-500 pt-0.5">
+              <DialogDescription className="text-xs text-ink-3 pt-0.5">
                 Generate a secure invitation link that anyone can use to join this sub-account with predefined roles and permissions.
               </DialogDescription>
             </DialogHeader>
 
             {generatedInviteResult ? (
               <div className="space-y-4 py-2">
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-3">
-                  <div className="flex items-center gap-2 text-emerald-800 font-semibold text-xs">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-emerald-300 font-semibold text-xs">
+                    <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-400" />
                     <span>Invitation Link Ready!</span>
                   </div>
-                  <div className="bg-white border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs text-slate-800 break-all select-all">
+                  <div className="bg-surface-1 border border-emerald-500/30 rounded-lg p-2.5 flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs text-ink break-all select-all">
                       {generatedInviteResult.inviteUrl}
                     </span>
                     <button
                       type="button"
                       onClick={() => copyInviteUrl(generatedInviteResult.inviteUrl, "generated")}
-                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                      className="px-3 py-1.5 bg-primary hover:bg-[#3b76f6] text-white font-semibold text-xs rounded-lg transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
                       {copiedLink === "generated" ? (
                         <>
-                          <Check className="w-3.5 h-3.5" />
+                          <Check aria-hidden="true" className="w-3.5 h-3.5" />
                           <span>Copied!</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3.5 h-3.5" />
+                          <Copy aria-hidden="true" className="w-3.5 h-3.5" />
                           <span>Copy Link</span>
                         </>
                       )}
                     </button>
                   </div>
-                  <p className="text-[11px] text-emerald-700">
+                  <p className="text-[11px] text-emerald-300">
                     Share this link with anyone you want to join this location. The link grants the pre-configured role ({generatedInviteResult.role}).
                   </p>
                 </div>
@@ -2025,7 +1965,7 @@ export default function SubAccountStaffManager({ accountId }) {
               <div className="space-y-4 py-2">
                 {/* Role Pre-decision */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">Pre-decided Role</label>
+                  <label className="text-xs font-semibold text-ink-2 block">Pre-decided Role</label>
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       { id: "staff", label: "Staff", desc: "Custom module access" },
@@ -2037,14 +1977,14 @@ export default function SubAccountStaffManager({ accountId }) {
                         type="button"
                         onClick={() => setNewInviteForm(p => ({ ...p, role: r.id }))}
                         className={cn(
-                          "p-3 rounded-xl border text-left transition-all cursor-pointer",
+                          "p-3 rounded-xl border text-left transition cursor-pointer",
                           newInviteForm.role === r.id
-                            ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-600"
-                            : "border-slate-200 hover:border-slate-300 bg-white"
+                            ? "border-blue-600 bg-blue-500/5 ring-1 ring-blue-600"
+                            : "border-line hover:border-line-2 bg-surface-1"
                         )}
                       >
-                        <div className="font-semibold text-xs text-slate-900">{r.label}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{r.desc}</div>
+                        <div className="font-semibold text-xs text-ink">{r.label}</div>
+                        <div className="text-[10px] text-ink-3 mt-0.5">{r.desc}</div>
                       </button>
                     ))}
                   </div>
@@ -2052,10 +1992,10 @@ export default function SubAccountStaffManager({ accountId }) {
 
                 {/* Permissions presets if role is staff */}
                 {newInviteForm.role === "staff" && (
-                  <div className="space-y-2 pt-1 border-t border-slate-100">
+                  <div className="space-y-2 pt-1 border-t border-line">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-slate-700">Permissions Preset</label>
-                      <span className="text-[10px] text-slate-400">Quick configure</span>
+                      <label className="text-xs font-semibold text-ink-2">Permissions Preset</label>
+                      <span className="text-[10px] text-ink-3">Quick configure</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {[
@@ -2068,7 +2008,7 @@ export default function SubAccountStaffManager({ accountId }) {
                           key={preset.id}
                           type="button"
                           onClick={() => handleApplyInvitePreset(preset.id)}
-                          className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer transition-colors"
+                          className="px-2.5 py-1 text-[11px] font-medium bg-surface-3 hover:bg-surface-4 text-ink-2 rounded-lg cursor-pointer transition-colors"
                         >
                           {preset.label}
                         </button>
@@ -2076,13 +2016,13 @@ export default function SubAccountStaffManager({ accountId }) {
                     </div>
 
                     {/* Granular module toggles summary */}
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 max-h-44 overflow-y-auto space-y-2">
-                      <span className="text-[10px] font-semibold uppercase text-slate-400 tracking-wider block">Module Toggles</span>
+                    <div className="bg-surface-2 border border-line rounded-xl p-3 max-h-44 overflow-y-auto space-y-2">
+                      <span className="text-[10px] font-semibold uppercase text-ink-3 tracking-wider block">Module Toggles</span>
                       <div className="grid grid-cols-2 gap-2">
                         {MODULE_PERMISSIONS_CONFIG.map((m) => {
                           const isChecked = newInviteForm.permissions[m.id]?.enabled !== false;
                           return (
-                            <label key={m.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                            <label key={m.id} className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={isChecked}
@@ -2096,7 +2036,7 @@ export default function SubAccountStaffManager({ accountId }) {
                                     }
                                   }));
                                 }}
-                                className="rounded text-blue-600 focus:ring-blue-500"
+                                className="rounded text-blue-400 focus-visible:ring-blue-500"
                               />
                               <span className="truncate">{m.name}</span>
                             </label>
@@ -2108,13 +2048,13 @@ export default function SubAccountStaffManager({ accountId }) {
                 )}
 
                 {/* Expiration & Max Uses */}
-                <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+                <div className="grid grid-cols-2 gap-3 pt-1 border-t border-line">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Link Expiration</label>
+                    <label className="text-xs font-semibold text-ink-2 block mb-1">Link Expiration</label>
                     <select
                       value={newInviteForm.expiresInDays}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, expiresInDays: Number(e.target.value) }))}
-                      className="w-full h-9 border border-slate-200 rounded-lg px-2.5 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600"
+                      className="w-full h-9 border border-line rounded-lg px-2.5 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                     >
                       <option value={1}>24 Hours</option>
                       <option value={7}>7 Days (Recommended)</option>
@@ -2124,11 +2064,11 @@ export default function SubAccountStaffManager({ accountId }) {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Usage Limit</label>
+                    <label className="text-xs font-semibold text-ink-2 block mb-1">Usage Limit</label>
                     <select
                       value={newInviteForm.maxUses}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, maxUses: Number(e.target.value) }))}
-                      className="w-full h-9 border border-slate-200 rounded-lg px-2.5 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600"
+                      className="w-full h-9 border border-line rounded-lg px-2.5 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                     >
                       <option value={1}>Single-Use (1 Person)</option>
                       <option value={5}>5 Uses</option>
@@ -2139,43 +2079,43 @@ export default function SubAccountStaffManager({ accountId }) {
                 </div>
 
                 {/* Optional Email Restriction & Label */}
-                <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+                <div className="grid grid-cols-2 gap-3 pt-1 border-t border-line">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">
-                      Restrict to Email <span className="font-normal text-slate-400">(Optional)</span>
+                    <label className="text-xs font-semibold text-ink-2 block mb-1">
+                      Restrict to Email <span className="font-normal text-ink-3">(Optional)</span>
                     </label>
-                    <input
+                    <input spellCheck={false}
                       type="email"
                       value={newInviteForm.restrictEmail}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, restrictEmail: e.target.value }))}
                       placeholder="Only this email can accept"
-                      className="w-full h-9 border border-slate-200 rounded-lg px-3 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600 placeholder:text-slate-400"
+                      className="w-full h-9 border border-line rounded-lg px-3 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600 placeholder:text-ink-4"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">
-                      Internal Label <span className="font-normal text-slate-400">(Optional)</span>
+                    <label className="text-xs font-semibold text-ink-2 block mb-1">
+                      Internal Label <span className="font-normal text-ink-3">(Optional)</span>
                     </label>
                     <input
                       type="text"
                       value={newInviteForm.label}
                       onChange={(e) => setNewInviteForm(p => ({ ...p, label: e.target.value }))}
                       placeholder="e.g. Sales Team Invite"
-                      className="w-full h-9 border border-slate-200 rounded-lg px-3 text-xs bg-white text-slate-800 outline-none focus:ring-1 focus:ring-blue-600 placeholder:text-slate-400"
+                      className="w-full h-9 border border-line rounded-lg px-3 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600 placeholder:text-ink-4"
                     />
                   </div>
                 </div>
               </div>
             )}
 
-            <DialogFooter className="gap-2 pt-3 border-t border-slate-100">
+            <DialogFooter className="gap-2 pt-3 border-t border-line">
               <button
                 type="button"
                 onClick={() => {
                   setCreateInviteOpen(false);
                   setGeneratedInviteResult(null);
                 }}
-                className="px-3.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                className="px-3.5 py-1.5 border border-line text-ink-2 rounded-lg text-xs font-semibold hover:bg-surface-2 cursor-pointer"
               >
                 Close
               </button>
@@ -2184,9 +2124,9 @@ export default function SubAccountStaffManager({ accountId }) {
                   type="button"
                   onClick={handleCreateInviteSubmit}
                   disabled={creatingInvite}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-4 py-1.5 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {creatingInvite && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {creatingInvite && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                   <span>Generate Secure Link</span>
                 </button>
               )}

@@ -11,7 +11,7 @@ import {
   batchImportCompanies,
   downloadCsvFile
 } from "@/utils/csvHelper";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _listDocs, _addDoc, _deleteDoc } from "@/lib/firestoreCrud";
 
 export default function CompaniesTab() {
   const [companies, setCompanies] = useState([]);
@@ -71,7 +71,7 @@ export default function CompaniesTab() {
       const parsed = parseCompaniesCsv(text);
       if (parsed.length === 0) return toast.error("No valid company records found in CSV");
 
-      toast.loading(`Importing ${parsed.length} companies...`, { id: "import-tab" });
+      toast.loading(`Importing ${parsed.length} companies…`, { id: "import-tab" });
       try {
         const { imported, skippedDuplicates, errors } = await batchImportCompanies(
           parsed,
@@ -98,32 +98,32 @@ export default function CompaniesTab() {
   };
 
   return (
-    <div className="flex flex-col bg-white min-h-[500px]">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-        <h2 className="text-xl font-bold text-slate-800">Companies</h2>
+    <div className="flex flex-col bg-surface-1 min-h-[500px]">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-line">
+        <h2 className="text-xl font-semibold text-ink">Companies</h2>
         <div className="flex items-center gap-2">
           <input type="file" accept=".csv" ref={fileInputRef} onChange={handleImportCsv} className="hidden" />
-          <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} className="h-9 px-3 text-slate-700 border-slate-300 hover:bg-slate-50 font-medium rounded-md shadow-sm">
-            <Download className="w-4 h-4 mr-1.5" /> Import
+          <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} className="h-9 px-3 text-ink-2 border-line-2 hover:bg-surface-2 font-medium rounded-md shadow-sm">
+            <Download aria-hidden="true" className="w-4 h-4 mr-1.5" /> Import
           </Button>
-          <Button variant="outline" size="sm" onClick={handleExport} className="h-9 px-3 text-slate-700 border-slate-300 hover:bg-slate-50 font-medium rounded-md shadow-sm">
-            <Download className="w-4 h-4 mr-1.5 rotate-180" /> Export
+          <Button variant="outline" size="sm" onClick={handleExport} className="h-9 px-3 text-ink-2 border-line-2 hover:bg-surface-2 font-medium rounded-md shadow-sm">
+            <Download aria-hidden="true" className="w-4 h-4 mr-1.5 rotate-180" /> Export
           </Button>
-          <Button onClick={() => { setName(""); setWebsite(""); setIndustry(""); setShowAdd(true); }} className="h-9 px-4 bg-[#188bf6] hover:bg-blue-600 text-white font-medium rounded-md shadow-sm">
-            <Plus className="w-4 h-4 mr-1.5" /> Add Company
+          <Button onClick={() => { setName(""); setWebsite(""); setIndustry(""); setShowAdd(true); }} className="h-9 px-4 bg-primary hover:bg-[#3b76f6] text-white font-medium rounded-md shadow-sm">
+            <Plus aria-hidden="true" className="w-4 h-4 mr-1.5" /> Add Company
           </Button>
         </div>
       </div>
 
       <div className="p-6">
         {loading ? (
-          <div className="flex justify-center py-10"><div className="w-6 h-6 border-2 border-[#188bf6]/30 border-t-[#188bf6] rounded-full animate-spin" /></div>
+          <div className="flex justify-center py-10"><div className="w-6 h-6 border-2 border-primary/30 border-t-[#2563eb] rounded-full animate-spin" /></div>
         ) : companies.length === 0 ? (
-          <div className="text-center py-20 text-slate-500">No companies found.</div>
+          <div className="text-center py-20 text-ink-3">No companies found.</div>
         ) : (
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
+          <div className="border border-line rounded-lg overflow-hidden">
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+              <thead className="bg-surface-2 border-b border-line text-ink-2 font-semibold">
                 <tr>
                   <th className="px-6 py-3">Company Name</th>
                   <th className="px-6 py-3">Website</th>
@@ -131,22 +131,22 @@ export default function CompaniesTab() {
                   <th className="px-6 py-3 w-16"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-line">
                 {companies.map(c => (
-                  <tr key={c.id} className="hover:bg-slate-50 transition-colors">
+                  <tr key={c.id} className="hover:bg-surface-2 transition-colors">
                     <td className="px-6 py-3">
-                      <div className="flex items-center gap-2 font-medium text-slate-800">
-                        <div className="w-8 h-8 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
-                           <Building2 className="w-4 h-4 text-slate-500" />
+                      <div className="flex items-center gap-2 font-medium text-ink">
+                        <div className="w-8 h-8 rounded-md bg-surface-3 border border-line flex items-center justify-center shrink-0">
+                           <Building2 aria-hidden="true" className="w-4 h-4 text-ink-3" />
                         </div>
                         {c.name}
                       </div>
                     </td>
-                    <td className="px-6 py-3 text-slate-600">{c.website || "—"}</td>
-                    <td className="px-6 py-3 text-slate-600">{c.industry || "—"}</td>
+                    <td className="px-6 py-3 text-ink-2">{c.website || "—"}</td>
+                    <td className="px-6 py-3 text-ink-2">{c.industry || "—"}</td>
                     <td className="px-6 py-3 text-right">
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(c.id)} className="h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-50">
-                        <Trash2 className="w-4 h-4" />
+                      <Button aria-label="Delete company" variant="ghost" size="icon" onClick={() => handleDelete(c.id)} className="h-8 w-8 text-red-500 hover:text-red-400 hover:bg-red-500/10">
+                        <Trash2 aria-hidden="true" className="w-4 h-4" />
                       </Button>
                     </td>
                   </tr>
@@ -158,27 +158,27 @@ export default function CompaniesTab() {
       </div>
 
       <Dialog open={showAdd} onOpenChange={setShowAdd}>
-        <DialogContent className="max-w-md rounded-xl bg-white border-slate-100 shadow-xl">
+        <DialogContent className="max-w-md rounded-xl bg-surface-1 border-line shadow-xl">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-slate-800">Add Company</DialogTitle>
+            <DialogTitle className="text-xl font-semibold text-ink">Add Company</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div>
-              <Label className="text-sm font-semibold text-slate-700">Company Name</Label>
-              <Input value={name} onChange={e => setName(e.target.value)} className="mt-1.5 border-slate-300" />
+              <Label className="text-sm font-semibold text-ink-2">Company Name</Label>
+              <Input value={name} onChange={e => setName(e.target.value)} className="mt-1.5 border-line-2" />
             </div>
             <div>
-              <Label className="text-sm font-semibold text-slate-700">Website</Label>
-              <Input value={website} onChange={e => setWebsite(e.target.value)} placeholder="e.g. example.com" className="mt-1.5 border-slate-300" />
+              <Label className="text-sm font-semibold text-ink-2">Website</Label>
+              <Input value={website} onChange={e => setWebsite(e.target.value)} placeholder="e.g. example.com" className="mt-1.5 border-line-2" />
             </div>
             <div>
-              <Label className="text-sm font-semibold text-slate-700">Industry</Label>
-              <Input value={industry} onChange={e => setIndustry(e.target.value)} className="mt-1.5 border-slate-300" />
+              <Label className="text-sm font-semibold text-ink-2">Industry</Label>
+              <Input value={industry} onChange={e => setIndustry(e.target.value)} className="mt-1.5 border-line-2" />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowAdd(false)}>Cancel</Button>
-            <Button onClick={handleSave} className="bg-[#188bf6] text-white hover:bg-blue-600">Save</Button>
+            <Button onClick={handleSave} className="bg-primary text-white hover:bg-[#3b76f6]">Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

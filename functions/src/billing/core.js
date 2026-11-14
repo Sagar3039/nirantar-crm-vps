@@ -16,9 +16,17 @@ const microsToCents = (m) => Math.round((Number(m) || 0) / MICROS_PER_CENT);
 
 const TRIAL_DAYS = 14;
 const DEFAULT_TRIAL_PLAN = "unlimited";
-const DUNNING_MAX_ATTEMPTS = 3;
-const DUNNING_RETRY_DAYS = [3, 5, 7]; // days after each failed attempt
+// GoHighLevel: a failed payment keeps FULL access for 21 days, retries continue for
+// up to 30 days, then the account is locked (help article 48001208376).
+const GRACE_DAYS = 21;
+const DUNNING_WINDOW_DAYS = 30;
+const DUNNING_RETRY_DAYS = [3, 4, 7, 7, 9]; // gap before each retry -> retries on day 3, 7, 14, 21, 30
+const DUNNING_MAX_ATTEMPTS = DUNNING_RETRY_DAYS.length + 1;
 const YEARLY_DISCOUNT_MONTHS = 2; // pay 10 months, get 12
+// GoHighLevel "Pause Account" plan: everyone locked out, data kept, billed monthly.
+const PAUSE_PRICE_CENTS = 2700;
+// Sub-account deletion can be undone for 24 hours (GHL "Click here to undo").
+const SUB_ACCOUNT_UNDO_HOURS = 24;
 
 /** Every sub-account module that can be switched on/off by plan. */
 const MODULES = [
@@ -268,19 +276,62 @@ const SAAS_FEATURE_MODULES = {
   reputation: ["reputation"], reporting: ["reporting"],
 };
 
+/**
+ * Agency / SaaS-client subscription statuses:
+ *   incomplete    signed up, no card yet - must add a card to start the free trial (agency only)
+ *   trialing      free trial with a card on file; auto-charges at trial end
+ *   active        paid
+ *   past_due      payment failed: full access for GRACE_DAYS, retries until DUNNING_WINDOW_DAYS
+ *   unpaid        retries exhausted - locked, data deleted after RETENTION_DAYS
+ *   canceled      cancelled - locked, data deleted after RETENTION_DAYS
+ *   trial_expired trial ended with no card (accounts from before cards were required)
+ *   paused        "Pause Account" plan - locked, data kept, billed PAUSE_PRICE_CENTS / month
+ *   suspended     suspended by the platform (chargeback, policy) - locked, never auto-deleted
+ */
 const VALID_STATUSES = [
-  "trialing", "active", "past_due", "suspended", "canceling", "canceled", "expired", "unpaid", "trial_expired"
+  "incomplete", "trialing", "active", "past_due", "suspended", "paused", "canceling", "canceled", "expired", "unpaid", "trial_expired"
 ];
-const BLOCKED_STATUSES = ["canceled", "unpaid", "trial_expired", "suspended", "expired"];
-const RETENTION_DAYS = 60;
+const BLOCKED_STATUSES = ["canceled", "unpaid", "trial_expired", "suspended", "expired", "paused"];
+/** Locked statuses whose data is permanently deleted once retention runs out. */
+const PURGEABLE_STATUSES = ["canceled", "unpaid", "trial_expired", "expired"];
+// GoHighLevel keeps a cancelled agency's data for 90 days, then deletes the agency and all sub-accounts.
+const RETENTION_DAYS = 90;
+const DELETION_REMINDER_DAYS = [60, 30, 5]; // reminders this many days before deletion
 
-/** Checks if a cancelled or expired account is still within the 60-day data retention window. */
+/** When the account stopped being usable (start of the retention clock). */
+function terminatedAt(account) {
+  // Only the stamp this code writes when access ends. Accounts that ended before it existed get
+  // stamped by the first lifecycle run, so their 90 days (and reminders) start then - never from an
+  // old canceled_at or trial_end, which would delete them without warning on the first run.
+  return account?.terminated_at || null;
+}
+
+/** Epoch ms at which a locked account's data gets deleted, or null when it never will. */
+function deletionAt(account) {
+  if (!account || !PURGEABLE_STATUSES.includes(account.status)) return null;
+  const t = terminatedAt(account);
+  return t ? t + RETENTION_DAYS * DAY : null;
+}
+
+/** Checks if a cancelled or expired account is still within the data retention window. */
 function isWithinRetentionPeriod(account, now = Date.now()) {
   if (!account) return false;
-  const terminatedAt = account.canceled_at || account.suspended_at || account.trial_end;
-  if (!terminatedAt) return true;
-  const elapsedDays = (now - terminatedAt) / DAY;
-  return elapsedDays <= RETENTION_DAYS;
+  const t = terminatedAt(account) || account.suspended_at;
+  if (!t) return true;
+  return (now - t) / DAY <= RETENTION_DAYS;
+}
+
+/** Why an account is locked - drives the lock screen copy and the action it offers. */
+function lockReason(status) {
+  switch (status) {
+    case "incomplete": return "setup_required";
+    case "trial_expired": return "trial_expired";
+    case "unpaid": case "past_due": return "payment_failed";
+    case "canceled": case "expired": return "canceled";
+    case "paused": return "paused";
+    case "suspended": return "suspended";
+    default: return null;
+  }
 }
 
 /** Returns true if a card has expired or will expire within 30 days. */
@@ -308,7 +359,7 @@ function isCardExpiringSoon(cardOrMonth, yearOrNow, now = Date.now()) {
  * Single source of truth for "what may this agency use?".
  * Used by the UI (menus, route guards) AND by the backend (limits, sends).
  */
-function accessFor(account, now = Date.now()) {
+function accessFor(account, now = Date.now(), { platformSuspended = false } = {}) {
   const status = account?.status || "none";
   const plan = account?.plan_kind === "saas" ? null : getPlan(account?.plan_id);
   const addons = Object.keys(account?.addons || {});
@@ -324,33 +375,53 @@ function accessFor(account, now = Date.now()) {
     (u.features || []).forEach((f) => { features[f] = true; });
   }
   const trialLeftDays = account?.trial_end ? Math.max(Math.ceil((account.trial_end - now) / DAY), 0) : 0;
-  const blocked = BLOCKED_STATUSES.includes(status);
-  const effectiveState = blocked
-    ? "restricted"
-    : status === "past_due"
-    ? "grace"
-    : status === "canceling" || (status === "active" && account?.cancel_at_period_end)
-    ? "canceling"
-    : "ok";
 
+  let state = "ok";
+  let reason = null;
+  let graceDaysLeft = 0;
+  if (platformSuspended) {
+    state = "restricted"; reason = "platform_suspended";
+  } else if (status === "incomplete") {
+    state = "setup_required"; reason = "setup_required";
+  } else if (status === "past_due" && account?.pause?.active) {
+    state = "restricted"; reason = "paused"; // a paused account whose $27 renewal failed stays paused
+  } else if (status === "past_due") {
+    const since = account?.past_due_since || null;
+    const graceEnd = since ? since + GRACE_DAYS * DAY : null;
+    if (graceEnd && now >= graceEnd) { state = "restricted"; reason = "payment_failed"; }
+    else { state = "grace"; graceDaysLeft = graceEnd ? Math.max(Math.ceil((graceEnd - now) / DAY), 0) : GRACE_DAYS; }
+  } else if (BLOCKED_STATUSES.includes(status)) {
+    state = "restricted"; reason = lockReason(status);
+  } else if (status === "canceling" || (status === "active" && account?.cancel_at_period_end)) {
+    state = "canceling";
+  }
+
+  const delAt = deletionAt(account);
   return {
     status,
-    state: effectiveState,
+    state,
+    lock_reason: reason,
     plan_id: account?.plan_id || null,
     plan_name: plan?.name || null,
     limits, features, modules, addons,
     trial_days_left: status === "trialing" ? trialLeftDays : 0,
+    grace_days_left: graceDaysLeft,
+    deletion_at: delAt ? new Date(delAt).toISOString() : null,
+    deletion_days_left: delAt ? Math.max(Math.ceil((delAt - now) / DAY), 0) : null,
     in_retention: isWithinRetentionPeriod(account, now),
-    retention_days_left: Math.max(0, RETENTION_DAYS - (account?.canceled_at ? Math.ceil((now - account.canceled_at) / DAY) : 0)),
+    retention_days_left: delAt ? Math.max(Math.ceil((delAt - now) / DAY), 0) : RETENTION_DAYS,
   };
 }
+
+/** Default SaaS lifecycle settings (agency-level, SaaS Configurator). */
+const DEFAULT_SAAS_SETTINGS = { auto_pause: true, allow_self_cancel: false };
 
 /**
  * Access of one sub-account. A sub-account sold through SaaS mode gets exactly
  * the tools its SaaS plan includes (never more than the agency itself has).
  * Everything else inherits the agency's plan.
  */
-function subAccountAccess(agencyAccess, subAccount, saasPlan) {
+function subAccountAccess(agencyAccess, subAccount, saasPlan, saasSettings = DEFAULT_SAAS_SETTINGS) {
   const out = { ...agencyAccess, modules: { ...agencyAccess.modules }, source: "agency" };
   if (subAccount?.plan_kind === "saas" && saasPlan) {
     const allowed = new Set();
@@ -360,8 +431,18 @@ function subAccountAccess(agencyAccess, subAccount, saasPlan) {
     for (const m of MODULES) out.modules[m] = Boolean(agencyAccess.modules[m] && allowed.has(m));
     out.source = "saas";
     out.saas_plan_name = saasPlan.name;
-    if (BLOCKED_STATUSES.includes(subAccount.status)) out.state = "restricted";
-    else if (subAccount.status === "past_due" && out.state === "ok") out.state = "grace";
+    out.saas_status = subAccount.status;
+    out.saas_self_cancel = Boolean(saasSettings?.allow_self_cancel);
+    // The agency's own lock always wins; otherwise GHL "auto-pause": a SaaS client whose
+    // payment failed or who cancelled is paused until they pay (only when the agency enabled it).
+    if (agencyAccess.state !== "restricted") {
+      const autoPause = saasSettings?.auto_pause !== false;
+      const st = subAccount.status;
+      if (st === "suspended") { out.state = "restricted"; out.lock_reason = "saas_payment_failed"; }
+      else if (autoPause && ["past_due", "unpaid"].includes(st)) { out.state = "restricted"; out.lock_reason = "saas_payment_failed"; }
+      else if (autoPause && ["canceled", "expired"].includes(st)) { out.state = "restricted"; out.lock_reason = "saas_canceled"; }
+      else if (st === "past_due" && out.state === "ok") out.state = "grace";
+    }
   }
   return out;
 }
@@ -371,8 +452,9 @@ const entitlementsFor = accessFor;
 module.exports = {
   MICROS_PER_CENT, MICROS_PER_USD, centsToMicros, microsToCents,
   TRIAL_DAYS, DEFAULT_TRIAL_PLAN, DUNNING_MAX_ATTEMPTS, DUNNING_RETRY_DAYS, YEARLY_DISCOUNT_MONTHS,
-  PLANS, ADDONS, RATE_CARD, SAAS_FEATURES, MODULES, ADDON_UNLOCKS, SAAS_FEATURE_MODULES, BLOCKED_STATUSES, TEST_CARDS, DAY,
-  VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon,
+  GRACE_DAYS, DUNNING_WINDOW_DAYS, PAUSE_PRICE_CENTS, SUB_ACCOUNT_UNDO_HOURS, DELETION_REMINDER_DAYS, DEFAULT_SAAS_SETTINGS,
+  PLANS, ADDONS, RATE_CARD, SAAS_FEATURES, MODULES, ADDON_UNLOCKS, SAAS_FEATURE_MODULES, BLOCKED_STATUSES, PURGEABLE_STATUSES, TEST_CARDS, DAY,
+  VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon, terminatedAt, deletionAt, lockReason,
   getPlan, getAddon, planPrice, addPeriod, periodKey,
   digitsOnly, luhnValid, cardBrand, validateCard, attachFailure, chargeOutcome,
   prorate, accountBasePrice, usageCost, smsSegments, callMinutes, withMarkup, entitlementsFor, accessFor, subAccountAccess,

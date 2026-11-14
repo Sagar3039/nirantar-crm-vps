@@ -2,25 +2,23 @@ import { useEntitlements } from "@/lib/EntitlementsContext";
 import UpgradeWall from "@/components/billing/UpgradeWall";
 import { SETTINGS_TAB_FEATURE } from "@/lib/planAccess";
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
-import { LogOut, Shield, Mail, Bell, Workflow, Zap, Link2, HandCoins,
-  Menu, Key, Scale, HardDrive, ChevronRight, ChevronDown, Building2, Camera, Info, User as UserIcon,
-  Settings as SettingsIcon, Globe, Trash2, Copy, Check, Plus
+import { ArrowLeft } from "lucide-react";
+import { Mail, Bell, Workflow, Zap, Link2, HandCoins,
+  Menu, Key, Scale, HardDrive, Camera, User as UserIcon,
+  Globe, Trash2, Copy, Check, Plus, ScrollText
 } from "lucide-react";
 import { bill, agencyTarget } from "@/lib/billingApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import SubAccountSwitcher from "@/components/SubAccountSwitcher";
+import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
 import AgencyPhoneIntegration from "@/components/settings/AgencyPhoneIntegration";
 import EmailServicesSettings from "@/components/settings/EmailServicesSettings";
 import AgencyCompanySettings from "@/components/settings/AgencyCompanySettings";
 import EmailSynchronizationSection from "@/components/settings/EmailSynchronizationSection";
-import PhoneInput from "@/components/ui/phone-input";
 import { auth, db } from "@/lib/firebase";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
@@ -38,8 +36,8 @@ const navItems = [
   { id: "email-services", label: "Email Services" },
   { id: "system-emails", label: "System Emails" },
   { id: "announcements", label: "Announcements", badge: "New" },
-  { id: "workflow-premium", label: "Workflow - Premium Features" },
-  { id: "workflow-ai", label: "Workflow - External AI Models" },
+  { id: "workflow-premium", label: "Workflow Premium Features" },
+  { id: "workflow-ai", label: "External AI Models" },
   { id: "domain-purchase", label: "Domain Purchase" },
   { id: "private-integrations", label: "Private Integrations" },
   { id: "affiliates", label: "Affiliates" },
@@ -52,11 +50,21 @@ const navItems = [
   { id: "media-storage", label: "Media Storage Usage" },
 ];
 
+/** Quiet grouped navigation, like Linear's settings. Every id in navItems appears in exactly one group. */
+const NAV_GROUPS = [
+  { label: "Account", ids: ["my-profile"] },
+  { label: "Agency", ids: ["company", "team", "billing", "stripe", "affiliates"] },
+  { label: "Communication", ids: ["phone", "email-services", "system-emails", "announcements"] },
+  { label: "Automation", ids: ["workflow-premium", "workflow-ai"] },
+  { label: "Developers", ids: ["api-keys", "private-integrations", "custom-menu", "domain-purchase"] },
+  { label: "Security & Data", ids: ["compliance", "audit-logs", "media-storage", "labs"] },
+];
+
 export default function Settings() {
   const ent = useEntitlements();
   const { user, logout, refreshUserProfile, activeAgencyId, clearMustChangePassword } = useAuth();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const tabParam = searchParams.get("tab");
   const visibleNav = navItems.filter((n) => {
     const rule = SETTINGS_TAB_FEATURE[n.id];
@@ -80,203 +88,155 @@ export default function Settings() {
     setSearchParams({ tab: tabId }, { replace: true });
   };
 
+  const groups = NAV_GROUPS
+    .map((g) => ({ ...g, items: g.ids.map((id) => visibleNav.find((n) => n.id === id)).filter(Boolean) }))
+    .filter((g) => g.items.length > 0);
+
   return (
-    <div className="flex h-screen bg-background overflow-hidden">
-      {/* Left Sidebar */}
-      <aside className="w-64 flex-shrink-0 bg-[#222831] text-slate-200 border-r border-[#2d343f] flex flex-col z-30 transition-all duration-300">
-        {/* Header with Title and Exit button */}
-        <div className="flex items-center justify-between h-14 px-4 border-b border-[#2d343f] flex-shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center flex-shrink-0 shadow-sm">
-              <SettingsIcon className="w-4 h-4 text-white" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-bold tracking-tight text-white leading-none">Settings</span>
-              <span className="text-[10px] text-slate-400 font-medium leading-none mt-1">Agency Tier</span>
-            </div>
-          </div>
+    // Rendered inside the agency layout, which hides its main sidebar on this page: this menu (with Back) is the navigation.
+    <div className="flex h-full min-h-0 bg-canvas overflow-hidden">
+      {/* Settings menu (secondary navigation) */}
+      <aside className="hidden md:flex w-[232px] flex-shrink-0 flex-col border-r border-line bg-canvas" aria-label="Settings menu">
+        <div className="px-3 pt-4 pb-2">
           <button
             type="button"
             onClick={() => navigate("/dashboard")}
-            className="p-1.5 rounded-md hover:bg-[#2c323d] text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1 text-xs cursor-pointer"
-            title="Back to Dashboard"
+            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
           >
-            <ChevronRight className="w-4 h-4 rotate-180" />
-            <span className="text-[11px] font-medium">Exit</span>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Dashboard
           </button>
         </div>
 
-        {/* Sub-Account Switcher */}
-        <div className="py-2.5 border-b border-[#2d343f] flex-shrink-0">
-          <SubAccountSwitcher collapsed={false} />
-        </div>
-
-        {/* Navigation Items */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5 custom-scrollbar">
-          {visibleNav.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => handleTabSelect(item.id)}
-              className={cn(
-                "w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-all group cursor-pointer",
-                active === item.id
-                  ? "bg-[#2c323d] text-white font-medium shadow-xs border-l-2 border-blue-500"
-                  : "text-slate-400 hover:text-slate-100 hover:bg-[#2c323d]/60"
-              )}
-            >
-              <span className="truncate">{item.label}</span>
-              {item.badge && (
-                <span className="text-[10px] bg-blue-500/15 text-blue-400 border border-blue-500/30 px-1.5 py-0.5 rounded-full font-semibold leading-none">
-                  {item.badge}
-                </span>
-              )}
-            </button>
+        <nav className="flex-1 overflow-y-auto px-3 pb-6 custom-scrollbar">
+          {groups.map((g) => (
+            <div key={g.label} className="mt-4 first:mt-2">
+              <p className="eyebrow px-2 pb-1">{g.label}</p>
+              <ul className="space-y-px">
+                {g.items.map((item) => {
+                  const isActive = active === item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleTabSelect(item.id)}
+                        aria-current={isActive ? "page" : undefined}
+                        className={cn(
+                          "flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2 text-[13px] transition-colors",
+                          isActive
+                            ? "bg-surface-3 font-medium text-ink"
+                            : "text-ink-3 hover:bg-surface-2 hover:text-ink-2"
+                        )}
+                      >
+                        <span className="truncate">{item.label}</span>
+                        {item.badge && <StatusPill tone="blue" dot={false} className="px-1.5 py-0 text-[10.5px]">{item.badge}</StatusPill>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ))}
         </nav>
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Default CRM Topbar Header */}
-        <header className="h-14 bg-card border-b border-border flex items-center justify-between px-4 sm:px-6 flex-shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-              <button
-                type="button"
-                onClick={() => navigate("/dashboard")}
-                className="hover:text-foreground transition-colors cursor-pointer"
-              >
-                Agency
-              </button>
-              <span>/</span>
-              <span className="text-foreground font-semibold">
-                Settings &bull; {navItems.find(n => n.id === active)?.label || "My Profile"}
-              </span>
-            </div>
-          </div>
+      {/* Main content */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        {/* Phones / small screens: back link plus a labelled section picker */}
+        <div className="md:hidden flex items-center gap-2 border-b border-line bg-canvas px-4 py-2.5 flex-shrink-0">
+          <Button type="button" variant="ghost" size="icon" aria-label="Back to Dashboard" onClick={() => navigate("/dashboard")}>
+            <ArrowLeft aria-hidden="true" />
+          </Button>
+          <label htmlFor="settings-section" className="sr-only">Settings section</label>
+          <select
+            id="settings-section"
+            value={active}
+            onChange={(e) => handleTabSelect(e.target.value)}
+            className="h-9 flex-1 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            {groups.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </div>
 
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              className="relative p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-              title="Notifications"
-            >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-card" />
-            </button>
-
-            {user && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex items-center gap-2 pl-1.5 py-1 px-2 rounded-lg hover:bg-muted/80 cursor-pointer group outline-none transition-colors"
-                  >
-                    <div className="w-7 h-7 bg-blue-600 rounded-full flex items-center justify-center text-xs font-bold text-white shadow-xs uppercase">
-                      {user.full_name?.[0] || user.email?.[0] || "A"}
-                    </div>
-                    <div className="hidden lg:block text-left">
-                      <p className="text-xs font-semibold text-foreground leading-none">{user.full_name || "Agency Admin"}</p>
-                      <p className="text-[10px] text-muted-foreground capitalize mt-0.5">{user.role || "Admin"}</p>
-                    </div>
-                    <ChevronDown className="w-3 h-3 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 p-1.5 rounded-xl">
-                  <DropdownMenuLabel className="font-normal px-2 py-1.5">
-                    <div className="flex flex-col space-y-0.5">
-                      <p className="text-xs font-bold text-foreground truncate">{user.full_name || "Agency Admin"}</p>
-                      <p className="text-[11px] text-muted-foreground truncate">{user.email}</p>
-                      <div className="pt-1">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded capitalize">
-                          <Shield className="w-2.5 h-2.5" />
-                          {user.role || "Admin"}
-                        </span>
-                      </div>
-                    </div>
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => navigate("/dashboard")}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-lg"
-                  >
-                    <Building2 className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>Agency Dashboard</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => logout()}
-                    onClick={() => logout()}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-lg text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950/50 font-semibold"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Log Out</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </div>
-        </header>
-        {/* Page Content */}
-        <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-[#f8fafc]">
+        {/* Page content: each section renders its own <Page> so widths match the rest of the app */}
+        <div className="flex-1 overflow-y-auto bg-canvas">
           {tabGated && <UpgradeWall featureKey={gatedRule.feature} title={gatedRule.label} />}
           {tabKey === "my-profile" && <MyProfile user={user} refreshUserProfile={refreshUserProfile} logout={logout} />}
-          {tabKey === "company" && <AgencyCompanySettings user={user} activeAgencyId={activeAgencyId} />}
+          {tabKey === "company" && <Page width="narrow"><AgencyCompanySettings user={user} activeAgencyId={activeAgencyId} /></Page>}
           {tabKey === "team" && <TeamSettings />}
           {tabKey === "billing" && <AgencyBilling />}
-          {tabKey === "phone" && <AgencyPhoneIntegration />}
-          {tabKey === "email-services" && <EmailServicesSettings />}
-          {tabKey === "system-emails" && <Placeholder title="System Emails" desc="Customize automated system email templates" icon={Mail} />}
-          {tabKey === "announcements" && <Placeholder title="Announcements" desc="Send announcements to your team and clients" icon={Bell} />}
-          {tabKey === "workflow-premium" && <Placeholder title="Workflow - Premium Features" desc="Unlock advanced workflow capabilities" icon={Workflow} />}
-          {tabKey === "workflow-ai" && <Placeholder title="Workflow - External AI Models" desc="Connect OpenAI, Anthropic, and other AI providers" icon={Zap} />}
-          {tabKey === "domain-purchase" && <Placeholder title="Domain Purchase" desc="Search and register custom domains" icon={Globe} />}
-          {tabKey === "private-integrations" && <Placeholder title="Private Integrations" desc="Manage private OAuth apps and webhooks" icon={Link2} />}
-          {tabKey === "affiliates" && <Placeholder title="Affiliates" desc="Configure your affiliate program settings" icon={HandCoins} />}
-          {tabKey === "custom-menu" && <Placeholder title="Custom Menu Links" desc="Add custom links to the sidebar navigation" icon={Menu} />}
+          {tabKey === "phone" && <Page><AgencyPhoneIntegration /></Page>}
+          {tabKey === "email-services" && <Page width="narrow"><EmailServicesSettings /></Page>}
+          {tabKey === "system-emails" && <Placeholder title="System Emails" desc="Customise the automated emails Nirantar sends for your agency." icon={Mail} />}
+          {tabKey === "announcements" && <Placeholder title="Announcements" desc="Send announcements to your team and clients." icon={Bell} />}
+          {tabKey === "workflow-premium" && <Placeholder title="Workflow Premium Features" desc="Turn on advanced workflow actions and triggers." icon={Workflow} />}
+          {tabKey === "workflow-ai" && <Placeholder title="External AI Models" desc="Connect OpenAI, Anthropic and other AI providers to your workflows." icon={Zap} />}
+          {tabKey === "domain-purchase" && <Placeholder title="Domain Purchase" desc="Search for and register custom domains." icon={Globe} />}
+          {tabKey === "private-integrations" && <Placeholder title="Private Integrations" desc="Manage private OAuth apps and webhooks." icon={Link2} />}
+          {tabKey === "affiliates" && <Placeholder title="Affiliates" desc="Set up your affiliate program." icon={HandCoins} />}
+          {tabKey === "custom-menu" && <Placeholder title="Custom Menu Links" desc="Add your own links to the sidebar." icon={Menu} />}
           {tabKey === "stripe" && <StripeConnectPanel />}
           {tabKey === "api-keys" && <APIKeys />}
-          {tabKey === "compliance" && <Placeholder title="Compliance" desc="HIPAA, GDPR, and other compliance settings" icon={Scale} />}
+          {tabKey === "compliance" && <Placeholder title="Compliance" desc="HIPAA, GDPR and other compliance settings." icon={Scale} />}
           {tabKey === "labs" && <Labs />}
           {tabKey === "audit-logs" && <AuditLogs />}
-          {tabKey === "media-storage" && <Placeholder title="Media Storage Usage" desc="View and manage your media storage" icon={HardDrive} />}
+          {tabKey === "media-storage" && <Placeholder title="Media Storage Usage" desc="See and manage how much media storage you use." icon={HardDrive} />}
         </div>
       </div>
     </div>
   );
 }
 
-/* ---- Shared Section Header ---- */
-function SectionHeader({ title, desc }) {
+/* ---- Local form helpers (kit has no form-row primitive yet) ---- */
+
+/** Two-column settings row: label + description on the left, control on the right. */
+function FieldRow({ label, htmlFor, description, children, className }) {
   return (
-    <div className="mb-6">
-      <h1 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h1>
-      {desc && <p className="text-xs text-slate-500 mt-0.5">{desc}</p>}
+    <div className={cn("grid gap-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-6", className)}>
+      <div className="min-w-0">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink">{label}</label>
+        ) : (
+          <p className="text-[13px] font-medium text-ink">{label}</p>
+        )}
+        {description && <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }
 
-function Card({ children, className }) {
-  return <div className={cn("bg-white border border-slate-200 rounded-xl p-6 shadow-xs", className)}>{children}</div>;
+/** One save footer per Section. */
+function SectionFooter({ hint, children }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
+      <p className="text-[12px] text-ink-3">{hint}</p>
+      <div className="flex items-center gap-2">{children}</div>
+    </div>
+  );
 }
 
 function Placeholder({ title, desc, icon: Icon }) {
   return (
-    <div>
-      <SectionHeader title={title} desc={desc} />
-      <Card>
-        <div className="text-center py-16 text-slate-400">
-          <Icon className="w-10 h-10 mx-auto mb-3 opacity-30" />
-          <p className="font-semibold text-slate-800">{title}</p>
-          <p className="text-xs mt-1">Configuration options will appear here.</p>
-        </div>
-      </Card>
-    </div>
+    <Page width="narrow">
+      <PageHeader title={title} description={desc} />
+      <Section>
+        <EmptyState
+          icon={Icon}
+          title="Nothing to set up yet"
+          body={`${title} settings are not available yet. They will appear here when they are ready.`}
+        />
+      </Section>
+    </Page>
   );
 }
 
-/* ---- My Profile (Matches Screenshot) ---- */
+/* ---- My Profile ---- */
 function MyProfile({ user, refreshUserProfile, logout }) {
+  const { clearMustChangePassword } = useAuth();
   const [formData, setFormData] = useState({
     first_name: "",
     last_name: "",
@@ -287,6 +247,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
     photoURL: ""
   });
   const [passwords, setPasswords] = useState({ current: "", password: "", confirm: "" });
+  const [passwordError, setPasswordError] = useState({ field: null, message: "" });
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
@@ -318,7 +279,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
             first_name: d.first_name || prev.first_name,
             last_name: d.last_name || prev.last_name,
             email: d.email || prev.email || auth.currentUser.email,
-            phone: d.phone || prev.phone,
+            phone: d.phone_number || d.phone || prev.phone,
             extension: d.extension || prev.extension,
             language: d.language || prev.language || "en",
             photoURL: d.photoURL || prev.photoURL
@@ -332,7 +293,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 2.5 * 1024 * 1024) {
-      toast.error("Image file must be less than 2.5 MB");
+      toast.error("Choose an image smaller than 2.5 MB.");
       return;
     }
     const reader = new FileReader();
@@ -356,8 +317,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
           first_name: formData.first_name,
           last_name: formData.last_name,
           display_name: displayName,
-          email: formData.email,
-          phone: formData.phone,
+          // email / phone are sign-in identities: they come from a verified sign-in, not this form.
           extension: formData.extension,
           language: formData.language,
           photoURL: formData.photoURL,
@@ -367,10 +327,10 @@ function MyProfile({ user, refreshUserProfile, logout }) {
       if (refreshUserProfile) {
         await refreshUserProfile();
       }
-      toast.success("Profile updated successfully");
+      toast.success("Profile saved");
     } catch (err) {
       console.error("Profile update error:", err);
-      toast.error(err.message || "Failed to update profile");
+      toast.error(err.message || "Could not save your profile. Try again.");
     } finally {
       setSavingProfile(false);
     }
@@ -378,22 +338,24 @@ function MyProfile({ user, refreshUserProfile, logout }) {
 
   const handleUpdatePassword = async (e) => {
     e?.preventDefault();
+    // Validation errors show inline under the field they belong to.
     if (!passwords.current) {
-      toast.error("Please enter your current password");
+      setPasswordError({ field: "current", message: "Enter your current password." });
       return;
     }
     if (!passwords.password) {
-      toast.error("Please enter a new password");
+      setPasswordError({ field: "password", message: "Enter a new password." });
       return;
     }
     if (passwords.password.length < 6) {
-      toast.error("New password must be at least 6 characters");
+      setPasswordError({ field: "password", message: "Use at least 6 characters." });
       return;
     }
     if (passwords.password !== passwords.confirm) {
-      toast.error("New password and confirm password do not match");
+      setPasswordError({ field: "confirm", message: "Passwords do not match. Type the new password again." });
       return;
     }
+    setPasswordError({ field: null, message: "" });
 
     setSavingPassword(true);
     try {
@@ -405,16 +367,16 @@ function MyProfile({ user, refreshUserProfile, logout }) {
           await clearMustChangePassword();
         }
         setPasswords({ current: "", password: "", confirm: "" });
-        toast.success("Password updated successfully");
+        toast.success("Password changed");
       } else {
         throw new Error("No active user session found");
       }
     } catch (err) {
       console.error("Password update error:", err);
       if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
-        toast.error("Current password is incorrect");
+        setPasswordError({ field: "current", message: "That is not your current password. Check it and try again." });
       } else {
-        toast.error(err.message || "Failed to update password");
+        toast.error(err.message || "Could not change your password. Try again.");
       }
     } finally {
       setSavingPassword(false);
@@ -423,127 +385,120 @@ function MyProfile({ user, refreshUserProfile, logout }) {
 
   const handleSignOutEverywhere = async () => {
     try {
-      toast.info("Signing out of all sessions...");
+      toast.info("Signing out of all sessions…");
       if (logout) {
         await logout();
       }
     } catch {
-      toast.error("Failed to sign out");
+      toast.error("Could not sign out. Try again.");
     }
   };
 
+  const pwField = (key) => (passwordError.field === key ? passwordError.message : "");
+  const setPw = (key) => (e) => {
+    setPasswords((p) => ({ ...p, [key]: e.target.value }));
+    if (passwordError.field) setPasswordError({ field: null, message: "" });
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Email Synchronization (Gmail / Outlook OAuth 2.0) */}
-      <EmailSynchronizationSection currentUserEmail={formData.email || user?.email} />
+    <Page width="narrow">
+      <PageHeader title="My Profile" description="Your name, photo, sign-in details and connected mailbox." />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* Left Column: Personal Data */}
-        <Card className="p-6">
-          <h2 className="text-base font-bold text-slate-900 mb-6">Personal Data</h2>
+      {/* Profile */}
+      <Section flush title="Profile" description="How you appear to your team and in emails you send.">
+        <form onSubmit={handleUpdateProfile}>
+          <div className="divide-y divide-line border-t border-line">
+            <FieldRow label="Photo" description="Square image, 512×512 px recommended, up to 2.5 MB.">
+              <div className="flex items-center gap-4">
+                <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full border border-line-2 bg-surface-2">
+                  {formData.photoURL ? (
+                    <img src={formData.photoURL} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <UserIcon aria-hidden="true" className="h-6 w-6 text-ink-4" />
+                  )}
+                </div>
+                <label
+                  htmlFor="avatar-upload"
+                  className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3 focus-within:ring-2 focus-within:ring-primary/40"
+                >
+                  <Camera aria-hidden="true" className="h-4 w-4 text-ink-3" />
+                  Upload Photo
+                  <input id="avatar-upload" type="file" accept="image/*" onChange={handleImageChange} className="sr-only" />
+                </label>
+              </div>
+            </FieldRow>
 
-          {/* Profile Image Row */}
-          <div className="flex items-center gap-5 mb-6">
-            <div className="relative">
-              <div className="w-24 h-24 rounded-full border-2 border-slate-900 flex items-center justify-center bg-white text-slate-700 overflow-hidden shadow-xs">
-                {formData.photoURL ? (
-                  <img src={formData.photoURL} alt="Profile" className="w-full h-full object-cover" />
-                ) : (
-                  <UserIcon className="w-12 h-12 text-slate-700 stroke-[1.5]" />
-                )}
+            <FieldRow label="Name" description="Shown on records, notes and assignments.">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-first-name" className="text-[12px] font-medium text-ink-3">First name</label>
+                  <Input
+                    id="profile-first-name"
+                    name="given-name"
+                    autoComplete="given-name"
+                    value={formData.first_name}
+                    onChange={e => setFormData(p => ({ ...p, first_name: e.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-last-name" className="text-[12px] font-medium text-ink-3">Last name</label>
+                  <Input
+                    id="profile-last-name"
+                    name="family-name"
+                    autoComplete="family-name"
+                    value={formData.last_name}
+                    onChange={e => setFormData(p => ({ ...p, last_name: e.target.value }))}
+                    required
+                  />
+                </div>
               </div>
-              <label
-                htmlFor="avatar-upload"
-                className="absolute -bottom-1 -right-1 w-7 h-7 bg-white border border-slate-300 rounded-full flex items-center justify-center cursor-pointer shadow-xs hover:bg-slate-50 transition-colors"
-                title="Upload profile picture"
-              >
-                <Camera className="w-3.5 h-3.5 text-slate-700" />
-                <input
-                  id="avatar-upload"
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageChange}
-                  className="hidden"
-                />
-              </label>
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">Profile Image</h3>
-              <p className="text-xs text-slate-500 mt-0.5">The proposed size is 512*512 px no bigger than 2.5 MB</p>
-            </div>
-          </div>
+            </FieldRow>
 
-          <form onSubmit={handleUpdateProfile} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  First Name <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  value={formData.first_name}
-                  onChange={e => setFormData(p => ({ ...p, first_name: e.target.value }))}
-                  required
-                  placeholder="First Name"
-                  className="h-10 text-xs rounded-lg border-slate-200"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Last Name <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  value={formData.last_name}
-                  onChange={e => setFormData(p => ({ ...p, last_name: e.target.value }))}
-                  required
-                  placeholder="Last Name"
-                  className="h-10 text-xs rounded-lg border-slate-200"
-                />
-              </div>
-            </div>
+            <FieldRow label="Email" htmlFor="profile-email" description="Your sign-in email. Ask an administrator to change it.">
+              <Input
+                id="profile-email"
+                value={formData.email}
+                readOnly
+                type="email"
+                name="email"
+                autoComplete="email"
+                spellCheck={false}
+                className="bg-surface-2 text-ink-3"
+              />
+            </FieldRow>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-1 space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Email <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  value={formData.email}
-                  onChange={e => setFormData(p => ({ ...p, email: e.target.value }))}
-                  required
-                  type="email"
-                  placeholder="name@example.com"
-                  className="h-10 text-xs rounded-lg border-slate-200"
-                />
-              </div>
-              <div className="sm:col-span-1 space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Phone</Label>
-                <PhoneInput
-                  value={formData.phone}
-                  onChange={e => setFormData(p => ({ ...p, phone: e.target.value }))}
-                  placeholder="Phone"
-                />
-              </div>
-              <div className="sm:col-span-1 space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Extension</Label>
-                <Input
-                  value={formData.extension}
-                  onChange={e => setFormData(p => ({ ...p, extension: e.target.value }))}
-                  placeholder="Extension"
-                  className="h-10 text-xs rounded-lg border-slate-200"
-                />
-              </div>
-            </div>
+            <FieldRow label="Phone" htmlFor="profile-phone" description="Set when you verify a number by SMS.">
+              <Input
+                id="profile-phone"
+                type="tel"
+                value={formData.phone || ""}
+                readOnly
+                placeholder="Not verified"
+                className="bg-surface-2 text-ink-3"
+              />
+            </FieldRow>
 
-            <div className="pt-2">
-              <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
-                Platform Language
-              </Label>
+            <FieldRow label="Extension" htmlFor="profile-extension" description="Your internal phone extension, if you have one.">
+              <Input
+                id="profile-extension"
+                inputMode="numeric"
+                autoComplete="off"
+                value={formData.extension}
+                onChange={e => setFormData(p => ({ ...p, extension: e.target.value }))}
+                placeholder="e.g. 204"
+                className="sm:max-w-[160px]"
+              />
+            </FieldRow>
+
+            <FieldRow label="Language" htmlFor="profile-language" description="The language Nirantar uses for you.">
               <select
+                id="profile-language"
                 value={formData.language}
                 onChange={e => setFormData(p => ({ ...p, language: e.target.value }))}
-                className="w-full sm:w-64 h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
+                className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 sm:max-w-[260px]"
               >
-                <option value="en">en</option>
+                <option value="en">English</option>
                 <option value="en-US">English (United States)</option>
                 <option value="en-GB">English (UK)</option>
                 <option value="es">Spanish</option>
@@ -552,121 +507,78 @@ function MyProfile({ user, refreshUserProfile, logout }) {
                 <option value="it">Italian</option>
                 <option value="hi">Hindi</option>
               </select>
+            </FieldRow>
+          </div>
+          <SectionFooter hint="Email and phone change only through a verified sign-in.">
+            <Button type="submit" size="sm" disabled={savingProfile}>
+              {savingProfile ? "Saving…" : "Save Profile"}
+            </Button>
+          </SectionFooter>
+        </form>
+      </Section>
+
+      {/* Mailbox (Gmail / Outlook OAuth 2.0) */}
+      <EmailSynchronizationSection currentUserEmail={formData.email || user?.email} />
+
+      {/* Password */}
+      <Section flush title="Password" description="Use at least 6 characters. You stay signed in on this device.">
+        <form onSubmit={handleUpdatePassword} noValidate>
+          <div className="divide-y divide-line border-t border-line">
+            <PasswordRow id="pw-current" label="Current password" name="current-password" autoComplete="current-password" value={passwords.current} onChange={setPw("current")} error={pwField("current")} />
+            <PasswordRow id="pw-new" label="New password" name="new-password" autoComplete="new-password" value={passwords.password} onChange={setPw("password")} error={pwField("password")} />
+            <PasswordRow id="pw-confirm" label="Confirm new password" name="confirm-password" autoComplete="new-password" value={passwords.confirm} onChange={setPw("confirm")} error={pwField("confirm")} />
+          </div>
+          <SectionFooter>
+            <Button type="submit" size="sm" disabled={savingPassword}>
+              {savingPassword ? "Changing…" : "Change Password"}
+            </Button>
+          </SectionFooter>
+        </form>
+      </Section>
+
+      {/* Security */}
+      <Section flush title="Security">
+        <div className="divide-y divide-line border-t border-line">
+          <FieldRow label="Two-factor authentication" description="Authenticator-app codes are not available yet. You can still sign in with a phone code.">
+            <div className="flex items-center justify-between gap-3 sm:justify-end">
+              <StatusPill>Coming soon</StatusPill>
+              <Button type="button" variant="outline" size="sm" disabled>Set Up 2FA</Button>
             </div>
-
-            <div className="flex justify-end pt-4">
-              <Button
-                type="submit"
-                disabled={savingProfile}
-                className="bg-[#4f80ff] hover:bg-[#3b6fe8] text-white text-xs font-semibold px-5 py-2 rounded-lg shadow-xs transition-colors"
-              >
-                {savingProfile ? "Updating..." : "Update Profile"}
-              </Button>
-            </div>
-          </form>
-        </Card>
-
-        {/* Right Column: Change Password, Sign Out Everywhere, 2FA */}
-        <div className="space-y-6">
-          {/* 1. Change Password */}
-          <Card className="p-6">
-            <h2 className="text-base font-bold text-slate-900 mb-4">Change Password</h2>
-            <form onSubmit={handleUpdatePassword} className="space-y-3.5">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Current Password <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  type="password"
-                  placeholder="Current Password"
-                  value={passwords.current}
-                  onChange={e => setPasswords(p => ({ ...p, current: e.target.value }))}
-                  required
-                  className="h-10 text-xs rounded-lg border-slate-200"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Password <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  type="password"
-                  placeholder="Password"
-                  value={passwords.password}
-                  onChange={e => setPasswords(p => ({ ...p, password: e.target.value }))}
-                  required
-                  className="h-10 text-xs rounded-lg border-slate-200"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Confirm Password <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  type="password"
-                  placeholder="Confirm Password"
-                  value={passwords.confirm}
-                  onChange={e => setPasswords(p => ({ ...p, confirm: e.target.value }))}
-                  required
-                  className="h-10 text-xs rounded-lg border-slate-200"
-                />
-              </div>
-              <div className="flex justify-end pt-2">
-                <Button
-                  type="submit"
-                  disabled={savingPassword}
-                  className="bg-[#4f80ff] hover:bg-[#3b6fe8] text-white text-xs font-semibold px-5 py-2 rounded-lg shadow-xs transition-colors"
-                >
-                  {savingPassword ? "Updating..." : "Update Password"}
-                </Button>
-              </div>
-            </form>
-          </Card>
-
-          {/* 2. Sign Out Everywhere */}
-          <Card className="p-6">
-            <h2 className="text-base font-bold text-slate-900 mb-1">Sign Out Everywhere</h2>
-            <p className="text-xs text-slate-500 mb-4">
-              This will sign you out of all devices and sessions, including this one.
-            </p>
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                onClick={handleSignOutEverywhere}
-                className="bg-[#1e66f5] hover:bg-[#1554cd] text-white text-xs font-semibold px-5 py-2 rounded-lg shadow-xs transition-colors"
-              >
+          </FieldRow>
+          <FieldRow label="Sign out everywhere" description="Ends every session on every device, including this one.">
+            <div className="flex sm:justify-end">
+              <Button type="button" variant="outline" size="sm" onClick={handleSignOutEverywhere}>
                 Sign Out Everywhere
               </Button>
             </div>
-          </Card>
-
-          {/* 3. Two-factor Authentication (2FA) */}
-          <Card className="p-6">
-            <div className="flex items-center gap-1.5 mb-2">
-              <h2 className="text-base font-bold text-slate-900">Two-factor Authentication (2FA) App</h2>
-              <Info className="w-4 h-4 text-slate-400" />
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-              Authenticator-app setup is temporarily unavailable. Phone OTP remains available for sign-in while server-side TOTP enrollment and verification are completed.
-            </p>
-            <Button type="button" variant="outline" disabled className="text-xs font-semibold rounded-lg h-9">
-              Coming soon
-            </Button>
-          </Card>
+          </FieldRow>
         </div>
-      </div>
-    </div>
+      </Section>
+    </Page>
   );
 }
 
-
+function PasswordRow({ id, label, error, ...inputProps }) {
+  return (
+    <FieldRow label={label} htmlFor={id}>
+      <Input
+        id={id}
+        type="password"
+        required
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={error ? "border-red-500/60" : undefined}
+        {...inputProps}
+      />
+      {error && <p id={`${id}-error`} className="mt-1.5 text-[12px] text-red-300">{error}</p>}
+    </FieldRow>
+  );
+}
 
 /* ---- Team ---- */
 function TeamSettings() {
   return <Team inSettings={true} />;
 }
-
-/* ---- Billing ---- */
 
 /* ---- API Keys ---- */
 function APIKeys() {
@@ -699,13 +611,13 @@ function APIKeys() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return toast.error("Key name is required.");
+    if (!name.trim()) return toast.error("Give the key a name.");
     try {
       setCreating(true);
       const res = await bill(target, "api_keys_create", { name: name.trim() });
       setNewKey(res.key);
       setName("");
-      toast.success("API Key generated successfully! Please copy it now.");
+      toast.success("API key created. Copy it now: it will not be shown again.");
       loadKeys();
     } catch (err) {
       toast.error(err.message || "Failed to create API key.");
@@ -715,10 +627,10 @@ function APIKeys() {
   };
 
   const handleRevoke = async (keyId) => {
-    if (!window.confirm("Are you sure you want to revoke this API key? This action cannot be undone.")) return;
+    if (!window.confirm("Revoke this API key? Apps using it will stop working. This cannot be undone.")) return;
     try {
       await bill(target, "api_keys_revoke", { keyId });
-      toast.success("API Key revoked.");
+      toast.success("API key revoked");
       loadKeys();
     } catch (err) {
       toast.error(err.message || "Failed to revoke API key.");
@@ -726,58 +638,58 @@ function APIKeys() {
   };
 
   return (
-    <div>
-      <SectionHeader title="API Keys" desc="Manage API keys for third-party integrations" />
-      <Card>
-        <div className="flex items-center justify-between mb-4">
-          <p className="text-sm text-muted-foreground">Your API keys carry many privileges. Keep them secret!</p>
-          <Button onClick={() => setShowModal(true)} className="rounded-xl gap-2">
-            <Plus className="w-4 h-4" /> Generate Key
+    <Page width="narrow">
+      <PageHeader
+        title="API Keys"
+        description="Keys let other apps act on your agency. Keep them secret and revoke any you no longer use."
+        actions={
+          <Button size="sm" onClick={() => setShowModal(true)}>
+            <Plus aria-hidden="true" /> Create Key
           </Button>
-        </div>
+        }
+      />
 
-        {newKey && (
-          <div className="mb-4 p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Newly Generated Key (won't be shown again)
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 text-xs gap-1"
-                onClick={() => {
-                  navigator.clipboard.writeText(newKey);
-                  setCopiedKey(true);
-                  toast.success("Copied to clipboard");
-                  setTimeout(() => setCopiedKey(false), 2000);
-                }}
-              >
-                {copiedKey ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedKey ? "Copied" : "Copy"}
-              </Button>
-            </div>
-            <code className="block text-xs font-mono break-all bg-background/80 p-2 rounded border border-border">
+      {newKey && (
+        <Section title="New key" description="Copy this key now. You will not be able to see it again.">
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-surface-2 px-3 py-2 font-mono text-[12.5px] text-ink">
               {newKey}
             </code>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                navigator.clipboard.writeText(newKey);
+                setCopiedKey(true);
+                toast.success("Copied to clipboard");
+                setTimeout(() => setCopiedKey(false), 2000);
+              }}
+            >
+              {copiedKey ? <Check aria-hidden="true" className="text-emerald-400" /> : <Copy aria-hidden="true" />}
+              {copiedKey ? "Copied" : "Copy Key"}
+            </Button>
           </div>
-        )}
+        </Section>
+      )}
 
+      <Section flush title="Active keys" description={loading ? undefined : `${keys.length} ${keys.length === 1 ? "key" : "keys"}`}>
         {showModal && (
-          <form onSubmit={handleCreate} className="mb-4 p-4 rounded-xl border border-border bg-muted/40 space-y-3">
-            <Label className="text-xs font-semibold">API Key Name</Label>
-            <div className="flex items-center gap-2">
+          <form onSubmit={handleCreate} className="border-t border-line px-5 py-4">
+            <label htmlFor="api-key-name" className="text-[12.5px] font-medium text-ink-2">Key name</label>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Input
-                placeholder="e.g. Zapier Integration, Mobile App"
+                id="api-key-name"
+                placeholder="e.g. Zapier, Mobile App"
+                autoComplete="off"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="h-9 text-xs"
+                className="min-w-[200px] flex-1"
                 autoFocus
               />
-              <Button type="submit" disabled={creating} size="sm" className="h-9 text-xs">
-                {creating ? "Creating..." : "Save"}
+              <Button type="submit" size="sm" disabled={creating}>
+                {creating ? "Creating…" : "Create Key"}
               </Button>
-              <Button type="button" variant="outline" size="sm" className="h-9 text-xs" onClick={() => setShowModal(false)}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowModal(false)}>
                 Cancel
               </Button>
             </div>
@@ -785,73 +697,97 @@ function APIKeys() {
         )}
 
         {loading ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">Loading API keys...</p>
-        ) : keys.length === 0 ? (
-          <div className="text-center py-6 text-muted-foreground">
-            <Key className="w-8 h-8 mx-auto mb-2 opacity-40" />
-            <p className="text-xs">No active API keys found. Generate one to connect external tools.</p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {keys.map((k) => (
-              <div key={k.id} className="p-3 bg-muted rounded-xl flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Key className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-foreground truncate">{k.name}</p>
-                    <code className="text-[11px] text-muted-foreground font-mono">
-                      {k.prefix || "nnt_live_••••"}••••{k.last4 || ""}
-                    </code>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-muted-foreground hidden sm:inline">
-                    {k.created_at ? new Date(k.created_at).toLocaleDateString() : ""}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs text-red-500 hover:text-red-700 hover:bg-red-500/10 rounded-lg gap-1"
-                    onClick={() => handleRevoke(k.id)}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Revoke
-                  </Button>
-                </div>
+          <div className="border-t border-line">
+            {[0, 1].map((i) => (
+              <div key={i} className="flex h-14 items-center gap-3 border-b border-line px-5 last:border-0">
+                <div className="h-3 w-40 animate-pulse rounded bg-surface-3" />
+                <div className="ml-auto h-3 w-16 animate-pulse rounded bg-surface-3" />
               </div>
             ))}
+            <span className="sr-only">Loading API keys…</span>
           </div>
+        ) : keys.length === 0 ? (
+          <div className="border-t border-line">
+            <EmptyState
+              compact
+              icon={Key}
+              title="No API keys yet"
+              body="Create a key to connect Zapier, your own scripts or another app."
+              action={!showModal && <Button size="sm" variant="outline" onClick={() => setShowModal(true)}><Plus aria-hidden="true" /> Create Key</Button>}
+            />
+          </div>
+        ) : (
+          <table className="w-full border-t border-line text-left">
+            <thead>
+              <tr className="border-b border-line">
+                <th scope="col" className="px-5 py-2 text-[12px] font-medium text-ink-3">Name</th>
+                <th scope="col" className="hidden px-3 py-2 text-[12px] font-medium text-ink-3 sm:table-cell">Key</th>
+                <th scope="col" className="hidden px-3 py-2 text-[12px] font-medium text-ink-3 sm:table-cell">Created</th>
+                <th scope="col" className="px-5 py-2"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {keys.map((k) => (
+                <tr key={k.id} className="h-11 border-b border-line last:border-0 hover:bg-surface-2">
+                  <td className="px-5 text-[13px] font-medium text-ink">
+                    <span className="block max-w-[220px] truncate">{k.name}</span>
+                  </td>
+                  <td className="hidden px-3 font-mono text-[12px] text-ink-3 sm:table-cell">
+                    {k.prefix || "nnt_live_••••"}••••{k.last4 || ""}
+                  </td>
+                  <td className="hidden px-3 text-[12.5px] tabular-nums text-ink-3 sm:table-cell">
+                    {k.created_at ? new Date(k.created_at).toLocaleDateString() : "—"}
+                  </td>
+                  <td className="px-5 text-right">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-300 hover:bg-red-500/10 hover:text-red-200"
+                      onClick={() => handleRevoke(k.id)}
+                      aria-label={`Revoke ${k.name}`}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      Revoke
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
-      </Card>
-    </div>
+      </Section>
+    </Page>
   );
 }
 
 /* ---- Labs ---- */
 function Labs() {
   const features = [
-    { name: "New Conversation UI", desc: "Try the new conversation interface", enabled: false },
-    { name: "AI Writing Assistant", desc: "AI-powered writing suggestions", enabled: true },
-    { name: "Advanced Analytics", desc: "Beta analytics dashboard", enabled: false },
-    { name: "Smart Scheduling", desc: "AI-powered appointment scheduling", enabled: true },
+    { name: "New Conversation UI", desc: "Try the new conversation interface.", enabled: false },
+    { name: "AI Writing Assistant", desc: "Get AI suggestions while you write.", enabled: true },
+    { name: "Advanced Analytics", desc: "Preview the beta analytics dashboard.", enabled: false },
+    { name: "Smart Scheduling", desc: "Let AI suggest appointment times.", enabled: true },
   ];
   return (
-    <div>
-      <SectionHeader title="Labs" desc="Enable experimental features before they go live" />
-      <Card>
-        <div className="space-y-4">
-          {features.map(f => (
-            <div key={f.name} className="flex items-center justify-between py-3 border-b border-border last:border-0">
-              <div>
-                <p className="text-sm font-medium">{f.name}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{f.desc}</p>
-              </div>
-              <Switch defaultChecked={f.enabled} />
-            </div>
-          ))}
-        </div>
-      </Card>
-    </div>
+    <Page width="narrow">
+      <PageHeader title="Labs" description="Try experimental features before they are released. They may change or go away." />
+      <Section flush title="Experiments">
+        <ul className="divide-y divide-line border-t border-line">
+          {features.map((f) => {
+            const id = `lab-${f.name.toLowerCase().replace(/\s+/g, "-")}`;
+            return (
+              <li key={f.name} className="flex items-center justify-between gap-4 px-5 py-3.5">
+                <div className="min-w-0">
+                  <label htmlFor={id} className="text-[13px] font-medium text-ink">{f.name}</label>
+                  <p className="mt-0.5 text-[12.5px] text-ink-3">{f.desc}</p>
+                </div>
+                <Switch id={id} defaultChecked={f.enabled} />
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
+    </Page>
   );
 }
 
@@ -864,22 +800,36 @@ function AuditLogs() {
     { action: "Team member invited", user: "admin@agency.com", time: "1 day ago", type: "team" },
     { action: "Billing plan updated", user: "admin@agency.com", time: "2 days ago", type: "billing" },
   ];
-  const typeColors = { auth: "bg-blue-100 text-blue-700", create: "bg-green-100 text-green-700", security: "bg-orange-100 text-orange-700", team: "bg-purple-100 text-purple-700", billing: "bg-yellow-100 text-yellow-700" };
+  const typeTone = { auth: "neutral", create: "green", security: "amber", team: "neutral", billing: "blue" };
   return (
-    <div>
-      <SectionHeader title="Audit Logs" desc="Track all activity and changes in your agency" />
-      <Card>
-        <div className="space-y-2">
-          {logs.map((log, i) => (
-            <div key={i} className="flex items-center gap-3 p-3 bg-muted rounded-xl">
-              <span className={`text-xs px-2 py-0.5 rounded-full font-medium capitalize ${typeColors[log.type]}`}>{log.type}</span>
-              <p className="text-sm flex-1">{log.action}</p>
-              <p className="text-xs text-muted-foreground">{log.user}</p>
-              <p className="text-xs text-muted-foreground">{log.time}</p>
-            </div>
-          ))}
-        </div>
-      </Card>
-    </div>
+    <Page width="narrow">
+      <PageHeader title="Audit Logs" description="Who changed what in your agency, newest first." />
+      <Section flush>
+        {logs.length === 0 ? (
+          <EmptyState icon={ScrollText} title="No activity yet" body="Changes made by you and your team will be listed here." />
+        ) : (
+          <table className="w-full text-left">
+            <thead>
+              <tr className="border-b border-line">
+                <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">Event</th>
+                <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Type</th>
+                <th scope="col" className="hidden px-3 py-2.5 text-[12px] font-medium text-ink-3 sm:table-cell">User</th>
+                <th scope="col" className="px-5 py-2.5 text-right text-[12px] font-medium text-ink-3">When</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((log, i) => (
+                <tr key={i} className="h-11 border-b border-line last:border-0 hover:bg-surface-2">
+                  <td className="px-5 text-[13px] text-ink">{log.action}</td>
+                  <td className="px-3"><StatusPill tone={typeTone[log.type]} dot={false} className="capitalize">{log.type}</StatusPill></td>
+                  <td className="hidden px-3 text-[12.5px] text-ink-3 sm:table-cell">{log.user}</td>
+                  <td className="px-5 text-right text-[12.5px] tabular-nums text-ink-3">{log.time}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+    </Page>
   );
 }

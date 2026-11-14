@@ -112,27 +112,64 @@ service cloud.firestore {
     }
 
     function staffModulePermission(subAccountId, moduleName, action) {
-      let scoped = subAccountId != '' ? callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('permissions', {}).get(moduleName, {}).get(action, null) : null;
-      return scoped != null ? scoped : callerProfile().get('permissions', {}).get(moduleName, {}).get(action, null);
+      let hasScoped = subAccountId != ''
+        && 'subaccount_access' in callerProfile()
+        && subAccountId in callerProfile().subaccount_access
+        && 'permissions' in callerProfile().subaccount_access[subAccountId]
+        && moduleName in callerProfile().subaccount_access[subAccountId].permissions
+        && action in callerProfile().subaccount_access[subAccountId].permissions[moduleName];
+      let hasGlobal = 'permissions' in callerProfile()
+        && moduleName in callerProfile().permissions
+        && action in callerProfile().permissions[moduleName];
+      return hasScoped
+        ? callerProfile().subaccount_access[subAccountId].permissions[moduleName][action]
+        : (hasGlobal ? callerProfile().permissions[moduleName][action] : null);
+    }
+
+    // The caller's role INSIDE one sub-account: the per-sub-account role when there is one, otherwise their global role.
+    function roleFor(subAccountId) {
+      let hasScoped = subAccountId != ''
+        && 'subaccount_access' in callerProfile()
+        && subAccountId in callerProfile().subaccount_access
+        && 'role' in callerProfile().subaccount_access[subAccountId];
+      return hasScoped ? callerProfile().subaccount_access[subAccountId].role : callerRole();
+    }
+
+    function isViewerFor(subAccountId) {
+      return isActiveUser() && roleFor(subAccountId) == 'viewer';
+    }
+
+    // True when the sign-in token carries an email address the person has proven they own. An unverified password
+    // sign-up can claim ANY address, so an address alone never grants access (same rule the Cloud Functions apply).
+    function hasVerifiedEmail() {
+      return request.auth.token.email != null && request.auth.token.email_verified == true;
     }
 
     function isSubAccountAdminForDoc(data) {
       let subAccountId = docSubAccount(data);
+      let hasScoped = subAccountId != ''
+        && 'subaccount_access' in callerProfile()
+        && subAccountId in callerProfile().subaccount_access
+        && 'role' in callerProfile().subaccount_access[subAccountId];
       return isActiveUser() && (
         isSubAccountAdmin()
-        || (subAccountId != '' && (
-          callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('role', '') == 'sub_account_admin'
-          || callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('role', '') == 'sub_account_owner'
+        || (hasScoped && (
+          callerProfile().subaccount_access[subAccountId].role == 'sub_account_admin'
+          || callerProfile().subaccount_access[subAccountId].role == 'sub_account_owner'
         ))
       );
     }
 
     function isStaffForDoc(data) {
       let subAccountId = docSubAccount(data);
+      let hasScoped = subAccountId != ''
+        && 'subaccount_access' in callerProfile()
+        && subAccountId in callerProfile().subaccount_access
+        && 'role' in callerProfile().subaccount_access[subAccountId];
       return isActiveUser() && (
         callerRole() == 'staff'
         || callerRole() == 'agency_owner'
-        || (subAccountId != '' && callerProfile().get('subaccount_access', {}).get(subAccountId, {}).get('role', '') == 'staff')
+        || (hasScoped && callerProfile().subaccount_access[subAccountId].role == 'staff')
       );
     }
 
@@ -179,8 +216,14 @@ service cloud.firestore {
 
     // Fields a user may never change on their own profile - only the
     // Cloud Functions (Admin SDK) or a platform admin set these.
+    // RULE OF THUMB: every profile field the rules above read to grant access must be listed here, otherwise a
+    // user can write it to their own profile and grant themselves that access. (subaccount_access was missing: a
+    // viewer assigned to a sub-account could set it to make themselves that sub-account's admin.)
+    // tests/firestore-rules-static.test.js fails if a field consulted by callerProfile() is not in this list.
     function privilegedUserFields() {
-      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions'];
+      // email / phone are identities: the server matches invites and sub-account owners on them, so
+      // only verified sign-ins (via Cloud Functions) may set them.
+      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone'];
     }
 
     // ---- Platform-level: Agencies -----------------------------------
@@ -188,8 +231,10 @@ service cloud.firestore {
       allow read: if isPlatformAdmin()
         || (isActiveUser() && sameAgency(agencyId));
       allow create: if isPlatformAdmin();
+      // An agency owner may edit their agency, but never its suspension status.
       allow update: if isPlatformAdmin()
-        || (isAgencyOwner() && sameAgency(agencyId));
+        || (isAgencyOwner() && sameAgency(agencyId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']));
       allow delete: if isPlatformAdmin();
     }
 
@@ -222,8 +267,7 @@ service cloud.firestore {
         || (isActiveUser() && (
           subAccountId in assignedSubAccounts()
           || resource.data.get('owner_uid', '') == request.auth.uid
-          || (request.auth.token.email != null && resource.data.get('owner_email', '') == request.auth.token.email)
-          || (request.auth.token.email != null && resource.data.get('email', '') == request.auth.token.email)
+          || (hasVerifiedEmail() && resource.data.get('owner_email', '') == request.auth.token.email)
         ));
       // Agency owners create sub-accounts through the `createSubAccount` Cloud
       // Function so the plan's sub-account limit is enforced server-side.
@@ -231,22 +275,28 @@ service cloud.firestore {
       // Plan-linked fields are server-owned: nobody can edit them from the browser
       // (e.g. to move a client onto a SaaS plan they never bought).
       allow update: if isPlatformAdmin()
-        || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['saas_plan_id', 'created_via', 'plan_kind'])
+        || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'previous_lifecycle_status'])
           && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
-          || ((isSubAccountAdmin() || isAgencyOwner() || isActiveUser()) && (
-              subAccountId in assignedSubAccounts()
-              || resource.data.get('owner_uid', '') == request.auth.uid
-              || (request.auth.token.email != null && resource.data.get('owner_email', '') == request.auth.token.email)
-            ) && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))));
-      allow delete: if hasAgencyWideAccess(resource.data.get('agency_id', null));
+          // Viewers are read-only everywhere, including the sub-account's own settings document.
+          // Sub-account owners have update rights; assigned team members must not be viewers.
+          || (isActiveUser() && (
+              resource.data.get('owner_uid', '') == request.auth.uid
+              || (hasVerifiedEmail() && resource.data.get('owner_email', '') == request.auth.token.email)
+              || (!isViewerFor(subAccountId) && subAccountId in assignedSubAccounts())
+            ) && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null)
+            // Who owns the sub-account is decided by the agency, never by people inside it.
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_email']))));
+      // Agencies delete through the `subAccountLifecycle` function (24-hour undo, then a full data purge).
+      allow delete: if isPlatformAdmin();
     }
 
     // ---- Sub-account invitation links ----------------------------------
-    // Read is public so invitees can see the preview page; write is server-only.
+    // Invite links are secrets: whoever holds a token can join the sub-account. The collection must therefore never
+    // be readable by clients (`read: if true` let anyone, even signed out, list every token of every agency).
+    // The preview page uses the getSubAccountInvite callable and admins use listSubAccountInvites - both server-side.
     match /SubAccountInvitations/{inviteId} {
-      allow read: if true;
-      allow write: if isPlatformAdmin();
+      allow read, write: if false;
     }
 
     // ---- Tenant-scoped business data ------------------------------------
@@ -416,9 +466,15 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
+    // One document per sub-account, keyed by the sub-account id. Update is checked against the EXISTING document
+    // (canUpdateTenantDoc) - checking only the incoming data let anyone with write access to sub-account A overwrite
+    // sub-account B's document by claiming sub_account_id A. Create must use the document's own sub-account as its id,
+    // so nobody can pre-create (and so block) another tenant's document.
     match /BrandSettings/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create, update: if canWriteTenantDoc(request.resource.data, 'marketing', 'edit');
+      allow create: if docId == docSubAccount(request.resource.data)
+        && canWriteTenantDoc(request.resource.data, 'marketing', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
@@ -602,6 +658,12 @@ service cloud.firestore {
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    // Platform-wide master configuration (maintenance mode, ...). Only the platform admin's Platform Settings page
+    // reads or writes it. Without this block Firestore denies everything and that page can neither load nor save.
+    match /SystemSettings/{docId} {
+      allow read, write: if isPlatformAdmin();
     }
 
     // ---- Secret-bearing settings -----------------------------------------

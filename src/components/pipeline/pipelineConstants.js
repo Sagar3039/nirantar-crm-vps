@@ -50,23 +50,27 @@ export const DEFAULT_ONBOARDING_STAGES = [
 export const STATUS_CONFIG = {
   open: {
     label: "Open",
-    badgeClass: "bg-blue-500/10 text-blue-600 border-blue-500/20 dark:bg-blue-950/40 dark:text-blue-400 dark:border-blue-800",
-    dotClass: "bg-blue-500"
+    tone: "blue",
+    badgeClass: "bg-primary/10 text-blue-300 border-primary/30",
+    dotClass: "bg-blue-400"
   },
   won: {
     label: "Won",
-    badgeClass: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800",
-    dotClass: "bg-emerald-500"
+    tone: "green",
+    badgeClass: "bg-emerald-500/10 text-emerald-300 border-emerald-500/25",
+    dotClass: "bg-emerald-400"
   },
   lost: {
     label: "Lost",
-    badgeClass: "bg-rose-500/10 text-rose-600 border-rose-500/20 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800",
-    dotClass: "bg-rose-500"
+    tone: "red",
+    badgeClass: "bg-red-500/10 text-red-300 border-red-500/25",
+    dotClass: "bg-red-400"
   },
   abandoned: {
     label: "Abandoned",
-    badgeClass: "bg-slate-500/10 text-slate-600 border-slate-500/20 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700",
-    dotClass: "bg-slate-500"
+    tone: "neutral",
+    badgeClass: "bg-surface-3 text-ink-2 border-line-2",
+    dotClass: "bg-ink-3"
   }
 };
 
@@ -406,23 +410,7 @@ export function getInitials(name) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export function getAvatarBgColor(str) {
-  if (!str) return "bg-slate-600";
-  const colors = [
-    "bg-blue-600",
-    "bg-indigo-600",
-    "bg-purple-600",
-    "bg-pink-600",
-    "bg-rose-600",
-    "bg-amber-600",
-    "bg-emerald-600",
-    "bg-teal-600",
-    "bg-cyan-600"
-  ];
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const index = Math.abs(hash) % colors.length;
-  return colors[index];
+/** Neutral avatar ground (no rainbow avatars in the app). Kept as a function for existing callers. */
+export function getAvatarBgColor() {
+  return "bg-surface-4";
 }

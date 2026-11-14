@@ -2,8 +2,6 @@ import { useState, useEffect, useMemo } from "react";
 import {
   X,
   Search,
-  User,
-  Calendar,
   Settings as SettingsIcon,
   Plus,
   Loader2,
@@ -13,9 +11,8 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
-  DialogFooter
+  DialogDescription
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,7 +26,6 @@ import {
 } from "@/components/ui/select";
 import QuickContactModal from "./QuickContactModal";
 import CustomizeCardDrawer from "./CustomizeCardDrawer";
-import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 export default function OpportunityModal({
@@ -253,385 +249,334 @@ export default function OpportunityModal({
     }
   };
 
+  const fieldLabel = "text-[12.5px] font-medium text-ink-2";
+  const groupTitle = "eyebrow mb-3";
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-4xl p-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl z-50">
-          {/* Header (Matches Screenshot 3) */}
-          <div className="flex items-start justify-between px-6 pt-5 pb-3 border-b border-slate-150">
-            <div>
-              <DialogTitle className="text-lg font-bold text-slate-900 tracking-tight">
-                {isEditing ? "Edit opportunity" : "Add new opportunity"}
-              </DialogTitle>
-              <p className="text-xs text-slate-500 mt-1">
-                Create new opportunity by filling in details and selecting a contact
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+        <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
+          {/* Header */}
+          <div className="border-b border-line px-6 pb-4 pt-5 pr-12">
+            <DialogTitle>{isEditing ? "Edit Opportunity" : "Add Opportunity"}</DialogTitle>
+            <DialogDescription className="mt-1">
+              {isEditing
+                ? "Update the deal, its stage and the contact it belongs to."
+                : "Pick a contact, name the deal and choose where it starts in the pipeline."}
+            </DialogDescription>
           </div>
 
-          {/* Body: Two Column Layout */}
-          <div className="flex min-h-[460px] max-h-[75vh]">
-            {/* Left Sidebar (Matches Screenshot 3) */}
-            <div className="w-52 border-r border-slate-200 p-4 flex flex-col justify-between bg-white flex-shrink-0">
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold bg-blue-50/80 text-[#155eef] transition-colors"
-                >
-                  Opportunity details
-                </button>
-              </div>
+          {/* Body */}
+          <div className="max-h-[68vh] overflow-y-auto px-6 py-5">
+            {/* GROUP 1: Contact */}
+            <fieldset>
+              <legend className={groupTitle}>Contact</legend>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="relative space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="opp-contact" className={fieldLabel}>
+                    Primary Contact <span className="text-red-400" aria-hidden="true">*</span>
+                  </Label>
+                  <div className="relative">
+                    <button
+                      id="opp-contact"
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={isContactDropdownOpen}
+                      onClick={() => setIsContactDropdownOpen(!isContactDropdownOpen)}
+                      className="flex h-9 w-full items-center justify-between rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] text-ink transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    >
+                      <span className={primaryContactName ? "font-medium" : "text-ink-4"}>
+                        {primaryContactName || "Select a contact"}
+                      </span>
+                      <ChevronDown aria-hidden="true" className="h-4 w-4 text-ink-3" />
+                    </button>
 
-              {/* Bottom: Manage fields button */}
-              <button
-                type="button"
-                onClick={() => setShowManageFieldsDrawer(true)}
-                className="flex items-center gap-2 text-xs font-semibold text-[#155eef] hover:underline pt-3 border-t border-slate-100 cursor-pointer"
-              >
-                <SettingsIcon className="w-4 h-4 text-[#155eef]" />
-                <span>Manage fields</span>
-              </button>
-            </div>
-
-            {/* Right Main Form Content (Matches Screenshot 3) */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* SECTION 1: Contact details */}
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900">Contact details</h3>
-
-                {/* Row 1: Primary contact name * & Primary email */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Primary contact name */}
-                  <div className="space-y-1.5 relative">
-                    <Label className="text-xs font-medium text-slate-700">
-                      Primary contact name <span className="text-rose-500">*</span>
-                    </Label>
-
-                    <div className="relative">
-                      <div
-                        onClick={() => setIsContactDropdownOpen(!isContactDropdownOpen)}
-                        className="flex items-center justify-between w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white text-slate-800 cursor-pointer shadow-2xs hover:border-slate-300"
-                      >
-                        <span className={primaryContactName ? "font-medium" : "text-slate-400"}>
-                          {primaryContactName || "Select contact"}
-                        </span>
-                        <ChevronDown className="w-4 h-4 text-slate-400" />
-                      </div>
-
-                      {/* Dropdown popup */}
-                      {isContactDropdownOpen && (
-                        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-xl z-50 p-2 space-y-2 max-h-56 overflow-y-auto">
-                          <div className="relative">
-                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <input
-                              value={contactSearch}
-                              onChange={(e) => setContactSearch(e.target.value)}
-                              placeholder="Search contacts..."
-                              className="w-full pl-8 pr-2 py-1 text-xs border border-slate-200 rounded-md outline-none focus:border-[#155eef]"
-                              autoFocus
-                            />
-                          </div>
-
-                          <div className="divide-y divide-slate-100 max-h-40 overflow-y-auto">
-                            {filteredContacts.map((c) => (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => handleSelectContact(c)}
-                                className="w-full text-left py-1.5 px-2 text-xs hover:bg-slate-50 rounded flex items-center justify-between"
-                              >
-                                <div>
-                                  <p className="font-semibold text-slate-800">
-                                    {c.first_name} {c.last_name}
-                                  </p>
-                                  {c.email && <p className="text-[10px] text-slate-400">{c.email}</p>}
-                                </div>
-                                {c.company && (
-                                  <span className="text-[10px] text-slate-400">{c.company}</span>
-                                )}
-                              </button>
-                            ))}
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsContactDropdownOpen(false);
-                                setShowQuickContact(true);
-                              }}
-                              className="w-full text-left py-2 px-2 text-xs text-[#155eef] font-semibold hover:bg-blue-50 flex items-center gap-1.5"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>+ Add new contact</span>
-                            </button>
-                          </div>
+                    {isContactDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-full z-50 mt-1 rounded-xl border border-line-2 bg-surface-2 p-1.5 shadow-xl">
+                        <div className="relative mb-1">
+                          <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+                          <input
+                            value={contactSearch}
+                            onChange={(e) => setContactSearch(e.target.value)}
+                            placeholder="Search contacts…"
+                            aria-label="Search contacts"
+                            className="h-8 w-full rounded-lg border border-line bg-surface-1 pl-8 pr-2 text-[13px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none"
+                            autoFocus
+                          />
                         </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Primary email */}
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Primary email</Label>
-                    <Input
-                      type="email"
-                      placeholder="Enter email"
-                      value={primaryEmail}
-                      onChange={(e) => setPrimaryEmail(e.target.value)}
-                      className="rounded-lg text-xs h-9 border-slate-200"
-                    />
+                        <div role="listbox" className="max-h-48 overflow-y-auto">
+                          {filteredContacts.length === 0 && (
+                            <p className="px-2 py-3 text-center text-[12.5px] text-ink-4">No contacts match your search.</p>
+                          )}
+                          {filteredContacts.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              role="option"
+                              aria-selected={selectedContact?.id === c.id}
+                              onClick={() => handleSelectContact(c)}
+                              className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-surface-3"
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate text-[13px] font-medium text-ink">
+                                  {c.first_name} {c.last_name}
+                                </span>
+                                {c.email && <span className="block truncate text-[12px] text-ink-3">{c.email}</span>}
+                              </span>
+                              {c.company && <span className="shrink-0 text-[12px] text-ink-4">{c.company}</span>}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="mt-1 border-t border-line pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsContactDropdownOpen(false);
+                              setShowQuickContact(true);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
+                          >
+                            <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                            Create Contact
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Row 2: Primary phone */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Primary phone</Label>
-                    <Input
-                      type="tel"
-                      placeholder="Enter phone"
-                      value={primaryPhone}
-                      onChange={(e) => setPrimaryPhone(e.target.value)}
-                      className="rounded-lg text-xs h-9 border-slate-200"
-                    />
-                  </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-email" className={fieldLabel}>Email</Label>
+                  <Input
+                    id="opp-email"
+                    spellCheck={false}
+                    type="email"
+                    autoComplete="off"
+                    placeholder="name@company.com"
+                    value={primaryEmail}
+                    onChange={(e) => setPrimaryEmail(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-phone" className={fieldLabel}>Phone</Label>
+                  <Input
+                    id="opp-phone"
+                    type="tel"
+                    autoComplete="off"
+                    placeholder="Phone number"
+                    value={primaryPhone}
+                    onChange={(e) => setPrimaryPhone(e.target.value)}
+                  />
                 </div>
               </div>
+            </fieldset>
 
-              {/* SECTION 2: Opportunity details */}
-              <div className="space-y-4 pt-3 border-t border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900">Opportunity details</h3>
-
-                {/* Row 3: Opportunity name * */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium text-slate-700">
-                    Opportunity name <span className="text-rose-500">*</span>
+            {/* GROUP 2: Deal */}
+            <fieldset className="mt-6 border-t border-line pt-5">
+              <legend className="sr-only">Deal</legend>
+              <p className={groupTitle} aria-hidden="true">Deal</p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="opp-name" className={fieldLabel}>
+                    Opportunity Name <span className="text-red-400" aria-hidden="true">*</span>
                   </Label>
                   <Input
+                    id="opp-name"
                     required
-                    placeholder="Enter opportunity name"
+                    placeholder="e.g. Invisalign treatment plan"
                     value={opportunityName}
                     onChange={(e) => setOpportunityName(e.target.value)}
-                    className="rounded-lg text-xs h-9 border-slate-200"
                   />
                 </div>
 
-                {/* Row 4: Pipeline & Stage */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Pipeline</Label>
-                    <Select value={selectedPipelineId} onValueChange={handlePipelineChange}>
-                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
-                        <SelectValue placeholder="Select pipeline" />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-lg border-slate-200">
-                        {pipelines.map((p) => (
-                          <SelectItem key={p.id} value={p.id} className="text-xs">
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Stage</Label>
-                    <Select value={stage} onValueChange={setStage}>
-                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
-                        <SelectValue placeholder="Select stage" />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-lg border-slate-200">
-                        {currentStages.map((st) => (
-                          <SelectItem key={st.name} value={st.name} className="text-xs">
-                            {st.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Row 5: Status & Value */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Status</Label>
-                    <Select value={status} onValueChange={setStatus}>
-                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200 capitalize">
-                        <SelectValue placeholder="Select status" />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-lg border-slate-200">
-                        <SelectItem value="open" className="text-xs">Open</SelectItem>
-                        <SelectItem value="won" className="text-xs">Won</SelectItem>
-                        <SelectItem value="lost" className="text-xs">Lost</SelectItem>
-                        <SelectItem value="abandoned" className="text-xs">Abandoned</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Value</Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-medium">
-                        $
-                      </span>
-                      <Input
-                        type="text"
-                        placeholder="Please Input"
-                        value={value}
-                        onChange={(e) => setValue(e.target.value)}
-                        className="rounded-lg text-xs h-9 border-slate-200 pl-7"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Row 6: Owner & Followers */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Owner</Label>
-                    <Select value={owner} onValueChange={setOwner}>
-                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
-                        <SelectValue placeholder="Unassigned" />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-lg border-slate-200">
-                        <SelectItem value="unassigned" className="text-xs">Unassigned</SelectItem>
-                        <SelectItem value="admin" className="text-xs">Account Owner</SelectItem>
-                        <SelectItem value="sales" className="text-xs">Sales Rep</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Followers</Label>
-                    <Select value={followers} onValueChange={setFollowers}>
-                      <SelectTrigger className="rounded-lg text-xs h-9 border-slate-200">
-                        <SelectValue placeholder="Add followers" />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-lg border-slate-200">
-                        <SelectItem value="team" className="text-xs">All Team Members</SelectItem>
-                        <SelectItem value="manager" className="text-xs">Sales Manager</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Row 7: Business name & Source */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Business name</Label>
-                    <Input
-                      placeholder="Enter business name"
-                      value={businessName}
-                      onChange={(e) => setBusinessName(e.target.value)}
-                      className="rounded-lg text-xs h-9 border-slate-200"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Source</Label>
-                    <Input
-                      placeholder="Enter source"
-                      value={source}
-                      onChange={(e) => setSource(e.target.value)}
-                      className="rounded-lg text-xs h-9 border-slate-200"
-                    />
-                  </div>
-                </div>
-
-                {/* Row 8: Expected Close Date & Tags */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Expected Close Date</Label>
-                    <div className="relative">
-                      <Input
-                        type="date"
-                        value={expectedCloseDate}
-                        onChange={(e) => setExpectedCloseDate(e.target.value)}
-                        className="rounded-lg text-xs h-9 border-slate-200 pr-8"
-                      />
-                      <Calendar className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-700">Tags</Label>
-                    <div className="flex flex-wrap items-center gap-1.5 p-1.5 border border-slate-200 rounded-lg min-h-[36px] bg-white">
-                      {tags.map((t) => (
-                        <span
-                          key={t}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[11px] font-medium text-slate-700"
-                        >
-                          <span>{t}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveTag(t)}
-                            className="text-slate-400 hover:text-slate-700"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-pipeline" className={fieldLabel}>Pipeline</Label>
+                  <Select value={selectedPipelineId} onValueChange={handlePipelineChange}>
+                    <SelectTrigger id="opp-pipeline">
+                      <SelectValue placeholder="Select pipeline" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {pipelines.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                       ))}
-                      <input
-                        value={tagInput}
-                        onChange={(e) => setTagInput(e.target.value)}
-                        onKeyDown={handleAddTag}
-                        placeholder={tags.length === 0 ? "Add tags (press Enter)" : ""}
-                        className="text-xs outline-none flex-1 min-w-[100px] px-1"
-                      />
-                    </div>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-stage" className={fieldLabel}>Stage</Label>
+                  <Select value={stage} onValueChange={setStage}>
+                    <SelectTrigger id="opp-stage">
+                      <SelectValue placeholder="Select stage" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {currentStages.map((st) => (
+                        <SelectItem key={st.name} value={st.name}>{st.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-status" className={fieldLabel}>Status</Label>
+                  <Select value={status} onValueChange={setStatus}>
+                    <SelectTrigger id="opp-status">
+                      <SelectValue placeholder="Select status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="open">Open</SelectItem>
+                      <SelectItem value="won">Won</SelectItem>
+                      <SelectItem value="lost">Lost</SelectItem>
+                      <SelectItem value="abandoned">Abandoned</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-value" className={fieldLabel}>Value</Label>
+                  <div className="relative">
+                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-4">$</span>
+                    <Input
+                      id="opp-value"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={value}
+                      onChange={(e) => setValue(e.target.value)}
+                      className="pl-7 tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-close" className={fieldLabel}>Expected Close Date</Label>
+                  <Input
+                    id="opp-close"
+                    type="date"
+                    value={expectedCloseDate}
+                    onChange={(e) => setExpectedCloseDate(e.target.value)}
+                    className="tabular-nums [color-scheme:dark]"
+                  />
+                </div>
+              </div>
+            </fieldset>
+
+            {/* GROUP 3: Ownership & details */}
+            <fieldset className="mt-6 border-t border-line pt-5">
+              <legend className="sr-only">Details</legend>
+              <p className={groupTitle} aria-hidden="true">Details</p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-owner" className={fieldLabel}>Owner</Label>
+                  <Select value={owner} onValueChange={setOwner}>
+                    <SelectTrigger id="opp-owner">
+                      <SelectValue placeholder="Unassigned" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unassigned">Unassigned</SelectItem>
+                      <SelectItem value="admin">Account Owner</SelectItem>
+                      <SelectItem value="sales">Sales Rep</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-followers" className={fieldLabel}>Followers</Label>
+                  <Select value={followers} onValueChange={setFollowers}>
+                    <SelectTrigger id="opp-followers">
+                      <SelectValue placeholder="Add followers" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="team">All Team Members</SelectItem>
+                      <SelectItem value="manager">Sales Manager</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-business" className={fieldLabel}>Business Name</Label>
+                  <Input
+                    id="opp-business"
+                    autoComplete="off"
+                    placeholder="Company or practice"
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="opp-source" className={fieldLabel}>Source</Label>
+                  <Input
+                    id="opp-source"
+                    autoComplete="off"
+                    placeholder="e.g. Referral, Website"
+                    value={source}
+                    onChange={(e) => setSource(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="opp-tags" className={fieldLabel}>Tags</Label>
+                  <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-1.5 py-1 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/30">
+                    {tags.map((t) => (
+                      <span
+                        key={t}
+                        className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2"
+                      >
+                        {t}
+                        <button
+                          aria-label={`Remove tag ${t}`}
+                          type="button"
+                          onClick={() => handleRemoveTag(t)}
+                          className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
+                        >
+                          <X aria-hidden="true" className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                    <input
+                      id="opp-tags"
+                      value={tagInput}
+                      onChange={(e) => setTagInput(e.target.value)}
+                      onKeyDown={handleAddTag}
+                      placeholder={tags.length === 0 ? "Type a tag and press Enter" : ""}
+                      className="min-w-[120px] flex-1 bg-transparent px-1 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
+                    />
                   </div>
                 </div>
               </div>
-            </div>
+            </fieldset>
           </div>
 
-          {/* Footer (Matches Screenshot 3) */}
-          <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 bg-white">
-            <div>
+          {/* Footer */}
+          <div className="flex items-center justify-between gap-3 border-t border-line px-6 py-3.5">
+            <div className="flex items-center gap-1">
               {isEditing && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    if (confirm("Are you sure you want to delete this opportunity?")) {
+                    if (confirm("Delete this opportunity? This cannot be undone.")) {
                       onDelete?.(deal.id);
                       onOpenChange(false);
                     }
                   }}
-                  className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1.5"
+                  className="text-red-300 hover:bg-red-500/10 hover:text-red-300"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
+                  <Trash2 aria-hidden="true" />
+                  Delete
                 </Button>
               )}
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowManageFieldsDrawer(true)}>
+                <SettingsIcon aria-hidden="true" />
+                Manage Fields
+              </Button>
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onOpenChange(false)}
-                className="text-xs font-medium px-4 py-2 border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md cursor-pointer"
-              >
+              <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={saving}
-                onClick={handleSubmit}
-                className="bg-[#155eef] hover:bg-[#124bba] text-white text-xs font-semibold px-5 py-2 rounded-md shadow-xs cursor-pointer gap-1.5"
-              >
-                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{isEditing ? "Save changes" : "Create"}</span>
+              <Button type="button" size="sm" disabled={saving} onClick={handleSubmit}>
+                {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {saving ? "Saving…" : isEditing ? "Save Changes" : "Create Opportunity"}
               </Button>
             </div>
           </div>

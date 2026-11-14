@@ -170,22 +170,22 @@ export default function PhoneInput({
   return (
     <div
       className={cn(
-        "flex items-center rounded-xl border bg-white transition-all overflow-hidden focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500",
-        error ? "border-red-400 focus-within:ring-red-500/20 focus-within:border-red-500" : "border-slate-200 hover:border-slate-300",
-        disabled && "opacity-60 bg-slate-50 cursor-not-allowed",
+        "flex items-center rounded-xl border bg-surface-1 transition-[border-color,box-shadow] overflow-hidden focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500",
+        error ? "border-red-400 focus-within:ring-red-500/20 focus-within:border-red-500" : "border-line hover:border-line-2",
+        disabled && "opacity-60 bg-surface-2 cursor-not-allowed",
         heightClass,
         className
       )}
     >
       {/* Country Code Dropdown */}
-      <div className="relative flex items-center bg-slate-50/70 hover:bg-slate-100/80 transition-colors border-r border-slate-200 px-2.5 h-full flex-shrink-0 cursor-pointer">
+      <div className="relative flex items-center bg-surface-2/70 hover:bg-surface-3/80 transition-colors border-r border-line px-2.5 h-full flex-shrink-0 cursor-pointer">
         <span className="text-base select-none mr-1.5 leading-none">
           {getCountryFlag(currentCountryObj?.code)}
         </span>
-        <span className="text-xs font-semibold text-slate-700 select-none mr-1">
+        <span className="text-xs font-semibold text-ink-2 select-none mr-1">
           +{currentCountryObj?.dialCode}
         </span>
-        <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none" />
+        <ChevronDown aria-hidden="true" className="w-3 h-3 text-ink-3 pointer-events-none" />
 
         {/* Native Select overlaid invisibly for full cross-browser & mobile keyboard support */}
         <select
@@ -193,7 +193,7 @@ export default function PhoneInput({
           onChange={handleCountryChange}
           disabled={disabled}
           aria-label="Country Code"
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-slate-900 bg-white"
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-ink bg-surface-1"
         >
           <optgroup label="Popular Countries">
             {SORTED_COUNTRIES.popular.map((c) => (
@@ -224,7 +224,7 @@ export default function PhoneInput({
         required={required}
         autoFocus={autoFocus}
         placeholder={placeholder}
-        className="w-full h-full bg-transparent px-3 text-slate-900 outline-none placeholder:text-slate-400 font-medium text-inherit"
+        className="w-full h-full bg-transparent px-3 text-ink outline-none placeholder:text-ink-4 font-medium text-inherit"
       />
     </div>
   );

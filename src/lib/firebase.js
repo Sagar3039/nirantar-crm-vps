@@ -4,10 +4,13 @@ import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 
+const useEmulator = typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true';
+
 const firebaseConfig = {
   apiKey: "AIzaSyBmFgASt1Oiv1MIRoja3FTrH6tSZBqW2Uo",
   authDomain: "nirantarcrm.firebaseapp.com",
-  projectId: "nirantarcrm",
+  // Emulator runs can use a "demo-" project id so nothing can ever reach the live project.
+  projectId: (useEmulator && import.meta.env?.VITE_FIREBASE_PROJECT_ID) || "nirantarcrm",
   storageBucket: "nirantarcrm.firebasestorage.app",
   messagingSenderId: "845224610581",
   appId: "1:845224610581:web:1a63d45388bafa57db371c",
@@ -22,7 +25,7 @@ export const functions = getFunctions(app);
 export const storage = getStorage(app);
 
 // Only connect to emulators if explicitly requested via environment variable
-if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true') {
+if (useEmulator) {
   try {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(db, '127.0.0.1', 8080);

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Store, Star, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { Page, PageHeader, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 
 const apps = [
   { name: "Booking Widget", category: "Scheduling", rating: 4.8, reviews: 320, price: "Free" },
@@ -26,49 +27,67 @@ export default function AppMarketplace() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-foreground">App Marketplace</h1>
-            <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded font-medium">Coming Soon</span>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">Discover and install apps to extend your platform</p>
+    <Page>
+      <PageHeader
+        title="App Marketplace"
+        description="Add apps that extend what your sub-accounts can do."
+        actions={<StatusPill tone="neutral">Coming Soon</StatusPill>}
+      />
+
+      <Toolbar>
+        <div className="flex h-8 w-full items-center gap-2 rounded-lg border border-line-2 bg-surface-2 px-2.5 transition-colors focus-within:border-primary/60 sm:w-72">
+          <Search className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
+          <input
+            type="search"
+            name="app-search"
+            aria-label="Search apps"
+            autoComplete="off"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search apps or categories…"
+            className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
+          />
         </div>
-      </div>
-      <div className="flex items-center gap-2 bg-muted rounded-xl px-3 py-2 w-72">
-        <Search className="w-4 h-4 text-muted-foreground" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search apps..."
-          className="bg-transparent text-sm outline-none w-full placeholder:text-muted-foreground"
-        />
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {filteredApps.map((app) => (
-          <div key={app.name} className="bg-card border border-border rounded-2xl p-5 hover:shadow-md transition-all">
-            <div className="flex items-start justify-between mb-3">
-              <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center">
-                <Store className="w-5 h-5 text-primary" />
+        <p className="ml-auto text-[12.5px] tabular-nums text-ink-3">
+          {filteredApps.length} {filteredApps.length === 1 ? "app" : "apps"}
+        </p>
+      </Toolbar>
+
+      {filteredApps.length === 0 ? (
+        <div className="panel">
+          <EmptyState
+            icon={Search}
+            title="No apps match"
+            body={`Nothing matches "${search}". Try a different name or category.`}
+            action={<Button variant="outline" size="sm" onClick={() => setSearch("")}>Clear Search</Button>}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {filteredApps.map((app) => (
+            <article key={app.name} className="panel panel-hover flex flex-col p-4">
+              <div className="flex items-start justify-between gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-surface-2">
+                  <Store className="h-4 w-4 text-ink-3" aria-hidden="true" />
+                </span>
+                <span className="text-[12px] font-medium text-ink-3">{app.category}</span>
               </div>
-              <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">{app.category}</span>
-            </div>
-            <h3 className="font-semibold text-foreground">{app.name}</h3>
-            <div className="flex items-center gap-1 mt-1 mb-3">
-              <Star className="w-3.5 h-3.5 fill-yellow-400 text-yellow-400" />
-              <span className="text-xs font-medium">{app.rating}</span>
-              <span className="text-xs text-muted-foreground">({app.reviews})</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-foreground">{app.price}</span>
-              <Button size="sm" className="rounded-xl" onClick={() => handleInstall(app.name)}>
-                Install
-              </Button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+              <h3 className="mt-3 text-[14px] font-semibold text-ink">{app.name}</h3>
+              <p className="mt-1 flex items-center gap-1 text-[12.5px] text-ink-3">
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                <span className="font-medium text-ink-2">{app.rating}</span>
+                <span className="tabular-nums">({app.reviews} reviews)</span>
+              </p>
+              <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                <span className="text-[13.5px] font-semibold text-ink">{app.price}</span>
+                <Button size="sm" variant="outline" onClick={() => handleInstall(app.name)}>
+                  Install App
+                </Button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </Page>
   );
 }

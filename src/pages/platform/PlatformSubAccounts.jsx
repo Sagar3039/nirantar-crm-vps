@@ -1,18 +1,27 @@
 import { useState, useEffect } from "react";
 import {
   Building2, Search, Plus, ExternalLink,
-  CheckCircle2, RefreshCw, Trash2, Edit2
+  RefreshCw, Trash2, Edit2
 } from "lucide-react";
-import { collection, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { collection, getDocs, doc, updateDoc, addDoc } from "firebase/firestore";
+import { db, functions } from "@/lib/firebase";
+import { httpsCallable } from "firebase/functions";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import { assignSubAccountOwnerAfterSave, prepareSubAccountDoc } from "@/lib/subAccountOwner";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+
+const EMPTY_FORM = {
+  name: "", business_type: "", first_name: "", last_name: "",
+  email: "", phone: "", phone_country_code: "", address: "",
+  city: "", state: "", country: "", postal_code: "", website: "",
+  timezone: "", status: "active", plan: "starter", social_links: {}, agency_id: "",
+};
 import { cn } from "@/lib/utils";
+import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 
 export default function PlatformSubAccounts() {
   const navigate = useNavigate();
@@ -23,6 +32,14 @@ export default function PlatformSubAccounts() {
   const [selectedAgencyFilter, setSelectedAgencyFilter] = useState("all");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingSubAccount, setEditingSubAccount] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+
+  // Fill the form whenever the dialog opens (new: blank with the first agency; edit: the account).
+  useEffect(() => {
+    if (!showCreateModal) return;
+    setForm(editingSubAccount ? { ...EMPTY_FORM, ...editingSubAccount } : { ...EMPTY_FORM, agency_id: agencies[0]?.id || "" });
+  }, [showCreateModal, editingSubAccount, agencies]);
 
   const loadData = async () => {
     setLoading(true);
@@ -93,10 +110,13 @@ export default function PlatformSubAccounts() {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete sub-account "${name}"? This action cannot be undone.`)) return;
+    if (!window.confirm(`Delete sub-account "${name}"?
+
+It can be restored from the agency's Sub-Accounts page for 24 hours; after that it and all its data are permanently deleted.`)) return;
     try {
-      await deleteDoc(doc(db, "SubAccount", id));
-      toast.success(`Sub-account "${name}" deleted`);
+      // Same path agencies use: 24-hour undo window, then a full purge of the sub-account's data.
+      await httpsCallable(functions, "subAccountLifecycle")({ accountId: id, action: "delete" });
+      toast.success(`Sub-account "${name}" scheduled for deletion (24h undo)`);
       loadData();
     } catch (err) {
       console.error("Error deleting sub-account:", err);
@@ -104,169 +124,142 @@ export default function PlatformSubAccounts() {
     }
   };
 
+  const statusTone = (s) => (s === "suspended" ? "red" : s === "trial" ? "blue" : s === "paused" ? "neutral" : "green");
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 leading-tight">
-              All Platform Sub-Accounts
-            </h1>
-            <span className="bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-bold px-2.5 py-0.5 rounded-full">
-              {subAccounts.length} Total
-            </span>
+    <Page>
+      <PageHeader
+        title="Sub-Accounts"
+        description={`${subAccounts.length} client sub-accounts across all agencies.`}
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={loadData}
+              disabled={loading}
+              aria-label="Refresh"
+              title="Refresh"
+              className="h-8 w-8 text-ink-3"
+            >
+              <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingSubAccount(null);
+                setShowCreateModal(true);
+              }}
+            >
+              <Plus aria-hidden="true" />
+              Create Sub-Account
+            </Button>
+          </>
+        }
+      />
+
+      <Section flush>
+        <Toolbar className="border-b border-line px-4 py-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" aria-hidden="true" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, city or agency…"
+              aria-label="Search sub-accounts"
+              className="h-8 pl-8 text-[13px]"
+            />
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
-            Global catalog of all client sub-account locations across all agencies.
-          </p>
-        </div>
+          <label className="ml-auto flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3">
+            Agency
+            <select
+              value={selectedAgencyFilter}
+              onChange={(e) => setSelectedAgencyFilter(e.target.value)}
+              aria-label="Filter by agency"
+              className="h-full cursor-pointer bg-transparent pr-1 text-[12.5px] font-medium text-ink-2 outline-none"
+            >
+              <option value="all">All Agencies ({subAccounts.length})</option>
+              {agencies.map((ag) => (
+                <option key={ag.id} value={ag.id}>{ag.name}</option>
+              ))}
+            </select>
+          </label>
+        </Toolbar>
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            size="sm"
-            onClick={() => {
-              setEditingSubAccount(null);
-              setShowCreateModal(true);
-            }}
-            className="rounded-2xl text-xs gap-2 h-11 px-5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xs font-bold transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Sub-Account</span>
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadData}
-            disabled={loading}
-            className="rounded-2xl text-xs gap-1.5 h-11 px-4 bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-2xs font-bold transition-all cursor-pointer"
-          >
-            <RefreshCw className={cn("w-3.5 h-3.5 text-slate-400", loading && "animate-spin")} />
-            <span>Refresh</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Filters Bar */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
-        {/* Search */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search sub-accounts by name, city, agency..."
-            className="pl-10 text-xs h-10 rounded-2xl bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
-          />
-        </div>
-
-        {/* Agency Filter */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-slate-500">Filter by Agency:</span>
-          <select
-            value={selectedAgencyFilter}
-            onChange={(e) => setSelectedAgencyFilter(e.target.value)}
-            className="h-10 px-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 outline-none cursor-pointer"
-          >
-            <option value="all">All Agencies ({subAccounts.length})</option>
-            {agencies.map((ag) => (
-              <option key={ag.id} value={ag.id}>
-                🏢 {ag.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Sub-Accounts Table */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs">
         {loading ? (
-          <div className="py-24 text-center text-xs text-slate-400 flex flex-col items-center gap-3">
-            <RefreshCw className="w-8 h-8 animate-spin text-blue-600" />
-            <p className="font-bold text-slate-700">Loading sub-accounts...</p>
+          <div className="space-y-px p-2" aria-busy="true" aria-label="Loading sub-accounts…">
+            {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-md bg-surface-2" />)}
           </div>
         ) : filteredAccounts.length === 0 ? (
-          <div className="py-20 text-center text-xs text-slate-400 space-y-2">
-            <Building2 className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="font-bold text-slate-900 text-sm">No sub-accounts found</p>
-            <p className="text-slate-400">Try changing your search or agency filter.</p>
-          </div>
+          <EmptyState
+            icon={Building2}
+            title="No sub-accounts match"
+            body="Try another search or pick a different agency."
+          />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  <th className="py-4 px-5">Sub-Account</th>
-                  <th className="py-4 px-4">Parent Agency</th>
-                  <th className="py-4 px-4">Location / Type</th>
-                  <th className="py-4 px-4">Status</th>
-                  <th className="py-4 px-5 text-right">Actions</th>
+                <tr className="h-9 border-b border-line text-[12px] text-ink-3">
+                  <th className="px-5 font-medium">Sub-Account</th>
+                  <th className="px-3 font-medium">Agency</th>
+                  <th className="px-3 font-medium">Location</th>
+                  <th className="px-3 font-medium">Status</th>
+                  <th className="px-5"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="divide-y divide-line text-[13px]">
                 {filteredAccounts.map((acc) => {
                   const parentAgency = agencies.find((a) => a.id === acc.agency_id);
                   return (
-                    <tr key={acc.id} className="hover:bg-slate-50/70 transition-colors group">
-                      <td className="py-4 px-5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center font-bold text-blue-700 text-sm shadow-2xs">
-                            {acc.name?.[0] || "S"}
-                          </div>
-                          <div>
-                            <p className="font-bold text-slate-900 text-sm">{acc.name}</p>
-                            <p className="text-[11px] text-slate-400 truncate mt-0.5">{acc.email || "No email"}</p>
+                    <tr key={acc.id} className="transition-colors hover:bg-surface-2">
+                      <td className="px-5 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md bg-surface-3 text-[11px] font-semibold text-ink-2 ring-1 ring-line-2">
+                            {(acc.name?.[0] || "S").toUpperCase()}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-ink">{acc.name}</p>
+                            <p className="truncate text-[12px] text-ink-3">{acc.email || "No email"}</p>
                           </div>
                         </div>
                       </td>
-
-                      <td className="py-4 px-4">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-700 font-bold text-xs">
-                          🏢 {parentAgency?.name || acc.agency_id || "Unassigned"}
-                        </span>
+                      <td className="px-3 text-ink-2">{parentAgency?.name || acc.agency_id || "Unassigned"}</td>
+                      <td className="px-3">
+                        <p className="text-ink-2">{acc.city || "—"}</p>
+                        <p className="text-[12px] capitalize text-ink-3">{acc.business_type?.replace(/_/g, " ") || "Business"}</p>
                       </td>
-
-                      <td className="py-4 px-4 text-slate-700">
-                        <p className="font-bold">{acc.city || "—"}</p>
-                        <p className="text-[11px] text-slate-400 capitalize">{acc.business_type?.replace(/_/g, " ") || "Business"}</p>
+                      <td className="px-3">
+                        <StatusPill tone={statusTone(acc.status)} className="capitalize">{acc.status || "active"}</StatusPill>
                       </td>
-
-                      <td className="py-4 px-4">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 border border-emerald-200 text-emerald-700">
-                          <CheckCircle2 className="w-3 h-3" />
-                          {acc.status || "active"}
-                        </span>
-                      </td>
-
-                      <td className="py-4 px-5 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            onClick={() => navigate(`/account/${acc.id}/dashboard`)}
-                            className="h-8 rounded-xl text-xs bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold gap-1 shadow-2xs cursor-pointer"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            Open View
+                      <td className="px-5 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button size="sm" variant="outline" className="h-7" onClick={() => navigate(`/account/${acc.id}/dashboard`)}>
+                            <ExternalLink aria-hidden="true" />
+                            Open Account
                           </Button>
                           <Button
-                            size="sm"
+                            aria-label={`Edit ${acc.name}`}
+                            title="Edit sub-account"
+                            size="icon"
                             variant="ghost"
                             onClick={() => {
                               setEditingSubAccount(acc);
                               setShowCreateModal(true);
                             }}
-                            className="h-8 w-8 p-0 rounded-xl text-slate-400 hover:text-slate-800 hover:bg-slate-100"
+                            className="h-7 w-7 text-ink-3"
                           >
-                            <Edit2 className="w-3.5 h-3.5" />
+                            <Edit2 aria-hidden="true" />
                           </Button>
                           <Button
-                            size="sm"
+                            aria-label={`Delete ${acc.name}`}
+                            title="Delete sub-account"
+                            size="icon"
                             variant="ghost"
                             onClick={() => handleDelete(acc.id, acc.name)}
-                            className="h-8 w-8 p-0 rounded-xl text-red-500 hover:bg-red-50"
+                            className="h-7 w-7 text-ink-3 hover:bg-red-500/10 hover:text-red-300"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 aria-hidden="true" />
                           </Button>
                         </div>
                       </td>
@@ -277,28 +270,35 @@ export default function PlatformSubAccounts() {
             </table>
           </div>
         )}
-      </div>
+      </Section>
 
-      {/* SubAccount Create/Edit Modal */}
       <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
-        <DialogContent className="max-w-xl rounded-3xl bg-white border-slate-200 text-slate-900 p-6 shadow-2xl">
+        <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">
-              {editingSubAccount ? "Edit Sub-Account" : "Create New Sub-Account"}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Assign sub-account to an agency tenant and configure location parameters.
-            </DialogDescription>
+            <DialogTitle>{editingSubAccount ? "Edit Sub-Account" : "Create Sub-Account"}</DialogTitle>
+            <DialogDescription>Pick the agency it belongs to and fill in the client's details.</DialogDescription>
           </DialogHeader>
 
-          <SubAccountForm
-            initialData={editingSubAccount}
-            agencies={agencies}
-            onSubmit={handleSaveSubAccount}
-            onCancel={() => setShowCreateModal(false)}
-          />
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!form.name?.trim()) { toast.error("Enter a business name"); return; }
+              setSaving(true);
+              try { await handleSaveSubAccount(form); } finally { setSaving(false); }
+            }}
+          >
+            <div className="max-h-[60vh] overflow-y-auto pr-1">
+              <SubAccountForm form={form} setForm={setForm} agencies={agencies} />
+            </div>
+            <DialogFooter className="mt-5 gap-2">
+              <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>Cancel</Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? "Saving…" : editingSubAccount ? "Save Changes" : "Create Sub-Account"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

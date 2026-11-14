@@ -31,29 +31,30 @@ export default function ConversationRail({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="w-16 flex-shrink-0 border-r border-border bg-card flex flex-col items-center py-3.5 justify-between select-none">
-        <div className="flex flex-col items-center gap-1.5 w-full px-2">
+      <nav aria-label="Inbox filters" className="w-12 flex-shrink-0 border-r border-line bg-surface-1 flex flex-col items-center py-2.5 justify-between select-none">
+        <div className="flex flex-col items-center gap-1 w-full px-1.5">
           {/* Inbox Filter Navigation Buttons */}
-          <div className="flex flex-col items-center gap-1.5 w-full">
+          <div className="flex flex-col items-center gap-1 w-full">
             {filters.map(({ key, label, icon: Icon }) => {
               const isFilterActive = filter === key;
               return (
                 <Tooltip key={key}>
                   <TooltipTrigger asChild>
-                    <button
+                    <button aria-label={label}
+                      aria-pressed={isFilterActive}
                       type="button"
                       onClick={() => setFilter(key)}
                       className={cn(
-                        "w-11 h-11 rounded-xl flex items-center justify-center transition-all cursor-pointer",
+                        "relative w-9 h-9 rounded-lg flex items-center justify-center transition-colors",
                         isFilterActive
-                          ? "bg-primary/10 text-primary font-bold border border-primary/30 shadow-2xs"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                          ? "bg-surface-4 text-ink"
+                          : "text-ink-4 hover:bg-surface-3 hover:text-ink-2"
                       )}
                     >
-                      <Icon className="w-5 h-5" />
+                      <Icon aria-hidden="true" className="w-4 h-4" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="right" className="text-xs font-semibold">
+                  <TooltipContent side="right" className="text-xs">
                     {label}
                   </TooltipContent>
                 </Tooltip>
@@ -63,23 +64,23 @@ export default function ConversationRail({
         </div>
 
         {/* Bottom actions (Export CSV) */}
-        <div className="flex flex-col items-center gap-2 w-full px-2 pt-2 border-t border-border/60">
+        <div className="flex flex-col items-center gap-1 w-full px-1.5 pt-2 border-t border-line">
           <Tooltip>
             <TooltipTrigger asChild>
-              <button
+              <button aria-label="Export conversations to CSV"
                 type="button"
                 onClick={onExport}
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-ink-4 hover:bg-surface-3 hover:text-ink-2 transition-colors"
               >
-                <Download className="w-4 h-4" />
+                <Download aria-hidden="true" className="w-4 h-4" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right" className="text-xs font-semibold">
-              Export CSV
+            <TooltipContent side="right" className="text-xs">
+              Export Conversations
             </TooltipContent>
           </Tooltip>
         </div>
-      </div>
+      </nav>
     </TooltipProvider>
   );
 }

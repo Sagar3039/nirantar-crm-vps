@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import BasicDetailsTab from "@/components/settings/BasicDetailsTab";
 import TasksNotesPanel from "@/components/settings/TasksNotesPanel";
-import { ArrowLeft, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { ArrowLeft, Loader2, Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Page, PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
+import { _getDoc } from "@/lib/firestoreCrud";
 
 const TABS = [
   { id: "basic", label: "Basic Details" },
@@ -17,10 +18,13 @@ const TABS = [
 
 function PlaceholderTab({ label }) {
   return (
-    <div className="bg-white border border-border rounded-xl p-12 text-center">
-      <p className="font-semibold text-foreground">{label}</p>
-      <p className="text-sm text-muted-foreground mt-1">Configuration options will appear here.</p>
-    </div>
+    <Section>
+      <EmptyState
+        icon={Settings2}
+        title={`${label} are not configurable yet`}
+        body="These options will appear here once they are available for this sub-account."
+      />
+    </Section>
   );
 }
 
@@ -37,7 +41,9 @@ export default function SubAccountConfig() {
       try {
         const res = await _getDoc("SubAccount", accountId);
         if (mounted) setAccount(res || null);
-      } catch (e) { /* ignore */ }
+      } catch (e) {
+        console.warn("SubAccountConfig: failed to load SubAccount:", e);
+      }
       finally { if (mounted) setLoading(false); }
     })();
     return () => { mounted = false; };
@@ -46,55 +52,39 @@ export default function SubAccountConfig() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+        <Loader2 className="w-5 h-5 animate-spin text-ink-4" aria-hidden="true" />
+        <span className="sr-only">Loading…</span>
       </div>
     );
   }
 
   return (
-    <div className="p-6 lg:p-8 bg-[#F8F9FA] min-h-full">
-      {/* Header */}
-      <div className="flex items-center gap-3 mb-5">
-        <button
-          onClick={() => navigate(-1)}
-          className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground"
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <h1 className="text-xl font-bold text-foreground">{account?.name || "Sub Account"}</h1>
-      </div>
+    <Page>
+      <PageHeader
+        eyebrow="Sub-account"
+        title={account?.name || "Sub-account"}
+        description="Configure details, limits and defaults for this sub-account."
+        actions={
+          <Button type="button" variant="outline" size="sm" onClick={() => navigate(-1)}>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back
+          </Button>
+        }
+      >
+        <PageTabs items={TABS.map((t) => ({ key: t.id, label: t.label }))} value={tab} onChange={setTab} />
+      </PageHeader>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-1 border-b border-border mb-6 overflow-x-auto">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={cn(
-              "px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-              tab === t.id
-                ? "border-blue-600 text-blue-600"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Content */}
       {tab === "basic" ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2">
-            <BasicDetailsTab accountId={accountId} />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div className="lg:col-span-2 min-w-0">
+            <BasicDetailsTab accountId={accountId} showHeader={false} />
           </div>
-          <div className="lg:col-span-1">
+          <div className="lg:col-span-1 min-w-0">
             <TasksNotesPanel accountId={accountId} />
           </div>
         </div>
       ) : (
         <PlaceholderTab label={TABS.find((t) => t.id === tab)?.label} />
       )}
-    </div>
+    </Page>
   );
 }

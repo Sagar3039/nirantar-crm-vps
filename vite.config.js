@@ -29,6 +29,9 @@ export default defineConfig(({ mode }) => {
             if (id.includes('node_modules')) {
               if (id.includes('firebase')) return 'vendor-firebase';
               if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+              // Only needed on demand (a call is placed / a celebration plays): keep them out of the always-loaded chunk.
+              if (id.includes('@twilio')) return 'vendor-twilio';
+              if (id.includes('canvas-confetti')) return 'vendor-confetti';
               if (id.includes('lucide-react')) return 'vendor-icons';
               return 'vendor-core';
             }

@@ -84,25 +84,25 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
   };
 
   return (
-    <div className="flex items-center justify-between gap-3 bg-card border border-border rounded-2xl px-5 py-3.5 shadow-2xs">
+    <div className="flex items-center justify-between gap-3 bg-surface-1 border border-line rounded-xl px-5 py-3.5">
       <div className="flex items-center gap-3.5 min-w-0">
-        <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center flex-shrink-0 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-2xs">
-          <Calendar className="w-5 h-5" />
+        <div className="w-10 h-10 rounded-lg bg-surface-3 flex items-center justify-center flex-shrink-0 text-ink-3 border border-line">
+          <Calendar aria-hidden="true" className="w-5 h-5" />
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h4 className="text-xs font-bold text-foreground">
+            <h4 className="text-xs font-semibold text-ink">
               Google Calendar Sync
             </h4>
             {connected && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950 dark:text-emerald-400 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-                <Check className="w-3 h-3" /> Connected
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                <Check aria-hidden="true" className="w-3 h-3" /> Connected
               </span>
             )}
           </div>
-          <p className="text-xs text-muted-foreground truncate">
+          <p className="text-xs text-ink-3 truncate">
             {loading
-              ? "Checking calendar sync..."
+              ? "Checking calendar sync…"
               : connected
               ? `Syncing ${eventCount} event${eventCount === 1 ? "" : "s"} from ${connectedEmail || "Google"}`
               : "Connect your Google account to sync meetings and appointments bi-directionally."}
@@ -112,17 +112,17 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
 
       <div className="flex items-center gap-2 flex-shrink-0">
         {connected && (
-          <button
+          <button aria-label="Refresh events from Google"
             type="button"
             onClick={() => {
               const stored = getStoredGoogleCalendarToken();
               if (stored?.token) syncEvents(stored.token);
             }}
             disabled={loading}
-            className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
+            className="p-2 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
             title="Refresh events from Google"
           >
-            <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
+            <RefreshCw aria-hidden="true" className={cn("w-4 h-4", loading && "animate-spin")} />
           </button>
         )}
 
@@ -130,23 +130,23 @@ export default function GoogleCalendarSync({ subAccountId, onEvents, onConnected
           <button
             type="button"
             onClick={handleDisconnect}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border border-border rounded-xl text-muted-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/10 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-line rounded-xl text-ink-3 hover:text-destructive hover:border-destructive/40 hover:bg-destructive/10 transition-colors cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" /> Disconnect
+            <X aria-hidden="true" className="w-3.5 h-3.5" /> Disconnect
           </button>
         ) : (
           <button
             type="button"
             onClick={handleConnect}
             disabled={connecting || loading}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-60 transition-all shadow-xs cursor-pointer active:scale-95"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-primary text-white rounded-lg hover:bg-[#3b76f6] disabled:opacity-60 transition-[background-color,transform] cursor-pointer active:scale-[0.98]"
           >
             {connecting || loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <Link2 className="w-3.5 h-3.5" />
+              <Link2 aria-hidden="true" className="w-3.5 h-3.5" />
             )}
-            <span>{connecting ? "Connecting..." : "Connect Google Calendar"}</span>
+            <span>{connecting ? "Connecting…" : "Connect Google Calendar"}</span>
           </button>
         )}
       </div>

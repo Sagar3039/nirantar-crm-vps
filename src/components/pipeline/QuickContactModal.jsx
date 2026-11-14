@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import PhoneInput from "@/components/ui/phone-input";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _addDoc } from "@/lib/firestoreCrud";
 
 export default function QuickContactModal({
   open,
@@ -66,14 +66,14 @@ export default function QuickContactModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md rounded-2xl z-50">
+      <DialogContent className="max-w-md rounded-xl z-50">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <UserPlus className="w-5 h-5" />
+              <UserPlus aria-hidden="true" className="w-5 h-5" />
             </div>
             <div>
-              <DialogTitle className="text-lg font-bold">Quick Create Contact</DialogTitle>
+              <DialogTitle className="text-lg font-semibold">Quick Create Contact</DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
                 Add a new contact to attach to this opportunity
               </DialogDescription>
@@ -106,7 +106,7 @@ export default function QuickContactModal({
 
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold">Email Address</Label>
-            <Input
+            <Input spellCheck={false}
               type="email"
               placeholder="jane.doe@company.com"
               value={form.email}
@@ -151,8 +151,8 @@ export default function QuickContactModal({
             >
               {saving ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Creating...</span>
+                  <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                  <span>Creating…</span>
                 </>
               ) : (
                 <span>Save Contact</span>

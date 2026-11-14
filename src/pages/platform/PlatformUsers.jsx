@@ -11,13 +11,14 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
+import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 
 const ROLE_OPTIONS = [
-  { value: "platform_admin", label: "Platform Admin", style: "text-blue-700 bg-blue-50 border-blue-200" },
-  { value: "agency_owner", label: "Agency Owner", style: "text-indigo-700 bg-indigo-50 border-indigo-200" },
-  { value: "sub_account_admin", label: "Sub-Account Admin", style: "text-sky-700 bg-sky-50 border-sky-200" },
-  { value: "staff", label: "Staff", style: "text-slate-700 bg-slate-100 border-slate-200" },
-  { value: "viewer", label: "Viewer", style: "text-amber-700 bg-amber-50 border-amber-200" },
+  { value: "platform_admin", label: "Platform Admin", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+  { value: "agency_owner", label: "Agency Owner", style: "text-blue-300 bg-blue-500/10 border-blue-500/30" },
+  { value: "sub_account_admin", label: "Sub-Account Admin", style: "text-sky-300 bg-sky-500/10 border-sky-500/30" },
+  { value: "staff", label: "Staff", style: "text-ink-2 bg-surface-3 border-line" },
+  { value: "viewer", label: "Viewer", style: "text-amber-300 bg-amber-500/10 border-amber-500/30" },
 ];
 
 export default function PlatformUsers() {
@@ -80,213 +81,153 @@ export default function PlatformUsers() {
     return matchesRole && matchesAgency && matchesSearch;
   });
 
+  const selectCls =
+    "h-8 cursor-pointer rounded-lg border border-line bg-surface-1 px-2.5 text-[12.5px] font-medium text-ink-2 outline-none transition-colors hover:border-line-2";
+  const statusMeta = {
+    active: { tone: "green", label: "Active" },
+    pending: { tone: "amber", label: "Pending Approval" },
+    suspended: { tone: "red", label: "Suspended" },
+  };
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 leading-tight">
-              Global Platform Users & Roles
-            </h1>
-            <span className="bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-bold px-2.5 py-0.5 rounded-full">
-              {users.length} Total Users
-            </span>
+    <Page>
+      <PageHeader
+        title="Users & Roles"
+        description={`${users.length} users across the platform. Change roles, approve sign-ups and suspend access.`}
+        actions={
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={loadUsers}
+            disabled={loading}
+            aria-label="Refresh"
+            title="Refresh"
+            className="h-8 w-8 text-ink-3"
+          >
+            <RefreshCw className={cn(loading && "animate-spin")} aria-hidden="true" />
+          </Button>
+        }
+      />
+
+      <Section flush>
+        <Toolbar className="border-b border-line px-4 py-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" aria-hidden="true" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, email, phone or agency…"
+              aria-label="Search users"
+              className="h-8 pl-8 text-[13px]"
+            />
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
-            Manage system-wide permissions, role assignments, agency affiliations, and account activation.
-          </p>
-        </div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <select value={agencyFilter} onChange={(e) => setAgencyFilter(e.target.value)} aria-label="Filter by agency" className={selectCls}>
+              <option value="all">All Agencies ({users.length})</option>
+              {agencies.map((ag) => (
+                <option key={ag.id} value={ag.id}>{ag.name}</option>
+              ))}
+            </select>
+            <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role" className={selectCls}>
+              <option value="all">All Roles</option>
+              {ROLE_OPTIONS.map((ro) => (
+                <option key={ro.value} value={ro.value}>{ro.label}</option>
+              ))}
+            </select>
+          </div>
+        </Toolbar>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={loadUsers}
-          disabled={loading}
-          className="rounded-2xl text-xs gap-1.5 h-11 px-4 bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-2xs font-bold transition-all cursor-pointer"
-        >
-          <RefreshCw className={cn("w-3.5 h-3.5 text-slate-400", loading && "animate-spin")} />
-          <span>Refresh</span>
-        </Button>
-      </div>
-
-      {/* Filters Bar */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search users by name, email, phone, agency..."
-            className="pl-10 text-xs h-10 rounded-2xl bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Agency Filter */}
-          <select
-            value={agencyFilter}
-            onChange={(e) => setAgencyFilter(e.target.value)}
-            className="h-10 px-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 outline-none cursor-pointer"
-          >
-            <option value="all">All Agencies ({users.length})</option>
-            {agencies.map((ag) => (
-              <option key={ag.id} value={ag.id}>
-                🏢 {ag.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Role Filter */}
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="h-10 px-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 outline-none cursor-pointer"
-          >
-            <option value="all">All Roles</option>
-            {ROLE_OPTIONS.map((ro) => (
-              <option key={ro.value} value={ro.value}>
-                {ro.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Users Table */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs">
         {loading ? (
-          <div className="py-24 text-center text-xs text-slate-400 flex flex-col items-center gap-3">
-            <RefreshCw className="w-8 h-8 animate-spin text-blue-600" />
-            <p className="font-bold text-slate-700">Loading platform users...</p>
+          <div className="space-y-px p-2" aria-busy="true" aria-label="Loading users…">
+            {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-md bg-surface-2" />)}
           </div>
         ) : filteredUsers.length === 0 ? (
-          <div className="py-20 text-center text-xs text-slate-400 space-y-2">
-            <Users className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="font-bold text-slate-900 text-sm">No users match criteria</p>
-            <p className="text-slate-400">Try adjusting your search terms or filters.</p>
-          </div>
+          <EmptyState icon={Users} title="No users match" body="Try another search, agency or role." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  <th className="py-4 px-5">User Info</th>
-                  <th className="py-4 px-4">Affiliated Agency</th>
-                  <th className="py-4 px-4">Role</th>
-                  <th className="py-4 px-4">Status</th>
-                  <th className="py-4 px-5 text-right">Actions</th>
+                <tr className="h-9 border-b border-line text-[12px] text-ink-3">
+                  <th className="px-5 font-medium">User</th>
+                  <th className="px-3 font-medium">Agency</th>
+                  <th className="px-3 font-medium">Role</th>
+                  <th className="px-3 font-medium">Status</th>
+                  <th className="px-5"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="divide-y divide-line text-[13px]">
                 {filteredUsers.map((u) => {
                   const isSelf = u.id === currentUser?.uid;
                   const parentAgency = agencies.find((a) => a.id === u.agency_id);
                   const roleMeta = ROLE_OPTIONS.find((r) => r.value === u.role) || ROLE_OPTIONS[3];
+                  const st = statusMeta[u.status];
 
                   return (
-                    <tr key={u.id} className="hover:bg-slate-50/70 transition-colors group">
-                      <td className="py-4 px-5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center flex-shrink-0 shadow-2xs">
+                    <tr key={u.id} className="transition-colors hover:bg-surface-2">
+                      <td className="px-5 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
                             {(u.display_name || u.email || "U")[0].toUpperCase()}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <p className="font-bold text-slate-900 text-sm">
-                                {u.display_name || u.email?.split("@")[0]}
-                              </p>
-                              {isSelf && (
-                                <span className="text-[10px] font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200">
-                                  You
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-400 truncate mt-0.5">{u.email}</p>
-                            {u.phone_number && (
-                              <p className="text-[10px] text-slate-500 mt-0.5">{u.phone_number}</p>
-                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-2 truncate font-medium text-ink">
+                              {u.display_name || u.email?.split("@")[0]}
+                              {isSelf && <StatusPill tone="blue" dot={false}>You</StatusPill>}
+                            </p>
+                            <p className="truncate text-[12px] text-ink-3">
+                              {u.email}{u.phone_number ? ` · ${u.phone_number}` : ""}
+                            </p>
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-4 px-4">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-700 font-bold text-xs">
-                          🏢 {parentAgency?.name || u.agency_id || "Global"}
-                        </span>
-                      </td>
+                      <td className="px-3 text-ink-2">{parentAgency?.name || u.agency_id || "Platform"}</td>
 
-                      <td className="py-4 px-4">
+                      <td className="px-3">
                         {!isSelf ? (
                           <select
                             value={u.role || "staff"}
                             disabled={workingUid === u.id}
                             onChange={(e) => handleUpdateUser(u.id, { role: e.target.value })}
-                            className={`text-xs font-bold px-2.5 py-1.5 rounded-xl border outline-none cursor-pointer ${roleMeta.style}`}
+                            aria-label={`Role for ${u.email || u.display_name}`}
+                            className={cn(selectCls, "h-7 disabled:opacity-50")}
                           >
                             {ROLE_OPTIONS.map((ro) => (
-                              <option key={ro.value} value={ro.value} className="bg-white text-slate-900">
-                                {ro.label}
-                              </option>
+                              <option key={ro.value} value={ro.value} className="bg-surface-1 text-ink">{ro.label}</option>
                             ))}
                           </select>
                         ) : (
-                          <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-xl border ${roleMeta.style}`}>
-                            <Shield className="w-3.5 h-3.5" />
+                          <span className="inline-flex items-center gap-1.5 text-ink-2">
+                            <Shield className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />
                             {roleMeta.label}
                           </span>
                         )}
                       </td>
 
-                      <td className="py-4 px-4">
-                        {u.status === "active" && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 border border-emerald-200 text-emerald-700">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                            Active
-                          </span>
-                        )}
-                        {u.status === "pending" && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 border border-amber-200 text-amber-700">
-                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                            Pending Approval
-                          </span>
-                        )}
-                        {u.status === "suspended" && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 border border-red-200 text-red-700">
-                            <span className="w-2 h-2 rounded-full bg-red-500" />
-                            Suspended
-                          </span>
-                        )}
+                      <td className="px-3">
+                        {st && <StatusPill tone={st.tone}>{st.label}</StatusPill>}
                       </td>
 
-                      <td className="py-4 px-5 text-right">
+                      <td className="px-5 text-right">
                         {!isSelf && (
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-1">
                             {u.status === "pending" && (
-                              <Button
-                                size="sm"
-                                onClick={() => handleUpdateUser(u.id, { status: "active" })}
-                                className="h-8 rounded-xl text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
-                              >
-                                Approve
+                              <Button size="sm" variant="outline" className="h-7" onClick={() => handleUpdateUser(u.id, { status: "active" })}>
+                                Approve User
                               </Button>
                             )}
                             {u.status === "active" && (
                               <Button
                                 size="sm"
-                                variant="outline"
+                                variant="ghost"
+                                className="h-7 text-red-300 hover:bg-red-500/10 hover:text-red-300"
                                 onClick={() => handleUpdateUser(u.id, { status: "suspended" })}
-                                className="h-8 rounded-xl text-xs border-red-200 text-red-600 hover:bg-red-50 font-bold cursor-pointer"
                               >
                                 Suspend
                               </Button>
                             )}
                             {u.status === "suspended" && (
-                              <Button
-                                size="sm"
-                                onClick={() => handleUpdateUser(u.id, { status: "active" })}
-                                className="h-8 rounded-xl text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
-                              >
+                              <Button size="sm" variant="outline" className="h-7" onClick={() => handleUpdateUser(u.id, { status: "active" })}>
                                 Reactivate
                               </Button>
                             )}
@@ -300,7 +241,7 @@ export default function PlatformUsers() {
             </table>
           </div>
         )}
-      </div>
-    </div>
+      </Section>
+    </Page>
   );
 }

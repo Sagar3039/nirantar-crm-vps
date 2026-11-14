@@ -55,14 +55,14 @@ const DEFAULT_DND = {
 function Section({ title, children, defaultOpen = true }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border-t border-border">
+    <div className="border-t border-line">
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-4 py-3 hover:bg-muted/40 transition-colors"
+        className="w-full flex items-center justify-between px-4 py-3 hover:bg-surface-2 transition-colors"
       >
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{title}</span>
-        {open ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />}
+        <span className="text-xs font-semibold text-ink-3 uppercase tracking-wide">{title}</span>
+        {open ? <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" /> : <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />}
       </button>
       {open && <div className="px-4 pb-4 space-y-3">{children}</div>}
     </div>
@@ -72,25 +72,28 @@ function Section({ title, children, defaultOpen = true }) {
 function Field({ label, required = false, error, children }) {
   return (
     <div>
-      <label className="text-xs font-medium text-foreground mb-1 block">
-        {label} {required && <span className="text-red-500">*</span>}
+      <label className="text-xs font-medium text-ink mb-1 block">
+        {label} {required && <span className="text-red-400" aria-hidden="true">*</span>}
       </label>
       {children}
-      {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
+      {error && <p className="text-[12px] text-red-400 mt-1">{error}</p>}
     </div>
   );
 }
 
-function TextInput({ value, onChange, placeholder, error }) {
+function TextInput({ value, onChange, placeholder, error, type = "text", name, autoComplete, spellCheck }) {
   return (
     <input
-      type="text"
+      type={type}
+      name={name}
+      autoComplete={autoComplete}
+      spellCheck={spellCheck}
       value={value || ""}
       onChange={e => onChange(e.target.value)}
       placeholder={placeholder || ""}
       className={cn(
-        "w-full border rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white transition-colors",
-        error ? "border-red-400 focus:ring-red-400" : "border-input"
+        "w-full border rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1 transition-colors",
+        error ? "border-red-400 focus:ring-red-400" : "border-line-2"
       )}
     />
   );
@@ -101,7 +104,7 @@ function SelectInput({ value, onChange, options, placeholder }) {
     <select
       value={value || ""}
       onChange={e => onChange(e.target.value)}
-      className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+      className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
     >
       <option value="">{placeholder || "Select an option"}</option>
       {options.map(o => {
@@ -262,26 +265,26 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
   return (
     <div className="fixed inset-0 z-50 flex animate-in fade-in duration-200">
       {/* Backdrop */}
-      <div onClick={onClose} className="flex-1 bg-black/40 backdrop-blur-[2px] transition-opacity" />
+      <div aria-hidden="true" onClick={onClose} className="flex-1 bg-black/60" />
 
       {/* Slide-over Drawer Panel */}
-      <div className="w-[420px] bg-white h-full flex flex-col shadow-2xl overflow-hidden border-l border-border animate-in slide-in-from-right duration-300">
+      <div role="dialog" aria-modal="true" aria-label="Edit contact" className="w-full max-w-[440px] bg-surface-1 h-full flex flex-col overflow-hidden border-l border-line-2 animate-in slide-in-from-right duration-200">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-white flex-shrink-0">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1 flex-shrink-0">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center text-xs">
+            <div className="w-8 h-8 rounded-full bg-primary/10 text-primary font-semibold flex items-center justify-center text-xs">
               {(form.first_name?.[0] || "") + (form.last_name?.[0] || "")}
             </div>
             <div>
-              <h2 className="text-sm font-bold text-foreground">
+              <h2 className="text-sm font-semibold text-ink">
                 {form.first_name || form.last_name ? `${form.first_name} ${form.last_name}` : "Edit Contact"}
               </h2>
-              <p className="text-xs text-muted-foreground">{form.company || form.email || "Contact Details"}</p>
+              <p className="text-xs text-ink-3">{form.company || form.email || "Contact Details"}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+            <label className="flex items-center gap-1.5 text-xs text-ink-3 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={hideEmpty}
@@ -290,20 +293,20 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
               />
               Hide empty
             </label>
-            <button onClick={onClose} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted">
-              <X className="w-4 h-4" />
+            <button aria-label="Close" onClick={onClose} className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3">
+              <X aria-hidden="true" className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-border bg-white px-5 flex-shrink-0">
+        <div className="flex border-b border-line bg-surface-1 px-5 flex-shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab("Contact")}
             className={cn(
               "px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors",
-              activeTab === "Contact" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+              activeTab === "Contact" ? "border-primary text-primary" : "border-transparent text-ink-3 hover:text-ink"
             )}
           >
             Contact
@@ -313,7 +316,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             onClick={() => setActiveTab("Company")}
             className={cn(
               "px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors",
-              activeTab === "Company" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+              activeTab === "Company" ? "border-primary text-primary" : "border-transparent text-ink-3 hover:text-ink"
             )}
           >
             Company
@@ -349,6 +352,10 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             {(!hideEmpty || form.email) && (
               <Field label="Email" error={errors.email}>
                 <TextInput
+                  type="email"
+                  name="email"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={form.email}
                   onChange={v => setField("email", v)}
                   placeholder="name@example.com"
@@ -360,6 +367,9 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             {(!hideEmpty || form.phone) && (
               <Field label="Phone" error={errors.phone}>
                 <TextInput
+                  type="tel"
+                  name="phone"
+                  autoComplete="off"
                   value={form.phone}
                   onChange={v => setField("phone", v)}
                   placeholder="+1 (555) 000-0000"
@@ -374,7 +384,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   type="date"
                   value={form.date_of_birth || ""}
                   onChange={e => setField("date_of_birth", e.target.value)}
-                  className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                  className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                 />
               </Field>
             )}
@@ -517,7 +527,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                 <TextInput
                   value={form.linkedin}
                   onChange={v => setField("linkedin", v)}
-                  placeholder="https://linkedin.com/in/..."
+                  placeholder="https://linkedin.com/in/…"
                 />
               </Field>
             )}
@@ -536,9 +546,9 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                       <textarea
                         value={val}
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary resize-none bg-white"
+                        className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 resize-none bg-surface-1"
                         rows={3}
-                        placeholder={`Enter ${cf.field_name}...`}
+                        placeholder={`Enter ${cf.field_name}…`}
                       />
                     ) : cf.field_type === "checkbox" ? (
                       <label className="flex items-center gap-2 cursor-pointer py-1">
@@ -548,13 +558,13 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                           onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.checked }))}
                           className="rounded text-primary focus:ring-primary h-4 w-4"
                         />
-                        <span className="text-sm font-medium text-foreground">{cf.field_name}</span>
+                        <span className="text-sm font-medium text-ink">{cf.field_name}</span>
                       </label>
                     ) : cf.field_type === "dropdown" ? (
                       <select
                         value={val}
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                        className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                       >
                         <option value="">Select an option</option>
                         {(cf.options || []).map(opt => (
@@ -566,7 +576,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                         type="number"
                         value={val}
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                        className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                         placeholder="0"
                       />
                     ) : cf.field_type === "date" ? (
@@ -574,14 +584,14 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                         type="date"
                         value={val}
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                        className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                       />
                     ) : (
                       <input
                         type="text"
                         value={val}
                         onChange={e => setCustomValues(p => ({ ...p, [cf.id]: e.target.value }))}
-                        className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+                        className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
                         placeholder={`Enter ${cf.field_name}`}
                       />
                     )}
@@ -599,19 +609,19 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   key={t}
                   className="flex items-center gap-1 text-xs bg-primary/10 text-primary font-medium px-2.5 py-1 rounded-full border border-primary/20"
                 >
-                  <Tag className="w-2.5 h-2.5" />
+                  <Tag aria-hidden="true" className="w-2.5 h-2.5" />
                   {t}
-                  <button
+                  <button aria-label={`Remove tag ${t}`}
                     type="button"
                     onClick={() => removeTag(t)}
                     className="ml-0.5 text-primary/70 hover:text-primary rounded-full hover:bg-primary/20 p-0.5 transition-colors"
                   >
-                    <X className="w-3 h-3" />
+                    <X aria-hidden="true" className="w-3 h-3" />
                   </button>
                 </span>
               ))}
               {tags.length === 0 && (
-                <p className="text-xs text-muted-foreground italic">No tags added yet</p>
+                <p className="text-xs text-ink-3 italic">No tags added yet</p>
               )}
             </div>
             <input
@@ -620,25 +630,25 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
               onChange={e => setTagInput(e.target.value)}
               onKeyDown={handleAddTag}
               onPaste={handlePasteTag}
-              placeholder="Add tag and press Enter or comma..."
-              className="w-full border border-input rounded px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
+              placeholder="Add tag and press Enter or comma…"
+              className="w-full border border-line-2 rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
             />
           </Section>
 
           {/* DND (Do Not Disturb) Section */}
           <Section title="DND (Do Not Disturb)" defaultOpen={false}>
-            <div className="bg-amber-50/50 border border-amber-200/60 rounded-lg p-3 space-y-2.5">
-              <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-xs text-amber-950 select-none">
+            <div className="bg-amber-500/5 border border-amber-500/30 rounded-lg p-3 space-y-2.5">
+              <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-xs text-amber-300 select-none">
                 <input
                   type="checkbox"
                   checked={dnd.all}
                   onChange={e => toggleDndMaster(e.target.checked)}
-                  className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
+                  className="rounded text-amber-400 focus:ring-amber-500 h-4 w-4"
                 />
                 DND All Channels (Global Opt-Out)
               </label>
 
-              <div className="pl-6 space-y-2 pt-1 border-t border-amber-200/40">
+              <div className="pl-6 space-y-2 pt-1 border-t border-amber-500/30">
                 {[
                   { key: "email", label: "Emails" },
                   { key: "sms", label: "Text Messages (SMS)" },
@@ -646,7 +656,7 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
                   { key: "inbound", label: "Inbound Calls and SMS" },
                   { key: "whatsapp", label: "WhatsApp" }
                 ].map(({ key, label }) => (
-                  <label key={key} className="flex items-center gap-2 cursor-pointer text-xs text-foreground select-none">
+                  <label key={key} className="flex items-center gap-2 cursor-pointer text-xs text-ink select-none">
                     <input
                       type="checkbox"
                       checked={dnd[key] || dnd.all}
@@ -663,11 +673,11 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-border bg-white flex items-center justify-between flex-shrink-0">
+        <div className="px-5 py-3 border-t border-line bg-surface-1 flex items-center justify-between flex-shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
+            className="px-4 py-2 text-xs font-medium text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors"
           >
             Cancel
           </button>
@@ -675,16 +685,16 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="px-5 py-2 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-60 transition-all flex items-center gap-1.5 shadow-sm"
+            className="px-5 py-2 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-[#3b76f6] disabled:opacity-60 transition-colors flex items-center gap-1.5 shadow-sm"
           >
             {saving ? (
               <>
-                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Saving...
+                <div className="w-3.5 h-3.5 border-2 border-line/30 border-t-line rounded-full animate-spin" />
+                Saving…
               </>
             ) : (
               <>
-                <Check className="w-3.5 h-3.5" /> Save Changes
+                <Check aria-hidden="true" className="w-3.5 h-3.5" /> Save Changes
               </>
             )}
           </button>

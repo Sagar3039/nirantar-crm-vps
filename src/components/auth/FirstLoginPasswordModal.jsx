@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { KeyRound, Eye, EyeOff, Check, ShieldCheck } from "lucide-react";
+import { KeyRound, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
 export default function FirstLoginPasswordModal() {
@@ -59,22 +59,22 @@ export default function FirstLoginPasswordModal() {
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleSkip()}>
-      <DialogContent className="max-w-md rounded-3xl p-6 shadow-2xl border-slate-200">
+      <DialogContent className="max-w-md rounded-3xl p-6 shadow-2xl border-line">
         <DialogHeader>
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-2">
+          <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-400 flex items-center justify-center mb-2">
             <KeyRound className="w-6 h-6" />
           </div>
-          <DialogTitle className="text-lg font-bold text-slate-900">
+          <DialogTitle className="text-lg font-bold text-ink">
             Set Your Permanent Password
           </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
+          <DialogDescription className="text-xs text-ink-3">
             Welcome to your workspace! You are currently signed in with a temporary password. Choose your permanent password now, or skip and change it later in Settings.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleUpdate} className="space-y-4 py-2">
           <div>
-            <Label className="text-xs font-semibold text-slate-700">New Password</Label>
+            <Label className="text-xs font-semibold text-ink-2">New Password</Label>
             <div className="relative mt-1">
               <Input
                 type={showPassword ? "text" : "password"}
@@ -87,7 +87,7 @@ export default function FirstLoginPasswordModal() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-2.5 text-ink-3 hover:text-ink-2"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -95,7 +95,7 @@ export default function FirstLoginPasswordModal() {
           </div>
 
           <div>
-            <Label className="text-xs font-semibold text-slate-700">Confirm Password</Label>
+            <Label className="text-xs font-semibold text-ink-2">Confirm Password</Label>
             <Input
               type={showPassword ? "text" : "password"}
               value={confirmPassword}
@@ -119,7 +119,7 @@ export default function FirstLoginPasswordModal() {
               disabled={saving || !newPassword}
               className="rounded-xl text-xs h-10 flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
             >
-              {saving ? "Saving..." : "Update Password"}
+              {saving ? "Saving…" : "Update Password"}
             </Button>
           </DialogFooter>
         </form>

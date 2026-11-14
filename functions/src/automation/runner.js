@@ -120,6 +120,7 @@ async function actionSendEmail(cfg, run) {
     email_provider: result.provider,
     status: "sent",
     direction: "outbound",
+    automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read
     template_id: template.id,
     automation_id: automation.id,
     automation_name: automation.name || "",
@@ -168,6 +169,7 @@ async function actionSendSms(cfg, run) {
     status: "sent", // updated by smsStatusCallback
     provider_sid: sid,
     direction: "outbound",
+    automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read
     template_id: template.id,
     automation_id: automation.id,
     automation_name: automation.name || "",
@@ -754,6 +756,25 @@ async function enroll(automation, event, ctx, runId, subAccount, trigger) {
 }
 
 /**
+ * Manual enrolment ("Add to workflow" from the Conversations bulk bar). Bypasses trigger matching - the person chose
+ * the workflow - but keeps every other rule: the contact must belong to the workflow's sub-account, and
+ * enrollmentBlocked() still refuses a contact that is already running / waiting in it (or has run before when
+ * re-entry is off). Returns the run status, or null when the contact was skipped.
+ */
+async function manualEnroll(automation, contact, subAccount, { batchId, by = "" } = {}) {
+  if (!automation || !contact || contact.sub_account_id !== automation.sub_account_id) return null;
+  const event = {
+    subAccountId: automation.sub_account_id,
+    contactId: contact.id,
+    collection: "Contact",
+    type: "manual_bulk_enroll",
+    payload: { batch_id: batchId || null, added_by: by || null, source: "conversations_bulk" },
+  };
+  const ctx = { contact: { ...contact }, opportunity: null, appointment: null };
+  return enroll(automation, event, ctx, `${batchId || "manual"}_${contact.id}_${automation.id}`, subAccount, { id: null });
+}
+
+/**
  * A contact replying (SMS / WhatsApp):
  *  - wakes runs parked in a "Wait for reply" step (they continue within a minute, with
  *    workflow.last_wait_result = "replied");
@@ -982,4 +1003,4 @@ async function runTest(automation, contact, subAccount, runId) {
   return steps;
 }
 
-module.exports = { runTest, stopRun, processEvents, resumeDueRuns, advance, finalStatus, userCanAccessSubAccount, executeAction, isPrivateAddress, ACTIVE_STATUSES };
+module.exports = { runTest, stopRun, manualEnroll, processEvents, resumeDueRuns, advance, finalStatus, userCanAccessSubAccount, executeAction, isPrivateAddress, ACTIVE_STATUSES };

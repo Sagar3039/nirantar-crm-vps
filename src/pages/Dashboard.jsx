@@ -1,21 +1,23 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Users, GitBranch, ArrowUp, Phone, MessageSquare, FileText, Sparkles, RefreshCw, Plus
+  Users, GitBranch, Phone, MessageSquare, FileText, RefreshCw, Plus,
+  Building2, TrendingUp, ListChecks, Play, Pause, RotateCcw
 } from "lucide-react";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell
 } from "recharts";
 import { format, subDays, subMonths } from "date-fns";
-import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
 import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
-import { _getDocs, _listDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _listDocs } from "@/lib/firestoreCrud";
+import { Button } from "@/components/ui/button";
+import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 
 const DONUT_COLORS = {
   lead: "#3b82f6",       // Blue
-  prospect: "#8b5cf6",   // Purple
+  prospect: "#3b82f6",   // Purple
   customer: "#10b981",   // Emerald
   churned: "#ef4444",    // Red
   unqualified: "#94a3b8" // Slate
@@ -23,8 +25,8 @@ const DONUT_COLORS = {
 
 const DEFAULT_STAGES = [
   { name: "New Lead", color: "#3b82f6" },
-  { name: "Contacted", color: "#6366f1" },
-  { name: "Meeting Scheduled", color: "#8b5cf6" },
+  { name: "Contacted", color: "#3b82f6" },
+  { name: "Meeting Scheduled", color: "#3b82f6" },
   { name: "Proposal Sent", color: "#f59e0b" },
   { name: "Negotiation", color: "#ec4899" },
   { name: "Closed Won", color: "#10b981" }
@@ -320,20 +322,20 @@ export default function Dashboard() {
     // 1. Base44 Activity records
     activities.forEach(act => {
       let icon = FileText;
-      let badgeClass = "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+      let badgeClass = "bg-surface-3 text-ink-2 dark:bg-surface-3 dark:text-ink-3";
       let category = "tasks";
 
       if (act.type === "call") {
         icon = Phone;
-        badgeClass = "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300";
+        badgeClass = "bg-blue-500/10 text-blue-300 dark:bg-blue-900/30 dark:text-blue-300";
         category = "calls_sms";
       } else if (act.type === "sms" || act.type === "message") {
         icon = MessageSquare;
-        badgeClass = "bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300";
+        badgeClass = "bg-blue-500/10 text-blue-300 dark:bg-blue-900/30 dark:text-blue-300";
         category = "calls_sms";
       } else if (act.type === "note") {
         icon = FileText;
-        badgeClass = "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300";
+        badgeClass = "bg-amber-500/10 text-amber-300 dark:bg-amber-900/30 dark:text-amber-300";
         category = "tasks";
       }
 
@@ -355,16 +357,16 @@ export default function Dashboard() {
       const isLost = d.status === "lost";
       stream.push({
         id: `deal-${d.id}`,
-        title: isWon ? `Deal Won: ${d.title}` : isLost ? `Deal Lost: ${d.title}` : `Deal Stage: ${d.title}`,
+        title: isWon ? `Won ${d.title}` : isLost ? `Lost ${d.title}` : `${d.title} moved to ${d.stage || "a new stage"}`,
         subtitle: `${d.stage || "Opportunity"} • $${Number(d.value || 0).toLocaleString()} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
         timestamp: d.updated_date || d.created_date || new Date().toISOString(),
         icon: GitBranch,
         badge: isWon ? "Won" : d.status || "Open",
         badgeClass: isWon
-          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+          ? "bg-emerald-500/10 text-emerald-300 dark:bg-emerald-900/30 dark:text-emerald-300"
           : isLost
-            ? "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300"
-            : "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
+            ? "bg-red-500/10 text-red-300 dark:bg-red-900/30 dark:text-red-300"
+            : "bg-blue-500/10 text-blue-300 dark:bg-blue-900/30 dark:text-blue-300",
         category: "deals"
       });
     });
@@ -374,12 +376,12 @@ export default function Dashboard() {
       const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || "New Contact";
       stream.push({
         id: `contact-${c.id}`,
-        title: `New Contact Created: ${name}`,
-        subtitle: `${c.company || c.email || "No company"} • Status: ${c.status || "lead"}`,
+        title: `Added ${name}`,
+        subtitle: c.company || c.email || "No company",
         timestamp: c.created_date || new Date().toISOString(),
         icon: Users,
         badge: c.status || "lead",
-        badgeClass: "bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300",
+        badgeClass: "bg-blue-500/10 text-blue-300 dark:bg-blue-900/30 dark:text-blue-300",
         category: "contacts"
       });
     });
@@ -463,61 +465,94 @@ export default function Dashboard() {
     return `$${Number(val || 0).toLocaleString()}`;
   };
 
+  const isOwner = user?.role === 'agency_owner' || user?.isAgencyOwner;
+
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[500px] gap-3">
-        <div className="w-9 h-9 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs text-slate-500 font-medium animate-pulse">Loading Agency CRM Analytics...</p>
-      </div>
+      <Page>
+        <PageHeader title="Dashboard" description="Loading your agency numbers…" />
+        <StatGrid>
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="panel h-[106px] animate-pulse" />
+          ))}
+        </StatGrid>
+        <div className="grid gap-3 lg:grid-cols-3">
+          <div className="panel h-72 animate-pulse lg:col-span-2" />
+          <div className="panel h-72 animate-pulse" />
+        </div>
+      </Page>
     );
   }
 
+  const progressData = [
+    { name: "Won", value: metrics.wonDealsCount },
+    { name: "Open", value: metrics.openOpportunitiesCount },
+    { name: "Other", value: Math.max(0, metrics.totalDealsCount - metrics.wonDealsCount - metrics.openOpportunitiesCount) },
+  ];
+  const progressColors = ["#2563EB", "#60A5FA", "#23252a"];
+
+  const contactTone = (status) => {
+    const s = String(status || "lead").toLowerCase();
+    if (s === "customer") return "green";
+    if (s === "in_progress") return "amber";
+    if (s === "churned") return "red";
+    if (s === "unqualified") return "neutral";
+    return "blue";
+  };
+
+  const activityTone = (item) => {
+    if (item.category === "deals") {
+      if (item.badge === "Won") return "green";
+      if (item.badge === "lost") return "red";
+      return "blue";
+    }
+    if (item.badge === "note") return "amber";
+    if (item.category === "tasks") return "neutral";
+    return "blue";
+  };
+
+  const activityFilters = [
+    { key: "all", label: "All" },
+    { key: "deals", label: "Deals" },
+    { key: "contacts", label: "Contacts" },
+    { key: "calls_sms", label: "Calls & SMS" },
+    { key: "tasks", label: "Tasks" },
+  ];
+
+  const rowCls = "flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2";
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 leading-tight">
-            Dashboard
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
-            Plan, prioritize, and accomplish your agency objectives with ease.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => navigate("/pipelines")}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-bold shadow-xs transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Project / Deal</span>
-          </button>
-
-          {(user?.role === 'agency_owner' || user?.isAgencyOwner) && (
-            <button
-              type="button"
-              onClick={() => setShowOnboardingModal(true)}
-              className="flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 rounded-2xl text-xs font-bold border border-slate-200/80 shadow-2xs transition-colors cursor-pointer"
+    <Page>
+      <PageHeader
+        title="Dashboard"
+        description="Pipeline, revenue and recent activity across your sub-accounts."
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Refresh data"
+              title="Refresh data"
+              onClick={loadData}
+              className="h-8 w-8 text-ink-3"
             >
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              <span>Quick Setup</span>
-            </button>
-          )}
+              <RefreshCw aria-hidden="true" />
+            </Button>
+            {isOwner && (
+              <Button variant="outline" size="sm" onClick={() => setShowOnboardingModal(true)}>
+                <ListChecks aria-hidden="true" />
+                Quick Setup
+              </Button>
+            )}
+            <Button size="sm" onClick={() => navigate("/pipelines")}>
+              <Plus aria-hidden="true" />
+              Add Deal
+            </Button>
+          </>
+        }
+      />
 
-          <button
-            type="button"
-            onClick={loadData}
-            className="flex items-center gap-2 px-3 py-2.5 bg-white hover:bg-slate-50 text-slate-700 rounded-2xl text-xs font-bold border border-slate-200/80 shadow-2xs transition-colors cursor-pointer"
-            title="Refresh CRM Data"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-          </button>
-        </div>
-      </div>
-
-      {showOnboardingModal && (user?.role === 'agency_owner' || user?.isAgencyOwner) && (
+      {showOnboardingModal && isOwner && (
         <OnboardingWizard
           onComplete={() => {
             setShowOnboardingModal(false);
@@ -527,182 +562,81 @@ export default function Dashboard() {
         />
       )}
 
-      {/* 4 Donezo-Style Top Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* Card 1: Hero Midnight Navy / Blue Gradient Card */}
-        <div
-          onClick={() => navigate("/pipelines")}
-          className="bg-slate-900 border border-slate-800 text-white rounded-3xl p-6 shadow-sm flex flex-col justify-between relative overflow-hidden group cursor-pointer hover:shadow-md transition-all"
+      <StatGrid>
+        <StatCard
+          label="Open Pipeline"
+          value={formatCurrency(metrics.pipelineValue)}
+          hint={`${metrics.openDealsCount} open ${metrics.openDealsCount === 1 ? "deal" : "deals"}`}
+          icon={GitBranch}
+          to="/pipelines"
+        />
+        <StatCard
+          label="Revenue Won"
+          value={formatCurrency(metrics.revenueWon)}
+          hint={`${metrics.wonDealsCount} won · ${metrics.lostDealsCount} lost`}
+          icon={TrendingUp}
+          to="/reports"
+        />
+        <StatCard
+          label="Contacts"
+          value={metrics.totalContactsCount.toLocaleString()}
+          trend={metrics.contactsTrend ? { text: `${metrics.contactsTrend > 0 ? "+" : ""}${metrics.contactsTrend}%`, dir: metrics.contactsTrend < 0 ? "down" : "up" } : undefined}
+          hint={metrics.contactsTrend ? "vs. previous 30 days" : "Added across all accounts"}
+          icon={Users}
+          to="/contacts"
+        />
+        <StatCard
+          label="Sub-Accounts"
+          value={subAccounts.length}
+          hint="Client accounts you manage"
+          icon={Building2}
+          to="/sub-accounts"
+        />
+      </StatGrid>
+
+      <div className="grid gap-3 lg:grid-cols-3">
+        {/* Revenue chart */}
+        <Section
+          title="Revenue"
+          description="Won deal value over time"
+          className="lg:col-span-2"
+          actions={
+            <Segmented
+              items={[
+                { key: "7d", label: "7D" },
+                { key: "30d", label: "30D" },
+                { key: "6m", label: "6M" },
+              ]}
+              value={timeframe}
+              onChange={setTimeframe}
+            />
+          }
         >
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-blue-200/90 tracking-wide">
-              Total Projects & Pipeline
-            </span>
-            <div className="w-8 h-8 rounded-full border border-white/20 bg-white/10 flex items-center justify-center text-white group-hover:scale-110 transition-transform">
-              <ArrowUp className="w-4 h-4 rotate-45" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-              {formatCurrency(metrics.pipelineValue)}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-blue-500/20 text-blue-300 border border-blue-400/30 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              <ArrowUp className="w-3 h-3 rotate-45 text-blue-300" />
-              +{metrics.pipelineTrend}% increased from last month
-            </span>
-          </div>
-        </div>
-
-        {/* Card 2: Ended Projects / Revenue Won */}
-        <div
-          onClick={() => navigate("/reports")}
-          className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between group hover:border-blue-200 hover:shadow-sm transition-all cursor-pointer"
-        >
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-slate-700 tracking-wide">
-              Ended Deals & Won
-            </span>
-            <div className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-blue-600 group-hover:border-blue-400 transition-all">
-              <ArrowUp className="w-4 h-4 rotate-45" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-              {metrics.wonDealsCount ? `${metrics.wonDealsCount} Won (${formatCurrency(metrics.revenueWon)})` : formatCurrency(metrics.revenueWon)}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-slate-50 text-slate-600 border border-slate-200/80 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              <ArrowUp className="w-3 h-3 rotate-45 text-blue-600" />
-              +{metrics.revenueTrend}% increased from last month
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Running Projects / Open Deals */}
-        <div
-          onClick={() => navigate("/pipelines")}
-          className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between group hover:border-blue-200 hover:shadow-sm transition-all cursor-pointer"
-        >
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-slate-700 tracking-wide">
-              Running Opportunities
-            </span>
-            <div className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-blue-600 group-hover:border-blue-400 transition-all">
-              <ArrowUp className="w-4 h-4 rotate-45" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-              {metrics.openOpportunitiesCount}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-slate-50 text-slate-600 border border-slate-200/80 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              <ArrowUp className="w-3 h-3 rotate-45 text-blue-600" />
-              +{metrics.contactsTrend}% active in pipeline
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: Pending / Sub-Accounts */}
-        <div
-          onClick={() => navigate("/sub-accounts")}
-          className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between group hover:border-blue-200 hover:shadow-sm transition-all cursor-pointer"
-        >
-          <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-slate-700 tracking-wide">
-              Sub-Accounts & Locations
-            </span>
-            <div className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-blue-600 group-hover:border-blue-400 transition-all">
-              <ArrowUp className="w-4 h-4 rotate-45" />
-            </div>
-          </div>
-          <div className="my-4">
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-              {subAccounts.length}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 border border-blue-200/60 px-2.5 py-1 rounded-full text-[11px] font-bold">
-              Active Multi-Tenant Scope
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Row 2: Donezo Project Analytics, Reminders & Project List */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Project Analytics Chart (Cols 1-5) */}
-        <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-base font-black text-slate-900">Project Analytics</h2>
-              <p className="text-xs text-slate-400 font-medium mt-0.5">Performance velocity over timeframe</p>
-            </div>
-
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-              {[
-                { label: "7D", value: "7d" },
-                { label: "30D", value: "30d" },
-                { label: "6M", value: "6m" },
-              ].map(tf => (
-                <button
-                  key={tf.value}
-                  type="button"
-                  onClick={() => setTimeframe(tf.value)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
-                    timeframe === tf.value
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-400 hover:text-slate-700"
-                  )}
-                >
-                  {tf.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="w-full h-56">
+          <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={revenueChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="electricBlueGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2563EB" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#60A5FA" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  stroke="#94A3B8"
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
+              <AreaChart data={revenueChartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                <CartesianGrid stroke="#23252a" vertical={false} />
+                <XAxis dataKey="label" stroke="#62666d" fontSize={11} tickLine={false} axisLine={false} dy={6} />
                 <YAxis
-                  stroke="#94A3B8"
+                  stroke="#62666d"
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
+                  width={48}
                   tickFormatter={(val) => formatCurrency(val)}
                 />
                 <Tooltip
+                  cursor={{ stroke: "#34343a" }}
                   content={({ active, payload }) => {
                     if (active && payload && payload.length) {
                       const data = payload[0].payload;
                       return (
-                        <div className="bg-slate-900 text-white p-3 rounded-2xl border border-slate-800 shadow-xl text-xs space-y-1">
-                          <p className="text-slate-400 font-medium">{data.fullDate}</p>
-                          <p className="text-sm font-bold text-blue-400">
-                            ${Number(data.revenue || 0).toLocaleString()} Revenue
+                        <div className="rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[12px] shadow-lg">
+                          <p className="text-ink-3">{data.fullDate}</p>
+                          <p className="mt-0.5 font-semibold tabular-nums text-ink">
+                            ${Number(data.revenue || 0).toLocaleString()}
                           </p>
-                          <p className="text-[11px] text-slate-300">
-                            {data.deals} deals closed
-                          </p>
+                          <p className="text-ink-3">{data.deals} {data.deals === 1 ? "deal" : "deals"} closed</p>
                         </div>
                       );
                     }
@@ -712,269 +646,224 @@ export default function Dashboard() {
                 <Area
                   type="monotone"
                   dataKey="revenue"
-                  stroke="#2563EB"
-                  strokeWidth={3}
-                  fill="url(#electricBlueGrad)"
-                  dot={{ r: 3, fill: "#2563EB", strokeWidth: 0 }}
-                  activeDot={{ r: 5, fill: "#60A5FA", stroke: "#2563EB", strokeWidth: 2 }}
+                  stroke="#3b82f6"
+                  strokeWidth={2}
+                  fill="#2563EB"
+                  fillOpacity={0.08}
+                  dot={false}
+                  activeDot={{ r: 4, fill: "#60A5FA", stroke: "#08090a", strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </Section>
 
-        {/* Reminders Callout Widget (Cols 6-8) */}
-        <div className="lg:col-span-3 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Reminders</p>
-              <span className="text-[10px] font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200">
-                Today
-              </span>
+        {/* Deal outcome */}
+        <Section title="Deal Progress" description="Share of deals won">
+          <div className="relative h-36 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={[{ name: "Track", value: 1 }]}
+                  cx="50%"
+                  cy="88%"
+                  startAngle={180}
+                  endAngle={0}
+                  innerRadius={66}
+                  outerRadius={84}
+                  stroke="none"
+                  fill="#1c1d1f"
+                  dataKey="value"
+                  isAnimationActive={false}
+                />
+                <Pie
+                  data={progressData}
+                  cx="50%"
+                  cy="88%"
+                  startAngle={180}
+                  endAngle={0}
+                  innerRadius={66}
+                  outerRadius={84}
+                  stroke="none"
+                  dataKey="value"
+                >
+                  {progressColors.map((c) => (
+                    <Cell key={c} fill={c} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="absolute inset-x-0 bottom-1 text-center">
+              <p className="stat-value text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink">{metrics.winRate}%</p>
+              <p className="text-[12px] text-ink-3">Win rate</p>
             </div>
-            <h3 className="text-base font-black text-slate-900 mt-2 leading-snug">
-              Strategic Pipeline Review
-            </h3>
-            <p className="text-xs text-slate-500 font-medium mt-1">
-              Time : 02.00 pm - 04.00 pm
-            </p>
           </div>
-
-          <div className="space-y-3 pt-6">
-            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1">
-              <p className="text-xs font-bold text-slate-700">Agenda</p>
-              <p className="text-[11px] text-slate-500">
-                Review {metrics.openOpportunitiesCount} active deals across {subAccounts.length || 1} assigned locations.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => navigate("/settings?tab=team")}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>Start Team Review</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Project List (Cols 9-12) */}
-        <div className="lg:col-span-4 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-black text-slate-900">Active Deals</h2>
-            <button
-              type="button"
-              onClick={() => navigate("/pipelines")}
-              className="text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/60 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
-            >
-              + New Deal
-            </button>
-          </div>
-
-          <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
-            {deals.slice(0, 4).map((d) => (
-              <div
-                key={d.id}
-                onClick={() => navigate("/pipelines")}
-                className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer group"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-7 h-7 rounded-xl bg-blue-50 text-blue-600 border border-blue-200/50 flex items-center justify-center font-bold text-xs group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                    {(d.title || "D")[0].toUpperCase()}
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 truncate max-w-[140px] group-hover:text-blue-600 transition-colors">
-                      {d.title || "Untitled Deal"}
-                    </p>
-                    <p className="text-[10px] text-slate-400">Due: {format(new Date(), "MMM d, yyyy")}</p>
-                  </div>
-                </div>
-                <span className="text-xs font-bold text-slate-800">${Number(d.value || 0).toLocaleString()}</span>
+          <dl className="mt-5 grid grid-cols-3 gap-2 border-t border-line pt-4">
+            {progressData.map((p, i) => (
+              <div key={p.name}>
+                <dt className="flex items-center gap-1.5 text-[12px] text-ink-3">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: i === 2 ? "#34343a" : progressColors[i] }} />
+                  {p.name}
+                </dt>
+                <dd className="mt-0.5 text-[14px] font-semibold tabular-nums text-ink">{p.value}</dd>
               </div>
             ))}
-            {deals.length === 0 && (
-              <div
-                onClick={() => navigate("/pipelines")}
-                className="py-8 text-center text-xs text-slate-400 cursor-pointer hover:text-blue-600"
-              >
-                No active deals found. Click to create one.
-              </div>
-            )}
-          </div>
+          </dl>
+        </Section>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-3">
+        {/* Active deals */}
+        <Section
+          title="Active Deals"
+          flush
+          actions={
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-ink-3" onClick={() => navigate("/pipelines")}>
+              <Plus aria-hidden="true" />
+              New Deal
+            </Button>
+          }
+        >
+          {deals.length === 0 ? (
+            <EmptyState
+              compact
+              icon={GitBranch}
+              title="No deals yet"
+              body="Add a deal to a pipeline to start tracking value here."
+              action={<Button variant="outline" size="sm" onClick={() => navigate("/pipelines")}>Open Pipelines</Button>}
+            />
+          ) : (
+            <ul className="divide-y divide-line border-t border-line pb-1">
+              {deals.slice(0, 5).map((d) => (
+                <li key={d.id}>
+                  <button type="button" onClick={() => navigate("/pipelines")} className={rowCls}>
+                    <span className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md bg-surface-3 text-[11px] font-semibold text-ink-2 ring-1 ring-line-2">
+                      {(d.title || "D")[0].toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13.5px] font-medium text-ink">{d.title || "Untitled Deal"}</span>
+                      <span className="block truncate text-[12px] text-ink-3">{d.stage || "Opportunity"}</span>
+                    </span>
+                    <span className="text-[13px] font-medium tabular-nums text-ink-2">${Number(d.value || 0).toLocaleString()}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        {/* Recent contacts */}
+        <Section
+          title="Recent Contacts"
+          flush
+          actions={
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-ink-3" onClick={() => navigate("/contacts")}>
+              <Plus aria-hidden="true" />
+              Add Contact
+            </Button>
+          }
+        >
+          {contacts.length === 0 ? (
+            <EmptyState
+              compact
+              icon={Users}
+              title="No contacts yet"
+              body="Add or import contacts and the newest will show here."
+              action={<Button variant="outline" size="sm" onClick={() => navigate("/contacts")}>Open Contacts</Button>}
+            />
+          ) : (
+            <ul className="divide-y divide-line border-t border-line pb-1">
+              {contacts.slice(0, 5).map((c) => {
+                const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || "Contact";
+                const statusLabel = String(c.status || "lead").replace(/_/g, " ");
+                return (
+                  <li key={c.id}>
+                    <button type="button" onClick={() => navigate("/contacts")} className={rowCls}>
+                      <span className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold text-ink-2 ring-1 ring-line-2">
+                        {name[0].toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-medium text-ink">{name}</span>
+                        <span className="block truncate text-[12px] text-ink-3">{c.company || c.email || "No company"}</span>
+                      </span>
+                      <StatusPill tone={contactTone(c.status)} className="capitalize">{statusLabel}</StatusPill>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Section>
+
+        {/* Today: reminder + time tracker */}
+        <div className="flex flex-col gap-3">
+          <Section
+            title="Pipeline Review"
+            description="Today, 2:00 – 4:00 PM"
+            actions={<StatusPill tone="blue">Today</StatusPill>}
+          >
+            <p className="text-[13px] text-ink-2">
+              Review {metrics.openOpportunitiesCount} open {metrics.openOpportunitiesCount === 1 ? "deal" : "deals"} across {subAccounts.length || 1} {subAccounts.length === 1 ? "account" : "accounts"}.
+            </p>
+            <Button variant="outline" size="sm" className="mt-4 w-full" onClick={() => navigate("/settings?tab=team")}>
+              <Phone aria-hidden="true" />
+              Start Team Review
+            </Button>
+          </Section>
+
+          <Section
+            title="Time Tracker"
+            actions={
+              <StatusPill tone={timerIsRunning ? "green" : "neutral"}>{timerIsRunning ? "Running" : "Paused"}</StatusPill>
+            }
+            className="flex-1"
+          >
+            <p className="font-mono text-[28px] font-medium leading-9 tracking-[-0.02em] tabular-nums text-ink">
+              {formatTimer(timerSeconds)}
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <Button size="sm" variant={timerIsRunning ? "outline" : "default"} onClick={handleToggleTimer} title={timerIsRunning ? "Pause timer" : "Start timer"}>
+                {timerIsRunning ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                {timerIsRunning ? "Pause" : "Start"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={handleResetTimer} title="Reset timer">
+                <RotateCcw aria-hidden="true" />
+                Reset
+              </Button>
+            </div>
+          </Section>
         </div>
       </div>
 
-      {/* Row 3: Team Collaboration, Project Progress Gauge, and Time Tracker */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Team Collaboration / Lead Roster (Cols 1-5) */}
-        <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-black text-slate-900">Recent Contacts & Leads</h2>
-            <button
-              type="button"
-              onClick={() => navigate("/contacts")}
-              className="text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded-full transition-colors cursor-pointer"
-            >
-              + Add Lead
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {contacts.slice(0, 4).map((c, idx) => {
-              const name = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email || "Contact";
-              const emojis = ["👨‍💼", "👩‍💻", "🧑‍🔬", "👩‍💼"];
-              const statusStyles = {
-                active: "bg-blue-50 text-blue-700 border-blue-200/60",
-                in_progress: "bg-amber-50 text-amber-700 border-amber-200/60",
-                lead: "bg-indigo-50 text-indigo-700 border-indigo-200/60",
-                customer: "bg-emerald-50 text-emerald-700 border-emerald-200/60",
-              };
-              const statusLabel = String(c.status || "lead").replace(/_/g, " ");
-              const statusClass = statusStyles[String(c.status || "lead").toLowerCase()] || statusStyles.lead;
-              return (
-                <div
-                  key={c.id}
-                  onClick={() => navigate("/contacts")}
-                  className="flex items-center justify-between p-2 rounded-2xl hover:bg-slate-50 transition-colors cursor-pointer group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-sm">
-                      {emojis[idx % emojis.length]}
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-slate-900 group-hover:text-blue-600 transition-colors">{name}</p>
-                      <p className="text-[10px] text-slate-400 truncate max-w-[170px]">{c.company || c.email || "Lead Record"}</p>
-                    </div>
-                  </div>
-                  <span className={cn("text-[10px] font-bold px-2.5 py-0.5 rounded-full border capitalize", statusClass)}>
-                    {statusLabel}
-                  </span>
-                </div>
-              );
-            })}
-            {contacts.length === 0 && (
-              <div
-                onClick={() => navigate("/contacts")}
-                className="py-8 text-center text-xs text-slate-400 cursor-pointer hover:text-blue-600"
-              >
-                No contacts yet. Click + Add Lead to get started.
-              </div>
-            )}
-          </div>
+      {/* Activity feed */}
+      <Section
+        title="Recent Activity"
+        flush
+        actions={
+          <Segmented className="hidden md:inline-flex" items={activityFilters} value={activityFilter} onChange={setActivityFilter} />
+        }
+      >
+        <div className="overflow-x-auto px-5 pb-3 md:hidden">
+          <Segmented className="[&>button]:whitespace-nowrap" items={activityFilters} value={activityFilter} onChange={setActivityFilter} />
         </div>
-
-        {/* Project Progress Semi-Circle / Donut (Cols 6-8) */}
-        <div className="lg:col-span-3 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div>
-            <h2 className="text-base font-black text-slate-900">Project Progress</h2>
-            <p className="text-xs text-slate-400 font-medium mt-0.5">Pipeline stage completion</p>
-          </div>
-
-          <div className="relative my-4 flex flex-col items-center justify-center">
-            <div className="w-full h-36">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={[
-                      { name: "Completed", value: metrics.wonDealsCount, color: "#2563EB" },
-                      { name: "In Progress", value: metrics.openOpportunitiesCount, color: "#60A5FA" },
-                      { name: "Pending", value: Math.max(0, metrics.totalDealsCount - metrics.wonDealsCount - metrics.openOpportunitiesCount), color: "#E2E8F0" },
-                    ]}
-                    cx="50%"
-                    cy="80%"
-                    startAngle={180}
-                    endAngle={0}
-                    innerRadius={60}
-                    outerRadius={85}
-                    dataKey="value"
-                  >
-                    <Cell fill="#2563EB" />
-                    <Cell fill="#60A5FA" />
-                    <Cell fill="#CBD5E1" />
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="text-center mt-[-20px]">
-              <p className="text-2xl font-black text-slate-900">{metrics.winRate}%</p>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Deals Won Ratio</p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-4 text-[10px] font-bold text-slate-600 border-t border-slate-100 pt-3">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#2563EB]" />
-              <span>Won</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#60A5FA]" />
-              <span>In Progress</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-slate-300" />
-              <span>Open</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Time Tracker / Velocity Widget (Cols 9-12) */}
-        <div className="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-3xl p-6 text-white shadow-xs flex flex-col justify-between relative overflow-hidden group">
-          <div>
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold text-blue-200 uppercase tracking-wider">Live Time Tracker</p>
-              <span className={cn(
-                "w-2.5 h-2.5 rounded-full transition-all",
-                timerIsRunning ? "bg-emerald-400 animate-ping" : "bg-blue-400"
-              )} />
-            </div>
-            <div className="my-6 text-center">
-              <p className="text-4xl sm:text-5xl font-mono font-black tracking-tight text-white drop-shadow-sm">
-                {formatTimer(timerSeconds)}
-              </p>
-              <p className="text-xs text-blue-200/80 font-medium mt-1">
-                {timerIsRunning ? "Tracking Active Work Session..." : "Session Paused"}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={handleToggleTimer}
-              className={cn(
-                "px-5 py-2 rounded-2xl flex items-center justify-center gap-1.5 text-xs font-bold transition-all shadow-xs cursor-pointer",
-                timerIsRunning
-                  ? "bg-amber-500 hover:bg-amber-600 text-white"
-                  : "bg-blue-600 hover:bg-blue-700 text-white"
-              )}
-              title={timerIsRunning ? "Pause timer" : "Start timer"}
-            >
-              {timerIsRunning ? (
-                <>
-                  <span className="font-bold">❚❚</span>
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <span>▶</span>
-                  <span>Start</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleResetTimer}
-              className="px-4 py-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-              title="Reset Timer"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>Reset</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+        {activityStream.length === 0 ? (
+          <EmptyState compact icon={FileText} title="No activity yet" body="Calls, messages, deals and new contacts will appear here as they happen." />
+        ) : (
+          <ul className="divide-y divide-line border-t border-line">
+            {activityStream.slice(0, 8).map((item) => (
+              <li key={item.id} className="flex items-center gap-3 px-5 py-2.5">
+                <item.icon aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] text-ink">{item.title}</span>
+                  <span className="block truncate text-[12px] text-ink-3">{item.subtitle}</span>
+                </span>
+                <StatusPill tone={activityTone(item)} className="hidden capitalize sm:inline-flex">{item.badge}</StatusPill>
+                <span className="w-16 flex-shrink-0 text-right text-[12px] tabular-nums text-ink-3">{formatRelativeTime(item.timestamp)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </Page>
   );
 }

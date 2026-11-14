@@ -60,6 +60,8 @@ const updateAgency = onCall(async (request) => {
   const patch = { updated_at: new Date().toISOString() };
   if (name !== undefined) patch.name = requireString(name, "name");
   if (status !== undefined) {
+    // Suspension is a platform decision: an agency owner must never be able to lift their own.
+    await requirePlatformAdmin(request);
     if (!["active", "suspended"].includes(status)) {
       throw new HttpsError("invalid-argument", "status must be 'active' or 'suspended'.");
     }

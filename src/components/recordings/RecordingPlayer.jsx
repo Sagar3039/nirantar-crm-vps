@@ -103,8 +103,8 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
 
   if (processing) {
     return (
-      <div className={cn("flex items-center gap-2 text-xs text-amber-600", className)}>
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+      <div className={cn("flex items-center gap-2 text-[12.5px] text-amber-300", className)}>
+        <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
         {recording.status === "in-progress" || recording.status === "paused"
           ? "Recording in progress…"
           : "Processing audio…"}
@@ -113,8 +113,8 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
   }
   if (recording.status === "failed") {
     return (
-      <div className={cn("flex items-center gap-2 text-xs text-red-600", className)}>
-        <AlertCircle className="w-3.5 h-3.5" /> This recording failed and has no audio.
+      <div className={cn("flex items-center gap-2 text-[12.5px] text-red-300", className)}>
+        <AlertCircle aria-hidden="true" className="w-3.5 h-3.5" /> This recording failed and has no audio.
       </div>
     );
   }
@@ -146,16 +146,16 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
           disabled={loading}
           aria-label={playing ? "Pause" : "Play"}
           className={cn(
-            "flex-shrink-0 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white flex items-center justify-center transition-colors cursor-pointer",
+            "flex-shrink-0 rounded-full bg-primary hover:bg-[#3b76f6] disabled:opacity-60 text-white flex items-center justify-center transition-[background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
             compact ? "w-7 h-7" : "w-9 h-9"
           )}
         >
           {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
           ) : playing ? (
-            <Pause className="w-4 h-4" />
+            <Pause aria-hidden="true" className="w-4 h-4" />
           ) : (
-            <Play className="w-4 h-4 ml-0.5" />
+            <Play aria-hidden="true" className="w-4 h-4 ml-0.5" />
           )}
         </button>
 
@@ -173,9 +173,9 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
               setCurrent(t);
               if (audioRef.current) audioRef.current.currentTime = t;
             }}
-            className="w-full h-1.5 accent-blue-600 cursor-pointer disabled:cursor-default"
+            className="w-full h-1.5 accent-[#2563eb] cursor-pointer disabled:cursor-default"
           />
-          <div className="flex justify-between text-[10px] text-muted-foreground font-mono mt-0.5">
+          <div className="flex justify-between text-[11px] text-ink-3 tabular-nums mt-0.5">
             <span>{formatDuration(current)}</span>
             <span>{formatDuration(max)}</span>
           </div>
@@ -183,25 +183,25 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
 
         {!compact && (
           <div className="hidden sm:flex items-center gap-0.5 flex-shrink-0">
-            <button type="button" onClick={() => seekBy(-10)} disabled={!url} title="Back 10s" className="p-1.5 rounded-md hover:bg-muted text-muted-foreground disabled:opacity-40 cursor-pointer">
-              <RotateCcw className="w-4 h-4" />
+            <button aria-label="Back 10s" type="button" onClick={() => seekBy(-10)} disabled={!url} title="Back 10s" className="p-1.5 rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40">
+              <RotateCcw aria-hidden="true" className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => seekBy(10)} disabled={!url} title="Forward 10s" className="p-1.5 rounded-md hover:bg-muted text-muted-foreground disabled:opacity-40 cursor-pointer">
-              <RotateCw className="w-4 h-4" />
+            <button aria-label="Forward 10s" type="button" onClick={() => seekBy(10)} disabled={!url} title="Forward 10s" className="p-1.5 rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40">
+              <RotateCw aria-hidden="true" className="w-4 h-4" />
             </button>
-            <button type="button" onClick={cycleSpeed} disabled={!url} title="Playback speed" className="px-1.5 py-1 rounded-md hover:bg-muted text-[11px] font-mono font-bold text-muted-foreground disabled:opacity-40 cursor-pointer min-w-[38px]">
+            <button type="button" onClick={cycleSpeed} disabled={!url} title="Playback speed" aria-label={`Playback speed ${speed}x`} className="px-1.5 py-1 rounded-md text-[12px] font-medium tabular-nums text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40 min-w-[38px]">
               {speed}×
             </button>
           </div>
         )}
 
-        <button type="button" onClick={download} title="Download MP3" aria-label="Download" className="p-1.5 rounded-md hover:bg-muted text-muted-foreground flex-shrink-0 cursor-pointer">
-          <Download className="w-4 h-4" />
+        <button type="button" onClick={download} title="Download MP3" aria-label="Download recording" className="p-1.5 rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink flex-shrink-0">
+          <Download aria-hidden="true" className="w-4 h-4" />
         </button>
       </div>
       {error && (
-        <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-red-600">
-          <AlertCircle className="w-3 h-3 flex-shrink-0" /> {error}
+        <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-red-400">
+          <AlertCircle aria-hidden="true" className="w-3 h-3 flex-shrink-0" /> {error}
         </p>
       )}
     </div>

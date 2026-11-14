@@ -2,8 +2,6 @@ import { useState, useEffect } from "react";
 import {
   Share2,
   Plus,
-  Calendar,
-  List,
   CheckCircle2,
   Clock,
   Trash2,
@@ -18,14 +16,15 @@ import { collection, query, where, getDocs, addDoc,
 import { db } from "@/lib/firebase";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";
 
 // Posting to a network needs an approved developer app and an OAuth login per network, which this CRM does not have yet.
 // So nothing here is "connected": the planner is a content calendar. The team posts by hand and marks the post as posted.
 const CONNECTED_CHANNELS = [
-  { id: "facebook", name: "Facebook Page", icon: Facebook, color: "text-blue-600", connected: false },
-  { id: "instagram", name: "Instagram Business", icon: Instagram, color: "text-pink-600", connected: false },
-  { id: "linkedin", name: "LinkedIn Company", icon: Linkedin, color: "text-sky-700", connected: false },
-  { id: "twitter", name: "X (Twitter)", icon: Twitter, color: "text-foreground", connected: false },
+  { id: "facebook", name: "Facebook Page", icon: Facebook, color: "text-blue-400", connected: false },
+  { id: "instagram", name: "Instagram Business", icon: Instagram, color: "text-ink-2", connected: false },
+  { id: "linkedin", name: "LinkedIn Company", icon: Linkedin, color: "text-sky-300", connected: false },
+  { id: "twitter", name: "X (Twitter)", icon: Twitter, color: "text-ink", connected: false },
 ];
 
 export default function SocialPlannerView({ accountId }) {
@@ -130,161 +129,108 @@ export default function SocialPlannerView({ accountId }) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Connected Accounts Ribbon */}
-      <div className="bg-card border border-border rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <Share2 className="w-4 h-4 text-primary" /> Content calendar
-          </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Plan posts per channel and keep your caption and date in one place. Automatic publishing is not connected - post manually, then tap “Mark as posted”.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex flex-col gap-6">
+      <Toolbar>
+        <Segmented
+          items={[
+            { key: "list", label: "List" },
+            { key: "calendar", label: "Calendar" },
+          ]}
+          value={viewMode}
+          onChange={setViewMode}
+        />
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Channels">
           {CONNECTED_CHANNELS.map((ch) => {
             const Icon = ch.icon;
             return (
-              <div
+              <span
                 key={ch.id}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium ${
-                  ch.connected
-                    ? "bg-muted/70 border-border text-foreground"
-                    : "bg-muted/20 border-dashed border-border text-muted-foreground"
-                }`}
+                title={ch.connected ? "Connected" : "Plan only: publishing is not connected"}
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface-1 px-2.5 text-[12px] text-ink-3"
               >
-                <Icon className={`w-3.5 h-3.5 ${ch.color}`} />
-                <span>{ch.name}</span>
-                {ch.connected ? (
-                  <CheckCircle2 className="w-3 h-3 text-emerald-500 ml-1" />
-                ) : (
-                  <span className="text-[10px] text-muted-foreground ml-1">(plan only)</span>
-                )}
-              </div>
+                <Icon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
+                {ch.name}
+                {ch.connected && <CheckCircle2 aria-hidden="true" className="w-3 h-3 text-emerald-400" />}
+              </span>
             );
           })}
         </div>
-      </div>
-
-      {/* Action Header & View Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-muted rounded-xl border border-border w-fit">
-          <button
-            type="button"
-            onClick={() => setViewMode("list")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              viewMode === "list"
-                ? "bg-card text-foreground shadow-xs font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            <span>List View</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("calendar")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              viewMode === "calendar"
-                ? "bg-card text-foreground shadow-xs font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Calendar View</span>
-          </button>
+        <div className="ml-auto">
+          <Button onClick={() => setShowModal(true)} size="sm">
+            <Plus aria-hidden="true" /> Create Post
+          </Button>
         </div>
-
-        <Button
-          onClick={() => setShowModal(true)}
-          size="sm"
-          className="rounded-xl text-xs font-medium gap-1.5 self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" /> Create Post
-        </Button>
-      </div>
+      </Toolbar>
+      <p className="-mt-3 text-[12.5px] text-ink-3">
+        Publishing is not connected yet. Post manually, then mark the post as posted.
+      </p>
 
       {/* Main Content Area */}
       {loading ? (
-        <div className="py-16 text-center text-muted-foreground text-sm">
-          Loading social planner...
-        </div>
+        <div className="py-16 text-center text-[13px] text-ink-3">Loading social planner…</div>
       ) : posts.length === 0 ? (
-        <div className="text-center py-16 text-muted-foreground bg-card border border-border rounded-2xl p-6">
-          <Share2 className="w-12 h-12 mx-auto opacity-20 mb-3" />
-          <h4 className="text-sm font-semibold text-foreground">No social posts scheduled</h4>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-            Schedule announcements, educational content, or promotion campaigns across Facebook, Instagram, and LinkedIn.
-          </p>
-          <Button
-            onClick={() => setShowModal(true)}
-            size="sm"
-            variant="outline"
-            className="mt-4 rounded-xl text-xs gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" /> Plan Your First Post
-          </Button>
-        </div>
+        <section className="panel">
+          <EmptyState
+            icon={Share2}
+            title="No posts planned"
+            body="Plan a post with its caption, channels and date so your team knows what goes out when."
+            action={
+              <Button onClick={() => setShowModal(true)} size="sm" variant="outline">
+                <Plus aria-hidden="true" /> Create Post
+              </Button>
+            }
+          />
+        </section>
       ) : viewMode === "list" ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {posts.map((post) => (
             <div
               key={post.id}
-              className="bg-card border border-border rounded-2xl p-5 hover:shadow-xs transition-shadow flex flex-col justify-between"
+              className="panel flex flex-col justify-between p-4"
             >
               <div>
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <h4 className="font-semibold text-sm text-foreground line-clamp-1">{post.name}</h4>
-                  <span
-                    className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                      (post.status === "scheduled" || post.status === "planned")
-                        ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-                        : post.status === "posted"
-                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {post.status || "draft"}
-                  </span>
+                  <h4 className="font-semibold text-sm text-ink line-clamp-1">{post.name}</h4>
+                  <StatusPill className="capitalize" tone={(post.status === "scheduled" || post.status === "planned") ? "blue" : post.status === "posted" ? "green" : "neutral"}>{post.status || "draft"}</StatusPill>
                 </div>
                 {post.caption && (
-                  <p className="text-xs text-muted-foreground line-clamp-3 mb-4 bg-muted/40 p-2.5 rounded-xl border border-border/50">
+                  <p className="mb-3 line-clamp-3 text-[13px] text-ink-2">
                     {post.caption}
                   </p>
                 )}
                 {post.scheduled_at && (
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-3">
-                    <Clock className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-1.5 text-xs text-ink-3 mb-3">
+                    <Clock aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>{new Date(post.scheduled_at).toLocaleDateString()} at {new Date(post.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                 )}
               </div>
 
-              <div className="pt-3 border-t border-border flex items-center justify-between">
+              <div className="pt-3 border-t border-line flex items-center justify-between">
                 <div className="flex items-center gap-1">
                   {(post.channels || ["facebook"]).map((c) => (
                     <span
                       key={c}
-                      className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+                      className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] capitalize text-ink-3"
                     >
-                      {c.slice(0, 2)}
+                      {c}
                     </span>
                   ))}
                 </div>
                 <div className="flex items-center gap-1">
                   {post.caption && (
-                    <button type="button" onClick={() => { navigator.clipboard.writeText(post.caption).then(() => toast.success("Caption copied"), () => toast.error("Could not copy")); }} className="text-[11px] text-muted-foreground hover:text-primary px-1.5 py-0.5 rounded-lg">Copy caption</button>
+                    <button type="button" onClick={() => { navigator.clipboard.writeText(post.caption).then(() => toast.success("Caption copied"), () => toast.error("Could not copy")); }} className="rounded-md px-1.5 py-1 text-[12px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink">Copy Caption</button>
                   )}
                   {post.status !== "posted" && (
-                    <button type="button" onClick={() => handleMarkPosted(post)} className="text-[11px] text-emerald-700 hover:underline px-1.5 py-0.5 rounded-lg">Mark as posted</button>
+                    <button type="button" onClick={() => handleMarkPosted(post)} className="rounded-md px-1.5 py-1 text-[12px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">Mark Posted</button>
                   )}
                 <button
                   type="button"
                   onClick={() => handleDeletePost(post.id)}
-                  className="text-muted-foreground hover:text-destructive p-1 rounded-lg transition-colors"
+                  className="rounded-md p-1 text-ink-3 transition-colors hover:bg-red-500/10 hover:text-red-300"
                   aria-label="Delete post"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 aria-hidden="true" className="w-4 h-4" />
                 </button>
                 </div>
               </div>
@@ -293,8 +239,8 @@ export default function SocialPlannerView({ accountId }) {
         </div>
       ) : (
         /* Calendar Grid Simulation */
-        <div className="bg-card border border-border rounded-2xl p-5">
-          <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-muted-foreground mb-3 pb-2 border-b border-border">
+        <div className="panel overflow-hidden">
+          <div className="grid grid-cols-7 border-b border-line px-0 py-2 text-[12px] font-medium text-ink-3 [&>span]:px-2.5">
             <span>Sun</span>
             <span>Mon</span>
             <span>Tue</span>
@@ -303,7 +249,7 @@ export default function SocialPlannerView({ accountId }) {
             <span>Fri</span>
             <span>Sat</span>
           </div>
-          <div className="grid grid-cols-7 gap-2 min-h-[300px]">
+          <div className="grid grid-cols-7">
             {Array.from({ length: 28 }).map((_, idx) => {
               const day = idx + 1;
               const hasPost = posts.find((p) => {
@@ -313,11 +259,11 @@ export default function SocialPlannerView({ accountId }) {
               return (
                 <div
                   key={idx}
-                  className="p-2 border border-border/60 rounded-xl min-h-[75px] bg-muted/20 flex flex-col justify-between"
+                  className={`flex min-h-[88px] flex-col gap-1 p-1.5 ${(idx + 1) % 7 !== 0 ? "border-r border-line" : ""} ${idx < 21 ? "border-b border-line" : ""}`}
                 >
-                  <span className="text-[11px] font-medium text-muted-foreground">{day}</span>
+                  <span className="px-1 text-[12px] tabular-nums text-ink-3">{day}</span>
                   {hasPost && (
-                    <div className="bg-primary/10 text-primary text-[10px] font-medium p-1 rounded border border-primary/20 truncate">
+                    <div className="truncate rounded-md border border-line-2 bg-surface-3 px-1.5 py-[3px] text-[11.5px] text-ink-2">
                       {hasPost.name}
                     </div>
                   )}
@@ -330,32 +276,32 @@ export default function SocialPlannerView({ accountId }) {
 
       {/* Create Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-card w-full max-w-lg rounded-2xl p-6 shadow-xl border border-border animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-surface-1 w-full max-w-lg rounded-xl p-6 border border-line animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-base font-semibold text-foreground">Schedule Social Post</h3>
-              <button
+              <h3 className="text-[15px] font-semibold text-ink">Schedule Social Post</h3>
+              <button aria-label="Close"
                 onClick={() => setShowModal(false)}
-                className="text-muted-foreground hover:text-foreground p-1 rounded-lg"
+                className="text-ink-3 hover:text-ink p-1 rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X aria-hidden="true" className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCreatePost} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-foreground mb-1">Post Title / Campaign</label>
+                <label className="block text-xs font-medium text-ink mb-1">Post Title / Campaign</label>
                 <input
                   type="text"
                   required
                   value={postName}
                   onChange={(e) => setPostName(e.target.value)}
-                  className="w-full border border-border rounded-xl px-3 py-2 text-sm bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
+                  className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
                   placeholder="e.g. Autumn Product Drop Announcement"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-foreground mb-1">Channels to post on</label>
+                <label className="block text-xs font-medium text-ink mb-1">Channels to post on</label>
                 <div className="flex items-center gap-2 flex-wrap">
                   {CONNECTED_CHANNELS.map((ch) => {
                     const isSelected = selectedChannels.includes(ch.id);
@@ -367,7 +313,7 @@ export default function SocialPlannerView({ accountId }) {
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                           isSelected
                             ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-muted border-border text-muted-foreground hover:text-foreground"
+                            : "bg-surface-3 border-line text-ink-3 hover:text-ink"
                         }`}
                       >
                         {ch.name}
@@ -378,27 +324,27 @@ export default function SocialPlannerView({ accountId }) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-foreground mb-1">Post Content & Hashtags</label>
+                <label className="block text-xs font-medium text-ink mb-1">Post Content & Hashtags</label>
                 <textarea
                   rows={4}
                   value={postCaption}
                   onChange={(e) => setPostCaption(e.target.value)}
-                  className="w-full border border-border rounded-xl px-3 py-2 text-sm bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-                  placeholder="Write your social post content, call-to-actions, and #hashtags..."
+                  className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
+                  placeholder="Write your social post content, call-to-actions, and #hashtags…"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-foreground mb-1">Schedule Date & Time</label>
+                <label className="block text-xs font-medium text-ink mb-1">Schedule Date & Time</label>
                 <input
                   type="datetime-local"
                   value={scheduledDate}
                   onChange={(e) => setScheduledDate(e.target.value)}
-                  className="w-full border border-border rounded-xl px-3 py-2 text-sm bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
+                  className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <div className="flex justify-end gap-2 pt-2 border-t border-line">
                 <Button
                   type="button"
                   variant="outline"
@@ -414,7 +360,7 @@ export default function SocialPlannerView({ accountId }) {
                   size="sm"
                   className="rounded-xl"
                 >
-                  {submitting ? "Saving..." : "Schedule Post"}
+                  {submitting ? "Saving…" : "Schedule Post"}
                 </Button>
               </div>
             </form>

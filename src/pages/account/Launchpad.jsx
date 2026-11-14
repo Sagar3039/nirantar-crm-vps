@@ -1,30 +1,21 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import {
-  Rocket,
   CheckCircle2,
   Circle,
   MessageSquare,
-  CheckSquare,
   Plus,
   ArrowRight,
   PhoneCall,
   Mail,
-  Sparkles,
   Users,
-  Check,
   Zap,
-  X,
   RefreshCw,
   Building2,
   TrendingUp,
   ShieldCheck,
   Copy,
-  Key,
-  Shield,
-  UserCheck,
   Loader2,
-  SlidersHorizontal,
 } from "lucide-react";
 import PhoneInput from "@/components/ui/phone-input";
 import {
@@ -34,7 +25,6 @@ import {
   getDocs,
   doc,
   getDoc,
-  setDoc,
   updateDoc,
   addDoc,
 } from "firebase/firestore";
@@ -43,6 +33,10 @@ import { db, functions } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Page, PageHeader, Section, Segmented, EmptyState, StatusPill } from "@/components/app/kit";
 
 const DEFAULT_PERMISSIONS_BY_ROLE = {
   staff: {
@@ -66,13 +60,11 @@ const DEFAULT_PERMISSIONS_BY_ROLE = {
 const getChecklistTemplate = (accId) => [
   {
     id: "business_profile",
-    title: "Complete Business Profile & Location Details",
-    description:
-      "Set your sub-account company name, business email, phone number, address, and timezone for proper appointment scheduling.",
-    category: "Account Setup",
+    title: "Complete your business profile",
+    description: "Add the company name, email, phone, address and timezone used for bookings and messages.",
+    category: "Account",
     icon: Building2,
-    color: "text-blue-600 bg-blue-50 border-blue-200 dark:bg-blue-950/50 dark:border-blue-800",
-    actionText: "Edit Business Profile",
+    actionText: "Edit Profile",
     actionType: "route",
     route: `/account/${accId}/settings-account?tab=business-profile`,
     done: false,
@@ -81,13 +73,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "twilio_phone",
-    title: "Assign a Dedicated Twilio Phone Number",
-    description:
-      "Assign a verified Twilio number to place WebRTC browser calls, receive incoming calls, and send 2-way SMS.",
+    title: "Assign a phone number",
+    description: "Use a Twilio number to make and receive browser calls and send 2-way SMS.",
     category: "Voice & SMS",
     icon: PhoneCall,
-    color: "text-emerald-600 bg-emerald-50 border-emerald-200 dark:bg-emerald-950/50 dark:border-emerald-800",
-    actionText: "Configure Phone System",
+    actionText: "Set Up Phone",
     actionType: "route",
     route: `/account/${accId}/phone-system`,
     done: false,
@@ -96,13 +86,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "first_contact",
-    title: "Add or Import Your First Contact",
-    description:
-      "Create a customer record or import a CSV contact list with tags and custom fields to start managing leads.",
-    category: "Database",
+    title: "Add your first contact",
+    description: "Create a contact or import a CSV with tags and custom fields.",
+    category: "Contacts",
     icon: Users,
-    color: "text-indigo-600 bg-indigo-50 border-indigo-200 dark:bg-indigo-950/50 dark:border-indigo-800",
-    actionText: "Manage Contacts",
+    actionText: "Add Contacts",
     actionType: "route",
     route: `/account/${accId}/contacts`,
     done: false,
@@ -111,13 +99,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "first_opportunity",
-    title: "Create a Pipeline Deal / Opportunity",
-    description:
-      "Track active deals in the visual Kanban sales pipeline with deal values, close dates, and probability weighting.",
-    category: "Sales Pipeline",
+    title: "Create an opportunity",
+    description: "Track a deal on the pipeline board with its value and close date.",
+    category: "Pipeline",
     icon: TrendingUp,
-    color: "text-purple-600 bg-purple-50 border-purple-200 dark:bg-purple-950/50 dark:border-purple-800",
-    actionText: "View Pipeline",
+    actionText: "Open Pipeline",
     actionType: "route",
     route: `/account/${accId}/opportunities`,
     done: false,
@@ -126,12 +112,10 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "first_conversation",
-    title: "Send a Message or Place a Phone Call",
-    description:
-      "Test outbound 2-way SMS, WhatsApp, or browser WebRTC click-to-dial to verify real-time communication logging.",
+    title: "Send a message or place a call",
+    description: "Send an SMS or WhatsApp message, or call from the browser, to check that conversations are logged.",
     category: "Conversations",
     icon: MessageSquare,
-    color: "text-blue-600 bg-blue-50 border-blue-200 dark:bg-blue-950/50 dark:border-blue-800",
     actionText: "Open Conversations",
     actionType: "route",
     route: `/account/${accId}/conversations`,
@@ -141,12 +125,10 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "automation_workflow",
-    title: "Configure an Automated Speed-to-Lead Workflow",
-    description:
-      "Build or activate a multi-step automation workflow with instant SMS auto-responders and pipeline stage triggers.",
+    title: "Set up a follow-up workflow",
+    description: "Reply to new leads automatically and move them between pipeline stages.",
     category: "Automation",
     icon: Zap,
-    color: "text-amber-600 bg-amber-50 border-amber-200 dark:bg-amber-950/50 dark:border-amber-800",
     actionText: "Create Workflow",
     actionType: "route",
     route: `/account/${accId}/automation`,
@@ -156,13 +138,11 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "email_settings",
-    title: "Configure Verified SendGrid Email Sender",
-    description:
-      "Set up your verified company sender address to dispatch transactional notifications and broadcast marketing campaigns.",
-    category: "Email Services",
+    title: "Verify an email sender",
+    description: "Set the verified sender address used for notifications and email campaigns.",
+    category: "Email",
     icon: Mail,
-    color: "text-rose-600 bg-rose-50 border-rose-200 dark:bg-rose-950/50 dark:border-rose-800",
-    actionText: "Configure Email",
+    actionText: "Set Up Email",
     actionType: "route",
     route: `/account/${accId}/settings-account?tab=email-services`,
     done: false,
@@ -171,12 +151,10 @@ const getChecklistTemplate = (accId) => [
   },
   {
     id: "team_staff",
-    title: "Assign a Team Staff Member or Sales Rep",
-    description:
-      "Invite team members or assign staff users to this sub-account to distribute lead queues and monitor performance.",
-    category: "Team & Permissions",
+    title: "Add a team member",
+    description: "Invite staff or assign an agency teammate so leads can be shared out.",
+    category: "Team",
     icon: ShieldCheck,
-    color: "text-cyan-600 bg-cyan-50 border-cyan-200 dark:bg-cyan-950/50 dark:border-cyan-800",
     actionText: "Assign Staff",
     actionType: "invite_modal",
     done: false,
@@ -367,7 +345,7 @@ export default function Launchpad() {
               ...step,
               done: hasBusinessProfile || Boolean(manualSteps.business_profile),
               autoDetected: hasBusinessProfile,
-              detailBadge: hasBusinessProfile ? "Profile Active" : "Incomplete",
+              detailBadge: hasBusinessProfile ? "Profile complete" : "Profile incomplete",
             };
           }
           if (step.id === "twilio_phone") {
@@ -377,7 +355,7 @@ export default function Launchpad() {
               autoDetected: hasPhoneAssigned,
               detailBadge: hasPhoneAssigned
                 ? `${assignedNums[0] || "Active Number"}`
-                : "No Number Assigned",
+                : "No number yet",
             };
           }
           if (step.id === "first_contact") {
@@ -386,8 +364,8 @@ export default function Launchpad() {
               done: hasContacts || Boolean(manualSteps.first_contact),
               autoDetected: hasContacts,
               detailBadge: hasContacts
-                ? `${numContacts} Contact${numContacts === 1 ? "" : "s"} Live`
-                : "0 Contacts",
+                ? `${numContacts} contact${numContacts === 1 ? "" : "s"}`
+                : "No contacts yet",
             };
           }
           if (step.id === "first_opportunity") {
@@ -396,8 +374,8 @@ export default function Launchpad() {
               done: hasOpportunities || Boolean(manualSteps.first_opportunity),
               autoDetected: hasOpportunities,
               detailBadge: hasOpportunities
-                ? `${numDeals} Deal${numDeals === 1 ? "" : "s"} in Board`
-                : "0 Deals",
+                ? `${numDeals} opportunit${numDeals === 1 ? "y" : "ies"}`
+                : "No opportunities yet",
             };
           }
           if (step.id === "first_conversation") {
@@ -406,8 +384,8 @@ export default function Launchpad() {
               done: hasConversations || Boolean(manualSteps.first_conversation),
               autoDetected: hasConversations,
               detailBadge: hasConversations
-                ? `${numConvs} Communication${numConvs === 1 ? "" : "s"}`
-                : "0 Activities",
+                ? `${numConvs} conversation${numConvs === 1 ? "" : "s"} logged`
+                : "Nothing logged yet",
             };
           }
           if (step.id === "automation_workflow") {
@@ -415,7 +393,7 @@ export default function Launchpad() {
               ...step,
               done: hasAutomations || Boolean(manualSteps.automation_workflow),
               autoDetected: hasAutomations,
-              detailBadge: hasAutomations ? "Active Workflows" : "Not Configured",
+              detailBadge: hasAutomations ? "Workflow set up" : "No workflow yet",
             };
           }
           if (step.id === "email_settings") {
@@ -424,8 +402,8 @@ export default function Launchpad() {
               done: hasEmailSettings || Boolean(manualSteps.email_settings),
               autoDetected: hasEmailSettings,
               detailBadge: hasEmailSettings
-                ? accData?.sender_email || "Sender Configured"
-                : "Not Configured",
+                ? accData?.sender_email || "Sender set up"
+                : "No sender yet",
             };
           }
           if (step.id === "team_staff") {
@@ -433,7 +411,7 @@ export default function Launchpad() {
               ...step,
               done: hasStaff || Boolean(manualSteps.team_staff),
               autoDetected: hasStaff,
-              detailBadge: hasStaff ? `${numStaff} Staff Assigned` : "0 Staff",
+              detailBadge: hasStaff ? `${numStaff} team member${numStaff === 1 ? "" : "s"}` : "No team members yet",
             };
           }
           return step;
@@ -455,7 +433,7 @@ export default function Launchpad() {
   const handleManualRefresh = async () => {
     setRefreshing(true);
     await evaluateSteps();
-    toast.success("Launchpad status synchronized with live database!");
+    toast.success("Checklist updated");
   };
 
   // Toggle step completion manually and persist in Firestore
@@ -475,7 +453,7 @@ export default function Launchpad() {
         launchpad_steps: stepsMap,
         updated_at: new Date().toISOString(),
       });
-      toast.success("Step status updated!");
+      toast.success("Step updated");
     } catch (err) {
       console.warn("Error updating launchpad step:", err);
     }
@@ -612,691 +590,424 @@ export default function Launchpad() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] gap-3">
-        <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs text-muted-foreground font-medium animate-pulse">
-          Loading Workspace Launchpad...
-        </p>
-      </div>
+      <Page width="narrow">
+        <PageHeader title="Launchpad" description="Loading…" />
+        <div className="panel h-[120px] animate-pulse" />
+        <div className="panel h-[420px] animate-pulse" />
+      </Page>
     );
   }
 
+  const nextStepId = checklist.find((s) => !s.done)?.id;
+  const filterItems = [
+    { key: "all", label: `All ${checklist.length}` },
+    { key: "pending", label: `To Do ${checklist.length - completedCount}` },
+    { key: "completed", label: `Done ${completedCount}` },
+  ];
+  const fieldLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
+  const selectCls =
+    "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+
   return (
-    <div className="max-w-6xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8 animate-in fade-in-0 duration-200">
-      
-      {/* Top Welcome & Launch Progress Header Banner */}
-      <div className="rounded-3xl bg-card border border-border p-6 sm:p-8 shadow-xs relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2.5 max-w-xl">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 text-xs font-bold border border-blue-200/60 dark:border-blue-800">
-              <Rocket className="w-3.5 h-3.5" />
-              <span>Sub-Account Launchpad</span>
-            </div>
-            {account?.name && (
-              <span className="text-xs font-bold text-muted-foreground">
-                • {account.name}
-              </span>
-            )}
-          </div>
+    <Page width="narrow">
+      <PageHeader
+        eyebrow={account?.name || undefined}
+        title="Launchpad"
+        description="Finish these steps to get this account ready. Steps tick themselves off once the setup is detected."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={handleManualRefresh} disabled={refreshing}>
+              <RefreshCw aria-hidden="true" className={cn(refreshing && "animate-spin")} />
+              {refreshing ? "Checking…" : "Check Again"}
+            </Button>
+            <Button size="sm" onClick={() => setShowTaskModal(true)}>
+              <Plus aria-hidden="true" />
+              New Task
+            </Button>
+          </>
+        }
+      />
 
-          <h1 className="text-2xl sm:text-3xl font-black text-foreground tracking-tight">
-            Account Setup Checklist
-          </h1>
-
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Steps below automatically mark as complete in real-time as you configure phone numbers, import leads, launch deals, and send communications.
-          </p>
-
-          {/* Progress Bar */}
-          <div className="pt-2 space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="text-foreground">Workspace Readiness</span>
-              <span className="text-primary font-mono">
-                {completedCount} of {checklist.length} Completed ({progressPercent}%)
-              </span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-muted overflow-hidden">
-              <div
-                className="h-full bg-blue-600 transition-all duration-500 rounded-full"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 flex-shrink-0">
-          <button
-            type="button"
-            onClick={handleManualRefresh}
-            disabled={refreshing}
-            className="px-4 py-2.5 rounded-2xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
-            title="Scan database for live completions"
-          >
-            <RefreshCw
-              className={cn(
-                "w-3.5 h-3.5 text-muted-foreground",
-                refreshing && "animate-spin text-primary"
-              )}
-            />
-            <span>{refreshing ? "Scanning DB..." : "Scan & Verify"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setCreatedMemberResult(null);
-              setShowInviteModal(true);
-            }}
-            className="px-4 py-2.5 rounded-2xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5 text-muted-foreground" />
-            <span>Assign Staff</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowTaskModal(true)}
-            className="px-4 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Task</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Live Workspace Metrics KPI Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        {/* Metric 1: Logged Activities */}
-        <div
-          onClick={() => navigate(`/account/${accountId}/conversations`)}
-          className="p-5 rounded-3xl bg-card border border-border hover:border-blue-400/50 hover:shadow-xs transition-all cursor-pointer group flex items-center justify-between"
-        >
-          <div className="space-y-1">
-            <span className="text-xs text-muted-foreground font-semibold">Logged Activities</span>
-            <p className="text-2xl font-black text-foreground font-mono">{conversationsCount}</p>
-            <span className="text-[11px] text-blue-600 dark:text-blue-400 flex items-center gap-1 font-bold group-hover:underline">
-              Open Inbox <ArrowRight className="w-3 h-3" />
-            </span>
-          </div>
-          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 flex items-center justify-center">
-            <MessageSquare className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* Metric 2: Pending Tasks */}
-        <div
-          onClick={() => setShowTaskModal(true)}
-          className="p-5 rounded-3xl bg-card border border-border hover:border-amber-400/50 hover:shadow-xs transition-all cursor-pointer group flex items-center justify-between"
-        >
-          <div className="space-y-1">
-            <span className="text-xs text-muted-foreground font-semibold">Pending Tasks</span>
-            <p className="text-2xl font-black text-foreground font-mono">{tasksDueCount}</p>
-            <span className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1 font-bold group-hover:underline">
-              Add Task <Plus className="w-3 h-3" />
-            </span>
-          </div>
-          <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 flex items-center justify-center">
-            <CheckSquare className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* Metric 3: Active Contacts */}
-        <div
-          onClick={() => navigate(`/account/${accountId}/contacts`)}
-          className="p-5 rounded-3xl bg-card border border-border hover:border-emerald-400/50 hover:shadow-xs transition-all cursor-pointer group flex items-center justify-between"
-        >
-          <div className="space-y-1">
-            <span className="text-xs text-muted-foreground font-semibold">Total Contacts</span>
-            <p className="text-2xl font-black text-foreground font-mono">{contactsCount}</p>
-            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-bold group-hover:underline">
-              View Contacts <ArrowRight className="w-3 h-3" />
-            </span>
-          </div>
-          <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 flex items-center justify-center">
-            <Users className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* Metric 4: Pipeline Deals */}
-        <div
-          onClick={() => navigate(`/account/${accountId}/opportunities`)}
-          className="p-5 rounded-3xl bg-card border border-border hover:border-purple-400/50 hover:shadow-xs transition-all cursor-pointer group flex items-center justify-between"
-        >
-          <div className="space-y-1">
-            <span className="text-xs text-muted-foreground font-semibold">Pipeline Deals</span>
-            <p className="text-2xl font-black text-foreground font-mono">{dealsCount}</p>
-            <span className="text-[11px] text-purple-600 dark:text-purple-400 flex items-center gap-1 font-bold group-hover:underline">
-              View Pipeline <ArrowRight className="w-3 h-3" />
-            </span>
-          </div>
-          <div className="w-11 h-11 rounded-2xl bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400 flex items-center justify-center">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* Recommended Real Necessary Steps Section */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+      <Section>
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-lg font-black text-foreground tracking-tight">
-              Required Setup Steps
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Real-time verification: Steps complete automatically once configured in the database.
+            <p className="text-[12.5px] font-medium text-ink-3">Setup progress</p>
+            <p className="mt-1 text-[22px] font-semibold leading-7 tabular-nums text-ink">
+              {completedCount} of {checklist.length} steps done
             </p>
           </div>
-
-          {/* Filter tabs */}
-          <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border">
-            <button
-              type="button"
-              onClick={() => setFilter("all")}
-              className={cn(
-                "px-3 py-1 text-xs font-bold rounded-xl transition-all cursor-pointer",
-                filter === "all"
-                  ? "bg-card text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              All ({checklist.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter("pending")}
-              className={cn(
-                "px-3 py-1 text-xs font-bold rounded-xl transition-all cursor-pointer",
-                filter === "pending"
-                  ? "bg-card text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              Pending ({checklist.length - completedCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter("completed")}
-              className={cn(
-                "px-3 py-1 text-xs font-bold rounded-xl transition-all cursor-pointer",
-                filter === "completed"
-                  ? "bg-card text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              Completed ({completedCount})
-            </button>
-          </div>
+          <p className="text-[13px] font-medium tabular-nums text-ink-2">{progressPercent}%</p>
         </div>
-
-        {/* Checklist Container */}
-        <div className="bg-card border border-border rounded-3xl shadow-xs overflow-hidden divide-y divide-border">
-          {filteredSteps.map((step) => (
-            <div
-              key={step.id}
-              className={cn(
-                "p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors hover:bg-muted/30",
-                step.done ? "bg-muted/10" : ""
-              )}
-            >
-              <div className="flex items-start gap-4 flex-1 min-w-0">
-                {/* Completion Toggle */}
-                <button
-                  type="button"
-                  onClick={() => toggleStepDone(step.id)}
-                  title={step.done ? "Mark as incomplete" : "Mark as complete"}
-                  className="mt-1 flex-shrink-0 cursor-pointer focus:outline-none transition-transform active:scale-90"
-                >
-                  {step.done ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 fill-emerald-50 dark:fill-emerald-950" />
-                  ) : (
-                    <Circle className="w-5 h-5 text-muted-foreground/40 hover:text-primary transition-colors" />
-                  )}
-                </button>
-
-                {/* Step Icon */}
-                <div
-                  className={cn(
-                    "w-10 h-10 rounded-2xl flex items-center justify-center border flex-shrink-0",
-                    step.color
-                  )}
-                >
-                  <step.icon className="w-4 h-4" />
-                </div>
-
-                {/* Text description */}
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3
-                      className={cn(
-                        "text-xs sm:text-sm font-bold text-foreground",
-                        step.done && "line-through text-muted-foreground font-normal"
-                      )}
-                    >
-                      {step.title}
-                    </h3>
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground uppercase tracking-wider">
-                      {step.category}
-                    </span>
-                    {step.detailBadge && (
-                      <span
-                        className={cn(
-                          "text-[10px] font-mono font-bold px-2 py-0.5 rounded-md",
-                          step.done
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
-                            : "bg-muted text-muted-foreground border border-border"
-                        )}
-                      >
-                        {step.detailBadge}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {step.description}
-                  </p>
-                </div>
-              </div>
-
-              {/* Action Button & Live Status Badge */}
-              <div className="flex items-center gap-2.5 pl-9 sm:pl-0 flex-shrink-0">
-                {step.autoDetected && (
-                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/80 px-2.5 py-1 rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Verified Live</span>
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => handleActionClick(step)}
-                  className={cn(
-                    "px-4 py-2 text-xs font-bold rounded-2xl transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer active:scale-95",
-                    step.done
-                      ? "bg-background hover:bg-muted text-foreground border border-border"
-                      : "bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xs"
-                  )}
-                >
-                  <span>{step.actionText}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
+        <div
+          className="mt-4 flex gap-1"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={checklist.length}
+          aria-valuenow={completedCount}
+          aria-label="Setup progress"
+        >
+          {checklist.map((s) => (
+            <span
+              key={s.id}
+              className={cn("h-1.5 flex-1 rounded-full transition-colors", s.done ? "bg-primary" : "bg-surface-4")}
+            />
           ))}
-
-          {filteredSteps.length === 0 && (
-            <div className="text-center py-12 px-4 space-y-2">
-              <Sparkles className="w-8 h-8 text-muted-foreground mx-auto" />
-              <p className="text-xs sm:text-sm font-bold text-foreground">
-                No steps match this filter
-              </p>
-              <button
-                type="button"
-                onClick={() => setFilter("all")}
-                className="text-xs text-primary font-bold hover:underline cursor-pointer"
-              >
-                View all steps
-              </button>
-            </div>
-          )}
         </div>
-      </div>
+        <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
+          {[
+            { label: "Conversations", value: conversationsCount, to: `/account/${accountId}/conversations` },
+            { label: "Tasks", value: tasksDueCount },
+            { label: "Contacts", value: contactsCount, to: `/account/${accountId}/contacts` },
+            { label: "Opportunities", value: dealsCount, to: `/account/${accountId}/opportunities` },
+          ].map((m) => {
+            const inner = (
+              <>
+                <dt className="text-[12px] text-ink-3">{m.label}</dt>
+                <dd className="mt-0.5 flex items-center justify-between text-[16px] font-semibold tabular-nums text-ink">
+                  {m.value}
+                  {m.to && <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 text-ink-4 transition-colors group-hover:text-ink-2" />}
+                </dd>
+              </>
+            );
+            return m.to ? (
+              <Link key={m.label} to={m.to} className="group block bg-surface-1 px-4 py-3 transition-colors hover:bg-surface-2">
+                {inner}
+              </Link>
+            ) : (
+              <div key={m.label} className="bg-surface-1 px-4 py-3">{inner}</div>
+            );
+          })}
+        </dl>
+      </Section>
 
-      {/* MODAL 1: Create New Task */}
-      {showTaskModal && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2">
-                <CheckSquare className="w-4 h-4 text-primary" />
-                <h3 className="text-sm font-black text-foreground">Create Workspace Task</h3>
-              </div>
-              <button
-                onClick={() => setShowTaskModal(false)}
-                className="text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <Section
+        flush
+        title="Setup Steps"
+        description="Click the circle to mark a step done yourself."
+        actions={<Segmented items={filterItems} value={filter} onChange={setFilter} />}
+      >
+        {filteredSteps.length === 0 ? (
+          <EmptyState
+            compact
+            className="border-t border-line"
+            icon={CheckCircle2}
+            title={filter === "completed" ? "No steps done yet" : "Every step is done"}
+            body={filter === "completed" ? "Steps you finish show up here." : "This account is set up. You can still revisit any step."}
+            action={
+              <Button variant="outline" size="sm" onClick={() => setFilter("all")}>
+                Show All Steps
+              </Button>
+            }
+          />
+        ) : (
+          <ol className="divide-y divide-line border-t border-line">
+            {filteredSteps.map((step) => {
+              const isNext = step.id === nextStepId;
+              const StepIcon = step.icon;
+              return (
+                <li
+                  key={step.id}
+                  className={cn(
+                    "flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:gap-4",
+                    isNext && "bg-surface-2/60"
+                  )}
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleStepDone(step.id)}
+                      aria-pressed={step.done}
+                      aria-label={step.done ? `Mark "${step.title}" as not done` : `Mark "${step.title}" as done`}
+                      className="mt-0.5 shrink-0 rounded-full transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    >
+                      {step.done ? (
+                        <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-emerald-400" />
+                      ) : (
+                        <Circle aria-hidden="true" className="h-5 w-5 text-ink-4 transition-colors hover:text-ink-2" />
+                      )}
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <h3 className={cn("text-[14px] font-medium", step.done ? "text-ink-3" : "text-ink")}>{step.title}</h3>
+                        {isNext && <StatusPill tone="blue" dot={false}>Next</StatusPill>}
+                      </div>
+                      <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{step.description}</p>
+                      <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-4">
+                        <StepIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                        <span>{step.category}</span>
+                        {step.detailBadge && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className={cn(step.done ? "text-ink-3" : "text-ink-4")}>{step.detailBadge}</span>
+                          </>
+                        )}
+                        {step.autoDetected && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-emerald-400">Detected</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="shrink-0 pl-[34px] sm:pl-0">
+                    <Button
+                      size="sm"
+                      variant={isNext ? "default" : step.done ? "ghost" : "outline"}
+                      onClick={() => {
+                        if (step.actionType === "invite_modal") setCreatedMemberResult(null);
+                        handleActionClick(step);
+                      }}
+                    >
+                      {step.actionText}
+                      <ArrowRight aria-hidden="true" />
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </Section>
+
+      {/* Create task */}
+      <Dialog open={showTaskModal} onOpenChange={setShowTaskModal}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>New Task</DialogTitle>
+            <DialogDescription>Add a to-do for this account.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateTask} className="space-y-4">
+            <div>
+              <label htmlFor="lp-task-title" className={fieldLabel}>Title</label>
+              <Input
+                id="lp-task-title"
+                type="text"
+                required
+                autoComplete="off"
+                placeholder="Follow up on the proposal…"
+                value={newTaskForm.title}
+                onChange={(e) => setNewTaskForm({ ...newTaskForm, title: e.target.value })}
+              />
             </div>
-
-            <form onSubmit={handleCreateTask} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-bold text-foreground block mb-1">
-                  Task Title *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Follow up on proposal or check campaign numbers"
-                  value={newTaskForm.title}
-                  onChange={(e) =>
-                    setNewTaskForm({ ...newTaskForm, title: e.target.value })
-                  }
-                  className="w-full bg-background border border-input rounded-2xl px-3.5 py-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                <label htmlFor="lp-task-due" className={fieldLabel}>Due Date</label>
+                <Input
+                  id="lp-task-due"
+                  type="date"
+                  value={newTaskForm.due_date}
+                  onChange={(e) => setNewTaskForm({ ...newTaskForm, due_date: e.target.value })}
                 />
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-foreground block mb-1">Due Date</label>
-                  <input
-                    type="date"
-                    value={newTaskForm.due_date}
-                    onChange={(e) =>
-                      setNewTaskForm({ ...newTaskForm, due_date: e.target.value })
-                    }
-                    className="w-full bg-background border border-input rounded-2xl px-3.5 py-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-foreground block mb-1">Priority</label>
-                  <select
-                    value={newTaskForm.priority}
-                    onChange={(e) =>
-                      setNewTaskForm({ ...newTaskForm, priority: e.target.value })
-                    }
-                    className="w-full bg-background border border-input rounded-2xl px-3.5 py-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  >
-                    <option value="low">Low Priority</option>
-                    <option value="medium">Medium Priority</option>
-                    <option value="high">High Priority</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setShowTaskModal(false)}
-                  className="px-4 py-2 text-xs font-bold rounded-2xl border border-border hover:bg-muted cursor-pointer"
+              <div>
+                <label htmlFor="lp-task-priority" className={fieldLabel}>Priority</label>
+                <select
+                  id="lp-task-priority"
+                  value={newTaskForm.priority}
+                  onChange={(e) => setNewTaskForm({ ...newTaskForm, priority: e.target.value })}
+                  className={selectCls}
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-xs font-bold rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white cursor-pointer shadow-xs active:scale-95"
-                >
-                  Save Task
-                </button>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 2: Assign / Invite Team Member */}
-      {showInviteModal && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-3xl p-6 w-full max-w-lg shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-primary" />
-                <h3 className="text-sm font-black text-foreground">
-                  Assign Staff to Workspace
-                </h3>
-              </div>
-              <button
-                onClick={() => {
-                  setShowInviteModal(false);
-                  setCreatedMemberResult(null);
-                }}
-                className="text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setShowTaskModal(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Create Task</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-            {/* Generated Member Result Card */}
-            {createdMemberResult ? (
-              <div className="space-y-4 py-2 animate-in fade-in duration-200">
-                <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Member Created & Assigned!</span>
+      {/* Assign / invite team member */}
+      <Dialog
+        open={showInviteModal}
+        onOpenChange={(open) => {
+          setShowInviteModal(open);
+          if (!open) setCreatedMemberResult(null);
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Assign Staff</DialogTitle>
+            <DialogDescription>Invite someone new or give an agency teammate access to this account.</DialogDescription>
+          </DialogHeader>
+
+          {createdMemberResult ? (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-4">
+                <p className="flex items-center gap-2 text-[13px] font-medium text-emerald-300">
+                  <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+                  Member created and assigned
+                </p>
+                <p className="mt-1 text-[12.5px] text-ink-3">Share these sign-in details with {createdMemberResult.email}.</p>
+                <dl className="mt-3 divide-y divide-line rounded-lg border border-line bg-surface-1 text-[13px]">
+                  <div className="flex items-center justify-between gap-3 px-3 py-2">
+                    <dt className="text-ink-3">Email</dt>
+                    <dd className="flex min-w-0 items-center gap-1">
+                      <span className="truncate text-ink">{createdMemberResult.email}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        aria-label="Copy email"
+                        onClick={() => copyToClipboard(createdMemberResult.email, "Email")}
+                      >
+                        <Copy aria-hidden="true" />
+                      </Button>
+                    </dd>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Account credentials generated for{" "}
-                    <strong>{createdMemberResult.email}</strong>:
-                  </p>
-
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-between bg-card p-2.5 rounded-xl border border-border text-xs">
-                      <span className="text-muted-foreground">Login Email:</span>
-                      <div className="flex items-center gap-2">
-                        <code className="font-mono font-bold text-foreground">
-                          {createdMemberResult.email}
-                        </code>
-                        <button
+                  {createdMemberResult.temporaryPassword && (
+                    <div className="flex items-center justify-between gap-3 px-3 py-2">
+                      <dt className="text-ink-3">Temporary password</dt>
+                      <dd className="flex items-center gap-1">
+                        <code className="font-mono text-[12.5px] text-ink">{createdMemberResult.temporaryPassword}</code>
+                        <Button
                           type="button"
-                          onClick={() => copyToClipboard(createdMemberResult.email, "Email")}
-                          className="hover:text-primary cursor-pointer"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          aria-label="Copy temporary password"
+                          onClick={() => copyToClipboard(createdMemberResult.temporaryPassword, "Password")}
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                          <Copy aria-hidden="true" />
+                        </Button>
+                      </dd>
                     </div>
-
-                    {createdMemberResult.temporaryPassword && (
-                      <div className="flex items-center justify-between bg-card p-2.5 rounded-xl border border-border text-xs">
-                        <span className="text-muted-foreground">Temp Password:</span>
-                        <div className="flex items-center gap-2">
-                          <code className="font-mono font-bold text-primary">
-                            {createdMemberResult.temporaryPassword}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              copyToClipboard(createdMemberResult.temporaryPassword, "Password")
-                            }
-                            className="hover:text-primary cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowInviteModal(false);
-                      setCreatedMemberResult(null);
-                    }}
-                    className="px-5 py-2 text-xs font-bold rounded-2xl bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
-                  >
-                    Done
-                  </button>
-                </div>
+                  )}
+                </dl>
               </div>
-            ) : (
-              <div className="space-y-4">
-                {/* Switch between inviting new staff and assigning existing agency staff */}
-                <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border">
-                  <button
-                    type="button"
-                    onClick={() => setStaffModalMode("invite")}
-                    className={cn(
-                      "flex-1 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer text-center",
-                      staffModalMode === "invite"
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    Invite New Staff Member
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStaffModalMode("assign")}
-                    className={cn(
-                      "flex-1 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer text-center",
-                      staffModalMode === "assign"
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    Assign Existing Member ({agencyTeamMembers.length})
-                  </button>
-                </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setShowInviteModal(false);
+                    setCreatedMemberResult(null);
+                  }}
+                >
+                  Done
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <Segmented
+                className="w-full [&>button]:flex-1"
+                items={[
+                  { key: "invite", label: "Invite New" },
+                  { key: "assign", label: `Existing Member (${agencyTeamMembers.length})` },
+                ]}
+                value={staffModalMode}
+                onChange={setStaffModalMode}
+              />
 
-                {staffModalMode === "invite" ? (
-                  <form onSubmit={handleInviteNewStaff} className="space-y-3.5">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs font-bold text-foreground block mb-1">
-                          First Name
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Alex"
-                          value={inviteFirstName}
-                          onChange={(e) => setInviteFirstName(e.target.value)}
-                          className="w-full bg-background border border-input rounded-2xl px-3.5 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs font-bold text-foreground block mb-1">
-                          Last Name
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Taylor"
-                          value={inviteLastName}
-                          onChange={(e) => setInviteLastName(e.target.value)}
-                          className="w-full bg-background border border-input rounded-2xl px-3.5 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        />
-                      </div>
-                    </div>
-
+              {staffModalMode === "invite" ? (
+                <form onSubmit={handleInviteNewStaff} className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-xs font-bold text-foreground block mb-1">
-                        Staff Work Email *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
-                        placeholder="alex@agency.com"
-                        className="w-full bg-background border border-input rounded-2xl px-3.5 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      <label htmlFor="lp-first" className={fieldLabel}>First Name</label>
+                      <Input id="lp-first" type="text" autoComplete="off" placeholder="Alex" value={inviteFirstName} onChange={(e) => setInviteFirstName(e.target.value)} />
+                    </div>
+                    <div>
+                      <label htmlFor="lp-last" className={fieldLabel}>Last Name</label>
+                      <Input id="lp-last" type="text" autoComplete="off" placeholder="Taylor" value={inviteLastName} onChange={(e) => setInviteLastName(e.target.value)} />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="lp-email" className={fieldLabel}>Work Email</label>
+                    <Input
+                      id="lp-email"
+                      type="email"
+                      required
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                      placeholder="alex@agency.com"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className={fieldLabel}>Mobile (optional)</span>
+                      <PhoneInput
+                        value={invitePhone}
+                        onChange={(e) => setInvitePhone(e.target.value)}
+                        placeholder="9876543210"
+                        size="sm"
+                        defaultCountry="IN"
+                        className="h-9 rounded-lg"
                       />
                     </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs font-bold text-foreground block mb-1">
-                          Mobile Phone (Optional)
-                        </label>
-                        <PhoneInput
-                          value={invitePhone}
-                          onChange={(e) => setInvitePhone(e.target.value)}
-                          placeholder="9876543210"
-                          size="sm"
-                          defaultCountry="IN"
-                          className="rounded-2xl"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-xs font-bold text-foreground block mb-1">
-                          Sub-Account Role
-                        </label>
-                        <select
-                          value={inviteRole}
-                          onChange={(e) => setInviteRole(e.target.value)}
-                          className="w-full bg-background border border-input rounded-2xl px-3.5 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        >
-                          <option value="staff">Sales Rep (Contacts & Dialer)</option>
-                          <option value="sub_account_admin">Manager (Sub-Account Admin)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-                      <button
-                        type="button"
-                        onClick={() => setShowInviteModal(false)}
-                        className="px-4 py-2 text-xs font-bold rounded-2xl border border-border hover:bg-muted cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={sendingInvite}
-                        className="px-5 py-2 text-xs font-bold rounded-2xl bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-                      >
-                        {sendingInvite ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Creating...</span>
-                          </>
-                        ) : (
-                          <span>Send Invite</span>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <form onSubmit={handleAssignExistingStaff} className="space-y-4">
                     <div>
-                      <label className="text-xs font-bold text-foreground block mb-1.5">
-                        Choose Existing Agency Team Member
-                      </label>
-                      {agencyTeamMembers.length === 0 ? (
-                        <div className="p-4 rounded-2xl border border-border bg-muted/20 text-center text-xs text-muted-foreground">
-                          No additional agency members found. Use "Invite New Staff Member" to add colleagues.
-                        </div>
-                      ) : (
-                        <select
-                          value={selectedExistingMemberId}
-                          onChange={(e) => setSelectedExistingMemberId(e.target.value)}
-                          className="w-full bg-background border border-input rounded-2xl px-3.5 py-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        >
-                          <option value="">Select a team member...</option>
-                          {agencyTeamMembers.map((m) => {
-                            const isAssigned = Array.isArray(m.assigned_subaccounts) && m.assigned_subaccounts.includes(accountId);
-                            return (
-                              <option key={m.id} value={m.id}>
-                                {m.display_name || m.email} ({m.role || "staff"}) {isAssigned ? "• Already Assigned" : ""}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      )}
+                      <label htmlFor="lp-role" className={fieldLabel}>Role</label>
+                      <select id="lp-role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className={selectCls}>
+                        <option value="staff">Sales Rep</option>
+                        <option value="sub_account_admin">Manager</option>
+                      </select>
                     </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-                      <button
-                        type="button"
-                        onClick={() => setShowInviteModal(false)}
-                        className="px-4 py-2 text-xs font-bold rounded-2xl border border-border hover:bg-muted cursor-pointer"
+                  </div>
+                  <DialogFooter className="gap-2 pt-2">
+                    <Button type="button" variant="ghost" onClick={() => setShowInviteModal(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={sendingInvite}>
+                      {sendingInvite && <Loader2 aria-hidden="true" className="animate-spin" />}
+                      {sendingInvite ? "Sending…" : "Send Invite"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              ) : (
+                <form onSubmit={handleAssignExistingStaff} className="space-y-4">
+                  {agencyTeamMembers.length === 0 ? (
+                    <EmptyState
+                      compact
+                      className="rounded-lg border border-line"
+                      icon={Users}
+                      title="No other agency members"
+                      body="Switch to Invite New to add a colleague."
+                    />
+                  ) : (
+                    <div>
+                      <label htmlFor="lp-member" className={fieldLabel}>Team Member</label>
+                      <select
+                        id="lp-member"
+                        value={selectedExistingMemberId}
+                        onChange={(e) => setSelectedExistingMemberId(e.target.value)}
+                        className={selectCls}
                       >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={assigningExisting || !selectedExistingMemberId}
-                        className="px-5 py-2 text-xs font-bold rounded-2xl bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-                      >
-                        {assigningExisting ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Assigning...</span>
-                          </>
-                        ) : (
-                          <span>Confirm & Assign</span>
-                        )}
-                      </button>
+                        <option value="">Select a team member…</option>
+                        {agencyTeamMembers.map((m) => {
+                          const isAssigned = Array.isArray(m.assigned_subaccounts) && m.assigned_subaccounts.includes(accountId);
+                          return (
+                            <option key={m.id} value={m.id}>
+                              {m.display_name || m.email} ({m.role || "staff"}){isAssigned ? " · already assigned" : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
                     </div>
-                  </form>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+                  )}
+                  <DialogFooter className="gap-2 pt-2">
+                    <Button type="button" variant="ghost" onClick={() => setShowInviteModal(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={assigningExisting || !selectedExistingMemberId}>
+                      {assigningExisting && <Loader2 aria-hidden="true" className="animate-spin" />}
+                      {assigningExisting ? "Assigning…" : "Assign Member"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </Page>
   );
 }

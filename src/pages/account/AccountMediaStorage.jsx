@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { HardDrive, Upload, FileText, Trash2 } from "lucide-react";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { Button } from "@/components/ui/button";
+import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
 
 
 const _getDocs = async (coll, filters) => {
@@ -73,67 +75,71 @@ export default function AccountMediaStorage() {
   const totalMb = (totalSize / (1024 * 1024)).toFixed(2);
 
   return (
-    <div className="p-8 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Media Storage</h1>
-          <p className="text-sm text-muted-foreground mt-1">Manage all your uploaded files and media</p>
-        </div>
-        <button
-          onClick={handleUpload}
-          className="flex items-center gap-2 px-4 py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
-        >
-          <Upload className="w-4 h-4" /> Upload File
-        </button>
-      </div>
+    <Page>
+      <PageHeader
+        title="Media Storage"
+        description="Files and media you can use in emails, sites and funnels."
+        actions={
+          <Button size="sm" onClick={handleUpload}>
+            <Upload aria-hidden="true" />
+            Upload File
+          </Button>
+        }
+      />
 
-      <div className="bg-card border border-border rounded-2xl p-6">
-        <div className="mb-3">
-          <div className="flex justify-between text-sm mb-1.5">
-            <span className="font-medium">Storage Used</span>
-            <span className="text-muted-foreground">{totalMb} MB</span>
-          </div>
-          <div className="w-full bg-muted rounded-full h-2.5">
-            <div className="bg-primary h-2.5 rounded-full" style={{ width: "24%" }} />
-          </div>
-        </div>
-      </div>
+      <StatGrid className="lg:grid-cols-4">
+        <StatCard label="Files" icon={FileText} value={fileList.length.toLocaleString()} />
+        <StatCard label="Storage Used" icon={HardDrive} value={`${totalMb} MB`} />
+      </StatGrid>
 
-      <div className="bg-card border border-border rounded-2xl">
+      <Section flush title="All Files" description={`${fileList.length} file${fileList.length === 1 ? "" : "s"}`}>
         {fileList.length > 0 ? (
-          <div className="divide-y divide-border">
-            {fileList.map(f => (
-              <div key={f.id} className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors">
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center">
-                    <FileText className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <a href={f.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:underline">
-                      {f.name}
-                    </a>
-                    <p className="text-xs text-muted-foreground">
-                      {((f.size_bytes || 0) / 1024).toFixed(1)} KB
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => handleDelete(f.id)}
-                  className="p-2 text-muted-foreground hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+          <div className="border-t border-line">
+            <div className="hidden grid-cols-[minmax(0,1fr)_120px_48px] gap-4 border-b border-line px-5 py-2 text-[12px] font-medium text-ink-3 sm:grid">
+              <span>Name</span>
+              <span className="text-right">Size</span>
+              <span className="sr-only">Actions</span>
+            </div>
+            <ul className="divide-y divide-line">
+              {fileList.map((f) => (
+                <li
+                  key={f.id}
+                  className="grid grid-cols-[minmax(0,1fr)_auto_48px] items-center gap-4 px-5 py-2.5 transition-colors hover:bg-surface-2 sm:grid-cols-[minmax(0,1fr)_120px_48px]"
                 >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+                  <a
+                    href={f.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex min-w-0 items-center gap-2.5 text-[13.5px] font-medium text-ink transition-colors hover:text-blue-300"
+                  >
+                    <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                    <span className="truncate">{f.name}</span>
+                  </a>
+                  <span className="text-right text-[13px] tabular-nums text-ink-3">{((f.size_bytes || 0) / 1024).toFixed(1)} KB</span>
+                  <span className="flex justify-end">
+                    <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-300" aria-label={`Delete ${f.name}`} onClick={() => handleDelete(f.id)}>
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : (
-          <div className="text-center py-16 text-muted-foreground">
-            <HardDrive className="w-10 h-10 mx-auto mb-3 opacity-20" />
-            <p className="font-medium text-foreground">No files uploaded yet</p>
-            <p className="text-sm mt-1">Upload images, videos, and documents to use across your account.</p>
-          </div>
+          <EmptyState
+            className="border-t border-line"
+            icon={HardDrive}
+            title="No files yet"
+            body="Upload images, videos and documents to use across this account."
+            action={
+              <Button variant="outline" size="sm" onClick={handleUpload}>
+                <Upload aria-hidden="true" />
+                Upload File
+              </Button>
+            }
+          />
         )}
-      </div>
-    </div>
+      </Section>
+    </Page>
   );
 }

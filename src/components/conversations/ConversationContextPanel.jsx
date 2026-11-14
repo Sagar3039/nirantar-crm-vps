@@ -1,9 +1,9 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useId } from "react";
 import {
   X, ChevronDown, Plus, Tag, Phone, Mail, MessageSquare,
   StickyNote, Trash2, Search, BellOff,
   ExternalLink, Check, Building2, Globe,
-  Unlink, CheckCircle2, User, SlidersHorizontal, Calendar
+  Unlink, CheckCircle2, User, SlidersHorizontal
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -37,34 +37,36 @@ const TYPE_OPTIONS = [
 function CardSection({ title, children, defaultOpen = true, count, extra }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs">
-      <div className="w-full flex items-center justify-between px-3.5 py-2.5 bg-muted/40 dark:bg-muted/20 hover:bg-muted/60 transition-colors">
+    <section className="panel overflow-hidden">
+      <div className="flex w-full items-center justify-between gap-2 px-3.5">
         <button
           type="button"
+          aria-expanded={open}
           onClick={() => setOpen(o => !o)}
-          className="flex-1 flex items-center justify-between text-left"
+          className="flex h-10 flex-1 items-center justify-between text-left"
         >
-          <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
             {title}
             {typeof count === "number" && (
-              <span className="text-[10px] font-bold text-muted-foreground bg-muted rounded-full px-1.5">{count}</span>
+              <span className="font-normal text-ink-4 tabular-nums">{count}</span>
             )}
           </span>
-          <ChevronDown className={cn("w-3.5 h-3.5 text-muted-foreground transition-transform mr-2", !open && "-rotate-90")} />
+          <ChevronDown aria-hidden="true" className={cn("mr-1 h-3.5 w-3.5 text-ink-4 transition-transform", !open && "-rotate-90")} />
         </button>
         {extra}
       </div>
-      {open && <div className="px-3.5 pb-3 pt-2 space-y-3">{children}</div>}
-    </div>
+      {open && <div className="space-y-3 border-t border-line px-3.5 pb-3.5 pt-3">{children}</div>}
+    </section>
   );
 }
 
 function InlineField({ label, value, onChange, onBlur, type = "text", placeholder, disabled = false, rightElement, required = false }) {
+  const fieldId = useId();
   return (
     <div>
       <div className="flex items-center justify-between">
-        <label className="block text-[10px] text-muted-foreground mb-0.5 font-medium">
-          {label} {required && <span className="text-red-500">*</span>}
+        <label htmlFor={fieldId} className="mb-1 block text-[12px] font-medium text-ink-3">
+          {label} {required && <span className="text-red-400" aria-hidden="true">*</span>}
         </label>
         {rightElement}
       </div>
@@ -83,13 +85,14 @@ function InlineField({ label, value, onChange, onBlur, type = "text", placeholde
         />
       ) : (
         <input
+          id={fieldId}
           type={type}
           disabled={disabled}
           value={value || ""}
           onChange={e => onChange(e.target.value)}
           onBlur={e => onBlur?.(e.target.value)}
           placeholder={placeholder || label}
-          className="w-full border-0 border-b border-border/60 bg-transparent px-0 py-1 text-xs font-medium text-foreground outline-none focus:border-primary disabled:opacity-60 transition-colors"
+          className="h-8 w-full rounded-lg border border-line bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60"
         />
       )}
     </div>
@@ -97,21 +100,23 @@ function InlineField({ label, value, onChange, onBlur, type = "text", placeholde
 }
 
 function InlineSelectField({ label, value, onChange, onBlur, options = [], placeholder, rightElement, required = false }) {
+  const fieldId = useId();
   return (
     <div>
       <div className="flex items-center justify-between">
-        <label className="block text-[10px] text-muted-foreground mb-0.5 font-medium">
-          {label} {required && <span className="text-red-500">*</span>}
+        <label htmlFor={fieldId} className="mb-1 block text-[12px] font-medium text-ink-3">
+          {label} {required && <span className="text-red-400" aria-hidden="true">*</span>}
         </label>
         {rightElement}
       </div>
       <select
+        id={fieldId}
         value={value || ""}
         onChange={e => {
           onChange(e.target.value);
           onBlur?.(e.target.value);
         }}
-        className="w-full border-0 border-b border-border/60 bg-transparent px-0 py-1 text-xs font-medium text-foreground outline-none focus:border-primary transition-colors cursor-pointer"
+        className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface-2 px-2 text-[13px] text-ink transition-colors hover:border-line-2 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
       >
         <option value="" className="bg-card text-foreground">{placeholder || "-- Select option --"}</option>
         {options.map(o => {
@@ -641,56 +646,56 @@ export default function ConversationContextPanel({
   const businessInitials = currentCompanyName ? currentCompanyName.slice(0, 2).toUpperCase() : "";
 
   return (
-    <div className="h-full w-full border-l border-border bg-slate-50 dark:bg-slate-950/30 flex flex-col overflow-hidden select-none">
+    <aside aria-label="Contact details" className="h-full w-full border-l border-line bg-canvas flex flex-col overflow-hidden select-none">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 bg-card border-b border-border flex-shrink-0">
-        <span className="text-xs font-bold text-foreground">Contact Details</span>
-        <div className="flex items-center gap-1">
+      <div className="flex h-14 items-center justify-between border-b border-line px-4 flex-shrink-0">
+        <h2 className="text-[13px] font-semibold text-ink">Details</h2>
+        <div className="flex items-center gap-0.5 text-ink-3">
           {onOpenContact && (
-            <button
+            <button aria-label="Open Full Contact Page"
               type="button"
               onClick={onOpenContact}
-              className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              className="grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink"
               title="Open Full Contact Page"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
           {onDelete && (
-            <button
+            <button aria-label="Delete Contact"
               type="button"
               onClick={onDelete}
-              className="p-1 hover:bg-destructive/15 rounded-lg text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+              className="grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-red-500/10 hover:text-red-300"
               title="Delete Contact"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
+          <button aria-label="Close Panel"
             type="button"
             onClick={onClose}
-            className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            className="grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink"
             title="Close Panel"
           >
-            <X className="w-4 h-4" />
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
       </div>
 
       {/* Identity Card */}
-      <div className="px-4 pt-3 pb-3 bg-card border-b border-border flex-shrink-0 space-y-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0 shadow-xs">
+      <div className="px-4 pt-4 pb-4 border-b border-line flex-shrink-0 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-4 text-[13px] font-semibold text-ink-2">
             {initials}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-foreground truncate">{name}</p>
-            <p className="text-[11px] text-muted-foreground truncate">
-              {contact.phone || ""} {contact.email ? `• ${contact.email}` : ""}
+            <p className="truncate text-[14px] font-semibold text-ink">{name}</p>
+            <p className="truncate text-[12px] text-ink-3 tabular-nums">
+              {[contact.phone, contact.email].filter(Boolean).join(" · ")}
             </p>
             {currentCompanyName && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary mt-0.5">
-                <Building2 className="w-2.5 h-2.5" /> {currentCompanyName}
+              <span className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-ink-2">
+                <Building2 aria-hidden="true" className="h-3 w-3 text-ink-4" /> {currentCompanyName}
               </span>
             )}
           </div>
@@ -699,16 +704,17 @@ export default function ConversationContextPanel({
         {/* Owner & Followers Grid - Matching Contacts Page */}
         <div className="grid grid-cols-2 gap-2.5 pt-0.5">
           <div>
-            <p className="text-[10px] text-muted-foreground mb-1 font-medium">Owner</p>
-            <div className="flex items-center gap-1.5 border border-border rounded-lg px-2 py-1.5 bg-background">
-              <User className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+            <label htmlFor="ctx-owner" className="mb-1 block text-[12px] font-medium text-ink-3">Owner</label>
+            <div className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2 transition-colors hover:border-line-2 focus-within:border-primary/60">
+              <User aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
               <select
+                id="ctx-owner"
                 value={form.assigned_to || ""}
                 onChange={e => {
                   handleFieldChange("assigned_to", e.target.value);
                   persistField("assigned_to", e.target.value);
                 }}
-                className="w-full text-xs outline-none bg-transparent border-0 cursor-pointer text-foreground font-medium truncate"
+                className="w-full cursor-pointer truncate border-0 bg-transparent text-[13px] text-ink focus-visible:outline-none"
               >
                 <option value="">Unassigned</option>
                 {allTeamMembers.map(u => {
@@ -727,23 +733,25 @@ export default function ConversationContextPanel({
           </div>
 
           <div className="relative">
-            <p className="text-[10px] text-muted-foreground mb-1 font-medium">Followers ({form.followers?.length || 0})</p>
+            <p className="mb-1 text-[12px] font-medium text-ink-3">Followers</p>
             <button
               type="button"
+              aria-haspopup="true"
+              aria-expanded={showFollowersMenu}
               onClick={() => setShowFollowersMenu(o => !o)}
-              className="w-full flex items-center justify-between border border-border rounded-lg px-2 py-1.5 text-xs text-foreground bg-background hover:bg-muted/40 cursor-pointer"
+              className="flex h-8 w-full items-center justify-between rounded-lg border border-line bg-surface-2 px-2 text-[13px] text-ink transition-colors hover:border-line-2"
             >
-              <span className="flex items-center gap-1 truncate">
-                <User className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+              <span className="flex items-center gap-1.5 truncate">
+                <User aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
                 <span className="truncate">{form.followers?.length ? `${form.followers.length} assigned` : "None"}</span>
               </span>
-              <ChevronDown className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+              <ChevronDown aria-hidden="true" className="w-3 h-3 text-muted-foreground flex-shrink-0" />
             </button>
             {showFollowersMenu && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setShowFollowersMenu(false)} />
-                <div className="absolute top-full right-0 mt-1 z-50 w-48 bg-card border border-border rounded-xl shadow-xl p-2 max-h-48 overflow-y-auto">
-                  <p className="text-[10px] font-bold text-muted-foreground px-1 pb-1 uppercase tracking-wider">Select Followers</p>
+                <div className="absolute top-full right-0 mt-1 z-50 w-52 rounded-xl border border-line-2 bg-surface-2 p-1.5 shadow-xl max-h-56 overflow-y-auto">
+                  <p className="eyebrow px-1.5 pb-1 pt-0.5">Followers</p>
                   {allTeamMembers.length === 0 ? (
                     <p className="text-[11px] text-muted-foreground p-1">No team members</p>
                   ) : (
@@ -751,7 +759,7 @@ export default function ConversationContextPanel({
                       const uName = u.full_name || u.name || u.email;
                       const isChecked = (form.followers || []).includes(uName);
                       return (
-                        <label key={u.id || u.email} className="flex items-center gap-2 px-1.5 py-1 text-xs hover:bg-muted/60 rounded cursor-pointer text-foreground">
+                        <label key={u.id || u.email} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink">
                           <input
                             type="checkbox"
                             checked={isChecked}
@@ -778,26 +786,26 @@ export default function ConversationContextPanel({
         {/* Tags */}
         <div>
           <div className="flex items-center gap-1.5 mb-1">
-            <p className="text-[10px] font-medium text-muted-foreground">Tags ({tags.length})</p>
-            <button
+            <p className="text-[12px] font-medium text-ink-3">Tags <span className="text-ink-4 tabular-nums">{tags.length}</span></p>
+            <button aria-label="Add tag"
               type="button"
               onClick={() => setShowTagInput(s => !s)}
-              className="text-primary hover:opacity-80 cursor-pointer"
+              className="ml-auto grid h-6 w-6 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
             >
-              <Plus className="w-3 h-3" />
+              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           </div>
           <div className="flex flex-wrap gap-1">
             {tags.map(t => (
-              <span key={t} className="flex items-center gap-0.5 text-[10px] bg-muted text-foreground px-1.5 py-0.5 rounded font-medium">
-                <Tag className="w-2.5 h-2.5 text-muted-foreground" />{t}
-                <button type="button" onClick={() => removeTag(t)} className="ml-0.5 hover:text-red-500">
-                  <X className="w-2.5 h-2.5" />
+              <span key={t} className="flex items-center gap-1 rounded-md border border-line bg-surface-2 py-0.5 pl-1.5 pr-1 text-[12px] text-ink-2">
+                <Tag aria-hidden="true" className="h-3 w-3 text-ink-4" />{t}
+                <button aria-label={`Remove tag ${t}`} type="button" onClick={() => removeTag(t)} className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-red-300">
+                  <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </span>
             ))}
             {tags.length === 0 && !showTagInput && (
-              <span className="text-[10px] text-muted-foreground italic">No tags</span>
+              <span className="text-[12px] text-ink-4">No tags yet</span>
             )}
           </div>
           {showTagInput && (
@@ -806,15 +814,16 @@ export default function ConversationContextPanel({
               value={tagInput}
               onChange={e => setTagInput(e.target.value)}
               onKeyDown={addTag}
-              placeholder="Tag name + Enter"
-              className="mt-1.5 w-full border border-input rounded-md px-2 py-1 text-[11px] outline-none focus:ring-1 focus:ring-primary bg-background"
+              aria-label="New tag"
+              placeholder="Type a tag and press Enter"
+              className="mt-2 h-8 w-full rounded-lg border border-line-2 bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             />
           )}
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-4 bg-card border-b border-border flex-shrink-0">
+      <div role="tablist" className="flex gap-1 border-b border-line px-2 flex-shrink-0">
         {[
           { key: "Contact", label: "Contact" },
           { key: "Business", label: "Business" },
@@ -826,20 +835,23 @@ export default function ConversationContextPanel({
             <button
               key={key}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setTab(key)}
               className={cn(
-                "py-2 text-[11px] font-bold border-b-2 transition-colors cursor-pointer text-center",
+                "relative -mb-px inline-flex h-9 items-center gap-1 px-2 text-[13px] font-medium transition-colors",
+                "after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2px] after:rounded-full",
                 isActive
-                  ? "border-primary text-foreground bg-muted/40"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
+                  ? "text-ink after:bg-primary"
+                  : "text-ink-3 hover:text-ink-2 after:bg-transparent"
               )}
             >
               {label}
               {key === "Business" && currentCompanyName && (
-                <span className="ml-1 w-1.5 h-1.5 rounded-full bg-blue-600 inline-block align-middle" />
+                <span aria-label="Has business" className="h-1.5 w-1.5 rounded-full bg-blue-400" />
               )}
               {key === "Notes" && notes.length > 0 && (
-                <span className="ml-1 text-[9px] bg-amber-100 dark:bg-amber-900 text-amber-700 dark:text-amber-300 rounded-full px-1">
+                <span className="text-[11px] text-ink-4 tabular-nums">
                   {notes.length}
                 </span>
               )}
@@ -855,15 +867,15 @@ export default function ConversationContextPanel({
         {tab === "Contact" && (
           <>
             {/* Search fields and folders */}
-            <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-2.5 py-1.5">
-              <Search className="w-3.5 h-3.5 text-muted-foreground" />
+            <div className="flex h-8 items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 focus-within:border-primary/60">
+              <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
               <input
                 value={fieldSearch}
                 onChange={e => setFieldSearch(e.target.value)}
                 placeholder="Search fields and folders"
                 className="flex-1 text-xs outline-none bg-transparent text-foreground placeholder:text-muted-foreground"
               />
-              <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
+              <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground" />
             </div>
 
             <CardSection title="Contact">
@@ -924,7 +936,7 @@ export default function ConversationContextPanel({
                         <p className="text-[10px] text-muted-foreground">{opp.stage || opp.pipeline_stage || "—"}</p>
                       </div>
                       {opp.value && (
-                        <span className="text-xs font-bold text-emerald-600 flex-shrink-0">
+                        <span className="text-xs font-semibold text-emerald-400 flex-shrink-0">
                           ₹{Number(opp.value).toLocaleString()}
                         </span>
                       )}
@@ -946,13 +958,13 @@ export default function ConversationContextPanel({
                 <div className="p-3 rounded-xl border border-primary/20 bg-primary/5 dark:bg-primary/10 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary font-bold text-xs flex items-center justify-center flex-shrink-0">
-                        {businessInitials || <Building2 className="w-4 h-4" />}
+                      <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary font-semibold text-xs flex items-center justify-center flex-shrink-0">
+                        {businessInitials || <Building2 aria-hidden="true" className="w-4 h-4" />}
                       </div>
                       <div className="min-w-0">
-                        <h4 className="text-xs font-bold text-foreground truncate">{currentCompanyName}</h4>
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="w-2.5 h-2.5" /> Linked Business
+                        <h4 className="text-xs font-semibold text-foreground truncate">{currentCompanyName}</h4>
+                        <span className="text-[10px] text-emerald-400 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                          <CheckCircle2 aria-hidden="true" className="w-2.5 h-2.5" /> Linked Business
                         </span>
                       </div>
                     </div>
@@ -961,18 +973,18 @@ export default function ConversationContextPanel({
                       <button
                         type="button"
                         onClick={() => { setShowBusinessDialog(true); setBusinessMode("existing"); }}
-                        className="px-2 py-1 bg-card hover:bg-muted text-foreground text-[10px] font-bold border border-border rounded-lg transition-colors cursor-pointer"
+                        className="px-2 py-1 bg-card hover:bg-muted text-foreground text-[10px] font-semibold border border-border rounded-lg transition-colors cursor-pointer"
                         title="Change Linked Business"
                       >
                         Change
                       </button>
-                      <button
+                      <button aria-label="Unlink Business"
                         type="button"
                         onClick={unlinkBusiness}
                         className="p-1 hover:bg-destructive/10 text-muted-foreground hover:text-destructive rounded-lg transition-colors cursor-pointer"
                         title="Unlink Business"
                       >
-                        <Unlink className="w-3 h-3" />
+                        <Unlink aria-hidden="true" className="w-3 h-3" />
                       </button>
                     </div>
                   </div>
@@ -984,9 +996,9 @@ export default function ConversationContextPanel({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium truncate"
                     >
-                      <Globe className="w-3 h-3" />
+                      <Globe aria-hidden="true" className="w-3 h-3" />
                       {form.website.replace(/^https?:\/\//, "")}
-                      <ExternalLink className="w-2.5 h-2.5 ml-0.5 opacity-60" />
+                      <ExternalLink aria-hidden="true" className="w-2.5 h-2.5 ml-0.5 opacity-60" />
                     </a>
                   )}
                 </div>
@@ -1025,7 +1037,7 @@ export default function ConversationContextPanel({
                         <button
                           type="button"
                           onClick={() => requestDialer(form.business_phone, true)}
-                          className="text-[10px] text-emerald-600 hover:underline flex items-center gap-0.5 cursor-pointer"
+                          className="text-[10px] text-emerald-400 hover:underline flex items-center gap-0.5 cursor-pointer"
                         >
                           <Phone className="w-2.5 h-2.5" /> Call
                         </button>
@@ -1100,13 +1112,13 @@ export default function ConversationContextPanel({
                         const cName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.phone || "Colleague";
                         const cInitials = cName.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
                         return (
-                          <div
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             key={c.id}
                             onClick={() => onSelectContact?.(c)}
-                            className="flex items-center justify-between p-2 rounded-lg border border-border hover:border-primary/50 hover:bg-muted/50 transition-all cursor-pointer group"
+                            className="flex items-center justify-between p-2 rounded-lg border border-border hover:border-primary/50 hover:bg-muted/50 transition cursor-pointer group"
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                              <div className="w-6 h-6 rounded-full bg-blue-500/15 dark:bg-blue-950 text-blue-300 dark:text-blue-300 text-[10px] font-semibold flex items-center justify-center flex-shrink-0">
                                 {cInitials}
                               </div>
                               <div className="min-w-0">
@@ -1118,7 +1130,7 @@ export default function ConversationContextPanel({
                                 )}
                               </div>
                             </div>
-                            <span className="text-[10px] text-primary font-bold opacity-0 group-hover:opacity-100 transition-opacity">
+                            <span className="text-[10px] text-primary font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
                               Chat →
                             </span>
                           </div>
@@ -1132,10 +1144,10 @@ export default function ConversationContextPanel({
               /* Case B: NO Business Associated Empty State */
               <div className="rounded-xl border border-dashed border-border bg-card p-6 text-center space-y-3">
                 <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
-                  <Building2 className="w-5 h-5" />
+                  <Building2 aria-hidden="true" className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold text-foreground">No Business Associated</h4>
+                  <h4 className="text-xs font-semibold text-foreground">No Business Associated</h4>
                   <p className="text-[11px] text-muted-foreground mt-1 max-w-xs mx-auto">
                     Link this contact to an existing company or create a new business profile.
                   </p>
@@ -1143,9 +1155,9 @@ export default function ConversationContextPanel({
                 <button
                   type="button"
                   onClick={() => { setShowBusinessDialog(true); setBusinessMode("existing"); }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground rounded-lg text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground rounded-lg text-xs font-semibold hover:bg-primary/90 transition-colors cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                   Add Business
                 </button>
               </div>
@@ -1155,26 +1167,26 @@ export default function ConversationContextPanel({
             {showBusinessDialog && (
               <div className="rounded-xl border border-border bg-card p-3.5 space-y-3 shadow-md animate-in fade-in-50 duration-150">
                 <div className="flex items-center justify-between border-b border-border pb-2">
-                  <span className="text-xs font-bold text-foreground">
+                  <span className="text-xs font-semibold text-foreground">
                     {currentCompanyName ? "Change Business" : "Add Business"}
                   </span>
-                  <button
+                  <button aria-label="Close"
                     type="button"
                     onClick={() => setShowBusinessDialog(false)}
                     className="p-0.5 hover:bg-muted rounded text-muted-foreground"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X aria-hidden="true" className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {/* Switcher Mode: Link Existing vs Create New */}
-                <div className="grid grid-cols-2 p-0.5 bg-muted rounded-lg text-[10px] font-bold">
+                <div className="grid grid-cols-2 p-0.5 bg-muted rounded-lg text-[10px] font-semibold">
                   <button
                     type="button"
                     onClick={() => setBusinessMode("existing")}
                     className={cn(
                       "py-1 rounded-md transition-colors",
-                      businessMode === "existing" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      businessMode === "existing" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"
                     )}
                   >
                     Select Existing
@@ -1184,7 +1196,7 @@ export default function ConversationContextPanel({
                     onClick={() => setBusinessMode("new")}
                     className={cn(
                       "py-1 rounded-md transition-colors",
-                      businessMode === "new" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      businessMode === "new" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"
                     )}
                   >
                     Create New
@@ -1195,13 +1207,13 @@ export default function ConversationContextPanel({
                   /* Option 1: Select Existing Business */
                   <div className="space-y-2">
                     <div className="relative">
-                      <Search className="w-3 h-3 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <Search aria-hidden="true" className="w-3 h-3 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         autoFocus
                         value={businessSearchQuery}
                         onChange={e => setBusinessSearchQuery(e.target.value)}
-                        placeholder="Search existing companies..."
-                        className="w-full pl-7 pr-3 py-1.5 bg-background border border-input rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary"
+                        placeholder="Search existing companies…"
+                        className="w-full pl-7 pr-3 py-1.5 bg-background border border-input rounded-lg text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                       />
                     </div>
 
@@ -1217,14 +1229,14 @@ export default function ConversationContextPanel({
                               setBusinessMode("new");
                               setNewBusinessForm(prev => ({ ...prev, name: businessSearchQuery }));
                             }}
-                            className="block mx-auto mt-1.5 text-primary font-bold hover:underline"
+                            className="block mx-auto mt-1.5 text-primary font-semibold hover:underline"
                           >
                             + Create "{businessSearchQuery || "New Business"}"
                           </button>
                         </div>
                       ) : (
                         filteredExistingCompanies.map((b) => (
-                          <div
+                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                             key={b.name}
                             onClick={() => linkExistingBusiness(b)}
                             className="flex items-center justify-between p-2 rounded-lg border border-border/80 hover:border-primary/50 hover:bg-muted/60 transition-colors cursor-pointer group"
@@ -1237,7 +1249,7 @@ export default function ConversationContextPanel({
                                 {b.count} contact{b.count > 1 ? "s" : ""} {b.industry ? `• ${b.industry}` : ""}
                               </p>
                             </div>
-                            <span className="text-[10px] text-primary font-bold">Link</span>
+                            <span className="text-[10px] text-primary font-semibold">Link</span>
                           </div>
                         ))
                       )}
@@ -1247,7 +1259,7 @@ export default function ConversationContextPanel({
                   /* Option 2: Create New Business Form */
                   <form onSubmit={createAndLinkNewBusiness} className="space-y-2.5">
                     <div>
-                      <label className="text-[10px] font-bold text-foreground block mb-0.5">
+                      <label className="text-[10px] font-semibold text-foreground block mb-0.5">
                         Business Name <span className="text-red-500">*</span>
                       </label>
                       <input
@@ -1256,7 +1268,7 @@ export default function ConversationContextPanel({
                         value={newBusinessForm.name}
                         onChange={e => setNewBusinessForm(prev => ({ ...prev, name: e.target.value }))}
                         placeholder="e.g. Apex Dynamics Ltd"
-                        className="w-full px-2.5 py-1.5 bg-background border border-input rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary"
+                        className="w-full px-2.5 py-1.5 bg-background border border-input rounded-lg text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -1266,7 +1278,7 @@ export default function ConversationContextPanel({
                           value={newBusinessForm.job_title}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, job_title: e.target.value }))}
                           placeholder="e.g. Founder / VP"
-                          className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus:ring-1 focus:ring-primary"
+                          className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                       <div>
@@ -1275,7 +1287,7 @@ export default function ConversationContextPanel({
                           value={newBusinessForm.website}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, website: e.target.value }))}
                           placeholder="https://..."
-                          className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus:ring-1 focus:ring-primary"
+                          className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                     </div>
@@ -1285,7 +1297,7 @@ export default function ConversationContextPanel({
                         <PhoneInput
                           value={newBusinessForm.phone}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, phone: e.target.value }))}
-                          placeholder="555..."
+                          placeholder="555…"
                           size="sm"
                         />
                       </div>
@@ -1295,7 +1307,7 @@ export default function ConversationContextPanel({
                           value={newBusinessForm.industry}
                           onChange={e => setNewBusinessForm(prev => ({ ...prev, industry: e.target.value }))}
                           placeholder="e.g. Tech, Retail"
-                          className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus:ring-1 focus:ring-primary"
+                          className="w-full px-2 py-1 bg-background border border-input rounded-md text-xs outline-none focus-visible:ring-1 focus-visible:ring-primary"
                         />
                       </div>
                     </div>
@@ -1310,7 +1322,7 @@ export default function ConversationContextPanel({
                       </button>
                       <button
                         type="submit"
-                        className="px-3 py-1 bg-primary text-primary-foreground text-[11px] font-bold rounded-md hover:bg-primary/90"
+                        className="px-3 py-1 bg-primary text-primary-foreground text-[11px] font-semibold rounded-md hover:bg-primary/90"
                       >
                         Save & Link
                       </button>
@@ -1329,37 +1341,37 @@ export default function ConversationContextPanel({
               <textarea
                 value={newNote}
                 onChange={e => setNewNote(e.target.value)}
-                placeholder="Write a private team note..."
+                placeholder="Write a private team note…"
                 rows={3}
-                className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-amber-400 bg-amber-50/50 dark:bg-amber-950/20 text-foreground placeholder:text-muted-foreground resize-none"
+                className="w-full border border-input rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-amber-400 bg-amber-500/5 dark:bg-amber-950/20 text-foreground placeholder:text-muted-foreground resize-none"
               />
               <button
                 type="button"
                 onClick={addNote}
                 disabled={!newNote.trim() || noteSaving}
-                className="w-full py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 disabled:opacity-40 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full py-2 rounded-xl bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 disabled:opacity-40 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <StickyNote className="w-3.5 h-3.5" />
-                {noteSaving ? "Saving..." : "Add Note"}
+                <StickyNote aria-hidden="true" className="w-3.5 h-3.5" />
+                {noteSaving ? "Saving…" : "Add Note"}
               </button>
             </div>
 
             {notes.length === 0 ? (
               <div className="text-center py-6">
-                <StickyNote className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
+                <StickyNote aria-hidden="true" className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
                 <p className="text-xs text-muted-foreground">No internal notes yet</p>
               </div>
             ) : (
               <div className="space-y-2">
                 {notes.map(note => (
-                  <div key={note.id} className="p-2.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 space-y-1.5">
+                  <div key={note.id} className="p-2.5 rounded-xl border border-amber-500/30 dark:border-amber-800 bg-amber-500/5 dark:bg-amber-950/20 space-y-1.5">
                     <p className="text-xs text-foreground whitespace-pre-wrap">{note.description}</p>
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] text-muted-foreground">
                         {note.owner_email?.split("@")[0] || "Team"} • {note.created_date ? new Date(note.created_date).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}
                       </span>
-                      <button type="button" onClick={() => deleteNote(note.id)} className="p-0.5 text-muted-foreground hover:text-red-500">
-                        <Trash2 className="w-3 h-3" />
+                      <button aria-label="Delete note" type="button" onClick={() => deleteNote(note.id)} className="p-0.5 text-muted-foreground hover:text-red-500">
+                        <Trash2 aria-hidden="true" className="w-3 h-3" />
                       </button>
                     </div>
                   </div>
@@ -1372,9 +1384,9 @@ export default function ConversationContextPanel({
         {/* ── DND Tab ── */}
         {tab === "DND" && (
           <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
-            <label className="flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
               <input type="checkbox" checked={dnd.all} onChange={e => toggleDnd("all", e.target.checked)} className="rounded text-primary h-3.5 w-3.5" />
-              <BellOff className="w-3.5 h-3.5 text-muted-foreground" />
+              <BellOff aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground" />
               DND all channels
             </label>
             <div className="pl-6 space-y-2 pt-2 border-t border-border">
@@ -1396,38 +1408,38 @@ export default function ConversationContextPanel({
       </div>
 
       {/* Footer Actions */}
-      <div className="px-3 py-2.5 border-t border-border bg-card flex-shrink-0 space-y-2 relative z-20">
-        <div className="grid grid-cols-3 gap-1.5">
-          {[
-            { label: "Call", icon: Phone, onClick: onCall, color: "text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950" },
-            { label: "Email", icon: Mail, onClick: onEmail, color: "text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950" },
-            { label: "SMS", icon: MessageSquare, onClick: onSms, color: "text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950" },
-          ].map(({ label, icon: Icon, onClick, color }) => (
-            <button
-              key={label}
-              type="button"
-              onClick={onClick}
-              className={cn("flex items-center justify-center gap-1 py-1.5 rounded-lg border border-border text-[11px] font-bold transition-colors cursor-pointer", color)}
-            >
-              <Icon className="w-3 h-3 pointer-events-none" /> {label}
-            </button>
-          ))}
-        </div>
+      <div className="relative z-20 flex flex-shrink-0 items-center gap-1.5 border-t border-line px-3 py-2.5">
+        {[
+          { label: "Call", icon: Phone, onClick: onCall },
+          { label: "Email", icon: Mail, onClick: onEmail },
+          { label: "SMS", icon: MessageSquare, onClick: onSms },
+        ].map(({ label, icon: Icon, onClick }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={onClick}
+            aria-label={`${label} this contact`}
+            title={`${label} this contact`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+          >
+            <Icon aria-hidden="true" className="pointer-events-none h-3.5 w-3.5 text-ink-3" /> {label}
+          </button>
+        ))}
         <button
           type="button"
           onClick={saveAll}
           disabled={saving}
-          className="w-full py-2.5 bg-primary text-primary-foreground rounded-lg text-xs font-bold hover:bg-primary/90 disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs select-none relative z-10"
+          className="relative z-10 ml-auto inline-flex h-8 select-none items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-60"
         >
           {saving ? (
-            "Saving..."
+            "Saving…"
           ) : (
-            <span className="inline-flex items-center gap-1.5 pointer-events-none">
-              <Check className="w-3.5 h-3.5 pointer-events-none" /> Save All Details
+            <span className="pointer-events-none inline-flex items-center gap-1.5">
+              <Check aria-hidden="true" className="pointer-events-none h-3.5 w-3.5" /> Save Details
             </span>
           )}
         </button>
       </div>
-    </div>
+    </aside>
   );
 }

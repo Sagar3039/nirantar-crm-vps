@@ -92,17 +92,17 @@ export default function TriggerLinksView({ accountId }) {
   };
 
   return (
-    <div className="flex-1 overflow-auto bg-slate-50">
+    <div className="flex-1 overflow-auto bg-surface-2">
       <div className="max-w-6xl mx-auto p-6 space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Trigger Links</h1>
+            <h1 className="text-xl font-semibold text-foreground">Trigger Links</h1>
             <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
               Put these links in SMS, email and workflow messages. Each click is recorded on the contact, counted here, and can start a workflow (“Trigger link clicked”) or release a contact waiting for a click.
             </p>
           </div>
           <button type="button" onClick={() => openModal("add")} className="flex items-center gap-1.5 px-3.5 py-2 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary/90 transition-colors">
-            <Plus className="w-3.5 h-3.5" /> Add Link
+            <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Link
           </button>
         </div>
 
@@ -112,19 +112,19 @@ export default function TriggerLinksView({ accountId }) {
           ))}
         </div>
 
-        {loadError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">Couldn't load trigger links. <button type="button" className="font-semibold underline" onClick={load}>Try again</button></p>}
+        {loadError && <p className="rounded-lg bg-red-500/10 p-3 text-sm text-red-300">Couldn't load trigger links. <button type="button" className="font-semibold underline" onClick={load}>Try again</button></p>}
 
         {tab === "link" ? (
           <>
-            <div className="flex items-center gap-2 border border-border rounded-lg px-3 py-2 bg-white w-72">
-              <Search className="w-3.5 h-3.5 text-muted-foreground" />
+            <div className="flex items-center gap-2 border border-border rounded-lg px-3 py-2 bg-surface-1 w-72 focus-within:ring-2 focus-within:ring-ring">
+              <Search aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground" />
               <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search" aria-label="Search trigger links" className="flex-1 text-sm outline-none bg-transparent" />
-              {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X className="w-3 h-3 text-muted-foreground" /></button>}
+              {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X aria-hidden="true" className="w-3 h-3 text-muted-foreground" /></button>}
             </div>
 
-            <div className="border border-border rounded-xl bg-white overflow-x-auto">
+            <div className="border border-border rounded-xl bg-surface-1 overflow-x-auto">
               <table className="w-full min-w-[900px] text-sm">
-                <thead className="bg-white text-xs font-bold text-muted-foreground border-b border-border">
+                <thead className="bg-surface-1 text-xs font-semibold text-muted-foreground border-b border-border">
                   <tr>
                     <th className="text-left px-4 py-3">Name</th>
                     <th className="text-left px-4 py-3">Destination</th>
@@ -137,36 +137,36 @@ export default function TriggerLinksView({ accountId }) {
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {loading ? (
-                    <tr><td colSpan={7} className="text-center py-10 text-xs text-muted-foreground"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>
+                    <tr><td colSpan={7} className="text-center py-10 text-xs text-muted-foreground"><Loader2 aria-hidden="true" className="mx-auto h-4 w-4 animate-spin" /></td></tr>
                   ) : paginated.length === 0 ? (
                     <tr><td colSpan={7} className="py-20">
                       <div className="flex flex-col items-center text-center gap-3">
-                        <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center"><Info className="w-6 h-6 text-primary" /></div>
+                        <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center"><Info aria-hidden="true" className="w-6 h-6 text-primary" /></div>
                         <p className="text-sm font-semibold text-foreground">{search ? "No links match your search" : "No links available"}</p>
-                        {!search && <button type="button" onClick={() => openModal("add")} className="flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary/90"><Plus className="w-3.5 h-3.5" /> Add Link</button>}
+                        {!search && <button type="button" onClick={() => openModal("add")} className="flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary/90"><Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Link</button>}
                       </div>
                     </td></tr>
                   ) : paginated.map((l) => (
-                    <tr key={l.id} className="hover:bg-slate-50/60">
+                    <tr key={l.id} className="hover:bg-surface-2/60">
                       <td className="px-4 py-3 font-medium text-foreground">{l.name}</td>
                       <td className="px-4 py-3 text-primary max-w-[240px] truncate">
                         <a href={l.target_url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 hover:underline" title={l.target_url}>
-                          <span className="truncate">{l.target_url}</span> <ExternalLink className="w-3 h-3 flex-shrink-0" />
+                          <span className="truncate">{l.target_url}</span> <ExternalLink aria-hidden="true" className="w-3 h-3 flex-shrink-0" />
                         </a>
                       </td>
                       <td className="px-4 py-3">
                         <span className="flex items-center gap-1.5">
                           <code className="text-xs bg-muted px-1.5 py-0.5 rounded">{`{{trigger_link.${l.key}}}`}</code>
-                          <button type="button" aria-label="Copy merge tag" onClick={() => copy(`{{trigger_link.${l.key}}}`, "Merge tag")} className="text-muted-foreground hover:text-primary"><Copy className="w-3.5 h-3.5" /></button>
+                          <button type="button" aria-label="Copy merge tag" onClick={() => copy(`{{trigger_link.${l.key}}}`, "Merge tag")} className="text-muted-foreground hover:text-primary"><Copy aria-hidden="true" className="w-3.5 h-3.5" /></button>
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">{l.click_count || 0}</td>
                       <td className="px-4 py-3 text-right tabular-nums">{l.unique_click_count || 0}</td>
                       <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">{l.created_date ? new Date(l.created_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}</td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <button type="button" onClick={() => copy(triggerLinkUrl(l.key), "Tracked URL")} className="p-1.5 text-muted-foreground hover:text-primary rounded-lg" title="Copy tracked URL (clicks are counted but not tied to a contact)"><Copy className="w-3.5 h-3.5" /></button>
-                        <button type="button" onClick={() => openModal("edit", l)} className="p-1.5 text-muted-foreground hover:text-primary rounded-lg" title="Edit" aria-label="Edit"><Pencil className="w-3.5 h-3.5" /></button>
-                        <button type="button" onClick={() => remove(l)} className="p-1.5 text-muted-foreground hover:text-red-600 rounded-lg" title="Delete" aria-label="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                        <button aria-label="Copy tracked URL (clicks are counted but not tied to a contact)" type="button" onClick={() => copy(triggerLinkUrl(l.key), "Tracked URL")} className="p-1.5 text-muted-foreground hover:text-primary rounded-lg" title="Copy tracked URL (clicks are counted but not tied to a contact)"><Copy aria-hidden="true" className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => openModal("edit", l)} className="p-1.5 text-muted-foreground hover:text-primary rounded-lg" title="Edit" aria-label="Edit"><Pencil aria-hidden="true" className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => remove(l)} className="p-1.5 text-muted-foreground hover:text-red-400 rounded-lg" title="Delete" aria-label="Delete"><Trash2 aria-hidden="true" className="w-3.5 h-3.5" /></button>
                       </td>
                     </tr>
                   ))}
@@ -178,7 +178,7 @@ export default function TriggerLinksView({ accountId }) {
                   <span>{filtered.length === 0 ? "0 - 0 of 0" : `${(page - 1) * PAGE_SIZE + 1} - ${Math.min(page * PAGE_SIZE, filtered.length)} of ${filtered.length}`}</span>
                   <div className="flex items-center gap-1">
                     <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1} className="px-2 py-1 border border-border rounded disabled:opacity-40 hover:bg-muted">Prev</button>
-                    <span className="px-2 py-1 border border-primary/40 bg-primary/10 text-primary rounded font-bold">{page}</span>
+                    <span className="px-2 py-1 border border-primary/40 bg-primary/10 text-primary rounded font-semibold">{page}</span>
                     <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="px-2 py-1 border border-border rounded disabled:opacity-40 hover:bg-muted">Next</button>
                   </div>
                 </div>
@@ -191,21 +191,21 @@ export default function TriggerLinksView({ accountId }) {
       </div>
 
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]" role="dialog" aria-modal="true">
-          <div className="bg-white rounded-2xl w-[440px] max-w-[calc(100%-2rem)] shadow-2xl border border-border">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40]" role="dialog" aria-modal="true">
+          <div className="bg-surface-1 rounded-xl w-[440px] max-w-[calc(100%-2rem)] shadow-2xl border border-border">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-              <h3 className="text-sm font-bold text-foreground">{modal.mode === "edit" ? "Edit Trigger Link" : "Add Trigger Link"}</h3>
-              <button type="button" aria-label="Close" onClick={() => setModal(null)}><X className="w-4 h-4 text-muted-foreground" /></button>
+              <h3 className="text-sm font-semibold text-foreground">{modal.mode === "edit" ? "Edit Trigger Link" : "Add Trigger Link"}</h3>
+              <button type="button" aria-label="Close" onClick={() => setModal(null)}><X aria-hidden="true" className="w-4 h-4 text-muted-foreground" /></button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); save(); }}>
               <div className="px-5 py-4 space-y-3">
                 <div>
                   <label className="text-xs font-semibold mb-1 block" htmlFor="tl-name">Name</label>
-                  <input id="tl-name" autoFocus value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="e.g. Book a call" className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary" />
+                  <input id="tl-name" autoFocus value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="e.g. Book a call" className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary" />
                 </div>
                 <div>
                   <label className="text-xs font-semibold mb-1 block" htmlFor="tl-url">Destination URL</label>
-                  <input id="tl-url" value={form.target_url} onChange={(e) => setForm((p) => ({ ...p, target_url: e.target.value }))} placeholder="https://example.com/offer" className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary" />
+                  <input id="tl-url" value={form.target_url} onChange={(e) => setForm((p) => ({ ...p, target_url: e.target.value }))} placeholder="https://example.com/offer" className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-primary" />
                 </div>
                 {modal.mode === "edit" && <p className="text-xs text-muted-foreground">The link key <code>{modal.link.key}</code> never changes, so existing messages keep working.</p>}
               </div>
@@ -241,23 +241,23 @@ function Analyze({ links, clicks, loading }) {
   const nameOf = Object.fromEntries(links.map((l) => [l.id, l.name]));
   const perLink = links.map((l) => ({ ...l, total: l.click_count || 0, unique: l.unique_click_count || 0 })).sort((a, b) => b.total - a.total);
 
-  if (loading) return <div className="py-16 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /></div>;
-  if (!links.length) return <div className="border border-border rounded-xl bg-white p-10 text-center text-sm text-muted-foreground">Create a trigger link first - clicks will be analysed here.</div>;
+  if (loading) return <div className="py-16 text-center"><Loader2 aria-hidden="true" className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  if (!links.length) return <div className="border border-border rounded-xl bg-surface-1 p-10 text-center text-sm text-muted-foreground">Create a trigger link first - clicks will be analysed here.</div>;
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[["Total clicks", links.reduce((n, l) => n + (l.click_count || 0), 0)], ["Unique contacts who clicked", uniquePeople], ["Clicks tied to a contact", attributed.length], ["Links", links.length]].map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-border bg-white p-4"><p className="text-3xl font-semibold text-foreground">{value}</p><p className="mt-1 text-xs text-muted-foreground">{label}</p></div>
+          <div key={label} className="rounded-xl border border-border bg-surface-1 p-4"><p className="text-[26px] font-semibold tabular-nums text-ink">{value}</p><p className="mt-1 text-xs text-muted-foreground">{label}</p></div>
         ))}
       </div>
 
-      <div className="rounded-xl border border-border bg-white p-4">
+      <div className="rounded-xl border border-border bg-surface-1 p-4">
         <p className="mb-3 text-sm font-semibold text-foreground">Clicks per day, last 30 days</p>
         <div className="flex h-32 items-end gap-1" role="img" aria-label="Bar chart of clicks per day for the last 30 days">
           {days.map((d) => (
             <div key={d.key} className="group relative flex-1" title={`${d.label}: ${d.n} click${d.n === 1 ? "" : "s"}`}>
-              <div className={cn("w-full rounded-t", d.n ? "bg-primary" : "bg-slate-200")} style={{ height: `${Math.max(4, (d.n / max) * 100)}%` }} />
+              <div className={cn("w-full rounded-t", d.n ? "bg-primary" : "bg-surface-4")} style={{ height: `${Math.max(4, (d.n / max) * 100)}%` }} />
             </div>
           ))}
         </div>
@@ -266,15 +266,15 @@ function Analyze({ links, clicks, loading }) {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-xl border border-border bg-white">
+        <div className="rounded-xl border border-border bg-surface-1">
           <p className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">By link</p>
           <table className="w-full text-sm"><tbody className="divide-y divide-border/60">
             {perLink.map((l) => <tr key={l.id}><td className="px-4 py-2.5">{l.name}</td><td className="px-4 py-2.5 text-right tabular-nums">{l.total} <span className="text-xs text-muted-foreground">({l.unique} unique)</span></td></tr>)}
           </tbody></table>
         </div>
-        <div className="rounded-xl border border-border bg-white">
+        <div className="rounded-xl border border-border bg-surface-1">
           <p className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">Recent clicks</p>
-          {clicks.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground"><MousePointerClick className="mx-auto mb-2 h-5 w-5 opacity-40" />No clicks yet.</p> : (
+          {clicks.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground"><MousePointerClick aria-hidden="true" className="mx-auto mb-2 h-5 w-5 opacity-40" />No clicks yet.</p> : (
             <ul className="max-h-72 divide-y divide-border/60 overflow-y-auto">
               {clicks.slice(0, 30).map((c) => (
                 <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">

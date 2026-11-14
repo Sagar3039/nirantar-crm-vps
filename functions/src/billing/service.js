@@ -16,6 +16,7 @@
  *   SaasPlan, SaasSubscription                agency reselling (SaaS mode)
  */
 const core = require("./core");
+const { createLifecycle } = require("./lifecycle");
 
 class BillingError extends Error {
   constructor(code, message) {
@@ -32,9 +33,10 @@ const strip = (o) => {
   return rest;
 };
 
-function createBillingService({ db, provider, clock = () => Date.now() }) {
+function createBillingService({ db, provider, clock = () => Date.now(), lifecycle = null }) {
   const col = (n) => db.collection(n);
   const iso = (ms) => new Date(ms).toISOString();
+  const lc = lifecycle || createLifecycle({ db, clock });
 
   // ------------------------------------------------------------ accounts ----
   const agencyKey = (id) => `agency_${id}`;
@@ -79,10 +81,12 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
       plan_kind: "platform",
       plan_id: isAgency ? core.DEFAULT_TRIAL_PLAN : null,
       interval: "monthly",
-      status: isAgency ? "trialing" : "none",
-      trial_end: isAgency ? now + core.TRIAL_DAYS * core.DAY : null,
-      current_period_start: isAgency ? now : null,
-      current_period_end: isAgency ? now + core.TRIAL_DAYS * core.DAY : null,
+      // GoHighLevel: a card is required to start the free trial. Until one is added the
+      // agency is "incomplete" and sees only the start-trial screen.
+      status: isAgency ? "incomplete" : "none",
+      trial_end: null,
+      current_period_start: null,
+      current_period_end: null,
       cancel_at_period_end: false,
       addons: {},
       credit_cents: 0,
@@ -93,7 +97,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
       wallet: {
         balance_micros: 0,
         auto_recharge: { enabled: false, threshold_cents: 1000, amount_cents: 2500 },
-        block_on_empty: false,
+        block_on_empty: true, // GHL: messaging stops when the wallet runs out
       },
       rebilling: { enabled: false, markup_percent: 0 },
       earnings_micros: 0,
@@ -279,6 +283,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     Object.keys(acc.addons || {}).reduce((s, id) => s + (core.getAddon(id)?.price_monthly || 0), 0) * (interval === "yearly" ? 12 : 1);
 
   function renewalLines(acc, now) {
+    if (acc.pause?.active) return [{ description: "Pause Account plan (monthly)", amount_cents: core.PAUSE_PRICE_CENTS }];
     const label = acc.plan_kind === "saas" ? acc.plan_name || "Plan" : core.getPlan(acc.plan_id)?.name || "Plan";
     const lines = [{ description: `${label} (${acc.interval === "yearly" ? "yearly" : "monthly"})`, amount_cents: core.accountBasePrice(acc) }];
     for (const id of Object.keys(acc.addons || {})) {
@@ -319,10 +324,56 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     };
   }
 
+  /** GHL: before moving to a smaller plan you must get under its limits (e.g. Starter = 3 sub-accounts). */
+  async function assertFitsPlan(acc, plan) {
+    if (acc.scope !== "agency") return;
+    const max = plan.limits?.sub_accounts;
+    if (max === undefined || max === -1) return;
+    const used = (await countAgency(acc.owner_id)).sub_accounts;
+    if (used > max) {
+      throw precondition(`The ${plan.name} plan includes ${max} sub-account${max === 1 ? "" : "s"} and you have ${used}. Delete ${used - max} sub-account${used - max === 1 ? "" : "s"} before switching to ${plan.name}.`);
+    }
+  }
+
   async function previewPlanChange(key, { planId, interval }) {
     const acc = await ensureAccount(key);
     const q = planChangeQuote(acc, { planId, interval });
-    return { mode: q.mode, lines: q.lines, net_cents: q.net_cents, period_end: iso(q.period_end), credit_cents: acc.credit_cents || 0 };
+    let blocked = null;
+    try { await assertFitsPlan(acc, q.plan); } catch (e) { blocked = e.message; }
+    return { mode: q.mode, lines: q.lines, net_cents: q.net_cents, period_end: iso(q.period_end), credit_cents: acc.credit_cents || 0, blocked_reason: blocked };
+  }
+
+  /** Clears every "locked / paused / dunning" marker once an account is paid up again. */
+  function clearLockState(acc) {
+    Object.assign(acc, {
+      trial_end: null, cancel_at_period_end: false, canceled_at: null, terminated_at: null, deletion_reminders_sent: [],
+      attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, pause: null,
+    });
+  }
+
+  /**
+   * Signup step 2 (GHL): pick a plan, add a card -> 14-day free trial on that plan.
+   * Nothing is charged now; the plan is billed automatically when the trial ends.
+   */
+  async function startTrial(key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", card = null } = {}) {
+    const acc = await ensureAccount(key);
+    if (acc.scope !== "agency") throw precondition("Only agencies start a platform trial.");
+    if (acc.status !== "incomplete") throw precondition("Your free trial has already been used. Choose a plan to continue.");
+    const plan = core.getPlan(planId);
+    if (!plan) throw bad("Unknown plan.");
+    if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
+    if (card) await addPaymentMethod(key, card, { makeDefault: true });
+    const fresh = await getAccount(key);
+    if (!fresh.default_payment_method_id) throw precondition("Add a card to start your free trial. You won't be charged until the trial ends.");
+    const now = clock();
+    Object.assign(fresh, {
+      status: "trialing", plan_id: plan.id, interval,
+      trial_end: now + core.TRIAL_DAYS * core.DAY, current_period_start: now, current_period_end: now + core.TRIAL_DAYS * core.DAY,
+      trial_started_at: iso(now),
+    });
+    await saveAccount(fresh);
+    await emit("customer.subscription.created", fresh, { plan: plan.id, interval, trial: true });
+    return { ok: true, account: summarize(fresh) };
   }
 
   async function subscribe(key, { planId, interval = "monthly", paymentMethodId = null }) {
@@ -330,6 +381,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     if (acc.scope !== "agency") throw precondition("Only agencies can subscribe to a platform plan.");
     const now = clock();
     const q = planChangeQuote(acc, { planId, interval }, now);
+    await assertFitsPlan(acc, q.plan);
     const pm = paymentMethodId || acc.default_payment_method_id;
     if (!pm) throw precondition("Add a payment method before subscribing.");
 
@@ -356,12 +408,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
       throw new BillingError("failed-precondition", res.failure.message || "Payment failed.");
     }
     acc.status = "active";
-    acc.trial_end = null;
-    acc.cancel_at_period_end = false;
-    acc.canceled_at = null;
-    acc.attempt_count = 0;
-    acc.next_retry_at = null;
-    acc.last_failure = null;
+    clearLockState(acc);
     await saveAccount(acc);
     await emit(prior.status === "active" ? "customer.subscription.updated" : "customer.subscription.created", acc, { plan: q.plan.id, interval });
     return { ok: true, invoice: res.invoice, account: summarize(acc) };
@@ -369,14 +416,16 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
 
   async function cancelSubscription(key, { immediately = false, reason = "user_canceled" } = {}) {
     const acc = await ensureAccount(key);
-    if (!["active", "trialing", "past_due", "suspended"].includes(acc.status)) throw precondition("There is no active subscription to cancel.");
+    if (!["active", "trialing", "past_due", "suspended", "paused", "incomplete"].includes(acc.status)) throw precondition("There is no active subscription to cancel.");
     const now = clock();
-    if (immediately || acc.status === "trialing" || acc.status === "past_due" || acc.status === "suspended") {
+    if (immediately || ["trialing", "past_due", "suspended", "paused", "incomplete"].includes(acc.status)) {
       acc.status = "canceled";
       acc.canceled_at = now;
+      acc.terminated_at = now;
       acc.cancel_at_period_end = false;
       acc.cancel_reason = reason;
       acc.next_retry_at = null;
+      acc.pause = null;
     } else {
       acc.cancel_at_period_end = true;
       acc.cancel_reason = reason;
@@ -392,6 +441,8 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     if (immediately) {
       acc.status = "canceled";
       acc.canceled_at = now;
+      acc.terminated_at = now;
+      acc.pause = null;
       acc.cancel_at_period_end = false;
       acc.cancel_reason = reason;
       acc.canceled_by = "admin";
@@ -410,23 +461,76 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     return { ok: true, account: summarize(acc) };
   }
 
+  /**
+   * GoHighLevel "Pause Account" plan: $27/month, charged now. The agency and every sub-account
+   * are locked out, published workflows go to draft, SaaS client subscriptions are cancelled
+   * (and do not restart on resume). Data is kept for as long as the pause plan is paid.
+   */
   async function pauseSubscription(key, { reason = "user_requested" } = {}) {
     const acc = await ensureAccount(key);
-    if (!["active", "trialing"].includes(acc.status)) throw precondition("Only active or trialing accounts can be paused.");
+    if (acc.scope !== "agency") throw precondition("Only agencies can pause their account.");
+    if (acc.status !== "active") throw precondition("Only an active, paid subscription can be paused.");
     const now = clock();
-    acc.previous_status = acc.status;
-    acc.status = "suspended";
-    acc.suspended_at = now;
-    acc.suspension_reason = reason;
+    const prior = { start: acc.current_period_start, end: acc.current_period_end };
+    acc.current_period_start = now;
+    acc.current_period_end = core.addPeriod(now, "monthly");
+    const res = await bill(acc, { type: "subscription", description: "Account pause", lines: [{ description: "Pause Account plan (monthly)", amount_cents: core.PAUSE_PRICE_CENTS }], now });
+    if (!res.ok) {
+      await voidInvoice(res.invoice);
+      acc.current_period_start = prior.start; acc.current_period_end = prior.end;
+      await saveAccount(acc);
+      throw new BillingError("failed-precondition", res.failure.message || "Payment failed.");
+    }
+    acc.pause = { active: true, since: now, reason: String(reason || "").slice(0, 300), resume_plan_id: acc.plan_id, resume_interval: acc.interval };
+    acc.status = "paused";
+    acc.cancel_at_period_end = false;
     await saveAccount(acc);
-    await emit("customer.subscription.suspended", acc, { reason });
-    return { ok: true, account: summarize(acc) };
+    const subIds = await lc.agencySubAccountIds(acc.owner_id);
+    const drafted = await lc.draftWorkflows(subIds, "agency_paused");
+    const saas = await col("SaasSubscription").where("agency_id", "==", acc.owner_id).limit(1000).get();
+    let saasCanceled = 0;
+    for (const d of saas.docs) {
+      const subAcc = await getAccount(subKey(d.data().sub_account_id));
+      if (!subAcc || !["active", "trialing", "past_due"].includes(subAcc.status)) continue;
+      Object.assign(subAcc, { status: "canceled", canceled_at: now, terminated_at: now, cancel_reason: "agency_paused", next_retry_at: null, cancel_at_period_end: false });
+      await saveAccount(subAcc);
+      await col("SaasSubscription").doc(d.id).set({ ...d.data(), status: "canceled" });
+      saasCanceled++;
+    }
+    await emit("customer.subscription.paused", acc, { reason, workflows_drafted: drafted, saas_canceled: saasCanceled });
+    return { ok: true, account: summarize(acc), invoice: res.invoice, workflows_drafted: drafted, saas_canceled: saasCanceled };
   }
 
-  async function resumeSubscription(key) {
+  /** "Reactivate Account" from the pause plan: bills the original plan for a fresh period, access returns at once. */
+  async function reactivatePaused(acc, { planId = null, interval = null } = {}) {
+    const plan = core.getPlan(planId || acc.pause?.resume_plan_id || acc.plan_id);
+    if (!plan) throw bad("Unknown plan.");
+    await assertFitsPlan(acc, plan);
+    const iv = interval || acc.pause?.resume_interval || "monthly";
+    const now = clock();
+    const prior = { plan_id: acc.plan_id, interval: acc.interval, start: acc.current_period_start, end: acc.current_period_end };
+    Object.assign(acc, { plan_id: plan.id, interval: iv, current_period_start: now, current_period_end: core.addPeriod(now, iv) });
+    const res = await bill(acc, { type: "subscription", description: `${plan.name} subscription (reactivated)`, lines: renewalLines({ ...acc, pause: null }, now), now });
+    if (!res.ok) {
+      await voidInvoice(res.invoice);
+      Object.assign(acc, { plan_id: prior.plan_id, interval: prior.interval, current_period_start: prior.start, current_period_end: prior.end });
+      await saveAccount(acc);
+      throw new BillingError("failed-precondition", res.failure.message || "Payment failed.");
+    }
+    acc.status = "active";
+    clearLockState(acc);
+    await saveAccount(acc);
+    await emit("customer.subscription.resumed", acc, { plan: plan.id, from: "pause" });
+    return { ok: true, account: summarize(acc), invoice: res.invoice };
+  }
+
+  async function resumeSubscription(key, opts = {}) {
     const acc = await ensureAccount(key);
     const now = clock();
+    if (acc.status === "paused" || (acc.status === "past_due" && acc.pause?.active)) return reactivatePaused(acc, opts);
     if (acc.status === "suspended") {
+      // Suspension (chargeback / policy) is lifted by the platform, never by the suspended account itself.
+      if (!opts.admin) throw new BillingError("permission-denied", "This account is suspended. Contact support to restore it.");
       acc.status = acc.previous_status || (acc.trial_end && acc.trial_end > now ? "trialing" : "active");
       acc.suspended_at = null;
       acc.suspension_reason = null;
@@ -549,20 +653,46 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     return { ok: true, account: summarize(acc) };
   }
 
+  /**
+   * A subscription payment failed. GoHighLevel: access continues for GRACE_DAYS from the first
+   * failure, retries continue until DUNNING_WINDOW_DAYS, then the account is locked ("unpaid")
+   * and the retention clock starts. Mutates `acc` (caller saves).
+   */
+  async function markPaymentFailed(acc, failure, now) {
+    const firstFailure = acc.status !== "past_due";
+    if (!acc.past_due_since) acc.past_due_since = now;
+    acc.attempt_count = (acc.attempt_count || 0) + 1;
+    acc.last_failure = failure;
+    const windowEnd = acc.past_due_since + core.DUNNING_WINDOW_DAYS * core.DAY;
+    if (now >= windowEnd) {
+      acc.status = "unpaid"; acc.next_retry_at = null; acc.terminated_at = now; acc.pause = null;
+      await emit("customer.subscription.updated", acc, { status: "unpaid" });
+    } else {
+      acc.status = "past_due";
+      const gap = core.DUNNING_RETRY_DAYS[Math.min(acc.attempt_count - 1, core.DUNNING_RETRY_DAYS.length - 1)] * core.DAY;
+      acc.next_retry_at = Math.min(now + gap, windowEnd);
+    }
+    // SaaS auto-pause: the client's published workflows go to draft when it gets locked.
+    if (firstFailure && acc.scope === "subaccount" && acc.plan_kind === "saas" && acc.agency_id) {
+      const settings = await saasSettings(acc.agency_id);
+      if (settings.auto_pause) await lc.draftWorkflows([acc.owner_id], "saas_payment_failed");
+    }
+  }
+
   /** Attempts a renewal (or a dunning retry). Used by the scheduler and the sandbox. */
   async function renew(key, now = clock()) {
     const acc = await getAccount(key);
     if (!acc) return { skipped: "no_account" };
 
     if (acc.status === "active" && acc.cancel_at_period_end && now >= acc.current_period_end) {
-      acc.status = "canceled"; acc.canceled_at = now; acc.cancel_at_period_end = false;
+      acc.status = "canceled"; acc.canceled_at = now; acc.terminated_at = now; acc.cancel_at_period_end = false;
       await saveAccount(acc);
       await emit("customer.subscription.deleted", acc, { reason: "period_end" });
       return { result: "canceled" };
     }
 
     const trialDue = acc.status === "trialing" && acc.trial_end && now >= acc.trial_end;
-    const periodDue = acc.status === "active" && now >= acc.current_period_end;
+    const periodDue = (acc.status === "active" || acc.status === "paused") && now >= acc.current_period_end;
     const retryDue = acc.status === "past_due" && (!acc.next_retry_at || now >= acc.next_retry_at);
     if (!(trialDue || periodDue || retryDue)) return { skipped: "not_due" };
 
@@ -574,10 +704,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
           return { result: "paid", invoice: open.id };
         } catch (err) {
           const a = await getAccount(key);
-          a.attempt_count = (a.attempt_count || 0) + 1;
-          a.last_failure = { code: "card_declined", message: err.message };
-          if (a.attempt_count >= core.DUNNING_MAX_ATTEMPTS) { a.status = "unpaid"; a.next_retry_at = null; }
-          else a.next_retry_at = now + core.DUNNING_RETRY_DAYS[Math.min(a.attempt_count - 1, core.DUNNING_RETRY_DAYS.length - 1)] * core.DAY;
+          await markPaymentFailed(a, { code: "card_declined", message: err.message }, now);
           await saveAccount(a);
           await emit("invoice.payment_failed", a, { retry: true, attempt: a.attempt_count });
           return { result: a.status, failure: a.last_failure };
@@ -588,6 +715,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     if (trialDue) {
       if (acc.plan_kind === "platform" && !acc.default_payment_method_id) {
         acc.status = "trial_expired";
+        acc.terminated_at = now;
         await saveAccount(acc);
         await emit("customer.subscription.trial_expired", acc, {});
         return { result: "trial_expired" };
@@ -596,32 +724,25 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     }
 
     const start = periodDue ? acc.current_period_end : now;
-    const end = core.addPeriod(start, acc.interval);
+    const end = core.addPeriod(start, acc.pause?.active ? "monthly" : acc.interval);
     const priorStart = acc.current_period_start; const priorEnd = acc.current_period_end;
     acc.current_period_start = start; acc.current_period_end = end;
     const res = await bill(acc, {
       type: acc.plan_kind === "saas" ? "saas" : "subscription",
-      description: `${acc.plan_kind === "saas" ? acc.plan_name : core.getPlan(acc.plan_id)?.name} subscription`,
+      description: acc.pause?.active ? "Account pause" : `${acc.plan_kind === "saas" ? acc.plan_name : core.getPlan(acc.plan_id)?.name} subscription`,
       lines: renewalLines(acc, now), now,
     });
 
     if (res.ok) {
-      acc.status = "active"; acc.trial_end = null; acc.attempt_count = 0; acc.next_retry_at = null; acc.last_failure = null;
+      acc.status = acc.pause?.active ? "paused" : "active";
+      acc.trial_end = null; acc.attempt_count = 0; acc.next_retry_at = null; acc.last_failure = null; acc.past_due_since = null;
       await saveAccount(acc);
       return { result: "paid", invoice: res.invoice.id };
     }
 
     // Failed: keep the *unpaid* period dates, move to dunning.
     acc.current_period_start = priorStart; acc.current_period_end = priorEnd;
-    acc.attempt_count = (acc.attempt_count || 0) + 1;
-    acc.last_failure = res.failure;
-    if (acc.attempt_count >= core.DUNNING_MAX_ATTEMPTS) {
-      acc.status = "unpaid"; acc.next_retry_at = null;
-      await emit("customer.subscription.updated", acc, { status: "unpaid" });
-    } else {
-      acc.status = "past_due";
-      acc.next_retry_at = now + core.DUNNING_RETRY_DAYS[Math.min(acc.attempt_count - 1, core.DUNNING_RETRY_DAYS.length - 1)] * core.DAY;
-    }
+    await markPaymentFailed(acc, res.failure, now);
     await saveAccount(acc);
     return { result: acc.status, failure: res.failure };
   }
@@ -642,9 +763,11 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     }
     await col("BillingInvoice").doc(open.id).set({ ...strip(open), status: "paid", paid_at: iso(now), provider_charge_id: out.id, payment_method: { brand: pm.brand, last4: pm.last4 }, failure_code: null, failure_message: null });
     if (["past_due", "unpaid"].includes(acc.status)) {
-      acc.status = "active"; acc.attempt_count = 0; acc.next_retry_at = null; acc.last_failure = null;
+      // Paid up: access comes back immediately (GHL auto-resumes a SaaS client once payment succeeds).
+      acc.status = acc.pause?.active ? "paused" : "active";
+      Object.assign(acc, { attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, terminated_at: null, deletion_reminders_sent: [] });
       if (acc.current_period_end <= now) {
-        acc.current_period_start = now; acc.current_period_end = core.addPeriod(now, acc.interval);
+        acc.current_period_start = now; acc.current_period_end = core.addPeriod(now, acc.pause?.active ? "monthly" : acc.interval);
       }
       await saveAccount(acc);
     }
@@ -654,7 +777,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
 
   async function tick(now = clock()) {
     const out = { checked: 0, results: [] };
-    for (const status of ["active", "trialing", "past_due"]) {
+    for (const status of ["active", "trialing", "past_due", "paused"]) {
       const snap = await col("BillingAccount").where("status", "==", status).limit(500).get();
       for (const d of snap.docs) {
         out.checked++;
@@ -761,22 +884,57 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
   }
 
   /** Throws a BillingError when the wallet that would pay is empty AND the account asked to pause sends. */
+  /**
+   * GoHighLevel wallet rules: sending stops at $0, and - when auto-recharge is on - also once the
+   * balance drops below half of the recharge threshold (e.g. threshold $10 -> must stay above $5).
+   * An auto-recharge is attempted first. Only applies to wallets that pause sending (block_on_empty).
+   */
+  async function walletBlocked(key) {
+    let acc = await getAccount(key);
+    if (!acc?.wallet?.block_on_empty) return false;
+    const floor = (a) => {
+      const ar = a.wallet.auto_recharge;
+      return ar?.enabled ? Math.round(core.centsToMicros(ar.threshold_cents) / 2) : 0;
+    };
+    const low = (a) => (a.wallet.balance_micros || 0) <= 0 || (a.wallet.balance_micros || 0) < floor(a);
+    if (!low(acc)) return false;
+    if (acc.wallet.auto_recharge?.enabled) {
+      await maybeAutoRecharge(key);
+      acc = await getAccount(key);
+    }
+    return low(acc);
+  }
+
+  /** Agency billing access, including a platform-admin suspension of the Agency itself. */
+  async function agencyAccess(agencyId, account = null) {
+    const acc = account || (await ensureAccount(agencyKey(agencyId)));
+    const ag = await col("Agency").doc(agencyId).get();
+    const platformSuspended = ag.exists && ag.data().status === "suspended";
+    return core.accessFor(acc, clock(), { platformSuspended });
+  }
+
+  /** Throws a BillingError when sending must be paused (locked agency / client, or empty wallet). */
   async function assertCanSend(accountId) {
     const payer = await payerFor(accountId);
     if (!payer) return;
-    if (core.accessFor(payer.agency, clock()).state === "restricted") {
+    const access = await agencyAccess(payer.agencyId, payer.agency);
+    if (access.state === "restricted" || access.state === "setup_required") {
       throw precondition("Your agency subscription is inactive, so sending is paused. Reactivate it in Settings → Billing.");
     }
     const subAcc = await getAccount(subKey(accountId));
-    if (subAcc?.plan_kind === "saas" && core.BLOCKED_STATUSES.includes(subAcc.status)) {
-      throw precondition("This account's subscription is inactive, so sending is paused. Contact your agency.");
+    if (subAcc?.plan_kind === "saas") {
+      const sp = subAcc.saas_plan_id ? await col("SaasPlan").doc(subAcc.saas_plan_id).get() : null;
+      const sa = core.subAccountAccess(access, subAcc, sp?.exists ? sp.data() : { features: {} }, await saasSettings(payer.agencyId));
+      if (sa.state === "restricted") throw precondition("This account's subscription is inactive, so sending is paused. Contact your agency.");
     }
-    const empty = (acc) => acc?.wallet?.block_on_empty && (acc.wallet.balance_micros || 0) <= 0;
-    if (empty(payer.agency)) {
-      throw new BillingError("resource-exhausted", "Your agency wallet is empty. Add funds in Settings → Billing → Wallet to keep sending.");
+    if (await walletBlocked(agencyKey(payer.agencyId))) {
+      throw new BillingError("resource-exhausted", "Your agency wallet balance is too low, so sending is paused. Add funds in Settings → Billing → Wallet.");
     }
-    if (payer.rebill && empty(await ensureAccount(subKey(accountId)))) {
-      throw new BillingError("resource-exhausted", "Wallet balance is empty. Add funds in Settings → Billing → Wallet to keep sending.");
+    if (payer.rebill) {
+      await ensureAccount(subKey(accountId));
+      if (await walletBlocked(subKey(accountId))) {
+        throw new BillingError("resource-exhausted", "Wallet balance is too low, so sending is paused. Add funds in Settings → Billing → Wallet.");
+      }
     }
   }
 
@@ -855,8 +1013,8 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     const sub = await col("SubAccount").doc(accountId).get();
     const agencyId = sub.exists ? sub.data().agency_id : null;
     if (!agencyId) return { skipped: "no_agency" };
-    const access = core.accessFor(await ensureAccount(agencyKey(agencyId)), clock());
-    if (access.state === "restricted") throw precondition("Your agency subscription is inactive.");
+    const access = await agencyAccess(agencyId);
+    if (access.state === "restricted" || access.state === "setup_required") throw precondition("Your agency subscription is inactive.");
     if (!access.features.workflow_premium) {
       throw new BillingError("permission-denied", "Premium workflow actions need the Workflow Premium Actions add-on (Agency → Add-Ons).");
     }
@@ -888,14 +1046,42 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     const subs = await col("SubAccount").where("agency_id", "==", agencyId).limit(5000).get();
     const users = await col("Users").where("agency_id", "==", agencyId).limit(5000).get();
     const live = users.docs.map((d) => d.data()).filter((u) => !["removed", "disabled", "rejected", "deleted"].includes(u.status));
-    return { sub_accounts: subs.docs.length, users: live.length };
+    // A sub-account waiting out its 24-hour undo window no longer counts against the plan.
+    const subCount = subs.docs.filter((d) => d.data().lifecycle_status !== "pending_deletion").length;
+    return { sub_accounts: subCount, users: live.length };
+  }
+
+  /** Agency-level SaaS lifecycle settings (SaaS Configurator). */
+  async function saasSettings(agencyId) {
+    const acc = await getAccount(agencyKey(agencyId));
+    return { ...core.DEFAULT_SAAS_SETTINGS, ...(acc?.saas_settings || {}) };
+  }
+
+  async function setSaasSettings(agencyId, input = {}) {
+    const acc = await ensureAccount(agencyKey(agencyId));
+    const next = { ...core.DEFAULT_SAAS_SETTINGS, ...(acc.saas_settings || {}) };
+    if (typeof input.auto_pause === "boolean") next.auto_pause = input.auto_pause;
+    if (typeof input.allow_self_cancel === "boolean") next.allow_self_cancel = input.allow_self_cancel;
+    acc.saas_settings = next;
+    await saveAccount(acc);
+    await emit("saas.settings_updated", acc, next);
+    return { ok: true, saas_settings: next };
+  }
+
+  /** Who a locked-out client should contact (GHL shows the agency's phone and email). */
+  async function agencyContact(agencyId) {
+    const ag = await col("Agency").doc(agencyId).get();
+    const a = ag.exists ? ag.data() : {};
+    const acc = await getAccount(agencyKey(agencyId));
+    const bd = acc?.billing_details || {};
+    return { name: a.name || bd.name || "", email: a.support_email || a.email || a.owner_email || bd.email || "", phone: a.phone || bd.phone || "" };
   }
 
   /** What may this agency (and optionally one of its sub-accounts) use right now? */
   async function getAccess({ agencyId, accountId = null, withUsage = false }) {
     const agency = await ensureAccount(agencyKey(agencyId));
-    const agencyAccess = core.accessFor(agency, clock());
-    let result = agencyAccess;
+    const agencyAcc = await agencyAccess(agencyId, agency);
+    let result = agencyAcc;
     if (accountId) {
       const sub = await getAccount(subKey(accountId));
       let saasPlan = null;
@@ -903,15 +1089,22 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
         const sp = await col("SaasPlan").doc(sub.saas_plan_id).get();
         saasPlan = sp.exists ? sp.data() : null;
       }
-      result = core.subAccountAccess(agencyAccess, sub, saasPlan);
+      result = core.subAccountAccess(agencyAcc, sub, saasPlan, await saasSettings(agencyId));
       result.agency_rebilling = Boolean(agency.rebilling?.enabled);
+      const sa = await col("SubAccount").doc(accountId).get();
+      const life = sa.exists ? sa.data().lifecycle_status || "active" : "active";
+      result.account_lifecycle = life;
+      if (life === "paused" || life === "pending_deletion") result.account_paused = true;
     }
+    if (result.state !== "ok") result.agency_contact = await agencyContact(agencyId);
+    if (result.account_paused && !result.agency_contact) result.agency_contact = await agencyContact(agencyId);
     if (withUsage) result = { ...result, usage: await countAgency(agencyId) };
     return result;
   }
 
   async function assertActiveAgency(agencyId) {
-    const access = core.accessFor(await ensureAccount(agencyKey(agencyId)), clock());
+    const access = await agencyAccess(agencyId);
+    if (access.state === "setup_required") throw precondition("Add a card to start your free trial first (Settings → Billing).");
     if (access.state === "restricted") throw precondition("Your subscription is inactive. Reactivate it in Settings → Billing to continue.");
     return access;
   }
@@ -981,6 +1174,10 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
       earnings_micros: acc.earnings_micros || 0,
       stripe_connect: acc.stripe_connect || { connected: false },
       entitlements: core.entitlementsFor(acc, now),
+      past_due_since: acc.past_due_since ? iso(acc.past_due_since) : null,
+      pause: acc.pause ? { active: Boolean(acc.pause.active), since: acc.pause.since ? iso(acc.pause.since) : null, resume_plan_id: acc.pause.resume_plan_id || null } : null,
+      pause_price_cents: core.PAUSE_PRICE_CENTS,
+      saas_settings: acc.scope === "agency" ? { ...core.DEFAULT_SAAS_SETTINGS, ...(acc.saas_settings || {}) } : undefined,
       created_at: acc.created_at,
     };
   }
@@ -1219,6 +1416,51 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     };
   }
 
+  async function syncSaasSubscriptionStatus(accountId) {
+    const acc = await getAccount(subKey(accountId));
+    const snap = await col("SaasSubscription").where("sub_account_id", "==", accountId).limit(5).get();
+    for (const d of snap.docs) await col("SaasSubscription").doc(d.id).set({ ...d.data(), status: acc?.status || d.data().status });
+  }
+
+  /**
+   * A locked SaaS client's admin pays from the lock screen (GHL: Account Admins can update the
+   * card and reactivate). past_due/unpaid -> pays the open invoice; canceled -> new period.
+   */
+  async function reactivateSaasClient(accountId) {
+    const key = subKey(accountId);
+    const acc = await getAccount(key);
+    if (!acc || acc.plan_kind !== "saas") throw precondition("This account has no subscription to reactivate.");
+    if (["past_due", "unpaid"].includes(acc.status)) {
+      await retryOpenInvoice(key);
+    } else if (["canceled", "expired"].includes(acc.status)) {
+      const now = clock();
+      Object.assign(acc, { current_period_start: now, current_period_end: core.addPeriod(now, acc.interval) });
+      const res = await bill(acc, { type: "saas", description: `${acc.plan_name || "Plan"} subscription (reactivated)`, lines: [{ description: `${acc.plan_name || "Plan"} (${acc.interval})`, amount_cents: core.accountBasePrice(acc) }], now });
+      if (!res.ok) { await voidInvoice(res.invoice); throw new BillingError("failed-precondition", res.failure.message || "Payment failed."); }
+      acc.status = "active";
+      clearLockState(acc);
+      await saveAccount(acc);
+      await emit("customer.subscription.resumed", acc, { saas: true });
+    } else if (acc.status === "active" && acc.cancel_at_period_end) {
+      acc.cancel_at_period_end = false;
+      await saveAccount(acc);
+    } else {
+      throw precondition("This subscription is already active.");
+    }
+    await syncSaasSubscriptionStatus(accountId);
+    return { ok: true, account: summarize(await getAccount(key)) };
+  }
+
+  /** Client self-cancel - only when the agency allowed it in the SaaS Configurator (off by default in GHL). */
+  async function selfCancelSaasClient(accountId) {
+    const acc = await getAccount(subKey(accountId));
+    if (!acc || acc.plan_kind !== "saas") throw precondition("This account has no subscription.");
+    if (!(await saasSettings(acc.agency_id)).allow_self_cancel) throw new BillingError("permission-denied", "Contact your agency to change or cancel your subscription.");
+    const r = await cancelSubscription(subKey(accountId), { immediately: false, reason: "client_self_cancel" });
+    await syncSaasSubscriptionStatus(accountId);
+    return r;
+  }
+
   async function saasSubscriptionAction(agencyId, subscriptionId, action) {
     const snap = await col("SaasSubscription").doc(subscriptionId).get();
     if (!snap.exists || snap.data().agency_id !== agencyId) throw bad("Subscription not found.");
@@ -1226,8 +1468,10 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     let r;
     if (action === "cancel") r = await cancelSubscription(key, { immediately: false });
     else if (action === "cancel_now") r = await cancelSubscription(key, { immediately: true });
-    else if (action === "resume") r = await resumeSubscription(key);
-    else throw bad("Unknown action.");
+    else if (action === "resume") {
+      const cur = await getAccount(key);
+      r = cur && ["canceled", "past_due", "unpaid", "expired"].includes(cur.status) ? await reactivateSaasClient(snap.data().sub_account_id) : await resumeSubscription(key);
+    } else throw bad("Unknown action.");
     const acc = await getAccount(key);
     await col("SaasSubscription").doc(subscriptionId).set({ ...snap.data(), status: acc.status });
     return r;
@@ -1324,11 +1568,9 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
           const snap = await col("BillingAccount").where("customer_id", "==", obj.customer).limit(1).get();
           if (!snap.empty) {
             const acc = { id: snap.docs[0].id, ...snap.docs[0].data() };
-            if (acc.status === "past_due") {
-              acc.status = "active";
-              acc.attempt_count = 0;
-              acc.next_retry_at = null;
-              acc.last_failure = null;
+            if (acc.status === "past_due" || acc.status === "unpaid") {
+              acc.status = acc.pause?.active ? "paused" : "active";
+              Object.assign(acc, { attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, terminated_at: null });
               await saveAccount(acc);
             }
           }
@@ -1338,10 +1580,7 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
           const snap = await col("BillingAccount").where("customer_id", "==", obj.customer).limit(1).get();
           if (!snap.empty) {
             const acc = { id: snap.docs[0].id, ...snap.docs[0].data() };
-            acc.status = "past_due";
-            acc.attempt_count = (acc.attempt_count || 0) + 1;
-            acc.last_failure = { code: "card_declined", message: "Recurring payment failed" };
-            acc.next_retry_at = clock() + 3 * core.DAY;
+            await markPaymentFailed(acc, { code: "card_declined", message: "Recurring payment failed" }, clock());
             await saveAccount(acc);
           }
         }
@@ -1352,7 +1591,9 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
             const acc = { id: snap.docs[0].id, ...snap.docs[0].data() };
             acc.status = "canceled";
             acc.canceled_at = clock();
+            acc.terminated_at = clock();
             acc.cancel_at_period_end = false;
+            acc.pause = null;
             await saveAccount(acc);
           }
         }
@@ -1392,12 +1633,14 @@ function createBillingService({ db, provider, clock = () => Date.now() }) {
     // cards
     listPaymentMethods, addPaymentMethod, setDefaultPaymentMethod, removePaymentMethod, getCardExpirationAlert,
     // subscription
-    previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
+    startTrial, previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
     // wallet & usage
     topUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions,
     assertCanSend, recordUsage, meterPremiumAction, getUsage, setRebilling,
     // plan access
-    getAccess, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, createSubAccount,
+    getAccess, agencyAccess, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, createSubAccount,
+    // lifecycle
+    lifecycle: lc, saasSettings, setSaasSettings, reactivateSaasClient, selfCancelSaasClient,
     // api keys
     createApiKey, listApiKeys, revokeApiKey,
     // webhooks

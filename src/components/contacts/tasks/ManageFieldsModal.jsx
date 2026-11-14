@@ -36,15 +36,15 @@ export default function ManageFieldsModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-sm bg-white rounded-xl shadow-xl border-slate-200">
+      <DialogContent className="max-w-sm bg-surface-1 rounded-xl shadow-xl border-line">
         <DialogHeader>
-          <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <SlidersHorizontal className="w-4 h-4 text-[#188bf6]" />
+          <DialogTitle className="text-base font-semibold text-ink flex items-center gap-2">
+            <SlidersHorizontal aria-hidden="true" className="w-4 h-4 text-blue-400" />
             Manage Table Columns
           </DialogTitle>
         </DialogHeader>
 
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-3">
           Select which columns you want to display in the tasks table.
         </p>
 
@@ -54,36 +54,36 @@ export default function ManageFieldsModal({
             return (
               <label
                 key={col.id}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-100 transition-colors"
+                className="flex items-center justify-between p-2 rounded-lg hover:bg-surface-2 cursor-pointer border border-transparent hover:border-line transition-colors"
               >
-                <span className="text-xs font-semibold text-slate-700">
+                <span className="text-xs font-semibold text-ink-2">
                   {col.label}
-                  {col.alwaysVisible && <span className="text-[10px] text-slate-400 font-normal ml-1.5">(Required)</span>}
+                  {col.alwaysVisible && <span className="text-[11px] text-ink-3 font-normal ml-1.5">(Required)</span>}
                 </span>
                 <Checkbox
                   checked={isChecked}
                   disabled={col.alwaysVisible}
                   onCheckedChange={() => toggleColumn(col.id)}
-                  className="data-[state=checked]:bg-[#188bf6]"
+                  className="data-[state=checked]:bg-primary"
                 />
               </label>
             );
           })}
         </div>
 
-        <DialogFooter className="flex items-center justify-between sm:justify-between pt-2 border-t border-slate-100">
+        <DialogFooter className="flex items-center justify-between sm:justify-between pt-2 border-t border-line">
           <Button
             type="button"
             variant="ghost"
             onClick={resetDefaults}
-            className="text-xs text-slate-500 hover:text-slate-800 h-8 px-2"
+            className="text-xs text-ink-3 hover:text-ink h-8 px-2"
           >
             Reset
           </Button>
           <Button
             type="button"
             onClick={onClose}
-            className="bg-[#188bf6] text-white hover:bg-blue-600 text-xs h-8 px-4"
+            className="bg-primary text-white hover:bg-[#3b76f6] text-xs h-8 px-4"
           >
             Apply
           </Button>

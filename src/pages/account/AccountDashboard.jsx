@@ -2,16 +2,16 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useEffect, useState, useMemo } from "react";
 import {
   Users, GitBranch, DollarSign, Target, TrendingUp,
-  ArrowUp, Phone, MessageSquare, FileText,
-  Clock, Plus, AlertCircle, RefreshCw,
-  Sparkles, ListTodo
+  ArrowRight, Phone, MessageSquare, FileText,
+  Plus, AlertCircle, RefreshCw, ListTodo
 } from "lucide-react";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell
 } from "recharts";
 import { format, subDays, subMonths } from "date-fns";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
@@ -45,16 +45,16 @@ const _getDoc = async (coll, id) => {
 
 const DONUT_COLORS = {
   lead: "#3b82f6",
-  prospect: "#8b5cf6",
+  prospect: "#93c5fd",
   customer: "#10b981",
   churned: "#ef4444",
-  unqualified: "#94a3b8"
+  unqualified: "#62666d"
 };
 
 const DEFAULT_STAGES = [
   { name: "New Lead", color: "#3b82f6" },
-  { name: "Contacted", color: "#6366f1" },
-  { name: "Meeting Scheduled", color: "#8b5cf6" },
+  { name: "Contacted", color: "#3b82f6" },
+  { name: "Meeting Scheduled", color: "#3b82f6" },
   { name: "Proposal Sent", color: "#f59e0b" },
   { name: "Negotiation", color: "#ec4899" },
   { name: "Closed Won", color: "#10b981" }
@@ -311,20 +311,20 @@ export default function AccountDashboard() {
 
     activities.forEach(act => {
       let icon = FileText;
-      let badgeClass = "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+      let tone = "neutral";
       let category = "tasks";
 
       if (act.type === "call") {
         icon = Phone;
-        badgeClass = "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300";
+        tone = "blue";
         category = "calls_sms";
       } else if (act.type === "sms" || act.type === "message") {
         icon = MessageSquare;
-        badgeClass = "bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300";
+        tone = "blue";
         category = "calls_sms";
       } else if (act.type === "task") {
         icon = ListTodo;
-        badgeClass = "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300";
+        tone = "amber";
         category = "tasks";
       }
 
@@ -335,7 +335,7 @@ export default function AccountDashboard() {
         timestamp: act.created_date || act.due_date || new Date().toISOString(),
         icon,
         badge: act.status || act.type || "task",
-        badgeClass,
+        tone,
         category
       });
     });
@@ -350,11 +350,7 @@ export default function AccountDashboard() {
         timestamp: d.updated_date || d.created_date || new Date().toISOString(),
         icon: GitBranch,
         badge: isWon ? "Won" : d.status || "Open",
-        badgeClass: isWon
-          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
-          : isLost
-            ? "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300"
-            : "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
+        tone: isWon ? "green" : isLost ? "red" : "blue",
         category: "deals"
       });
     });
@@ -368,7 +364,7 @@ export default function AccountDashboard() {
         timestamp: c.created_date || new Date().toISOString(),
         icon: Users,
         badge: c.status || "lead",
-        badgeClass: "bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300",
+        tone: "neutral",
         category: "contacts"
       });
     });
@@ -410,212 +406,129 @@ export default function AccountDashboard() {
     return `$${Number(val || 0).toLocaleString()}`;
   };
 
+  const rangeItems = [
+    { key: "7d", label: "7D" },
+    { key: "30d", label: "30D" },
+    { key: "6m", label: "6M" },
+    { key: "12m", label: "12M" },
+  ];
+  const activityItems = [
+    { key: "all", label: "All" },
+    { key: "tasks", label: "Tasks" },
+    { key: "calls_sms", label: "Calls & SMS" },
+    { key: "deals", label: "Deals" },
+  ];
+  const tickStyle = { fill: "#8a8f98", fontSize: 11 };
+
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[500px] gap-3">
-        <div className="w-9 h-9 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs text-slate-500 font-medium animate-pulse">Loading Location Dashboard...</p>
-      </div>
+      <Page>
+        <PageHeader title="Dashboard" description="Loading…" />
+        <StatGrid className="xl:grid-cols-5">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="panel h-[104px] animate-pulse" />
+          ))}
+        </StatGrid>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <div className="panel h-[360px] animate-pulse lg:col-span-2" />
+          <div className="panel h-[360px] animate-pulse" />
+        </div>
+      </Page>
     );
   }
 
+  const subtitle = [account?.city, account?.business_type || "Client workspace", `${campaigns.length} campaign${campaigns.length === 1 ? "" : "s"}`]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card rounded-2xl p-5 border border-border shadow-xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-              {account?.name || "Sub-Account"} Dashboard
-            </h1>
-            <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-              <Sparkles className="w-3 h-3" />
-              Active Location
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            {account?.city ? `${account.city} • ` : ""}{account?.business_type || "Client Workspace"} • {campaigns.length} Active Campaigns
-          </p>
-        </div>
+    <Page>
+      <PageHeader
+        eyebrow={account?.name || "Sub-account"}
+        title="Dashboard"
+        description={subtitle}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={loadAccountData}>
+              <RefreshCw aria-hidden="true" />
+              Refresh
+            </Button>
+            <Button size="sm" onClick={() => navigate(`/account/${accountId}/contacts`)}>
+              <Plus aria-hidden="true" />
+              Add Contact
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate(`/account/${accountId}/contacts`)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg text-xs font-semibold shadow-xs transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Contact</span>
-          </button>
-          <button
-            type="button"
-            onClick={loadAccountData}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 text-foreground rounded-lg text-xs font-medium border border-border transition-colors"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
+      <StatGrid className="xl:grid-cols-5">
+        <StatCard
+          label="Pipeline Value"
+          icon={TrendingUp}
+          value={formatCurrency(metrics.pipelineValue)}
+          trend={metrics.pipelineValue > 0 ? { dir: metrics.pipelineTrend > 0 ? "up" : "flat", text: `+${metrics.pipelineTrend}%` } : undefined}
+          hint={metrics.pipelineValue > 0 ? "vs last month" : "No open deals"}
+        />
+        <StatCard
+          label="Revenue Won"
+          icon={DollarSign}
+          value={formatCurrency(metrics.revenueWon)}
+          trend={metrics.revenueWon > 0 ? { dir: metrics.revenueTrend > 0 ? "up" : metrics.revenueTrend < 0 ? "down" : "flat", text: `${metrics.revenueTrend > 0 ? "+" : ""}${metrics.revenueTrend}%` } : undefined}
+          hint={metrics.revenueWon > 0 ? "vs prior 30 days" : "No won deals yet"}
+        />
+        <StatCard
+          label="Contacts"
+          icon={Users}
+          value={metrics.totalContactsCount.toLocaleString()}
+          trend={{ dir: metrics.contactsTrend > 0 ? "up" : metrics.contactsTrend < 0 ? "down" : "flat", text: `${metrics.contactsTrend > 0 ? "+" : ""}${metrics.contactsTrend}%` }}
+          hint="new in 30 days"
+          to={`/account/${accountId}/contacts`}
+        />
+        <StatCard
+          label="Open Deals"
+          icon={GitBranch}
+          value={metrics.openOpportunitiesCount}
+          hint={`${metrics.totalDealsCount} deals in pipeline`}
+          to={`/account/${accountId}/opportunities`}
+        />
+        <StatCard
+          label="Win Rate"
+          icon={Target}
+          value={`${metrics.winRate}%`}
+          hint={`${metrics.wonDealsCount} won of ${metrics.wonDealsCount + metrics.lostDealsCount} closed`}
+          className="col-span-2 lg:col-span-1"
+        />
+      </StatGrid>
 
-      {/* 5 Dynamic KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-        {/* 1. Pipeline Value */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 border border-border shadow-xs hover:border-blue-500/40 transition-colors">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-muted-foreground">Pipeline Value</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-foreground tracking-tight">
-            {formatCurrency(metrics.pipelineValue)}
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 mt-2 font-medium">
-            <ArrowUp className="w-3 h-3" />
-            <span>+{metrics.pipelineTrend}% vs last month</span>
-          </div>
-        </div>
-
-        {/* 2. Revenue Won */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 border border-border shadow-xs hover:border-emerald-500/40 transition-colors">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-muted-foreground">Revenue Won</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <DollarSign className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-foreground tracking-tight">
-            {formatCurrency(metrics.revenueWon)}
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 mt-2 font-medium">
-            <ArrowUp className="w-3 h-3" />
-            <span>+{metrics.revenueTrend}% revenue growth</span>
-          </div>
-        </div>
-
-        {/* 3. Total Contacts */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 border border-border shadow-xs hover:border-indigo-500/40 transition-colors">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-muted-foreground">Total Contacts</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-foreground tracking-tight">
-            {metrics.totalContactsCount.toLocaleString()}
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 mt-2 font-medium">
-            <ArrowUp className="w-3 h-3" />
-            <span>+{metrics.contactsTrend}% new contacts</span>
-          </div>
-        </div>
-
-        {/* 4. Open Opportunities */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 border border-border shadow-xs hover:border-purple-500/40 transition-colors">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-muted-foreground">Open Deals</span>
-            <div className="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-              <GitBranch className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-foreground tracking-tight">
-            {metrics.openOpportunitiesCount}
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground mt-2 font-medium">
-            <span>{metrics.totalDealsCount} total pipeline deals</span>
-          </div>
-        </div>
-
-        {/* 5. Win Rate */}
-        <div className="bg-card rounded-xl p-4 sm:p-5 border border-border shadow-xs hover:border-amber-500/40 transition-colors">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-muted-foreground">Conversion Rate</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Target className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-foreground tracking-tight">
-            {metrics.winRate}%
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 mt-2 font-medium">
-            <ArrowUp className="w-3 h-3" />
-            <span>{metrics.wonDealsCount} won / {metrics.wonDealsCount + metrics.lostDealsCount} closed</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Row 2: Revenue Trajectory & Contact Distribution */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Revenue Trajectory Chart */}
-        <div className="lg:col-span-2 bg-card rounded-2xl p-5 sm:p-6 border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-foreground">Revenue Trajectory</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">Location revenue performance over time</p>
-            </div>
-
-            <div className="flex items-center gap-1 bg-muted p-1 rounded-lg self-start sm:self-auto border border-border/60">
-              {[
-                { label: "7D", value: "7d" },
-                { label: "30D", value: "30d" },
-                { label: "6M", value: "6m" },
-                { label: "12M", value: "12m" },
-              ].map(tf => (
-                <button
-                  key={tf.value}
-                  type="button"
-                  onClick={() => setTimeframe(tf.value)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-md text-xs font-semibold transition-all",
-                    timeframe === tf.value
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {tf.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="w-full h-64 sm:h-72">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <Section
+          className="lg:col-span-2"
+          title="Revenue"
+          description="Won deal value over the selected range"
+          actions={<Segmented items={rangeItems} value={timeframe} onChange={setTimeframe} />}
+        >
+          <div className="h-64 w-full sm:h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={revenueChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+              <AreaChart data={revenueChartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
                 <defs>
-                  <linearGradient id="accountRevenueGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                  <linearGradient id="accountRevenueFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#2563eb" stopOpacity={0.18} />
+                    <stop offset="100%" stopColor="#2563eb" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  stroke="hsl(var(--muted-foreground))"
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  stroke="hsl(var(--muted-foreground))"
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(val) => formatCurrency(val)}
-                />
+                <CartesianGrid stroke="#23252a" vertical={false} />
+                <XAxis dataKey="label" tick={tickStyle} tickLine={false} axisLine={false} dy={6} />
+                <YAxis tick={tickStyle} tickLine={false} axisLine={false} width={56} tickFormatter={(val) => formatCurrency(val)} />
                 <Tooltip
+                  cursor={{ stroke: "#34343a" }}
                   content={({ active, payload }) => {
                     if (active && payload && payload.length) {
                       const data = payload[0].payload;
                       return (
-                        <div className="bg-slate-900 text-white p-3 rounded-xl border border-slate-800 shadow-xl text-xs space-y-1">
-                          <p className="text-slate-400 font-medium">{data.fullDate}</p>
-                          <p className="text-sm font-bold text-emerald-400">
-                            ${Number(data.revenue || 0).toLocaleString()} Won
-                          </p>
-                          <p className="text-[11px] text-slate-300">
-                            {data.deals} deal closed
-                          </p>
+                        <div className="rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[12px]">
+                          <p className="text-ink-3">{data.fullDate}</p>
+                          <p className="mt-0.5 font-semibold tabular-nums text-ink">${Number(data.revenue || 0).toLocaleString()}</p>
+                          <p className="text-ink-3 tabular-nums">{data.deals} deal{data.deals === 1 ? "" : "s"} won</p>
                         </div>
                       );
                     }
@@ -625,39 +538,25 @@ export default function AccountDashboard() {
                 <Area
                   type="monotone"
                   dataKey="revenue"
-                  stroke="#3b82f6"
-                  strokeWidth={2.5}
-                  fill="url(#accountRevenueGrad)"
-                  dot={{ r: 3, fill: "#3b82f6", strokeWidth: 0 }}
-                  activeDot={{ r: 5, fill: "#2563eb", stroke: "#ffffff", strokeWidth: 2 }}
+                  stroke="#2563eb"
+                  strokeWidth={2}
+                  fill="url(#accountRevenueFill)"
+                  dot={false}
+                  activeDot={{ r: 4, fill: "#2563eb", stroke: "#08090a", strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </Section>
 
-        {/* Contact Distribution Donut */}
-        <div className="bg-card rounded-2xl p-5 sm:p-6 border border-border shadow-xs flex flex-col justify-between">
-          <div>
-            <h2 className="text-sm sm:text-base font-bold text-foreground">Contact Distribution</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Location contacts by stage</p>
-          </div>
-
-          <div className="relative my-3 flex items-center justify-center">
-            <div className="w-full h-48">
+        <Section title="Contacts by Status" description={`${contacts.length} contact${contacts.length === 1 ? "" : "s"} in this account`}>
+          <div className="relative flex items-center justify-center">
+            <div className="h-44 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie
-                    data={contactStatusData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={78}
-                    dataKey="value"
-                    paddingAngle={3}
-                  >
+                  <Pie data={contactStatusData} cx="50%" cy="50%" innerRadius={56} outerRadius={74} dataKey="value" paddingAngle={2} stroke="none">
                     {contactStatusData.map((item) => (
-                      <Cell key={item.key} fill={item.color} stroke="transparent" />
+                      <Cell key={item.key} fill={item.color} />
                     ))}
                   </Pie>
                   <Tooltip
@@ -665,8 +564,8 @@ export default function AccountDashboard() {
                       if (active && payload && payload.length) {
                         const item = payload[0].payload;
                         return (
-                          <div className="bg-slate-900 text-white px-2.5 py-1.5 rounded-lg text-xs shadow-lg border border-slate-800">
-                            <span className="font-semibold">{item.name}:</span> {item.value} ({item.pct}%)
+                          <div className="rounded-lg border border-line-2 bg-surface-2 px-2.5 py-1.5 text-[12px] text-ink-2">
+                            <span className="font-medium text-ink">{item.name}</span> {item.value} ({item.pct}%)
                           </div>
                         );
                       }
@@ -676,180 +575,113 @@ export default function AccountDashboard() {
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-2xl font-bold text-foreground leading-none">
-                {contacts.length}
-              </span>
-              <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider mt-0.5">
-                Contacts
-              </span>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-[22px] font-semibold leading-none tabular-nums text-ink">{contacts.length}</span>
+              <span className="mt-1 text-[11.5px] text-ink-3">Contacts</span>
             </div>
           </div>
-
-          {/* Breakdown Legend */}
-          <div className="space-y-1.5 pt-2 border-t border-border">
+          <ul className="mt-3 divide-y divide-line border-t border-line">
             {contactStatusData.map((st) => (
-              <div key={st.name} className="flex items-center justify-between text-xs py-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: st.color }} />
-                  <span className="text-muted-foreground">{st.name}</span>
-                </div>
-                <div className="flex items-center gap-2 font-medium text-foreground">
-                  <span>{st.value}</span>
-                  <span className="text-slate-400 text-[10px]">({st.pct}%)</span>
-                </div>
-              </div>
+              <li key={st.name} className="flex items-center justify-between py-2 text-[13px]">
+                <span className="flex items-center gap-2 text-ink-2">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: st.color }} />
+                  {st.name}
+                </span>
+                <span className="tabular-nums text-ink">
+                  {st.value} <span className="ml-1 text-ink-3">{st.pct}%</span>
+                </span>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </Section>
       </div>
 
-      {/* Row 3: Pipeline Stage Funnel & Activity Feed */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Pipeline Stage Funnel */}
-        <div className="bg-card rounded-2xl p-5 sm:p-6 border border-border shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <h2 className="text-sm sm:text-base font-bold text-foreground">Pipeline Stage Funnel</h2>
-              <button
-                type="button"
-                onClick={() => navigate(`/account/${accountId}/opportunities`)}
-                className="text-xs font-semibold text-primary hover:underline"
-              >
-                View Pipeline &rarr;
-              </button>
-            </div>
-            <p className="text-xs text-muted-foreground">Deal conversion across sales stages</p>
-          </div>
-
-          <div className="space-y-3.5 my-4">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Section
+          title="Pipeline by Stage"
+          description="Deal value in each stage"
+          actions={
+            <Button variant="ghost" size="sm" onClick={() => navigate(`/account/${accountId}/opportunities`)}>
+              View Pipeline
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          }
+        >
+          <ul className="space-y-3.5">
             {funnelStagesData.map((st) => (
-              <div key={st.name} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2 font-medium text-foreground">
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: st.color }} />
-                    <span className="truncate">{st.name}</span>
-                  </div>
-                  <div className="flex items-center gap-2.5 text-xs font-semibold">
-                    <span className="text-muted-foreground bg-muted px-2 py-0.5 rounded text-[11px]">
-                      {st.count} deal{st.count === 1 ? "" : "s"}
-                    </span>
-                    <span className="text-foreground font-bold">{formatCurrency(st.value)}</span>
-                  </div>
+              <li key={st.name}>
+                <div className="flex items-center justify-between gap-3 text-[13px]">
+                  <span className="truncate text-ink-2">{st.name}</span>
+                  <span className="flex shrink-0 items-center gap-3 tabular-nums">
+                    <span className="text-ink-3">{st.count} deal{st.count === 1 ? "" : "s"}</span>
+                    <span className="w-14 text-right font-medium text-ink">{formatCurrency(st.value)}</span>
+                  </span>
                 </div>
-
-                <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
                   <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      backgroundColor: st.color,
-                      width: `${Math.max(st.percentage, st.count > 0 ? 8 : 2)}%`
-                    }}
+                    className="h-full rounded-full bg-primary transition-[width] duration-500"
+                    style={{ width: `${Math.max(st.percentage, st.count > 0 ? 8 : 0)}%` }}
                   />
                 </div>
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-5 grid grid-cols-4 divide-x divide-line rounded-lg border border-line text-center">
+            {[
+              { label: "Open", value: metrics.openDealsCount },
+              { label: "Won", value: metrics.wonDealsCount },
+              { label: "Lost", value: metrics.lostDealsCount },
+              { label: "Win Rate", value: `${metrics.winRate}%` },
+            ].map((m) => (
+              <div key={m.label} className="px-2 py-2.5">
+                <dt className="text-[11.5px] text-ink-3">{m.label}</dt>
+                <dd className="mt-0.5 text-[14px] font-semibold tabular-nums text-ink">{m.value}</dd>
               </div>
             ))}
-          </div>
+          </dl>
+        </Section>
 
-          <div className="grid grid-cols-4 gap-2 pt-3 border-t border-border text-center">
-            <div className="bg-muted/50 p-2 rounded-lg">
-              <p className="text-[10px] text-muted-foreground">Open</p>
-              <p className="text-xs font-bold text-blue-600">{metrics.openDealsCount}</p>
-            </div>
-            <div className="bg-muted/50 p-2 rounded-lg">
-              <p className="text-[10px] text-muted-foreground">Won</p>
-              <p className="text-xs font-bold text-emerald-600">{metrics.wonDealsCount}</p>
-            </div>
-            <div className="bg-muted/50 p-2 rounded-lg">
-              <p className="text-[10px] text-muted-foreground">Lost</p>
-              <p className="text-xs font-bold text-red-600">{metrics.lostDealsCount}</p>
-            </div>
-            <div className="bg-muted/50 p-2 rounded-lg">
-              <p className="text-[10px] text-muted-foreground">Win %</p>
-              <p className="text-xs font-bold text-amber-600">{metrics.winRate}%</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Live Activity & Upcoming Tasks */}
-        <div className="bg-card rounded-2xl p-5 sm:p-6 border border-border shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
-              <h2 className="text-sm sm:text-base font-bold text-foreground">Recent Activity & Tasks</h2>
-              <div className="flex items-center gap-1 bg-muted p-0.5 rounded-lg border border-border/50 self-start sm:self-auto">
-                {[
-                  { label: "All", value: "all" },
-                  { label: "Tasks", value: "tasks" },
-                  { label: "Calls/SMS", value: "calls_sms" },
-                  { label: "Deals", value: "deals" },
-                ].map(tab => (
-                  <button
-                    key={tab.value}
-                    type="button"
-                    onClick={() => setActivityFilter(tab.value)}
-                    className={cn(
-                      "px-2 py-0.5 rounded text-[11px] font-semibold transition-all",
-                      activityFilter === tab.value
-                        ? "bg-card text-foreground shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">Location timeline and action items</p>
-          </div>
-
-          <div className="my-3 space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
-            {activityStream.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-muted-foreground text-xs space-y-1">
-                <AlertCircle className="w-5 h-5 text-slate-400" />
-                <p>No recent activities found</p>
-              </div>
-            ) : (
-              activityStream.map((act) => {
+        <Section
+          flush
+          title="Recent Activity"
+          description={`${pendingTasks.length} pending task${pendingTasks.length === 1 ? "" : "s"}`}
+          actions={<Segmented items={activityItems} value={activityFilter} onChange={setActivityFilter} />}
+          className="flex flex-col"
+          bodyClassName="flex flex-1 flex-col"
+        >
+          {activityStream.length === 0 ? (
+            <EmptyState
+              compact
+              icon={AlertCircle}
+              title="No activity yet"
+              body="Calls, messages, tasks and deal changes for this account show up here."
+            />
+          ) : (
+            <ul className="max-h-[340px] divide-y divide-line overflow-y-auto border-t border-line">
+              {activityStream.map((act) => {
                 const IconComponent = act.icon;
                 return (
-                  <div
-                    key={act.id}
-                    className="flex items-center gap-3 p-2.5 rounded-xl bg-muted/40 hover:bg-muted/80 border border-border/50 transition-colors"
-                  >
-                    <div className="w-8 h-8 rounded-lg bg-card border border-border flex items-center justify-center flex-shrink-0 text-blue-600 dark:text-blue-400">
-                      <IconComponent className="w-4 h-4" />
+                  <li key={act.id} className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-surface-2">
+                    <IconComponent aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-medium text-ink">{act.title}</p>
+                      <p className="truncate text-[12px] text-ink-3">{act.subtitle}</p>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-foreground truncate">{act.title}</p>
-                      <p className="text-[11px] text-muted-foreground truncate">{act.subtitle}</p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                      <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-medium capitalize", act.badgeClass)}>
-                        {act.badge}
-                      </span>
-                      <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                        <Clock className="w-2.5 h-2.5" />
-                        {formatRelativeTime(act.timestamp)}
-                      </span>
-                    </div>
-                  </div>
+                    <StatusPill tone={act.tone} className="shrink-0 capitalize">{act.badge}</StatusPill>
+                    <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-ink-3">{formatRelativeTime(act.timestamp)}</span>
+                  </li>
                 );
-              })
-            )}
+              })}
+            </ul>
+          )}
+          <div className="mt-auto flex items-center justify-end border-t border-line px-5 py-2">
+            <Button variant="ghost" size="sm" onClick={() => navigate(`/account/${accountId}/contacts`)}>
+              Manage Contacts
+              <ArrowRight aria-hidden="true" />
+            </Button>
           </div>
-
-          <div className="pt-2 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-            <span>{pendingTasks.length} Pending Tasks</span>
-            <button
-              type="button"
-              onClick={() => navigate(`/account/${accountId}/contacts`)}
-              className="text-xs font-medium text-primary hover:underline"
-            >
-              Manage Contacts &rarr;
-            </button>
-          </div>
-        </div>
+        </Section>
       </div>
-    </div>
+    </Page>
   );
 }

@@ -1,6 +1,7 @@
 import { Handshake, Copy, DollarSign, Users, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 
 export default function AffiliatePortal() {
   const referralLink = "https://nirantarcrm.com/ref/YOUR_ID";
@@ -11,46 +12,37 @@ export default function AffiliatePortal() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-foreground">Affiliate Portal</h1>
-            <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded font-medium">Coming Soon</span>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">Earn commissions by referring new customers</p>
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title="Affiliate Portal"
+        description="Earn a commission for every customer you refer."
+        actions={<StatusPill tone="neutral">Coming Soon</StatusPill>}
+      />
 
-      <div className="bg-card border border-border rounded-2xl p-6">
-        <h2 className="font-semibold text-foreground mb-3">Your Referral Link</h2>
-        <div className="flex items-center gap-3">
-          <div className="flex-1 bg-muted rounded-xl px-4 py-2.5 text-sm text-muted-foreground font-mono truncate">{referralLink}</div>
-          <Button variant="outline" className="gap-2 rounded-xl flex-shrink-0" onClick={handleCopy}>
-            <Copy className="w-4 h-4" />Copy
+      <Section title="Your Referral Link" description="Share it anywhere. Sign-ups through it are credited to you.">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <code className="min-w-0 flex-1 truncate rounded-lg border border-line bg-surface-2 px-3 py-2 font-mono text-[12.5px] text-ink-2">
+            {referralLink}
+          </code>
+          <Button variant="outline" size="sm" className="flex-shrink-0" onClick={handleCopy}>
+            <Copy aria-hidden="true" /> Copy Link
           </Button>
         </div>
-      </div>
+      </Section>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {[
-          { label: "Total Earnings", value: "$0.00", icon: DollarSign },
-          { label: "Referrals", value: "0", icon: Users },
-          { label: "Conversion Rate", value: "0%", icon: TrendingUp },
-        ].map((s) => (
-          <div key={s.label} className="bg-card border border-border rounded-2xl p-5 text-center">
-            <s.icon className="w-6 h-6 mx-auto mb-2 text-primary" />
-            <p className="text-2xl font-bold text-foreground">{s.value}</p>
-            <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
-          </div>
-        ))}
-      </div>
+      <StatGrid className="lg:grid-cols-3">
+        <StatCard label="Total Earnings" value="$0.00" hint="Paid and pending" icon={DollarSign} />
+        <StatCard label="Referrals" value="0" hint="Sign-ups from your link" icon={Users} />
+        <StatCard label="Conversion Rate" value="0%" hint="Sign-ups that became paid" icon={TrendingUp} />
+      </StatGrid>
 
-      <div className="bg-card border border-border rounded-2xl p-8 text-center">
-        <Handshake className="w-10 h-10 mx-auto mb-3 text-muted-foreground opacity-30" />
-        <p className="font-medium text-foreground">No referrals yet</p>
-        <p className="text-sm text-muted-foreground mt-1">Share your link to start earning commissions</p>
-      </div>
-    </div>
+      <Section title="Referrals" flush>
+        <EmptyState
+          icon={Handshake}
+          title="No referrals yet"
+          body="Share your referral link. People who sign up through it will appear here."
+        />
+      </Section>
+    </Page>
   );
 }

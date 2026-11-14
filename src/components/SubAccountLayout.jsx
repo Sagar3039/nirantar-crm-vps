@@ -1,6 +1,12 @@
 import { Outlet, Link, useLocation, useParams, useNavigate, Navigate } from "react-router-dom";
+import PageErrorBoundary from "@/components/PageErrorBoundary";
+import PageLoader from "@/components/PageLoader";
+import { Suspense } from "react";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import UpgradeWall from "@/components/billing/UpgradeWall";
+import AccountLockScreen from "@/components/billing/AccountLockScreen";
+import StartTrialScreen from "@/components/billing/StartTrialScreen";
+import SubAccountStatusBanner from "@/components/billing/SubAccountStatusBanner";
 import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE } from "@/lib/planAccess";
 import { useState, useEffect, useMemo } from "react";
 import NoSubAccountAssigned from "./NoSubAccountAssigned";
@@ -77,7 +83,13 @@ function GatedSubOutlet() {
   const segment = pathname.split("/")[3] || "";
   const planModule = SUB_PATH_MODULE[segment];
   const saasClient = ent.source === "saas";
-  if (!ent.permissive && ent.state === "restricted" && segment !== "settings-account") return <UpgradeWall restricted saasClient={saasClient} />;
+  const { accountId } = useParams();
+  if (!ent.ready) return null;
+  if (!ent.permissive && ent.state === "setup_required") return <StartTrialScreen />;
+  // Account admins may still open Settings (billing) to fix a SaaS payment; everyone else gets the lock screen.
+  if (!ent.permissive && ent.state === "restricted" && !(segment === "settings-account" && ent.canManageBilling && ent.lockReason?.startsWith("saas_"))) {
+    return <AccountLockScreen accountId={accountId} />;
+  }
   if (planModule) {
     if (!ent.ready) return null;
     if (!ent.hasModule(planModule)) return <UpgradeWall kind="module" featureKey={planModule} saasClient={saasClient} />;
@@ -167,12 +179,8 @@ export default function SubAccountLayout() {
   // Access is decided per sub-account (never "any agency user can open any
   // /account/:id"): platform admins -> any; agency owners -> only when the
   // sub-account's own agency_id is theirs; everyone else -> assigned only.
-  const isOwner =
-    docReady &&
-    account &&
-    (account.owner_uid === user?.uid ||
-      (account.owner_email && user?.email && account.owner_email.toLowerCase() === user.email.toLowerCase()) ||
-      (account.email && user?.email && account.email.toLowerCase() === user.email.toLowerCase()));
+  // The owner is who the server stamped (owner_uid) - an e-mail match proves nothing.
+  const isOwner = docReady && account && Boolean(account.owner_uid) && account.owner_uid === user?.uid;
   const hasAccessToAccount =
     user?.isPlatformAdmin === true ||
     assigned.includes(accountId) ||
@@ -220,10 +228,15 @@ export default function SubAccountLayout() {
     };
   }, [accountId, user?.uid]);
 
+  // Must stay above the early returns below: hooks have to run in the same order on every render. Calling this after
+  // them crashed the whole page (blank screen) the moment access finished checking for an agency owner opening one of
+  // their sub-accounts, because the "checking access" render and the "ready" render ran a different number of hooks.
+  const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
+
   if (checkingAccess) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-slate-50">
-        <div className="w-8 h-8 border-4 border-slate-200 border-t-blue-500 rounded-full animate-spin"></div>
+      <div role="status" aria-label="Checking access…" className="fixed inset-0 flex items-center justify-center bg-canvas">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-line-2 border-t-ink-2" />
       </div>
     );
   }
@@ -240,9 +253,12 @@ export default function SubAccountLayout() {
 
   const isPlatformAdmin = user?.isPlatformAdmin === true;
   const isAgencyOwner = user?.isAgencyOwner === true || user?.role === "agency_owner";
-  const isSubAccountAdmin = user?.isSubAccountAdmin === true || user?.role === "sub_account_admin" || user?.role === "sub_account_owner" || user?.isSubAccountOwner === true;
-  const isStaff = user?.isStaff === true || user?.role === "staff";
-  const isViewer = user?.isViewer === true || user?.role === "viewer";
+  // The role recorded for THIS sub-account wins over the account-wide role (admin in A, staff in B).
+  const scopedRole = user?.subaccount_access?.[accountId]?.role || null;
+  const roleHere = scopedRole || user?.role;
+  const isSubAccountAdmin = ["sub_account_admin", "sub_account_owner"].includes(roleHere) || (!scopedRole && (user?.isSubAccountAdmin === true || user?.isSubAccountOwner === true));
+  const isStaff = roleHere === "staff" || (!scopedRole && user?.isStaff === true);
+  const isViewer = roleHere === "viewer" || (!scopedRole && user?.isViewer === true);
 
   // When an agency owner enters a sub-account, check if he is the sub-account admin/owner
   const isSubAccountOwnerOrAdmin =
@@ -287,8 +303,6 @@ export default function SubAccountLayout() {
     reporting: "reporting",
   };
 
-  const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
-
   const filteredMainNavItems = mainNavItems.filter((item) => {
     if (item.divider) return true;
     const planModule = SUB_PATH_MODULE[item.path];
@@ -330,64 +344,35 @@ export default function SubAccountLayout() {
     })
     .filter((section) => section.items.length > 0);
 
-  const renderMainNavItem = (item, isMobile = false) => {
+  const navRowCls = (active, iconOnly) =>
+    cn(
+      "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13.5px] font-medium transition-colors group",
+      active ? "bg-surface-3 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink",
+      iconOnly && "justify-center px-0"
+    );
+  const navIconCls = (active) =>
+    cn("h-4 w-4 flex-shrink-0 transition-colors", active ? "text-ink-2" : "text-ink-4 group-hover:text-ink-3");
+  const activeBar = <span aria-hidden="true" className="absolute -left-3 top-2 bottom-2 w-[2px] rounded-r-full bg-primary" />;
+
+  const withTooltip = (key, label, el) => (
+    <TooltipProvider key={key} delayDuration={100}>
+      <Tooltip>
+        <TooltipTrigger asChild>{el}</TooltipTrigger>
+        <TooltipContent side="right" className="border-line-2 bg-surface-2 text-[12px] font-medium text-ink">
+          {label}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+
+  const renderMainNavItem = (item, isMobile = false, idx = 0) => {
+    const iconOnly = !isMobile && collapsed;
     if (item.divider) {
-      return <div key="divider" className="my-3 mx-2 border-t border-slate-4
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      00" />;
+      return iconOnly ? (
+        <div key={`divider-${idx}`} aria-hidden="true" className="mx-2 my-3 border-t border-line" />
+      ) : (
+        <p key={`divider-${idx}`} className="eyebrow px-2.5 pb-1.5 pt-5">Grow</p>
+      );
     }
     const fullPath = `/account/${accountId}/${item.path}`;
     const active = location.pathname === fullPath || location.pathname.startsWith(fullPath + '/');
@@ -396,76 +381,38 @@ export default function SubAccountLayout() {
       <Link
         key={item.path}
         to={fullPath}
+        aria-current={active ? "page" : undefined}
+        aria-label={iconOnly ? item.label : undefined}
         onClick={() => isMobile && setMobileMenuOpen(false)}
-        className={cn(
-          "relative flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition-all group",
-          active
-            ? "bg-blue-50/80 text-[#2563EB] font-bold"
-            : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/80",
-          !isMobile && collapsed && "justify-center px-2"
-        )}
+        className={navRowCls(active, iconOnly)}
       >
-        {active && !collapsed && (
-          <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-md bg-[#2563EB]" />
-        )}
-        <item.icon
-          className={cn(
-            "w-4 h-4 flex-shrink-0 transition-colors",
-            active ? "text-[#2563EB]" : "text-slate-400 group-hover:text-slate-700"
-          )}
-        />
-        {(isMobile || !collapsed) && <span className="truncate">{item.label}</span>}
+        {active && activeBar}
+        <item.icon aria-hidden="true" className={navIconCls(active)} />
+        {!iconOnly && <span className="truncate">{item.label}</span>}
       </Link>
     );
 
-    if (!isMobile && collapsed) {
-      return (
-        <TooltipProvider key={item.path} delayDuration={100}>
-          <Tooltip>
-            <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
-            <TooltipContent
-              side="right"
-              className="bg-slate-900 text-white border-slate-800 text-xs font-medium rounded-xl shadow-lg"
-            >
-              {item.label}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      );
-    }
-
-    return linkEl;
+    return iconOnly ? withTooltip(item.path, item.label, linkEl) : linkEl;
   };
 
   const renderSettingsNavItem = (item, isMobile = false) => {
     const active = activeTab === item.id;
+    const iconOnly = !isMobile && collapsed;
     const btnEl = (
       <button
         key={item.id}
         type="button"
+        aria-current={active ? "page" : undefined}
         onClick={() => goToSettingsTab(item.id, isMobile)}
-        className={cn(
-          "relative w-full text-left px-3 py-2 rounded-xl text-xs transition-all flex items-center gap-2.5 group cursor-pointer font-semibold",
-          active
-            ? "bg-blue-50/80 text-[#2563EB] font-bold"
-            : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/80",
-          !isMobile && collapsed && "justify-center px-2"
-        )}
+        className={navRowCls(active, iconOnly)}
       >
-        {active && !collapsed && (
-          <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-md bg-[#2563EB]" />
-        )}
-        <item.icon
-          className={cn(
-            "w-3.5 h-3.5 flex-shrink-0 transition-colors",
-            active ? "text-[#2563EB]" : "text-slate-400 group-hover:text-slate-700"
-          )}
-        />
-        {(isMobile || !collapsed) && (
+        {active && activeBar}
+        <item.icon aria-hidden="true" className={navIconCls(active)} />
+        {!iconOnly && (
           <>
-            <span className="truncate flex-1">{item.label}</span>
+            <span className="flex-1 truncate">{item.label}</span>
             {item.badge && (
-              <span className="text-[9px] font-bold text-blue-800 bg-blue-100 px-1.5 py-0.5 rounded-full leading-none">
+              <span className="rounded-full border border-line-2 px-1.5 text-[10.5px] font-medium leading-4 text-ink-3">
                 {item.badge}
               </span>
             )}
@@ -474,289 +421,136 @@ export default function SubAccountLayout() {
       </button>
     );
 
-    if (!isMobile && collapsed) {
-      return (
-        <TooltipProvider key={item.id} delayDuration={100}>
-          <Tooltip>
-            <TooltipTrigger asChild>{btnEl}</TooltipTrigger>
-            <TooltipContent
-              side="right"
-              className="bg-slate-900 text-white border-slate-800 text-xs font-medium rounded-xl shadow-lg"
-            >
-              {item.label}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      );
-    }
-
-    return btnEl;
+    return iconOnly ? withTooltip(item.id, item.label, btnEl) : btnEl;
   };
 
+  const openSettings = () => navigate(`/account/${accountId}/settings-account?tab=business-profile`);
+
+  const settingsRow = (isMobile) => {
+    const iconOnly = !isMobile && collapsed;
+    const el = (
+      <button
+        type="button"
+        aria-label={iconOnly ? "Settings" : undefined}
+        onClick={() => {
+          if (isMobile) setMobileMenuOpen(false);
+          openSettings();
+        }}
+        aria-current={isSettingsRoute ? "page" : undefined}
+        className={navRowCls(isSettingsRoute, iconOnly)}
+      >
+        {isSettingsRoute && activeBar}
+        <Settings aria-hidden="true" className={navIconCls(isSettingsRoute)} />
+        {!iconOnly && <span className="flex-1 truncate">Settings</span>}
+      </button>
+    );
+    return iconOnly ? withTooltip("settings", "Settings", el) : el;
+  };
+
+  const brand = (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">N</span>
+      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">Nirantar</span>
+    </div>
+  );
+
+  const userInitial = (user?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase();
+
   return (
-    <div className="flex h-screen bg-[#F4F5F7] overflow-hidden font-sans">
-      {/* Desktop Sidebar */}
+    <div className="flex h-screen bg-canvas overflow-hidden font-sans">
+      {/* Desktop Sidebar - hidden on the Settings page, which has its own menu (with a Back link) */}
+      {!isSettingsRoute && (
       <aside
         className={cn(
-          "hidden md:flex flex-col bg-white text-slate-800 border-r border-slate-200/80 flex-shrink-0 transition-all duration-300 z-30 shadow-xs",
-          collapsed ? "w-18" : "w-64"
+          "hidden md:flex flex-col flex-shrink-0 border-r border-line bg-surface-1 text-ink transition-[width] duration-200 z-30",
+          collapsed ? "w-[60px]" : "w-[248px]"
         )}
       >
-        {/* Logo Header */}
-        <div
-          className={cn(
-            "flex items-center h-16 px-4 border-b border-slate-100 flex-shrink-0",
-            collapsed ? "justify-center" : "justify-between"
-          )}
-        >
-          {!collapsed && (
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center flex-shrink-0 shadow-xs text-white">
-                <GitBranch className="w-4 h-4 text-white" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-black tracking-tight text-slate-900 leading-none">
-                  NIRANTAR
-                </span>
-                <span className="text-[10px] text-blue-600 font-bold leading-none mt-1 truncate max-w-[130px] uppercase tracking-wider">
-                  {account?.name || "Location Tier"}
-                </span>
-              </div>
-            </div>
-          )}
+        {/* Brand row */}
+        <div className={cn("flex h-14 flex-shrink-0 items-center px-3", collapsed ? "justify-center" : "justify-between pl-4")}>
+          {!collapsed && brand}
           <button
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             type="button"
             onClick={toggleCollapse}
-            className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+            className="grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {collapsed ? <Menu className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+            {collapsed ? <Menu aria-hidden="true" className="h-4 w-4" /> : <ChevronLeft aria-hidden="true" className="h-4 w-4" />}
           </button>
         </div>
 
         {/* Account Switcher */}
-        <div className="p-3 border-b border-slate-100 flex-shrink-0 bg-slate-50/40">
+        <div className="flex-shrink-0 px-3 pb-3">
           <SubAccountSwitcher collapsed={collapsed} />
         </div>
 
-        {/* Navigation Section */}
-        {!isSettingsRoute ? (
-          <nav className="flex-1 py-3 space-y-1 px-3 overflow-y-auto custom-scrollbar">
-            {!collapsed && (
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
-                Workspace
-              </p>
-            )}
-            {filteredMainNavItems.map((item) => renderMainNavItem(item, false))}
-          </nav>
-        ) : (
-          <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-3 custom-scrollbar">
-            {!collapsed ? (
-              <div className="space-y-1 mb-2 pb-2 border-b border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => navigate(`/account/${accountId}/dashboard`)}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer w-full"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Go Back</span>
-                </button>
-                <h2 className="px-2.5 pt-1 text-sm font-bold text-slate-900 tracking-tight">Settings</h2>
-              </div>
-            ) : (
-              <div className="mb-2 pb-2 border-b border-slate-100 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => navigate(`/account/${accountId}/dashboard`)}
-                  className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                  title="Go Back"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+        {/* Navigation - always the main menu */}
+        <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2 custom-scrollbar">
+          {!collapsed && <p className="eyebrow px-2.5 pb-1.5">Workspace</p>}
+          {filteredMainNavItems.map((item, i) => renderMainNavItem(item, false, i))}
+        </nav>
 
+        {/* Bottom Actions */}
+        <div className="flex-shrink-0 border-t border-line p-3">
+          {settingsRow(false)}
+        </div>
+      </aside>
+      )}
+
+      {/* Settings menu: a second column beside the main sidebar, only on the Settings page */}
+      {isSettingsRoute && (
+        <aside className="hidden md:flex w-[248px] flex-col flex-shrink-0 border-r border-line bg-surface-1 z-20" aria-label="Settings menu">
+          <div className="flex h-14 flex-shrink-0 items-center px-3">
+            <button
+              type="button"
+              onClick={() => navigate(`/account/${accountId}/dashboard`)}
+              className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+            >
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" /> Back to Dashboard
+            </button>
+          </div>
+          <div className="px-5 pb-2">
+            <h2 className="text-[14px] font-semibold text-ink">Settings</h2>
+            {account?.name && <p className="truncate text-[12px] text-ink-3">{account.name}</p>}
+          </div>
+          <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3 custom-scrollbar">
             {filteredSettingsNavSections.map((section) => (
-              <div key={section.label}>
-                {!collapsed && (
-                  <p className="px-3 pb-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                    {section.label}
-                  </p>
-                )}
-                <div className="space-y-0.5">
-                  {section.items.map((item) => renderSettingsNavItem(item, false))}
-                </div>
+              <div key={section.label} className="space-y-0.5">
+                <p className="eyebrow px-2.5 pb-1.5">{section.label}</p>
+                {section.items.map((item) => renderSettingsNavItem(item, true))}
               </div>
             ))}
           </nav>
-        )}
-
-        {/* Bottom Actions */}
-        <div className="p-3 flex-shrink-0 border-t border-slate-100 bg-slate-50/30">
-          {!isSettingsRoute ? (
-            collapsed ? (
-              <TooltipProvider delayDuration={100}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/account/${accountId}/settings-account?tab=business-profile`)}
-                      className="w-full flex items-center justify-center p-2.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all cursor-pointer"
-                    >
-                      <Settings className="w-4 h-4" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="right"
-                    className="bg-slate-900 text-white border-slate-800 text-xs font-medium rounded-xl shadow-lg"
-                  >
-                    Settings
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate(`/account/${accountId}/settings-account?tab=business-profile`)}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-all group cursor-pointer"
-              >
-                <Settings className="w-4 h-4 flex-shrink-0 text-slate-400 group-hover:text-slate-700 transition-colors" />
-                <span className="flex-1 text-left truncate">Settings</span>
-                <span className="w-2 h-2 rounded-full bg-blue-600 flex-shrink-0" />
-              </button>
-            )
-          ) : (
-            collapsed ? (
-              <TooltipProvider delayDuration={100}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/account/${accountId}/dashboard`)}
-                      className="w-full flex items-center justify-center p-2.5 rounded-xl text-xs font-bold text-[#2563EB] bg-blue-50 hover:bg-blue-100 transition-all cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="right"
-                    className="bg-slate-900 text-white border-slate-800 text-xs font-medium rounded-xl shadow-lg"
-                  >
-                    Back to Dashboard
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate(`/account/${accountId}/dashboard`)}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-[#2563EB] bg-blue-50/80 hover:bg-blue-100/90 transition-all cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4 flex-shrink-0" />
-                <span className="truncate">Back to Dashboard</span>
-              </button>
-            )
-          )}
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {/* Mobile Drawer */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="p-0 w-72 bg-white text-slate-800 border-r border-slate-200 flex flex-col">
-          {/* Mobile Header */}
-          <div className="flex items-center justify-between h-16 px-4 border-b border-slate-100">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center shadow-xs text-white">
-                <GitBranch className="w-4 h-4 text-white" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-black tracking-tight text-slate-900 leading-none">NIRANTAR</span>
-                <span className="text-[10px] text-blue-600 font-bold leading-none mt-1 truncate max-w-[130px] uppercase tracking-wider">
-                  {account?.name || "Location Tier"}
-                </span>
-              </div>
-            </div>
+        <SheetContent side="left" className="flex w-72 flex-col border-r border-line bg-surface-1 p-0 text-ink">
+          <div className="flex h-14 flex-shrink-0 items-center justify-between px-4">
+            {brand}
             <button
+              aria-label="Close navigation menu"
               type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
+              className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
             >
-              <X className="w-4 h-4" />
+              <X aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="p-3 border-b border-slate-100 bg-slate-50/50">
+          <div className="px-3 pb-3">
             <SubAccountSwitcher collapsed={false} />
           </div>
 
-          {/* Mobile Nav */}
-          <div className="flex-1 overflow-y-auto py-3 px-3">
-            {!isSettingsRoute ? (
-              <div className="space-y-1">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-1.5">
-                  Workspace
-                </p>
-                {filteredMainNavItems.map((item) => renderMainNavItem(item, true))}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="space-y-1 mb-2 pb-2 border-b border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      navigate(`/account/${accountId}/dashboard`);
-                    }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer w-full"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Go Back</span>
-                  </button>
-                  <h2 className="px-2.5 pt-1 text-sm font-bold text-slate-900 tracking-tight">Settings</h2>
-                </div>
+          <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
+            <p className="eyebrow px-2.5 pb-1.5">Workspace</p>
+            {filteredMainNavItems.map((item, i) => renderMainNavItem(item, true, i))}
+          </nav>
 
-                {filteredSettingsNavSections.map((section) => (
-                  <div key={section.label}>
-                    <p className="px-3 pb-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                      {section.label}
-                    </p>
-                    <div className="space-y-0.5">
-                      {section.items.map((item) => renderSettingsNavItem(item, true))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Mobile Bottom */}
-          <div className="p-3 border-t border-slate-100">
-            {!isSettingsRoute ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  navigate(`/account/${accountId}/settings-account?tab=business-profile`);
-                }}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-all cursor-pointer"
-              >
-                <Settings className="w-4 h-4 flex-shrink-0 text-slate-400" />
-                <span className="flex-1 text-left truncate">Settings</span>
-                <span className="w-2 h-2 rounded-full bg-blue-600 flex-shrink-0" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  navigate(`/account/${accountId}/dashboard`);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-[#2563EB] bg-blue-50/80 hover:bg-blue-100 transition-all cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4 flex-shrink-0" />
-                <span className="truncate">Back to Dashboard</span>
-              </button>
-            )}
+          <div className="border-t border-line p-3">
+            {settingsRow(true)}
           </div>
         </SheetContent>
       </Sheet>
@@ -764,19 +558,16 @@ export default function SubAccountLayout() {
       {/* Main Container */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top Header Bar */}
-        <header className="h-16 bg-white/90 border-b border-slate-200/80 backdrop-blur-md flex items-center justify-between px-4 sm:px-6 flex-shrink-0 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            {/* Mobile Menu Trigger */}
+        <header className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-2 rounded-xl hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
-              aria-label="Open Navigation Menu"
+              className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink md:hidden"
+              aria-label="Open navigation menu"
             >
-              <Menu className="w-5 h-5" />
+              <Menu aria-hidden="true" className="h-[18px] w-[18px]" />
             </button>
-
-            {/* In-Place Top Nav Search Bar with Dropdown */}
             <NavSearchBar
               scope="subaccount"
               accountId={accountId}
@@ -785,25 +576,18 @@ export default function SubAccountLayout() {
             />
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {account && (
-              <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100/80 px-3 py-1.5 rounded-xl border border-slate-200/60 shadow-2xs">
-                <span className="w-2 h-2 rounded-full bg-blue-600" />
-                <span className="truncate max-w-[140px]">{account.name}</span>
-              </span>
-            )}
-
+          <div className="flex flex-shrink-0 items-center gap-1.5">
             <Dialer />
-
             <QuickNotesWidget />
 
             <button
+              aria-label="Notifications"
               type="button"
-              className="w-9 h-9 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-500 hover:text-slate-800 transition-colors shadow-2xs cursor-pointer relative"
+              className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
               title="Notifications"
             >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-2 right-2 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-white" />
+              <Bell aria-hidden="true" className="h-4 w-4" />
+              <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-400" />
             </button>
 
             {user && (
@@ -811,78 +595,66 @@ export default function SubAccountLayout() {
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="flex items-center gap-2 pl-2 py-1 pr-2.5 rounded-2xl hover:bg-slate-100/80 transition-colors cursor-pointer group"
+                    aria-label="Account menu"
+                    className="ml-1 flex h-8 items-center gap-2 rounded-lg pl-1 pr-1.5 transition-colors hover:bg-surface-3"
                   >
-                    <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-xs font-bold text-white shadow-xs uppercase">
-                      {user.full_name?.[0] || user.email?.[0] || "U"}
-                    </div>
-                    <div className="hidden lg:block text-left">
-                      <p className="text-xs font-bold text-slate-900 leading-tight truncate max-w-[120px]">{user.full_name || "Account User"}</p>
-                      <p className="text-[10px] text-slate-400 capitalize truncate max-w-[120px]">{effectiveRole}</p>
-                    </div>
-                    <ChevronDown className="w-3 h-3 text-slate-400 group-hover:text-slate-700 transition-colors" />
+                    <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
+                      {userInitial}
+                    </span>
+                    <span className="hidden max-w-[120px] truncate text-[13px] font-medium text-ink-2 lg:block">
+                      {user.full_name || user.email?.split("@")[0] || "Account User"}
+                    </span>
+                    <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 p-1.5 rounded-2xl bg-white border-slate-200 shadow-xl text-slate-700">
-                  <DropdownMenuLabel className="px-2.5 py-2">
-                    <div className="flex flex-col space-y-0.5">
-                      <p className="text-xs font-bold text-slate-900 truncate">{user.full_name || "Account User"}</p>
-                      <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
-                      <div className="pt-1">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200/60 px-2 py-0.5 rounded-full capitalize">
-                          <Shield className="w-2.5 h-2.5 text-blue-600" />
-                          {effectiveRole}
-                        </span>
-                      </div>
-                    </div>
+                <DropdownMenuContent align="end" className="w-60 p-1">
+                  <DropdownMenuLabel className="px-2 py-2 font-normal">
+                    <p className="truncate text-[13px] font-medium text-ink">{user.full_name || "Account User"}</p>
+                    <p className="truncate text-[12px] text-ink-3">{user.email}</p>
+                    <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-ink-3">
+                      <Shield aria-hidden="true" className="h-3 w-3 text-ink-4" />
+                      {effectiveRole}{account?.name ? ` · ${account.name}` : ""}
+                    </p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {user?.isPlatformAdmin && (
-                    <DropdownMenuItem
-                      onClick={() => navigate("/platform/dashboard")}
-                      className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl text-blue-700 hover:bg-blue-50 font-bold"
-                    >
-                      <Globe className="w-3.5 h-3.5" />
+                    <DropdownMenuItem onClick={() => navigate("/platform/dashboard")} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                      <Globe aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                       <span>Switch to Platform View</span>
                     </DropdownMenuItem>
                   )}
                   {hasAgencyAccess && (
-                    <DropdownMenuItem
-                      onClick={() => navigate("/dashboard")}
-                      className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl text-slate-700 hover:bg-slate-50 font-semibold"
-                    >
-                      <CornerUpLeft className="w-3.5 h-3.5 text-blue-600" />
+                    <DropdownMenuItem onClick={() => navigate("/dashboard")} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                      <CornerUpLeft aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                       <span>Switch to Agency View</span>
                     </DropdownMenuItem>
                   )}
+                  {(user?.isPlatformAdmin || hasAgencyAccess) && <DropdownMenuSeparator />}
                   <DropdownMenuItem
                     onClick={() => navigate(`/account/${accountId}/settings-account?tab=my-profile`)}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl hover:bg-slate-50 font-medium"
+                    className="flex cursor-pointer items-center gap-2 text-[13px]"
                   >
-                    <Lock className="w-3.5 h-3.5 text-blue-600" />
+                    <Lock aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Change Password</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => navigate(hasAgencyAccess ? "/settings" : `/account/${accountId}/settings-account?tab=email-sync`)}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl hover:bg-slate-50 font-medium"
+                    className="flex cursor-pointer items-center gap-2 text-[13px]"
                   >
-                    <Mail className="w-3.5 h-3.5 text-blue-600" />
+                    <Mail aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Email Synchronization</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => navigate(`/account/${accountId}/settings-account?tab=business-profile`)}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl hover:bg-slate-50"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-slate-400" />
+                  <DropdownMenuItem onClick={openSettings} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                    <Settings aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
                     <span>Settings</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onSelect={() => logout()}
                     onClick={() => logout()}
-                    className="cursor-pointer text-xs flex items-center gap-2 py-2 rounded-xl text-red-600 hover:bg-red-50 font-semibold"
+                    className="flex cursor-pointer items-center gap-2 text-[13px] text-red-300 focus:text-red-300"
                   >
-                    <LogOut className="w-3.5 h-3.5" />
+                    <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
                     <span>Log Out</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -891,10 +663,38 @@ export default function SubAccountLayout() {
           </div>
         </header>
 
+        {isSettingsRoute && (
+          <nav className="md:hidden flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label="Settings menu">
+            {filteredSettingsNavSections.flatMap((section) => section.items).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={activeTab === item.id ? "page" : undefined}
+                onClick={() => goToSettingsTab(item.id)}
+                className={cn(
+                  "h-7 flex-shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
+                  activeTab === item.id ? "bg-surface-4 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink"
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        )}
+
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto bg-[#F4F5F7]">
-          <GatedSubOutlet />
-        </main>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <SubAccountStatusBanner accountId={accountId} />
+          <main className="flex-1 overflow-y-auto bg-canvas">
+            <PageErrorBoundary resetKey={location.pathname}>
+              <Suspense fallback={<PageLoader />}>
+                <GatedSubOutlet />
+              </Suspense>
+            </PageErrorBoundary>
+          </main>
+          {/* Full-page overlays (e.g. the contact import wizard) render here: they cover the page, never the sidebar */}
+          <div id="content-overlay-slot" className="pointer-events-none absolute inset-0 z-40 [&>*]:pointer-events-auto" />
+        </div>
       </div>
 
     </div>

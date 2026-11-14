@@ -3,8 +3,8 @@
  *
  * Rules:
  *  - Metering must NEVER break a send that already succeeded -> record* swallow errors.
- *  - checkCanSend only throws when the account explicitly opted into
- *    "pause sends when wallet is empty" (BillingError code resource-exhausted).
+ *  - checkCanSend throws when the agency / SaaS client is locked, or when a wallet that pauses
+ *    sending (on by default, GHL) is empty or below half its auto-recharge threshold.
  *  - Everything is lazy-required so unit tests that stub other modules are unaffected.
  */
 const core = require("./core");
@@ -12,10 +12,12 @@ const core = require("./core");
 let _svc = null;
 function billingService() {
   if (!_svc) {
-    const { db } = require("../lib/admin");
+    const { admin, db } = require("../lib/admin");
     const { getProvider } = require("./provider");
     const { createBillingService } = require("./service");
-    _svc = createBillingService({ db, provider: getProvider() });
+    const { createLifecycle } = require("./lifecycle");
+    const lifecycle = createLifecycle({ db, deleteAuthUser: (uid) => admin.auth().deleteUser(uid) });
+    _svc = createBillingService({ db, provider: getProvider(), lifecycle });
   }
   return _svc;
 }

@@ -32,8 +32,8 @@ export default function TagColorPicker({
     <div className={cn("space-y-3", className)}>
       {/* Live Preview */}
       {showPreview && (
-        <div className="flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
-          <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Preview</span>
+        <div className="flex items-center justify-between p-2.5 bg-surface-2 border border-line rounded-lg">
+          <span className="text-[11px] font-medium text-ink-3 uppercase tracking-wider">Preview</span>
           <TagBadge
             tag={tagName || "Tag Name"}
             color={value}
@@ -46,7 +46,7 @@ export default function TagColorPicker({
 
       {/* Preset Swatches */}
       <div>
-        <label className="text-[11px] font-semibold text-slate-600 mb-1.5 block">Preset Colors</label>
+        <label className="text-[11px] font-semibold text-ink-2 mb-1.5 block">Preset Colors</label>
         <div className="grid grid-cols-7 gap-1.5">
           {TAG_COLOR_PALETTES.map((palette) => {
             const isSelected = value?.toLowerCase() === palette.hex.toLowerCase();
@@ -57,14 +57,14 @@ export default function TagColorPicker({
                 onClick={() => handleSelectColor(palette.hex)}
                 title={palette.name}
                 className={cn(
-                  "h-7 w-full rounded-md flex items-center justify-center transition-all relative group",
+                  "h-7 w-full rounded-md flex items-center justify-center transition relative group",
                   isSelected
-                    ? "ring-2 ring-offset-1 ring-slate-900 shadow-sm scale-105"
+                    ? "ring-2 ring-offset-1 ring-line-2 shadow-sm scale-105"
                     : "hover:scale-105 hover:shadow-xs"
                 )}
                 style={{ backgroundColor: palette.hex }}
               >
-                {isSelected && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
+                {isSelected && <Check aria-hidden="true" className="w-3.5 h-3.5 text-white stroke-[3]" />}
               </button>
             );
           })}
@@ -75,7 +75,7 @@ export default function TagColorPicker({
       <div className="flex items-center gap-2 pt-1">
         <label
           title="Pick custom color"
-          className="relative flex items-center justify-center w-8 h-8 rounded-md border border-slate-300 cursor-pointer overflow-hidden shadow-xs hover:border-slate-400"
+          className="relative flex items-center justify-center w-8 h-8 rounded-md border border-line-2 cursor-pointer overflow-hidden shadow-xs hover:border-line-2"
           style={{ backgroundColor: value }}
         >
           <input
@@ -84,7 +84,7 @@ export default function TagColorPicker({
             onChange={(e) => handleSelectColor(e.target.value)}
             className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
           />
-          <Pipette className="w-3.5 h-3.5 text-white drop-shadow mix-blend-difference pointer-events-none" />
+          <Pipette aria-hidden="true" className="w-3.5 h-3.5 text-white drop-shadow mix-blend-difference pointer-events-none" />
         </label>
         <div className="flex-1 relative">
           <input
@@ -93,7 +93,7 @@ export default function TagColorPicker({
             onChange={handleCustomHexChange}
             placeholder="#64748B"
             maxLength={7}
-            className="w-full text-xs font-mono h-8 px-2.5 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500 uppercase"
+            className="w-full text-xs font-mono h-8 px-2.5 border border-line-2 rounded-md focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 uppercase"
           />
         </div>
       </div>

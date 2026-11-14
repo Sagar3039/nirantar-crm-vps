@@ -7,45 +7,47 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { toast } from "sonner";
 import { Search, Plus, CheckSquare, StickyNote, Loader2 } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { _getDocs, _addDoc } from "@/lib/firestoreCrud";
 
 function Widget({ title, icon: Icon, items, loading, search, setSearch, onCreate, placeholder, renderTitle }) {
   return (
-    <div className="bg-white border border-border rounded-xl p-5 flex flex-col">
+    <section className="panel p-5 flex flex-col">
       <div className="flex items-center gap-2 mb-3">
-        <Icon className="w-4 h-4 text-muted-foreground" />
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        <Icon aria-hidden="true" className="w-4 h-4 text-ink-4" />
+        <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
       </div>
       <div className="flex items-center gap-2 mb-3">
-        <div className="flex items-center gap-2 flex-1 border border-input rounded-md px-2.5 h-9 bg-white">
-          <Search className="w-3.5 h-3.5 text-muted-foreground" />
+        <div className="flex items-center gap-2 flex-1 border border-line rounded-lg px-2.5 h-8 bg-surface-1 transition-colors hover:border-line-2 focus-within:ring-2 focus-within:ring-primary/60">
+          <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            type="search"
+            aria-label={placeholder}
             placeholder={placeholder}
-            className="flex-1 text-sm bg-transparent outline-none placeholder:text-muted-foreground"
+            className="flex-1 text-[13px] text-ink bg-transparent outline-none placeholder:text-ink-4"
           />
         </div>
-        <Button size="sm" className="gap-1.5 h-9" onClick={onCreate}>
-          <Plus className="w-3.5 h-3.5" /> Create
+        <Button size="sm" variant="outline" onClick={onCreate}>
+          <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add {title.replace(/s$/, "")}
         </Button>
       </div>
       <div className="flex-1 min-h-[160px]">
         {loading ? (
           <div className="flex items-center justify-center py-10">
-            <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-ink-4" />
           </div>
         ) : items.length === 0 ? (
-          <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">No Data</div>
+          <p className="py-10 text-center text-[13px] text-ink-3">No {title.toLowerCase()} yet.</p>
         ) : (
           <div className="space-y-2">
             {items.map((it) => (
-              <div key={it.id} className="border border-border rounded-lg p-2.5 space-y-1">
-                <p className="text-sm font-medium text-foreground truncate">{renderTitle(it)}</p>
-                {it.description && <p className="text-xs text-muted-foreground line-clamp-2">{it.description}</p>}
+              <div key={it.id} className="border border-line rounded-lg bg-surface-2 p-3 space-y-1">
+                <p className="text-[13px] font-medium text-ink truncate">{renderTitle(it)}</p>
+                {it.description && <p className="text-[12.5px] text-ink-3 line-clamp-2">{it.description}</p>}
                 {(it.owner_name || it.owner_email || it.created_date) && (
-                  <p className="text-[10px] text-muted-foreground/80 pt-1 border-t border-border/40 flex items-center justify-between">
-                    <span>Created by: <strong className="text-foreground font-medium">{it.owner_name || it.owner_email || "Team Member"}</strong></span>
+                  <p className="text-[11.5px] text-ink-4 pt-1.5 mt-1 border-t border-line flex items-center justify-between">
+                    <span>Created by: <strong className="text-ink-2 font-medium">{it.owner_name || it.owner_email || "Team Member"}</strong></span>
                     {it.created_date && <span>{new Date(it.created_date).toLocaleDateString()}</span>}
                   </p>
                 )}
@@ -54,7 +56,7 @@ function Widget({ title, icon: Icon, items, loading, search, setSearch, onCreate
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -142,7 +144,7 @@ export default function TasksNotesPanel({ accountId }) {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-3">
       <Widget
         title="Tasks"
         icon={CheckSquare}
@@ -171,18 +173,18 @@ export default function TasksNotesPanel({ accountId }) {
           <DialogHeader><DialogTitle>Create Task</DialogTitle></DialogHeader>
           <div className="space-y-3 py-1">
             <div>
-              <Label className="text-xs font-medium">Title</Label>
-              <Input value={taskForm.title} onChange={(e) => setTaskForm((f) => ({ ...f, title: e.target.value }))} className="mt-1" />
+              <Label htmlFor="task-title" className="text-[12.5px] font-medium">Title</Label>
+              <Input id="task-title" value={taskForm.title} onChange={(e) => setTaskForm((f) => ({ ...f, title: e.target.value }))} className="mt-1" />
             </div>
             <div>
-              <Label className="text-xs font-medium">Description</Label>
-              <Textarea value={taskForm.description} onChange={(e) => setTaskForm((f) => ({ ...f, description: e.target.value }))} className="mt-1" rows={3} />
+              <Label htmlFor="task-description" className="text-[12.5px] font-medium">Description</Label>
+              <Textarea id="task-description" value={taskForm.description} onChange={(e) => setTaskForm((f) => ({ ...f, description: e.target.value }))} className="mt-1" rows={3} />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowTask(false)}>Cancel</Button>
             <Button onClick={createTask} disabled={creating || !taskForm.title.trim()}>
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              {creating ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : null}
               Create
             </Button>
           </DialogFooter>
@@ -194,18 +196,18 @@ export default function TasksNotesPanel({ accountId }) {
           <DialogHeader><DialogTitle>Create Note</DialogTitle></DialogHeader>
           <div className="space-y-3 py-1">
             <div>
-              <Label className="text-xs font-medium">Title</Label>
-              <Input value={noteForm.title} onChange={(e) => setNoteForm((f) => ({ ...f, title: e.target.value }))} className="mt-1" />
+              <Label htmlFor="note-title" className="text-[12.5px] font-medium">Title</Label>
+              <Input id="note-title" value={noteForm.title} onChange={(e) => setNoteForm((f) => ({ ...f, title: e.target.value }))} className="mt-1" />
             </div>
             <div>
-              <Label className="text-xs font-medium">Description</Label>
-              <Textarea value={noteForm.description} onChange={(e) => setNoteForm((f) => ({ ...f, description: e.target.value }))} className="mt-1" rows={3} />
+              <Label htmlFor="note-description" className="text-[12.5px] font-medium">Description</Label>
+              <Textarea id="note-description" value={noteForm.description} onChange={(e) => setNoteForm((f) => ({ ...f, description: e.target.value }))} className="mt-1" rows={3} />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowNote(false)}>Cancel</Button>
             <Button onClick={createNote} disabled={creating || !noteForm.title.trim()}>
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              {creating ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : null}
               Create
             </Button>
           </DialogFooter>

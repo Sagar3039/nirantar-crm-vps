@@ -7,9 +7,6 @@ import {
   AlertOctagon,
   UserMinus,
   ShieldAlert,
-  ArrowUpDown,
-  Filter,
-  Calendar,
   Mail,
   Send,
 } from "lucide-react";
@@ -25,6 +22,8 @@ import {
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Section, StatGrid, EmptyState, Toolbar } from "@/components/app/kit";
 import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
@@ -128,28 +127,28 @@ export default function EmailStatisticsView({
       label: "Delivered",
       count: kpis.delivered,
       percentage: funnelPercentages.delivered,
-      color: "bg-blue-600",
+      color: "bg-primary",
     },
     {
       key: "opened",
       label: "Opened",
       count: kpis.opened,
       percentage: funnelPercentages.opened,
-      color: "bg-indigo-600",
+      color: "bg-primary",
     },
     {
       key: "clicked",
       label: "Clicked",
       count: kpis.clicked,
       percentage: funnelPercentages.clicked,
-      color: "bg-emerald-600",
+      color: "bg-primary",
     },
     {
       key: "ordered",
       label: "Ordered",
       count: kpis.ordered,
       percentage: funnelPercentages.ordered,
-      color: "bg-amber-600",
+      color: "bg-primary",
     },
   ], [kpis, funnelPercentages]);
 
@@ -164,7 +163,7 @@ export default function EmailStatisticsView({
         subtext: "Delivery rate",
         tooltip: KPI_CARD_TOOLTIPS.delivered,
         icon: CheckCircle2,
-        color: "text-blue-600",
+        color: "text-blue-400",
       },
       {
         id: "bounced",
@@ -174,7 +173,7 @@ export default function EmailStatisticsView({
         subtext: "Hard & soft bounces",
         tooltip: KPI_CARD_TOOLTIPS.bounced,
         icon: AlertOctagon,
-        color: "text-rose-600",
+        color: "text-rose-400",
       },
       {
         id: "unsubscribed",
@@ -184,7 +183,7 @@ export default function EmailStatisticsView({
         subtext: "Opt-outs",
         tooltip: KPI_CARD_TOOLTIPS.unsubscribed,
         icon: UserMinus,
-        color: "text-amber-600",
+        color: "text-amber-400",
       },
       {
         id: "spam",
@@ -194,7 +193,7 @@ export default function EmailStatisticsView({
         subtext: "Reported as spam",
         tooltip: KPI_CARD_TOOLTIPS.spam,
         icon: ShieldAlert,
-        color: "text-red-600",
+        color: "text-red-400",
       },
     ];
   }, [kpis]);
@@ -335,346 +334,261 @@ export default function EmailStatisticsView({
     return sortTopPerformingEmails(source, tableSortMetric, "desc");
   }, [filteredCampaigns, tableSearchQuery, tableSortMetric]);
 
+  const selectCls =
+    "h-8 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+
   return (
-    <div className="space-y-6">
-      {/* 1. Header Action & Filter Bar */}
-      <div className="bg-card border border-border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Filter className="w-4 h-4 text-muted-foreground shrink-0" />
-          <span className="text-xs font-medium text-muted-foreground">Campaign:</span>
-          <select
-            value={campaignFilter}
-            onChange={(e) => setCampaignFilter(e.target.value)}
-            className="text-xs bg-background border border-border rounded-xl px-3 py-1.5 text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-          >
-            <option value="all">All Campaigns ({realCampaigns.length})</option>
-            {realCampaigns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name || c.title || c.id}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap justify-between sm:justify-end">
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
-            <select
-              value={dateRangeFilter}
-              onChange={(e) => setDateRangeFilter(e.target.value)}
-              className="text-xs bg-background border border-border rounded-xl px-3 py-1.5 text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-            >
-              <option value="last_7_days">Last 7 Days</option>
-              <option value="last_30_days">Last 30 Days</option>
-              <option value="this_month">This Month</option>
-              <option value="last_90_days">Last 90 Days</option>
-              <option value="all_time">All Time</option>
-            </select>
-          </div>
-
-          <Button
-            size="sm"
-            className="rounded-xl text-xs font-medium gap-1.5"
-            onClick={() => onNavigateToCampaigns?.({ openCreateModal: true })}
-          >
-            <Plus className="w-3.5 h-3.5" /> Create campaign
+    <div className="flex flex-col gap-6">
+      {/* Filters */}
+      <Toolbar>
+        <label htmlFor="stats-campaign-filter" className="sr-only">Campaign</label>
+        <select
+          id="stats-campaign-filter"
+          value={campaignFilter}
+          onChange={(e) => setCampaignFilter(e.target.value)}
+          className={cn(selectCls, "max-w-[260px]")}
+        >
+          <option value="all">All Campaigns ({realCampaigns.length})</option>
+          {realCampaigns.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name || c.title || c.id}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="stats-date-filter" className="sr-only">Date range</label>
+        <select
+          id="stats-date-filter"
+          value={dateRangeFilter}
+          onChange={(e) => setDateRangeFilter(e.target.value)}
+          className={selectCls}
+        >
+          <option value="last_7_days">Last 7 Days</option>
+          <option value="last_30_days">Last 30 Days</option>
+          <option value="this_month">This Month</option>
+          <option value="last_90_days">Last 90 Days</option>
+          <option value="all_time">All Time</option>
+        </select>
+        <div className="ml-auto">
+          <Button size="sm" onClick={() => onNavigateToCampaigns?.({ openCreateModal: true })}>
+            <Plus aria-hidden="true" /> Create Campaign
           </Button>
         </div>
-      </div>
+      </Toolbar>
 
-      {/* Production Zero-State Notification (when no campaigns exist yet) */}
       {!loadingReal && realCampaigns.length === 0 && (
-        <div className="bg-muted/20 border border-border rounded-2xl p-6 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
-            <Mail className="w-6 h-6" />
-          </div>
-          <div>
-            <h3 className="text-base font-semibold text-foreground">No campaigns dispatched yet</h3>
-            <p className="text-xs text-muted-foreground max-w-md mx-auto mt-1">
-              Create and dispatch your first campaign to view live deliverability, open rates, click activity, and recipient conversion analytics.
-            </p>
-          </div>
-          <Button
-            size="sm"
-            onClick={() => onNavigateToCampaigns?.({ openCreateModal: true })}
-            className="rounded-xl text-xs font-medium gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" /> Create your first campaign
-          </Button>
-        </div>
+        <Section>
+          <EmptyState
+            compact
+            icon={Mail}
+            title="No campaigns sent yet"
+            body="Send your first campaign to see delivery, opens, clicks and conversions here."
+            action={
+              <Button size="sm" variant="outline" onClick={() => onNavigateToCampaigns?.({ openCreateModal: true })}>
+                <Plus aria-hidden="true" /> Create Campaign
+              </Button>
+            }
+          />
+        </Section>
       )}
 
-      {/* 2. Engagement Summary Funnel */}
-      <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">Engagement Summary</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Live recipient journey from delivery to conversion
-            </p>
-          </div>
-          <span className="text-xs px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-medium border border-blue-200/60 dark:border-blue-800/60">
-            Conversion Funnel
-          </span>
-        </div>
-
-        {/* 4 Stages: Delivered, Opened, Clicked, Ordered */}
-        <div className="space-y-4">
-          {funnelStages.map((stage) => (
-            <div key={stage.key} className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-foreground">{stage.label}</span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-muted text-foreground">
-                    {stage.percentage}%
-                  </span>
-                </div>
-                <span className="font-semibold text-foreground">
-                  {Number(stage.count || 0).toLocaleString()}
-                </span>
-              </div>
-              <div className="h-3 w-full bg-muted rounded-full overflow-hidden">
-                <div
-                  className={`h-full ${stage.color} rounded-full transition-all duration-500`}
-                  style={{ width: `${Math.max(stage.percentage, stage.count > 0 ? 1 : 0)}%` }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* 3. Performance Analysis KPI Cards */}
+      {/* KPI tiles (StatCard layout plus an info tooltip) */}
       <TooltipProvider delayDuration={150}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatGrid>
           {kpiCards.map((kpi) => {
             const Icon = kpi.icon;
             return (
-              <div
-                key={kpi.id}
-                className="bg-card border border-border rounded-2xl p-5 hover:shadow-xs transition-shadow"
-              >
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-xs font-medium">{kpi.label}</span>
+              <div key={kpi.id} className="panel p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-[12.5px] font-medium text-ink-3">{kpi.label}</p>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        aria-label={`Info about ${kpi.label}`}
-                        className="text-muted-foreground/60 hover:text-foreground transition-colors p-0.5 rounded-md"
+                        aria-label={`About ${kpi.label}`}
+                        className="rounded-md p-0.5 text-ink-4 transition-colors hover:text-ink"
                       >
-                        <Info className="w-4 h-4" />
+                        <Info aria-hidden="true" className="w-4 h-4" />
                       </button>
                     </TooltipTrigger>
-                    <TooltipContent className="max-w-xs text-xs font-normal">
-                      {kpi.tooltip}
-                    </TooltipContent>
+                    <TooltipContent className="max-w-xs text-xs font-normal">{kpi.tooltip}</TooltipContent>
                   </Tooltip>
                 </div>
-                <div className="mt-3 flex items-baseline justify-between">
-                  <p className="text-2xl font-bold text-foreground">
-                    {Number(kpi.count || 0).toLocaleString()}
-                  </p>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-foreground">
-                    {kpi.rate}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
-                  <Icon className={`w-3.5 h-3.5 ${kpi.color}`} />
-                  <span>{kpi.subtext}</span>
-                </div>
+                <p className="stat-value mt-2 text-[26px] leading-8 font-semibold tracking-[-0.02em] text-ink tabular-nums">
+                  {Number(kpi.count || 0).toLocaleString()}
+                </p>
+                <p className="mt-1 flex items-center gap-1.5 truncate text-[12px] text-ink-3">
+                  <Icon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
+                  <span className="font-medium text-ink-2 tabular-nums">{kpi.rate}</span>
+                  <span className="truncate">{kpi.subtext}</span>
+                </p>
               </div>
             );
           })}
-        </div>
+        </StatGrid>
       </TooltipProvider>
 
-      {/* 4. Metric Trend Analysis */}
-      <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">Metric Trend Analysis</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Time-series engagement fluctuations</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <label htmlFor="trend-metric-select" className="text-xs text-muted-foreground font-medium">Metric:</label>
-            <select
-              id="trend-metric-select"
-              value={trendMetric}
-              onChange={(e) => setTrendMetric(e.target.value)}
-              className="text-xs bg-background border border-border rounded-xl px-3 py-1.5 text-foreground font-medium focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-            >
-              <option value="open_rate">Open Rate</option>
-              <option value="click_rate">Click Rate</option>
-              <option value="bounce_rate">Bounce Rate</option>
-              <option value="unsubscribe_rate">Unsubscribe Rate</option>
-            </select>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        {/* Trend */}
+        <Section
+          title="Trend"
+          description="How the selected rate moved over the period."
+          actions={
+            <>
+              <label htmlFor="trend-metric-select" className="sr-only">Metric</label>
+              <select
+                id="trend-metric-select"
+                value={trendMetric}
+                onChange={(e) => setTrendMetric(e.target.value)}
+                className={selectCls}
+              >
+                <option value="open_rate">Open Rate</option>
+                <option value="click_rate">Click Rate</option>
+                <option value="bounce_rate">Bounce Rate</option>
+                <option value="unsubscribe_rate">Unsubscribe Rate</option>
+              </select>
+            </>
+          }
+        >
+          <dl className="flex flex-wrap items-end gap-x-8 gap-y-3">
+            <div>
+              <dt className="text-[12px] text-ink-3">Period average</dt>
+              <dd className="mt-0.5 text-[26px] leading-8 font-semibold tracking-[-0.02em] text-ink tabular-nums">{headlineMetrics.rate}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] text-ink-3">{headlineMetrics.primaryLabel}</dt>
+              <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums">
+                {Number(headlineMetrics.primaryCount || 0).toLocaleString()}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[12px] text-ink-3">{headlineMetrics.secondaryLabel}</dt>
+              <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums">
+                {Number(headlineMetrics.secondaryCount || 0).toLocaleString()}
+              </dd>
+            </div>
+          </dl>
 
-        {/* Headline KPI Summary */}
-        <div className="bg-muted/30 border border-border/60 rounded-xl p-4 flex flex-wrap items-baseline gap-6">
-          <div>
-            <p className="text-3xl font-extrabold text-foreground" style={{ color: metricColor }}>
-              {headlineMetrics.rate}
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5 uppercase tracking-wider font-semibold">
-              Period Average
-            </p>
+          <div className="mt-4 h-[260px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trendData} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
+                <CartesianGrid stroke="#23252a" vertical={false} />
+                <XAxis dataKey="date" stroke="#62666d" fontSize={11} tickLine={false} axisLine={false} />
+                <YAxis stroke="#62666d" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `${val}%`} />
+                <RechartsTooltip
+                  cursor={{ stroke: "#34343a" }}
+                  content={({ active, payload, label }) => {
+                    if (active && payload && payload.length) {
+                      const data = payload[0].payload;
+                      return (
+                        <div className="rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[12px]">
+                          <p className="font-medium text-ink">{label}</p>
+                          <p className="mt-0.5 tabular-nums text-ink-2">Rate: {data.rate}%</p>
+                          <p className="tabular-nums text-ink-3">
+                            Events: {Number(data.count || 0).toLocaleString()} / {Number(data.total || 0).toLocaleString()}
+                          </p>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="rate"
+                  stroke={metricColor}
+                  strokeWidth={2}
+                  fill={metricColor}
+                  fillOpacity={0.08}
+                  dot={false}
+                  activeDot={{ r: 4, fill: metricColor, stroke: "#08090a", strokeWidth: 2 }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
           </div>
-          <div className="border-l border-border/80 pl-6">
-            <p className="text-lg font-bold text-foreground">
-              {Number(headlineMetrics.primaryCount || 0).toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground">{headlineMetrics.primaryLabel}</p>
-          </div>
-          <div className="border-l border-border/80 pl-6">
-            <p className="text-lg font-bold text-foreground">
-              {Number(headlineMetrics.secondaryCount || 0).toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground">{headlineMetrics.secondaryLabel}</p>
-          </div>
-        </div>
+        </Section>
 
-        {/* Recharts AreaChart */}
-        <div className="w-full h-[280px] pt-4">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={trendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-              <defs>
-                <linearGradient id="metricGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={metricColor} stopOpacity={0.4} />
-                  <stop offset="95%" stopColor={metricColor} stopOpacity={0.0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-              <XAxis
-                dataKey="date"
-                stroke="hsl(var(--muted-foreground))"
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                stroke="hsl(var(--muted-foreground))"
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(val) => `${val}%`}
-              />
-              <RechartsTooltip
-                content={({ active, payload, label }) => {
-                  if (active && payload && payload.length) {
-                    const data = payload[0].payload;
-                    return (
-                      <div className="bg-popover text-popover-foreground border border-border shadow-md rounded-xl p-3 text-xs">
-                        <p className="font-semibold">{label}</p>
-                        <p className="mt-1 font-bold" style={{ color: metricColor }}>
-                          Rate: {data.rate}%
-                        </p>
-                        <p className="text-muted-foreground text-[11px]">
-                          Events: {Number(data.count || 0).toLocaleString()} / {Number(data.total || 0).toLocaleString()}
-                        </p>
-                      </div>
-                    );
-                  }
-                  return null;
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="rate"
-                stroke={metricColor}
-                strokeWidth={2.5}
-                fill="url(#metricGradient)"
-                dot={{ r: 3, fill: metricColor, strokeWidth: 0 }}
-                activeDot={{ r: 5, fill: metricColor, stroke: "#ffffff", strokeWidth: 2 }}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
+        {/* Funnel */}
+        <Section title="Engagement Funnel" description="Recipients from delivery to order.">
+          <ul className="flex flex-col gap-4">
+            {funnelStages.map((stage) => (
+              <li key={stage.key} className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[13px]">
+                  <span className="text-ink-2">{stage.label}</span>
+                  <span className="tabular-nums text-ink">
+                    {Number(stage.count || 0).toLocaleString()}
+                    <span className="ml-2 text-ink-3">{stage.percentage}%</span>
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+                  <div
+                    className={cn("h-full rounded-full transition-[width] duration-500", stage.color)}
+                    style={{ width: `${Math.max(stage.percentage, stage.count > 0 ? 1 : 0)}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
       </div>
 
-      {/* 5. Top Performing Emails Table */}
-      <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">Top Performing Emails</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Campaign level performance breakdown</p>
+      {/* Top emails */}
+      <Section title="Top Performing Emails" flush>
+        <Toolbar className="border-y border-line px-5 py-2.5">
+          <div className="relative w-full sm:w-64">
+            <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+            <input
+              type="search"
+              aria-label="Search emails"
+              placeholder="Search emails…"
+              autoComplete="off"
+              value={tableSearchQuery}
+              onChange={(e) => setTableSearchQuery(e.target.value)}
+              className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            />
           </div>
-
-          <div className="flex items-center gap-4 flex-wrap">
-            {/* Show statistics in numbers toggle */}
+          <div className="ml-auto flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
-              <Switch
-                id="stats-in-numbers"
-                checked={showStatsInNumbers}
-                onCheckedChange={setShowStatsInNumbers}
-              />
-              <label
-                htmlFor="stats-in-numbers"
-                className="text-xs text-muted-foreground font-medium cursor-pointer select-none"
-              >
-                Show statistics in numbers
+              <Switch id="stats-in-numbers" checked={showStatsInNumbers} onCheckedChange={setShowStatsInNumbers} />
+              <label htmlFor="stats-in-numbers" className="cursor-pointer select-none text-[12.5px] text-ink-3">
+                Show counts
               </label>
             </div>
-
-            {/* Metric Sort Dropdown */}
-            <div className="flex items-center gap-1.5">
-              <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
-              <select
-                value={tableSortMetric}
-                onChange={(e) => setTableSortMetric(e.target.value)}
-                className="text-xs bg-background border border-border rounded-xl px-2.5 py-1.5 text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/50"
-              >
-                <option value="open_rate">Sort: Open Rate</option>
-                <option value="click_rate">Sort: Click Rate</option>
-                <option value="delivered">Sort: Delivered</option>
-                <option value="execution_date">Sort: Date</option>
-              </select>
-            </div>
-
-            {/* Search Input */}
-            <div className="relative w-full sm:w-48">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search emails..."
-                value={tableSearchQuery}
-                onChange={(e) => setTableSearchQuery(e.target.value)}
-                className="w-full text-xs bg-background border border-border rounded-xl pl-8 pr-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-primary/50 text-foreground"
-              />
-            </div>
+            <label htmlFor="stats-sort" className="sr-only">Sort by</label>
+            <select id="stats-sort" value={tableSortMetric} onChange={(e) => setTableSortMetric(e.target.value)} className={selectCls}>
+              <option value="open_rate">Sort: Open Rate</option>
+              <option value="click_rate">Sort: Click Rate</option>
+              <option value="delivered">Sort: Delivered</option>
+              <option value="execution_date">Sort: Date</option>
+            </select>
           </div>
-        </div>
+        </Toolbar>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground font-medium">
-                <th className="pb-3 pl-1">Title</th>
-                <th className="pb-3">Execution Date</th>
-                <th className="pb-3 text-right">Delivered</th>
-                <th className="pb-3 text-right">Open Rate</th>
-                <th className="pb-3 text-right">Click Rate</th>
-                <th className="pb-3 text-right pr-1">Type</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {tableCampaigns.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-muted-foreground">
-                    <Send className="w-6 h-6 mx-auto opacity-30 mb-2" />
-                    <p className="text-sm font-medium">No email campaigns found</p>
-                    <p className="text-xs mt-0.5">
-                      {realCampaigns.length === 0
-                        ? "Create and dispatch your first campaign to view analytics."
-                        : "No campaigns match your search and filter criteria."}
-                    </p>
-                  </td>
+        {tableCampaigns.length === 0 ? (
+          <EmptyState
+            compact
+            icon={Send}
+            title="No emails to rank"
+            body={
+              realCampaigns.length === 0
+                ? "Send a campaign and its results will appear here."
+                : "No campaigns match your search or filters."
+            }
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-line text-[12px] text-ink-3">
+                  <th scope="col" className="h-9 px-5 font-medium">Title</th>
+                  <th scope="col" className="h-9 px-4 font-medium">Sent</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">Delivered</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">Open Rate</th>
+                  <th scope="col" className="h-9 px-4 text-right font-medium">Click Rate</th>
+                  <th scope="col" className="h-9 px-5 text-right font-medium">Type</th>
                 </tr>
-              ) : (
-                tableCampaigns.map((email) => {
+              </thead>
+              <tbody className="divide-y divide-line">
+                {tableCampaigns.map((email) => {
                   const title = email.title || email.name || "Untitled Campaign";
                   const date = email.executionDate || email.execution_date || email.created_at || email.created_date || email.scheduled_at;
                   const formattedDate = date ? new Date(date).toLocaleDateString() : "—";
@@ -686,36 +600,28 @@ export default function EmailStatisticsView({
                   const campaignType = email.type ? (email.type === "email" ? "Email Campaign" : email.type) : "Email Campaign";
 
                   return (
-                    <tr key={email.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-3 pl-1">
-                        <p className="font-semibold text-foreground line-clamp-1">{title}</p>
-                        {email.subject && (
-                          <p className="text-[11px] text-muted-foreground line-clamp-1">{email.subject}</p>
-                        )}
+                    <tr key={email.id} className="transition-colors hover:bg-surface-2">
+                      <td className="px-5 py-2.5">
+                        <p className="line-clamp-1 font-medium text-ink">{title}</p>
+                        {email.subject && <p className="line-clamp-1 text-[12px] text-ink-3">{email.subject}</p>}
                       </td>
-                      <td className="py-3 text-muted-foreground whitespace-nowrap">{formattedDate}</td>
-                      <td className="py-3 text-right font-semibold text-foreground whitespace-nowrap">
-                        {Number(delivered).toLocaleString()}
-                      </td>
-                      <td className="py-3 text-right font-semibold text-blue-600 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-ink-3">{formattedDate}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink-2">{Number(delivered).toLocaleString()}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink-2">
                         {formatTableMetric(openCount, openRate, showStatsInNumbers)}
                       </td>
-                      <td className="py-3 text-right font-semibold text-emerald-600 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink-2">
                         {formatTableMetric(clickCount, clickRate, showStatsInNumbers)}
                       </td>
-                      <td className="py-3 text-right pr-1 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground capitalize">
-                          {campaignType}
-                        </span>
-                      </td>
+                      <td className="whitespace-nowrap px-5 py-2.5 text-right capitalize text-ink-3">{campaignType}</td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
     </div>
   );
 }

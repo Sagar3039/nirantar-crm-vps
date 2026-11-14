@@ -14,7 +14,7 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
   return (
     <div className="space-y-3">
       {conditions.length > 1 && (
-        <div className="flex items-center gap-2 text-sm text-slate-600">
+        <div className="flex items-center gap-2 text-sm text-ink-2">
           Contact must match
           <NativeSelect className="!w-auto py-1" value={match || "all"} onChange={(e) => onMatchChange(e.target.value)}>
             <option value="all">all conditions</option>
@@ -27,7 +27,7 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
         const ops = operatorsForField(c.field);
         const needsValue = operatorNeedsValue(c.operator);
         return (
-          <div key={i} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+          <div key={i} className="rounded-lg border border-line bg-surface-2/60 p-3">
             <div className="grid grid-cols-1 gap-2">
               <NativeSelect
                 aria-label="Field"
@@ -43,8 +43,8 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
                 <NativeSelect aria-label="Operator" value={c.operator} onChange={(e) => update(i, { operator: e.target.value })}>
                   {ops.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </NativeSelect>
-                <button type="button" aria-label="Remove condition" onClick={() => onChange(conditions.filter((_, idx) => idx !== i))} className="shrink-0 rounded-md p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600">
-                  <Trash2 className="h-4 w-4" />
+                <button type="button" aria-label="Remove condition" onClick={() => onChange(conditions.filter((_, idx) => idx !== i))} className="shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400">
+                  <Trash2 aria-hidden="true" className="h-4 w-4" />
                 </button>
               </div>
               {needsValue && (fieldDef?.options ? (
@@ -62,8 +62,8 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
           </div>
         );
       })}
-      <button type="button" onClick={() => onChange([...conditions, { field: "contact.tags", operator: "has_tag", value: "" }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700">
-        <Plus className="h-4 w-4" /> {addLabel}
+      <button type="button" onClick={() => onChange([...conditions, { field: "contact.tags", operator: "has_tag", value: "" }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300">
+        <Plus aria-hidden="true" className="h-4 w-4" /> {addLabel}
       </button>
     </div>
   );

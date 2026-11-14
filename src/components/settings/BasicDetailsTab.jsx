@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  Info, Copy, Plus, AlertTriangle, ArrowRight, Loader2, Check
+  Info, Copy, Plus, ArrowRight, Loader2, Check
 } from "lucide-react";
 import { COUNTRIES, TIMEZONES, getDialCodeForCountry } from "@/utils/countries";
 import { Switch } from "@/components/ui/switch";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/tooltip";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { PageHeader } from "@/components/app/kit";
 
 const US_STATES = [
   "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
@@ -186,7 +187,7 @@ const defaultForm = {
   }
 };
 
-export default function BasicDetailsTab({ accountId }) {
+export default function BasicDetailsTab({ accountId, showHeader = true }) {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
@@ -434,19 +435,20 @@ export default function BasicDetailsTab({ accountId }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-32">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+        <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
       </div>
     );
   }
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="space-y-6 pb-12 max-w-[1400px]">
-        {/* Page Title & Subtitle */}
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Business Profile Settings</h1>
-          <p className="text-xs text-slate-500 mt-1">Manage your business profile information & settings</p>
-        </div>
+      <div className="flex flex-col gap-6">
+        {showHeader && (
+          <PageHeader
+            title="Business Profile"
+            description="Your business name, address, legal details and contact preferences. Each section saves on its own."
+          />
+        )}
 
         {/* 2-Column Responsive Layout Matching GHL Screenshot */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -457,39 +459,39 @@ export default function BasicDetailsTab({ accountId }) {
           <div className="space-y-6">
 
             {/* CARD 1: General Information */}
-            <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-2xs space-y-5">
+            <div className="panel p-5 space-y-5">
               {/* Header with Location ID */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h2 className="text-sm font-bold text-slate-900">General Information</h2>
-                <div className="flex items-center gap-1.5 text-xs text-slate-600">
+              <div className="flex items-center justify-between pb-3 border-b border-line">
+                <h2 className="text-[14px] font-semibold text-ink">General Information</h2>
+                <div className="flex items-center gap-1.5 text-xs text-ink-2">
                   <span>Location ID</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                     </TooltipTrigger>
-                    <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                       Unique identifier for this sub-account location
                     </TooltipContent>
                   </Tooltip>
-                  <code className="text-slate-800 bg-slate-100 font-mono text-[11px] px-2 py-0.5 rounded border border-slate-200">
+                  <code className="text-ink-2 bg-surface-3 font-mono text-[11.5px] px-1.5 py-0.5 rounded-md border border-line">
                     {accountId || "—"}
                   </code>
                   <button
                     type="button"
                     onClick={copyLocationId}
                     title="Copy Location ID"
-                    className="p-1 hover:text-blue-600 rounded text-slate-500 hover:bg-slate-100 transition-colors cursor-pointer"
+                    className="grid h-6 w-6 place-items-center rounded-md text-ink-3 hover:text-ink hover:bg-surface-3 transition-colors cursor-pointer"
                   >
-                    {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedId ? <Check aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" /> : <Copy aria-hidden="true" className="w-3.5 h-3.5" />}
                   </button>
                 </div>
               </div>
 
               {/* Business Logo Area */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 pt-1">
-                <div
+                <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-40 h-24 rounded-xl border-2 border-dashed border-slate-200 hover:border-blue-400 bg-slate-50 flex items-center justify-center cursor-pointer overflow-hidden transition-all flex-shrink-0 group relative"
+                  className="w-40 h-24 rounded-xl border border-dashed border-line-2 hover:border-ink-4 bg-surface-2 flex items-center justify-center cursor-pointer overflow-hidden transition-colors flex-shrink-0 group relative"
                   title="Click to upload logo"
                 >
                   {form.logo_url ? (
@@ -499,14 +501,14 @@ export default function BasicDetailsTab({ accountId }) {
                       className="w-full h-full object-contain p-2"
                     />
                   ) : (
-                    <Plus className="w-8 h-8 text-slate-400 group-hover:text-blue-500 transition-colors" />
+                    <Plus aria-hidden="true" className="w-6 h-6 text-ink-4 group-hover:text-ink-2 transition-colors" />
                   )}
                 </div>
 
                 <div className="space-y-2">
                   <div>
-                    <h3 className="text-xs font-bold text-slate-900">Business Logo</h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <h3 className="text-[13px] font-medium text-ink">Business Logo</h3>
+                    <p className="text-[12px] text-ink-3 mt-0.5">
                       The proposed size is 350px * 180px. No bigger than 2.5 MB
                     </p>
                   </div>
@@ -523,7 +525,7 @@ export default function BasicDetailsTab({ accountId }) {
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:border-slate-400 transition-colors cursor-pointer shadow-2xs"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer"
                     >
                       Upload
                     </button>
@@ -531,7 +533,7 @@ export default function BasicDetailsTab({ accountId }) {
                       type="button"
                       onClick={removeLogo}
                       disabled={!form.logo_url}
-                      className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-rose-600 disabled:opacity-40 disabled:hover:text-slate-600 transition-colors cursor-pointer shadow-2xs"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-red-300 cursor-pointer disabled:opacity-40 disabled:hover:text-ink-2"
                     >
                       Remove
                     </button>
@@ -541,39 +543,39 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Friendly Business Name */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Friendly Business Name
                 </label>
-                <input
+                <input id="bd-name"
                   type="text"
                   value={form.name}
                   onChange={(e) => handleChange("name", e.target.value)}
                   placeholder="e.g. F2 Franchising"
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 />
               </div>
 
               {/* Legal Business Name */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 mb-1">
+                <label htmlFor="bd-legal-business-name" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
                   <span>Legal Business Name</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                     </TooltipTrigger>
-                    <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                       Enter the registered legal name of the entity
                     </TooltipContent>
                   </Tooltip>
                 </label>
-                <input
+                <input id="bd-legal-business-name"
                   type="text"
                   value={form.legal_business_name}
                   onChange={(e) => handleChange("legal_business_name", e.target.value)}
                   placeholder="Legal Business Name"
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">
+                <p className="text-[12px] text-ink-3 mt-1">
                   Enter the exact legal business name, as registered with the EIN
                 </p>
               </div>
@@ -581,19 +583,19 @@ export default function BasicDetailsTab({ accountId }) {
               {/* Business Email & Business Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="bd-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     Business Email
                   </label>
-                  <input
+                  <input id="bd-email" autoComplete="email" spellCheck={false}
                     type="email"
                     value={form.email}
                     onChange={(e) => handleChange("email", e.target.value)}
                     placeholder="contact@example.com"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  <label className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     Business Phone
                   </label>
                   <PhoneInput
@@ -607,24 +609,24 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Branded Domain */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 mb-1">
+                <label htmlFor="bd-branded-domain" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
                   <span>Branded Domain</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                     </TooltipTrigger>
-                    <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                       Custom white-label domain for tracking links and portals
                     </TooltipContent>
                   </Tooltip>
                 </label>
                 <div className="flex gap-2">
-                  <input
+                  <input id="bd-branded-domain"
                     type="text"
                     value={form.branded_domain}
                     onChange={(e) => handleChange("branded_domain", e.target.value)}
                     placeholder="Branded Domain"
-                    className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="flex-1 min-w-0 h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                   <button
                     type="button"
@@ -635,37 +637,37 @@ export default function BasicDetailsTab({ accountId }) {
                         toast.success(`Connected domain: ${domain.trim()}`);
                       }
                     }}
-                    className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center gap-1 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer whitespace-nowrap"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add Domain
+                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Domain
                   </button>
                 </div>
               </div>
 
               {/* Business Website */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-website" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Business Website
                 </label>
-                <input
+                <input id="bd-website"
                   type="text"
                   value={form.website}
                   onChange={(e) => handleChange("website", e.target.value)}
                   placeholder="https://f-2i.com/"
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 />
               </div>
 
               {/* Business Niche & Business Currency */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="bd-business-niche" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     Business Niche
                   </label>
-                  <select
+                  <select id="bd-business-niche"
                     value={form.business_niche}
                     onChange={(e) => handleChange("business_niche", e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   >
                     <option value="">Choose one..</option>
                     {NICHES.map(n => (
@@ -675,21 +677,21 @@ export default function BasicDetailsTab({ accountId }) {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 mb-1">
+                  <label htmlFor="bd-business-currency" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
                     <span>Business Currency</span>
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                        <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                       </TooltipTrigger>
-                      <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                      <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                         Primary currency used for invoicing and pipelines
                       </TooltipContent>
                     </Tooltip>
                   </label>
-                  <select
+                  <select id="bd-business-currency"
                     value={form.business_currency}
                     onChange={(e) => handleChange("business_currency", e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   >
                     <option value="">Choose one..</option>
                     {CURRENCIES.map(c => (
@@ -700,34 +702,34 @@ export default function BasicDetailsTab({ accountId }) {
               </div>
 
               {/* Card Footer Button */}
-              <div className="flex justify-end pt-3 border-t border-slate-100">
+              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
                 <button
                   type="button"
                   onClick={handleUpdateGeneral}
                   disabled={savingGeneral}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs disabled:opacity-50 flex items-center gap-1.5"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 >
-                  {savingGeneral && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {savingGeneral && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                   Update Information
                 </button>
               </div>
             </div>
 
             {/* CARD 2: Business Information */}
-            <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-2xs space-y-4">
-              <h2 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+            <div className="panel p-5 space-y-4">
+              <h2 className="text-[14px] font-semibold text-ink">
                 Business Information
               </h2>
 
               {/* Business Type */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-business-type" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Business Type
                 </label>
-                <select
+                <select id="bd-business-type"
                   value={form.business_type}
                   onChange={(e) => handleChange("business_type", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   <option value="">Pick Business Type</option>
                   {BUSINESS_TYPES.map(t => (
@@ -738,13 +740,13 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Business Industry */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-business-industry" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Business Industry
                 </label>
-                <select
+                <select id="bd-business-industry"
                   value={form.business_industry}
                   onChange={(e) => handleChange("business_industry", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   <option value="">Pick Business Industry</option>
                   {BUSINESS_INDUSTRIES.map(ind => (
@@ -755,13 +757,13 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Business Registration ID Type */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-registration-id-type" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Business Registration ID Type
                 </label>
-                <select
+                <select id="bd-registration-id-type"
                   value={form.registration_id_type}
                   onChange={(e) => handleChange("registration_id_type", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   <option value="">Pick Business Registration ID Type</option>
                   {REGISTRATION_ID_TYPES.map(rt => (
@@ -772,16 +774,16 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Business Registration Number */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-registration-number" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Business Registration Number
                 </label>
-                <input
+                <input id="bd-registration-number"
                   type="text"
                   disabled={form.is_not_registered}
                   value={form.registration_number}
                   onChange={(e) => handleChange("registration_number", e.target.value)}
                   placeholder="Business Registration Number"
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:bg-surface-2 disabled:text-ink-3"
                 />
               </div>
 
@@ -792,16 +794,16 @@ export default function BasicDetailsTab({ accountId }) {
                   id="not-registered-check"
                   checked={form.is_not_registered}
                   onChange={(e) => handleChange("is_not_registered", e.target.checked)}
-                  className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                  className="w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                 />
-                <label htmlFor="not-registered-check" className="text-xs text-slate-700 cursor-pointer select-none">
+                <label htmlFor="not-registered-check" className="text-xs text-ink-2 cursor-pointer select-none">
                   My business is Not registered
                 </label>
               </div>
 
               {/* Business Regions of Operations */}
               <div className="space-y-2 pt-2">
-                <label className="text-xs font-semibold text-slate-700 block">
+                <label className="block text-[12.5px] font-medium text-ink-2">
                   Business Regions of Operations
                 </label>
                 <div className="space-y-1.5">
@@ -813,9 +815,9 @@ export default function BasicDetailsTab({ accountId }) {
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => handleRegionToggle(reg)}
-                          className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                          className="w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                         />
-                        <span className="text-xs text-slate-700">{reg}</span>
+                        <span className="text-xs text-ink-2">{reg}</span>
                       </label>
                     );
                   })}
@@ -823,14 +825,14 @@ export default function BasicDetailsTab({ accountId }) {
               </div>
 
               {/* Card Footer Button */}
-              <div className="flex justify-end pt-3 border-t border-slate-100">
+              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
                 <button
                   type="button"
                   onClick={handleUpdateBusinessInfo}
                   disabled={savingBusinessInfo}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs disabled:opacity-50 flex items-center gap-1.5"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 >
-                  {savingBusinessInfo && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {savingBusinessInfo && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                   Update Information
                 </button>
               </div>
@@ -844,14 +846,14 @@ export default function BasicDetailsTab({ accountId }) {
           <div className="space-y-6">
 
             {/* CARD 3: Business Physical Address */}
-            <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-2xs space-y-4">
-              <div className="flex items-center gap-1 pb-3 border-b border-slate-100">
-                <h2 className="text-sm font-bold text-slate-900">Business Physical Address</h2>
+            <div className="panel p-5 space-y-4">
+              <div className="flex items-center gap-1 pb-3 border-b border-line">
+                <h2 className="text-[14px] font-semibold text-ink">Business Physical Address</h2>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                    <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                   </TooltipTrigger>
-                  <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                  <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                     Official address used for mail and compliance
                   </TooltipContent>
                 </Tooltip>
@@ -859,65 +861,65 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Street Address */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 mb-1">
+                <label htmlFor="bd-address" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
                   <span>Street Address</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                     </TooltipTrigger>
-                    <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                       Physical street name, suite or building number
                     </TooltipContent>
                   </Tooltip>
                 </label>
-                <input
+                <input id="bd-address"
                   type="text"
                   value={form.address}
                   onChange={(e) => handleChange("address", e.target.value)}
                   placeholder="339 Woodlawn Avenue"
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 />
               </div>
 
               {/* City & Postal/Zip Code */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="bd-city" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     City
                   </label>
-                  <input
+                  <input id="bd-city"
                     type="text"
                     value={form.city}
                     onChange={(e) => handleChange("city", e.target.value)}
                     placeholder="St. Paul"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="bd-postal-code" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     Postal/Zip Code
                   </label>
-                  <input
+                  <input id="bd-postal-code"
                     type="text"
                     value={form.postal_code}
                     onChange={(e) => handleChange("postal_code", e.target.value)}
                     placeholder="55105"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
               </div>
 
               {/* State / Prov / Region */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-state" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   State / Prov / Region
                 </label>
-                <select
+                <select id="bd-state"
                   value={form.state}
                   onChange={(e) => handleChange("state", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
-                  <option value="">Choose state...</option>
+                  <option value="">Choose state…</option>
                   {US_STATES.map(s => (
                     <option key={s} value={s}>{s}</option>
                   ))}
@@ -929,13 +931,13 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Country */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-country" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Country
                 </label>
-                <select
+                <select id="bd-country"
                   value={form.country}
                   onChange={(e) => handleCountryChange(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   {COUNTRIES.map(c => (
                     <option key={c.code} value={c.name}>{c.name}</option>
@@ -945,14 +947,14 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Time Zone * */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-timezone" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Time Zone <span className="text-red-500">*</span>
                 </label>
-                <select
+                <select id="bd-timezone"
                   value={form.timezone}
                   onChange={(e) => handleChange("timezone", e.target.value)}
                   required
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   {TIMEZONES.map(tz => (
                     <option key={tz.value} value={tz.value}>{tz.label}</option>
@@ -962,21 +964,21 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Platform Language */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 mb-1">
+                <label htmlFor="bd-platform-language" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
                   <span>Platform Language</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                     </TooltipTrigger>
-                    <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                       Default interface language for this sub-account
                     </TooltipContent>
                   </Tooltip>
                 </label>
-                <select
+                <select id="bd-platform-language"
                   value={form.platform_language}
                   onChange={(e) => handleChange("platform_language", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   {LANGUAGES.map(lang => (
                     <option key={lang} value={lang}>{lang}</option>
@@ -986,21 +988,21 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Outbound communication language for custom values */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1 mb-1">
+                <label htmlFor="bd-outbound-language" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
                   <span>Outbound communication language for custom values</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer" />
+                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                     </TooltipTrigger>
-                    <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                       Determines date/currency/number formatting in outbound communications
                     </TooltipContent>
                   </Tooltip>
                 </label>
-                <select
+                <select id="bd-outbound-language"
                   value={form.outbound_language}
                   onChange={(e) => handleChange("outbound_language", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   {LANGUAGES.map(lang => (
                     <option key={lang} value={lang}>{lang}</option>
@@ -1009,76 +1011,76 @@ export default function BasicDetailsTab({ accountId }) {
               </div>
 
               {/* Card Footer Button */}
-              <div className="flex justify-end pt-3 border-t border-slate-100">
+              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
                 <button
                   type="button"
                   onClick={handleUpdateAddress}
                   disabled={savingAddress}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs disabled:opacity-50 flex items-center gap-1.5"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 >
-                  {savingAddress && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {savingAddress && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                   Update
                 </button>
               </div>
             </div>
 
             {/* CARD 4: Authorized Representative */}
-            <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-2xs space-y-4">
-              <h2 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+            <div className="panel p-5 space-y-4">
+              <h2 className="text-[14px] font-semibold text-ink">
                 Authorized Representative
               </h2>
 
               {/* First Name & Last Name */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="bd-rep-first-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     First Name
                   </label>
-                  <input
+                  <input id="bd-rep-first-name"
                     type="text"
                     value={form.rep_first_name}
                     onChange={(e) => handleChange("rep_first_name", e.target.value)}
                     placeholder="First Name"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="bd-rep-last-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                     Last Name
                   </label>
-                  <input
+                  <input id="bd-rep-last-name"
                     type="text"
                     value={form.rep_last_name}
                     onChange={(e) => handleChange("rep_last_name", e.target.value)}
                     placeholder="Last Name"
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
               </div>
 
               {/* Representative Email */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-rep-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Representative Email
                 </label>
-                <input
+                <input id="bd-rep-email" autoComplete="off" spellCheck={false}
                   type="email"
                   value={form.rep_email}
                   onChange={(e) => handleChange("rep_email", e.target.value)}
                   placeholder="Representative Email"
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 />
               </div>
 
               {/* Job Position */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-rep-job-position" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Job Position
                 </label>
-                <select
+                <select id="bd-rep-job-position"
                   value={form.rep_job_position}
                   onChange={(e) => handleChange("rep_job_position", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   <option value="">Pick Job Position</option>
                   {JOB_POSITIONS.map(p => (
@@ -1089,7 +1091,7 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Phone Number (With Country Code) */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Phone Number (With Country Code)
                 </label>
                 <PhoneInput
@@ -1101,22 +1103,22 @@ export default function BasicDetailsTab({ accountId }) {
               </div>
 
               {/* Card Footer Button */}
-              <div className="flex justify-end pt-3 border-t border-slate-100">
+              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
                 <button
                   type="button"
                   onClick={handleUpdateRepresentative}
                   disabled={savingRep}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs disabled:opacity-50 flex items-center gap-1.5"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 >
-                  {savingRep && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {savingRep && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
                   Update Information
                 </button>
               </div>
             </div>
 
             {/* CARD 5: General */}
-            <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-2xs space-y-3.5">
-              <h2 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+            <div className="bg-surface-1 border border-line/80 rounded-xl p-6 shadow-2xs space-y-3.5">
+              <h2 className="text-[14px] font-semibold text-ink">
                 General
               </h2>
 
@@ -1126,9 +1128,9 @@ export default function BasicDetailsTab({ accountId }) {
                     type="checkbox"
                     checked={form.general_settings.merge_facebook_messenger}
                     onChange={(e) => handleGeneralSettingToggle("merge_facebook_messenger", e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                   />
-                  <span className="text-xs text-slate-700 leading-relaxed">
+                  <span className="text-[13px] text-ink-2 leading-relaxed">
                     Merge Facebook contacts by matching contact names from Messenger conversations
                   </span>
                 </label>
@@ -1138,9 +1140,9 @@ export default function BasicDetailsTab({ accountId }) {
                     type="checkbox"
                     checked={form.general_settings.merge_facebook_forms}
                     onChange={(e) => handleGeneralSettingToggle("merge_facebook_forms", e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                   />
-                  <span className="text-xs text-slate-700 leading-relaxed">
+                  <span className="text-[13px] text-ink-2 leading-relaxed">
                     Merge Facebook contacts by matching contact names from Facebook Lead Form submissions
                   </span>
                 </label>
@@ -1150,9 +1152,9 @@ export default function BasicDetailsTab({ accountId }) {
                     type="checkbox"
                     checked={form.general_settings.disable_contact_timezone}
                     onChange={(e) => handleGeneralSettingToggle("disable_contact_timezone", e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                   />
-                  <span className="text-xs text-slate-700 leading-relaxed">
+                  <span className="text-[13px] text-ink-2 leading-relaxed">
                     Disable Contact Timezone
                   </span>
                 </label>
@@ -1162,15 +1164,15 @@ export default function BasicDetailsTab({ accountId }) {
                     type="checkbox"
                     checked={form.general_settings.bot_detection_enabled}
                     onChange={(e) => handleGeneralSettingToggle("bot_detection_enabled", e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                   />
-                  <span className="text-xs text-slate-700 leading-relaxed flex items-center gap-1">
+                  <span className="text-[13px] text-ink-2 leading-relaxed flex items-center gap-1">
                     Bot Detection Preventing Statistics Increment and Automation Execution
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer flex-shrink-0" />
+                        <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help flex-shrink-0" />
                       </TooltipTrigger>
-                      <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                      <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                         Filters automated scanners and email protection bot clicks from triggering workflows
                       </TooltipContent>
                     </Tooltip>
@@ -1182,15 +1184,15 @@ export default function BasicDetailsTab({ accountId }) {
                     type="checkbox"
                     checked={form.general_settings.verify_email_first_send}
                     onChange={(e) => handleGeneralSettingToggle("verify_email_first_send", e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                   />
-                  <span className="text-xs text-slate-700 leading-relaxed flex items-center gap-1">
+                  <span className="text-[13px] text-ink-2 leading-relaxed flex items-center gap-1">
                     Verify Email Address when first email is sent to a new contact.
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <Info className="w-3.5 h-3.5 text-slate-400 hover:text-slate-600 cursor-pointer flex-shrink-0" />
+                        <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help flex-shrink-0" />
                       </TooltipTrigger>
-                      <TooltipContent className="bg-slate-900 text-white text-[11px] rounded-lg">
+                      <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
                         Performs DNS and mailbox verification before dispatching emails
                       </TooltipContent>
                     </Tooltip>
@@ -1202,44 +1204,44 @@ export default function BasicDetailsTab({ accountId }) {
                     type="checkbox"
                     checked={form.general_settings.email_unsubscribe_enabled}
                     onChange={(e) => handleGeneralSettingToggle("email_unsubscribe_enabled", e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+                    className="mt-0.5 w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
                   />
-                  <span className="text-xs text-slate-700 leading-relaxed flex items-center gap-1">
+                  <span className="text-[13px] text-ink-2 leading-relaxed flex items-center gap-1">
                     Make Email compliant by adding an Unsubscribe link
-                    <span className="text-slate-400 text-[11px]">( (i) How does it work? )</span>
+                    <span className="text-ink-3 text-[11px]">( (i) How does it work? )</span>
                     in your email.
                   </span>
                 </label>
 
                 {/* Sub-box for Unsubscribe Disclaimer */}
                 {form.general_settings.email_unsubscribe_enabled && (
-                  <div className="ml-6 mt-1 border border-slate-200 rounded-lg p-2.5 bg-slate-50/50 flex items-center justify-between gap-2">
+                  <div className="ml-6 mt-1 border border-line rounded-lg p-2.5 bg-surface-2/50 flex items-center justify-between gap-2">
                     {editingUnsubscribe ? (
                       <div className="flex-1 flex items-center gap-2">
                         <input
                           type="text"
                           value={customUnsubscribeText}
                           onChange={(e) => setCustomUnsubscribeText(e.target.value)}
-                          className="flex-1 border border-slate-300 rounded px-2 py-1 text-xs bg-white text-slate-800"
+                          className="flex-1 border border-line-2 rounded px-2 py-1 text-xs bg-surface-1 text-ink"
                         />
                         <button
                           type="button"
                           onClick={handleSaveCustomUnsubscribe}
-                          className="text-xs px-2.5 py-1 bg-blue-600 text-white rounded font-medium hover:bg-blue-700 cursor-pointer"
+                          className="h-7 rounded-md bg-primary px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-blue-500 cursor-pointer"
                         >
                           Save
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingUnsubscribe(false)}
-                          className="text-xs px-2 py-1 border border-slate-200 rounded hover:bg-slate-100 cursor-pointer"
+                          className="h-7 rounded-md border border-line-2 px-2 text-[12px] text-ink-2 transition-colors hover:bg-surface-3 cursor-pointer"
                         >
                           Cancel
                         </button>
                       </div>
                     ) : (
                       <>
-                        <span className="text-[11px] text-slate-600 truncate flex-1 font-mono">
+                        <span className="text-[11px] text-ink-2 truncate flex-1 font-mono">
                           {form.general_settings.unsubscribe_text || defaultForm.general_settings.unsubscribe_text}
                         </span>
                         <button
@@ -1248,7 +1250,7 @@ export default function BasicDetailsTab({ accountId }) {
                             setCustomUnsubscribeText(form.general_settings.unsubscribe_text || defaultForm.general_settings.unsubscribe_text);
                             setEditingUnsubscribe(true);
                           }}
-                          className="text-xs text-blue-600 hover:text-blue-700 font-semibold cursor-pointer whitespace-nowrap hover:underline"
+                          className="text-xs text-blue-400 hover:text-blue-300 font-semibold cursor-pointer whitespace-nowrap hover:underline"
                         >
                           Customize
                         </button>
@@ -1260,8 +1262,8 @@ export default function BasicDetailsTab({ accountId }) {
             </div>
 
             {/* CARD 6: Contact Deduplication Preferences (User Request & GHL Standard) */}
-            <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-2xs space-y-4">
-              <h2 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+            <div className="panel p-5 space-y-4">
+              <h2 className="text-[14px] font-semibold text-ink">
                 Contact Deduplication Preferences
               </h2>
 
@@ -1271,20 +1273,20 @@ export default function BasicDetailsTab({ accountId }) {
                   checked={form.deduplication_settings.allow_duplicates}
                   onCheckedChange={(checked) => handleDeduplicationChange("allow_duplicates", checked)}
                 />
-                <span className="text-xs font-semibold text-slate-700 select-none">
+                <span className="text-[12.5px] font-medium text-ink-2 select-none">
                   Allow Duplicate Contact
                 </span>
               </div>
 
               {/* Find existing contacts based on */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-primary-preference" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Find existing contacts based on
                 </label>
-                <select
+                <select id="bd-primary-preference"
                   value={form.deduplication_settings.primary_preference}
                   onChange={(e) => handleDeduplicationChange("primary_preference", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   <option value="Email">Email</option>
                   <option value="Phone">Phone</option>
@@ -1294,13 +1296,13 @@ export default function BasicDetailsTab({ accountId }) {
 
               {/* Second preference for search (Optional) */}
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                <label htmlFor="bd-secondary-preference" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
                   Second preference for search (Optional)
                 </label>
-                <select
+                <select id="bd-secondary-preference"
                   value={form.deduplication_settings.secondary_preference}
                   onChange={(e) => handleDeduplicationChange("secondary_preference", e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-1 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white text-slate-800"
+                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   <option value="Phone">Phone</option>
                   <option value="Email">Email</option>
@@ -1310,15 +1312,15 @@ export default function BasicDetailsTab({ accountId }) {
             </div>
 
             {/* CARD 7: Looking for Missed Call Textback Settings? (Amber callout banner) */}
-            <div className="border border-amber-200 bg-amber-50/70 rounded-xl p-5 space-y-3">
+            <div className="panel p-5 space-y-3">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                <Info aria-hidden="true" className="w-4 h-4 text-ink-3 flex-shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="text-xs font-bold text-amber-900">
-                    Looking for Missed Call Textback Settings?
+                  <h4 className="text-[13.5px] font-medium text-ink">
+                    Missed call text-back has moved
                   </h4>
-                  <p className="text-[11px] text-amber-800/90 mt-0.5 leading-relaxed">
-                    You can now find these settings under &apos;Voicemail and Missed Call Text-Back&apos; in &apos;Advanced Settings&apos;
+                  <p className="text-[12.5px] text-ink-3 mt-0.5 leading-relaxed">
+                    Find it under Voicemail and Missed Call Text-Back in the Phone System settings.
                   </p>
                 </div>
               </div>
@@ -1327,10 +1329,10 @@ export default function BasicDetailsTab({ accountId }) {
                 <button
                   type="button"
                   onClick={() => navigate(`/account/${accountId}/phone-system`)}
-                  className="text-xs font-semibold text-amber-900 hover:text-amber-950 bg-white/80 hover:bg-white border border-amber-300 px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer shadow-2xs flex items-center gap-1.5"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer"
                 >
-                  <span>Go To Missed Call Textback Settings</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>Open Phone System</span>
+                  <ArrowRight aria-hidden="true" className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>

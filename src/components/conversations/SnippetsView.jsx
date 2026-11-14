@@ -5,6 +5,7 @@ import {
   FolderOpen
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
 import {
   collection, query, where, getDocs, doc, deleteDoc, updateDoc,
@@ -274,7 +275,7 @@ export default function SnippetsView({ accountId }) {
     if (!selectedIds.length) return;
     if (!confirm(`Delete ${selectedIds.length} selected snippet(s)?`)) return;
 
-    toast.loading("Deleting snippets...", { id: "bulk-snippet-del" });
+    toast.loading("Deleting snippets…", { id: "bulk-snippet-del" });
     try {
       await Promise.all(selectedIds.map((id) => deleteDoc(doc(db, "Snippet", id))));
       setSelectedIds([]);
@@ -290,7 +291,7 @@ export default function SnippetsView({ accountId }) {
     if (!ids.length) return;
 
     const now = new Date().toISOString();
-    toast.loading(`Moving to ${folderName || "root"}...`, { id: "move-snippets" });
+    toast.loading(`Moving to ${folderName || "root"}…`, { id: "move-snippets" });
     try {
       await Promise.all(
         ids.map((id) =>
@@ -346,14 +347,14 @@ export default function SnippetsView({ accountId }) {
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-slate-50 min-h-0 text-slate-800">
-      <div className="max-w-7xl w-full mx-auto p-6 space-y-4">
+    <div className="flex-1 flex flex-col bg-canvas min-h-0 text-ink">
+      <div className="max-w-[1360px] w-full mx-auto px-5 py-6 lg:px-8 space-y-5">
         {/* Page Header (GoHighLevel exact layout) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">Snippets</h1>
-            <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-normal">
-              Reusable replies for conversations. A Text Snippet is also what the workflow “Send SMS” step sends; an Email Snippet is a short block for the email composer. Full emails for campaigns and workflows are Email Templates (Marketing → Emails → Templates).
+            <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">Snippets</h2>
+            <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-ink-3">
+              Reusable replies for conversations. Text snippets are also what the workflow Send SMS step sends; email snippets are short blocks for the email composer. Full campaign emails live in Marketing, under Email Templates.
             </p>
           </div>
 
@@ -362,26 +363,28 @@ export default function SnippetsView({ accountId }) {
             <button
               type="button"
               onClick={() => setNewFolderModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 border border-blue-600 bg-white rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 transition-colors shadow-2xs cursor-pointer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3"
             >
-              <FolderPlus className="w-3.5 h-3.5" />
-              New Folder
+              <FolderPlus aria-hidden="true" className="w-3.5 h-3.5" />
+              Create Folder
             </button>
 
             {/* New Snippet Dropdown */}
             <div className="relative" ref={dropdownRef}>
               <button
                 type="button"
+                aria-haspopup="menu"
+                aria-expanded={showNewSnippetDropdown}
                 onClick={() => setShowNewSnippetDropdown(!showNewSnippetDropdown)}
-                className="flex items-center gap-1.5 px-4 py-2 bg-[#002f6c] hover:bg-[#002250] text-white rounded-lg text-xs font-semibold transition-all shadow-xs cursor-pointer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6]"
               >
-                <Plus className="w-3.5 h-3.5" />
-                New Snippet
-                <ChevronDown className="w-3.5 h-3.5 ml-0.5 opacity-80" />
+                <Plus aria-hidden="true" className="w-3.5 h-3.5" />
+                Create Snippet
+                <ChevronDown aria-hidden="true" className="w-3.5 h-3.5 ml-0.5 opacity-80" />
               </button>
 
               {showNewSnippetDropdown && (
-                <div className="absolute right-0 top-full mt-1.5 w-48 bg-white rounded-xl shadow-xl border border-slate-200 z-50 py-1 text-xs animate-in fade-in zoom-in-95 duration-100">
+                <div role="menu" className="absolute right-0 top-full z-50 mt-1.5 w-48 rounded-xl border border-line-2 bg-surface-2 p-1 text-[13px] shadow-xl">
                   <button
                     type="button"
                     onClick={() => {
@@ -389,10 +392,11 @@ export default function SnippetsView({ accountId }) {
                       setTextModalOpen(true);
                       setShowNewSnippetDropdown(false);
                     }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition-colors"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
-                    <MessageSquare className="w-4 h-4 text-slate-500" />
-                    Add Text Snippet
+                    <MessageSquare aria-hidden="true" className="w-4 h-4 text-ink-3" />
+                    Text Snippet
                   </button>
                   <button
                     type="button"
@@ -401,10 +405,11 @@ export default function SnippetsView({ accountId }) {
                       setEmailModalOpen(true);
                       setShowNewSnippetDropdown(false);
                     }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition-colors"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
-                    <Mail className="w-4 h-4 text-slate-500" />
-                    Add Email Snippet
+                    <Mail aria-hidden="true" className="w-4 h-4 text-ink-3" />
+                    Email Snippet
                   </button>
                 </div>
               )}
@@ -413,8 +418,8 @@ export default function SnippetsView({ accountId }) {
         </div>
 
         {/* Subtabs Bar: All Snippets / Folders */}
-        <div className="flex items-center justify-between border-b border-slate-200 pt-1">
-          <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line">
+          <div role="tablist" className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => {
@@ -422,11 +427,13 @@ export default function SnippetsView({ accountId }) {
                 setSelectedFolderFilter(null);
                 setPage(1);
               }}
+              role="tab"
+              aria-selected={activeSubTab === "all" && !selectedFolderFilter}
               className={cn(
-                "pb-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer",
+                "-mb-px h-9 border-b-2 px-2.5 text-[13px] font-medium transition-colors",
                 activeSubTab === "all" && !selectedFolderFilter
-                  ? "border-blue-600 text-blue-600"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "border-primary text-ink"
+                  : "border-transparent text-ink-3 hover:text-ink-2"
               )}
             >
               All Snippets
@@ -438,27 +445,29 @@ export default function SnippetsView({ accountId }) {
                 setSelectedFolderFilter(null);
                 setPage(1);
               }}
+              role="tab"
+              aria-selected={activeSubTab === "folders"}
               className={cn(
-                "pb-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer",
+                "-mb-px h-9 border-b-2 px-2.5 text-[13px] font-medium transition-colors",
                 activeSubTab === "folders"
-                  ? "border-blue-600 text-blue-600"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "border-primary text-ink"
+                  : "border-transparent text-ink-3 hover:text-ink-2"
               )}
             >
               Folders
             </button>
 
             {selectedFolderFilter && (
-              <div className="flex items-center gap-2 pb-2.5 text-xs font-semibold text-blue-600 border-b-2 border-blue-600">
-                <FolderIcon className="w-3.5 h-3.5" />
+              <div className="-mb-px flex h-9 items-center gap-1.5 border-b-2 border-primary px-2.5 text-[13px] font-medium text-ink">
+                <FolderIcon aria-hidden="true" className="w-3.5 h-3.5" />
                 <span>{selectedFolderFilter}</span>
-                <button
+                <button aria-label="Clear folder filter"
                   type="button"
                   onClick={() => setSelectedFolderFilter(null)}
-                  className="hover:text-red-600 p-0.5"
+                  className="grid h-5 w-5 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink"
                   title="Clear folder filter"
                 >
-                  <X className="w-3 h-3" />
+                  <X aria-hidden="true" className="w-3 h-3" />
                 </button>
               </div>
             )}
@@ -466,54 +475,55 @@ export default function SnippetsView({ accountId }) {
 
           {/* Search Bar on Right (Matching GHL position) */}
           <div className="relative w-64 pb-2">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 -mt-1" />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -mt-1 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
             <input
-              type="text"
+              type="search"
+              aria-label="Search snippets"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search"
-              className="w-full pl-8 pr-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white outline-none focus:border-blue-600 transition-colors shadow-2xs"
+              placeholder="Search snippets…"
+              className="h-8 w-full rounded-lg border border-line-2 bg-surface-1 pl-8 pr-2.5 text-[13px] text-ink placeholder:text-ink-4 transition-colors focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             />
           </div>
         </div>
 
         {/* Bulk Action Toolbar if rows are selected */}
         {selectedIds.length > 0 && (
-          <div className="flex items-center justify-between px-4 py-2.5 bg-blue-50 border border-blue-200 rounded-xl animate-in fade-in duration-100">
+          <div className="flex items-center justify-between rounded-xl border border-line-2 bg-surface-2 px-4 py-2">
             <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-blue-800">
-                {selectedIds.length} Selected
+              <span className="text-[13px] font-medium text-ink tabular-nums">
+                {selectedIds.length} selected
               </span>
-              <div className="h-4 w-px bg-blue-200" />
+              <div className="h-4 w-px bg-line" />
               <button
                 type="button"
                 onClick={() => {
                   setMovingSnippetIds(selectedIds);
                   setMoveModalOpen(true);
                 }}
-                className="text-xs font-semibold text-blue-700 hover:underline flex items-center gap-1 cursor-pointer"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
               >
-                <FolderInput className="w-3.5 h-3.5" />
+                <FolderInput aria-hidden="true" className="w-3.5 h-3.5" />
                 Move to Folder
               </button>
               <button
                 type="button"
                 onClick={handleBulkDelete}
-                className="text-xs font-semibold text-red-600 hover:underline flex items-center gap-1 cursor-pointer"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-red-300 hover:bg-red-500/10"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                 Delete
               </button>
             </div>
             <button
               type="button"
               onClick={() => setSelectedIds([])}
-              className="text-xs text-blue-600 hover:underline cursor-pointer"
+              className="inline-flex h-7 items-center rounded-md px-2 text-[13px] text-ink-3 hover:bg-surface-3 hover:text-ink"
             >
-              Clear selection
+              Clear Selection
             </button>
           </div>
         )}
@@ -522,44 +532,45 @@ export default function SnippetsView({ accountId }) {
         {activeSubTab === "folders" && !selectedFolderFilter && (
           <div className="space-y-4">
             {folders.length === 0 ? (
-              <div className="p-12 text-center bg-white rounded-xl border border-slate-200">
-                <FolderIcon className="w-10 h-10 text-slate-300 mx-auto mb-2 stroke-[1.5]" />
-                <h3 className="text-sm font-bold text-slate-800">No Folders Created</h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                  Organize your snippets into folders for faster access by team and topic.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setNewFolderModalOpen(true)}
-                  className="mt-4 px-4 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 shadow-2xs"
-                >
-                  Create First Folder
-                </button>
+              <div className="panel">
+                <EmptyState
+                  icon={FolderIcon}
+                  title="No Folders Yet"
+                  body="Group snippets into folders so your team finds the right reply faster."
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => setNewFolderModalOpen(true)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3"
+                    >
+                      <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                      Create Folder
+                    </button>
+                  }
+                />
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {folders.map((fName) => {
                   const count = snippets.filter(
                     (s) => (s.folder || "").trim().toLowerCase() === fName.toLowerCase()
                   ).length;
                   return (
-                    <div
+                    <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                       key={fName}
                       onClick={() => {
                         setSelectedFolderFilter(fName);
                         setActiveSubTab("all");
                       }}
-                      className="p-4 bg-white rounded-xl border border-slate-200 hover:border-blue-500 hover:shadow-md transition-all cursor-pointer group flex items-start justify-between"
+                      className="panel panel-hover group flex cursor-pointer items-start justify-between p-4"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                          <FolderOpen className="w-5 h-5" />
-                        </div>
+                        <FolderOpen aria-hidden="true" className="h-5 w-5 shrink-0 text-ink-4" />
                         <div>
-                          <p className="text-xs font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate max-w-[150px]">
+                          <p className="max-w-[150px] truncate text-[13px] font-medium text-ink">
                             {fName}
                           </p>
-                          <p className="text-[11px] text-slate-400 mt-0.5">
+                          <p className="mt-0.5 text-[12px] text-ink-3 tabular-nums">
                             {count} snippet{count !== 1 ? "s" : ""}
                           </p>
                         </div>
@@ -574,10 +585,10 @@ export default function SnippetsView({ accountId }) {
 
         {/* View Mode 2: ALL SNIPPETS TABLE (Matching Screenshot 2) */}
         {(activeSubTab === "all" || selectedFolderFilter) && (
-          <div className="border border-slate-200 rounded-xl bg-white shadow-2xs overflow-hidden">
+          <div className="panel overflow-hidden">
             <div className="overflow-x-auto min-h-[360px]">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-white border-b border-slate-200 text-slate-700 font-bold">
+              <table className="w-full text-[13px] text-left">
+                <thead className="border-b border-line text-[12px] text-ink-3">
                   <tr>
                     {/* Checkbox column */}
                     <th className="w-10 px-4 py-3 text-center">
@@ -585,37 +596,37 @@ export default function SnippetsView({ accountId }) {
                         type="checkbox"
                         checked={allCurrentPageSelected}
                         onChange={toggleSelectAll}
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                        className="rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
                       />
                     </th>
 
                     {/* Name */}
-                    <th className="px-4 py-3 font-semibold text-slate-900">Name</th>
+                    <th className="px-4 py-2.5 font-medium">Name</th>
 
                     {/* Body */}
-                    <th className="px-4 py-3 font-semibold text-slate-900">Body</th>
+                    <th className="px-4 py-2.5 font-medium">Body</th>
 
                     {/* Folder */}
-                    <th className="px-4 py-3 font-semibold text-slate-900">Folder</th>
+                    <th className="px-4 py-2.5 font-medium">Folder</th>
 
                     {/* Type with filter dropdown */}
-                    <th className="px-4 py-3 font-semibold text-slate-900 relative">
+                    <th className="px-4 py-2.5 font-medium relative">
                       <div className="flex items-center gap-1.5" ref={typeFilterRef}>
                         <span>Type</span>
-                        <button
+                        <button aria-label="Filter by snippet type"
                           type="button"
                           onClick={() => setShowTypeFilterMenu(!showTypeFilterMenu)}
                           className={cn(
-                            "p-0.5 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors",
-                            typeFilter !== "all" && "text-blue-600"
+                            "p-0.5 rounded hover:bg-surface-3 text-ink-3 hover:text-ink-2 transition-colors",
+                            typeFilter !== "all" && "text-blue-400"
                           )}
                           title="Filter by snippet type"
                         >
-                          <Filter className="w-3 h-3" />
+                          <Filter aria-hidden="true" className="w-3 h-3" />
                         </button>
 
                         {showTypeFilterMenu && (
-                          <div className="absolute left-4 top-full mt-1 w-32 bg-white rounded-lg shadow-xl border border-slate-200 z-50 py-1 text-xs">
+                          <div className="absolute left-4 top-full mt-1 w-32 bg-surface-1 rounded-lg shadow-xl border border-line z-50 py-1 text-xs">
                             {[
                               { key: "all", label: "All Types" },
                               { key: "text", label: "Text" },
@@ -630,8 +641,8 @@ export default function SnippetsView({ accountId }) {
                                   setPage(1);
                                 }}
                                 className={cn(
-                                  "w-full text-left px-3 py-1.5 hover:bg-slate-50 transition-colors",
-                                  typeFilter === opt.key && "font-bold text-blue-600 bg-blue-50/50"
+                                  "w-full text-left px-3 py-1.5 hover:bg-surface-2 transition-colors",
+                                  typeFilter === opt.key && "font-semibold text-blue-400 bg-blue-500/5"
                                 )}
                               >
                                 {opt.label}
@@ -643,29 +654,28 @@ export default function SnippetsView({ accountId }) {
                     </th>
 
                     {/* Date Updated */}
-                    <th className="px-4 py-3 font-semibold text-slate-900">Date Updated</th>
+                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">Updated</th>
 
                     {/* Actions Menu Header */}
                     <th className="w-12 px-4 py-3" />
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-line">
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-16 text-slate-400">
-                        Loading snippets...
+                      <td colSpan={7} className="text-center py-16 text-ink-3">
+                        Loading snippets…
                       </td>
                     </tr>
                   ) : paginatedSnippets.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-20 text-center">
-                        <p className="text-sm font-semibold text-slate-700">No snippets found</p>
-                        <p className="text-xs text-slate-400 mt-1">
-                          {search
-                            ? "Try adjusting your search criteria"
-                            : "Click '+ New Snippet' to create your first reusable template."}
-                        </p>
+                      <td colSpan={7}>
+                        <EmptyState
+                          icon={search ? Search : FileText}
+                          title={search ? "No Matching Snippets" : "No Snippets Yet"}
+                          body={search ? "Try a different name or word from the snippet text." : "Create a text or email snippet to reuse a reply in any conversation."}
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -678,8 +688,8 @@ export default function SnippetsView({ accountId }) {
                         <tr
                           key={s.id}
                           className={cn(
-                            "hover:bg-slate-50/70 transition-colors group",
-                            isSelected && "bg-blue-50/40"
+                            "hover:bg-surface-2 transition-colors group",
+                            isSelected && "bg-surface-2"
                           )}
                         >
                           {/* Row Checkbox */}
@@ -688,12 +698,12 @@ export default function SnippetsView({ accountId }) {
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectOne(s.id)}
-                              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                              className="rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
                             />
                           </td>
 
                           {/* Name */}
-                          <td className="px-4 py-3.5 font-medium text-slate-800 whitespace-nowrap">
+                          <td className="px-4 py-3.5 font-medium text-ink whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => {
@@ -701,7 +711,7 @@ export default function SnippetsView({ accountId }) {
                                 if (isEmail) setEmailModalOpen(true);
                                 else setTextModalOpen(true);
                               }}
-                              className="hover:text-blue-600 hover:underline text-left cursor-pointer"
+                              className="hover:text-blue-400 hover:underline text-left cursor-pointer"
                             >
                               {s.name}
                             </button>
@@ -709,17 +719,17 @@ export default function SnippetsView({ accountId }) {
 
                           {/* Body */}
                           <td
-                            className="px-4 py-3.5 text-slate-600 max-w-[340px] truncate"
+                            className="px-4 py-3.5 text-ink-2 max-w-[340px] truncate"
                             title={bodyPreview}
                           >
                             {bodyPreview}
                           </td>
 
                           {/* Folder */}
-                          <td className="px-4 py-3.5 text-slate-500 whitespace-nowrap">
+                          <td className="px-4 py-3.5 text-ink-3 whitespace-nowrap">
                             {s.folder ? (
-                              <span className="inline-flex items-center gap-1.5 text-slate-700">
-                                <FolderIcon className="w-3 h-3 text-slate-400" />
+                              <span className="inline-flex items-center gap-1.5 text-ink-2">
+                                <FolderIcon aria-hidden="true" className="w-3 h-3 text-ink-3" />
                                 {s.folder}
                               </span>
                             ) : (
@@ -729,35 +739,35 @@ export default function SnippetsView({ accountId }) {
 
                           {/* Type */}
                           <td className="px-4 py-3.5 whitespace-nowrap">
-                            <span className="capitalize text-slate-700">
+                            <span className="capitalize text-ink-2">
                               {isEmail ? "Email" : "Text"}
                             </span>
                           </td>
 
                           {/* Date Updated */}
-                          <td className="px-4 py-3.5 text-slate-500 whitespace-nowrap">
+                          <td className="px-4 py-3.5 text-ink-3 whitespace-nowrap">
                             {formatDate(s.updated_date || s.created_date)}
                           </td>
 
                           {/* Row Action Menu */}
                           <td className="px-4 py-3.5 text-right relative">
-                            <button
+                            <button aria-label="Snippet actions"
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setActiveMenuId(activeMenuId === s.id ? null : s.id);
                               }}
-                              className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                              className="p-1 rounded text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
                               title="Snippet actions"
                             >
-                              <MoreVertical className="w-4 h-4" />
+                              <MoreVertical aria-hidden="true" className="w-4 h-4" />
                             </button>
 
                             {/* Action Menu Dropdown */}
                             {activeMenuId === s.id && (
                               <div
                                 onMouseLeave={() => setActiveMenuId(null)}
-                                className="absolute right-4 top-8 w-36 bg-white rounded-xl shadow-xl border border-slate-200 z-50 py-1 text-xs text-left animate-in fade-in duration-75"
+                                className="absolute right-4 top-8 w-36 bg-surface-1 rounded-xl shadow-xl border border-line z-50 py-1 text-xs text-left animate-in fade-in duration-75"
                               >
                                 <button
                                   type="button"
@@ -767,9 +777,9 @@ export default function SnippetsView({ accountId }) {
                                     else setTextModalOpen(true);
                                     setActiveMenuId(null);
                                   }}
-                                  className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                  className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
-                                  <Edit className="w-3.5 h-3.5 text-slate-400" />
+                                  <Edit aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                   Edit
                                 </button>
                                 <button
@@ -779,9 +789,9 @@ export default function SnippetsView({ accountId }) {
                                     setMoveModalOpen(true);
                                     setActiveMenuId(null);
                                   }}
-                                  className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                  className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
-                                  <FolderInput className="w-3.5 h-3.5 text-slate-400" />
+                                  <FolderInput aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                   Move to Folder
                                 </button>
                                 <button
@@ -790,9 +800,9 @@ export default function SnippetsView({ accountId }) {
                                     handleDuplicateSnippet(s);
                                     setActiveMenuId(null);
                                   }}
-                                  className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                  className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
-                                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                                  <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                   Duplicate
                                 </button>
                                 <button
@@ -802,21 +812,21 @@ export default function SnippetsView({ accountId }) {
                                     toast.success("Snippet body copied");
                                     setActiveMenuId(null);
                                   }}
-                                  className="w-full px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                  className="w-full px-3 py-2 text-ink-2 hover:bg-surface-2 flex items-center gap-2"
                                 >
-                                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                                  <Copy aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
                                   Copy Content
                                 </button>
-                                <div className="h-px bg-slate-100 my-1" />
+                                <div className="h-px bg-surface-3 my-1" />
                                 <button
                                   type="button"
                                   onClick={() => {
                                     handleDeleteSnippet(s.id, s.name);
                                     setActiveMenuId(null);
                                   }}
-                                  className="w-full px-3 py-2 text-red-600 hover:bg-red-50 flex items-center gap-2 font-medium"
+                                  className="w-full px-3 py-2 text-red-400 hover:bg-red-500/10 flex items-center gap-2 font-medium"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5 text-red-500" />
                                   Delete
                                 </button>
                               </div>
@@ -831,7 +841,7 @@ export default function SnippetsView({ accountId }) {
             </div>
 
             {/* Pagination Footer (GoHighLevel exact layout) */}
-            <div className="flex items-center justify-end gap-5 px-6 py-3 border-t border-slate-200 text-xs text-slate-500 bg-white">
+            <div className="flex items-center justify-end gap-5 px-6 py-3 border-t border-line text-xs text-ink-3 bg-surface-1">
               {/* Rows per page */}
               <div className="flex items-center gap-2">
                 <span>Rows per page</span>
@@ -841,7 +851,7 @@ export default function SnippetsView({ accountId }) {
                     setPageSize(Number(e.target.value));
                     setPage(1);
                   }}
-                  className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-700 font-medium outline-none"
+                  className="border border-line rounded px-1.5 py-0.5 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <option value={10}>10</option>
                   <option value={20}>20</option>
@@ -863,18 +873,18 @@ export default function SnippetsView({ accountId }) {
                   type="button"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page === 1}
-                  className="px-2.5 py-1 border border-slate-200 rounded text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
+                  className="px-2.5 py-1 border border-line rounded text-ink-2 hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
                 >
                   Previous
                 </button>
-                <span className="w-7 h-7 flex items-center justify-center border border-blue-600 rounded bg-blue-50 text-blue-600 font-bold">
+                <span className="w-7 h-7 flex items-center justify-center border border-blue-600 rounded bg-blue-500/10 text-blue-400 font-semibold">
                   {page}
                 </span>
                 <button
                   type="button"
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={page === totalPages || totalItems === 0}
-                  className="px-2.5 py-1 border border-slate-200 rounded text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
+                  className="px-2.5 py-1 border border-line rounded text-ink-2 hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
                 >
                   Next
                 </button>

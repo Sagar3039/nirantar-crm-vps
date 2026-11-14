@@ -198,6 +198,7 @@ async function sendSmsOne({ action, contact, recipientId, creator }) {
     sub_account_id: action.sub_account_id,
     owner_email: creator?.email || "", owner_name: creatorName, sender_id: action.created_by_uid || null, sender_name: creatorName, sender_email: creator?.email || "",
     status: "sent", provider_sid: sid, direction: "outbound",
+    automated: true, // a bulk send, not a person replying: it must not mark the customer's message as read
     bulk_action_id: action.id, bulk_recipient_id: recipientId, // lets the delivery webhook update this recipient
     created_date: new Date().toISOString(),
   });

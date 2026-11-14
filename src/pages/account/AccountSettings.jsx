@@ -17,16 +17,16 @@ import { captureSnapshot } from "@/utils/versionHistory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
+import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
-import { GitBranch, Calendar,
+import { GitBranch,
   MessageCircle, Lock, Activity, Palette,
   Boxes, Target, Globe, Headphones,
-  KeyRound, Eye, EyeOff, ShieldCheck, AlertCircle, CheckCircle2, Shield
+  Eye, EyeOff, ShieldCheck, AlertCircle, Shield, History
 } from "lucide-react";
 
 
@@ -58,30 +58,30 @@ const _getDoc = async (coll, id) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
-function SectionHeader({ title, desc }) {
+function Placeholder({ title, desc, icon: Icon }) {
   return (
-    <div className="mb-6">
-      <h1 className="text-xl font-bold">{title}</h1>
-      {desc && <p className="text-sm text-muted-foreground mt-1">{desc}</p>}
-    </div>
+    <>
+      <PageHeader title={title} description={desc} />
+      <Section>
+        <EmptyState
+          icon={Icon}
+          title={`${title} is not available yet`}
+          body="Options for this area will appear here once it is enabled for your sub-account."
+        />
+      </Section>
+    </>
   );
 }
 
-function Card({ children, className }) {
-  return <div className={cn("bg-card border border-border rounded-2xl p-6", className)}>{children}</div>;
-}
-
-function Placeholder({ title, desc, icon: Icon }) {
+/** Label + description on the left, control on the right. Stacks on small screens. */
+function SettingRow({ title, desc, htmlFor, children }) {
   return (
-    <div>
-      <SectionHeader title={title} desc={desc} />
-      <Card>
-        <div className="text-center py-16 text-muted-foreground">
-          <Icon className="w-10 h-10 mx-auto mb-3 opacity-20" />
-          <p className="font-medium text-foreground">{title}</p>
-          <p className="text-sm mt-1">Configuration options will appear here.</p>
-        </div>
-      </Card>
+    <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 border-b border-line last:border-0">
+      <div className="min-w-0">
+        <label htmlFor={htmlFor} className="text-[13.5px] font-medium text-ink">{title}</label>
+        {desc && <p className="mt-0.5 text-[12.5px] text-ink-3">{desc}</p>}
+      </div>
+      <div className="shrink-0">{children}</div>
     </div>
   );
 }
@@ -110,24 +110,27 @@ function AuditLogs({ accountId }) {
   }, [accountId]);
 
   return (
-    <div>
-      <SectionHeader title="Audit Logs" desc="Recent activity in this sub-account (Last 50)" />
-      <Card>
-        <div className="space-y-4 max-h-[600px] overflow-y-auto">
-          {logs.length === 0 ? <p className="text-sm text-muted-foreground">No activity found.</p> : null}
-          {logs.map(log => (
-            <div key={log.id} className="flex justify-between items-start pb-4 border-b last:border-0 last:pb-0">
-              <div>
-                <p className="text-sm font-medium">{log.title || "Activity"}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{log.type} • {log.contact_name || log.owner_email}</p>
-                {log.description && <p className="text-xs mt-1 text-gray-600">{log.description}</p>}
-              </div>
-              <span className="text-xs text-muted-foreground">{new Date(log.created_date).toLocaleString()}</span>
-            </div>
-          ))}
-        </div>
-      </Card>
-    </div>
+    <>
+      <PageHeader title="Audit Logs" description="The last 50 events recorded in this sub-account." />
+      <Section flush>
+        {logs.length === 0 ? (
+          <EmptyState icon={History} title="No activity yet" body="Changes to contacts, deals and settings will be listed here as they happen." />
+        ) : (
+          <ul className="max-h-[640px] overflow-y-auto divide-y divide-line">
+            {logs.map(log => (
+              <li key={log.id} className="flex items-start justify-between gap-4 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-medium text-ink truncate">{log.title || "Activity"}</p>
+                  <p className="mt-0.5 text-[12px] text-ink-3 truncate">{log.type} · {log.contact_name || log.owner_email}</p>
+                  {log.description && <p className="mt-1 text-[12.5px] text-ink-2">{log.description}</p>}
+                </div>
+                <time className="shrink-0 text-[12px] text-ink-3 tabular-nums">{new Date(log.created_date).toLocaleString()}</time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </>
   );
 }
 
@@ -155,35 +158,31 @@ function LabsSection({ accountId }) {
     { id: "advanced_analytics", name: "Advanced Analytics", desc: "Beta analytics dashboard" },
   ];
 
-  if (loading) return <p className="text-sm text-muted-foreground p-6">Loading...</p>;
+  if (loading) return <p className="text-[13px] text-ink-3">Loading…</p>;
 
   return (
-    <div>
-      <SectionHeader title="Labs" desc="Enable experimental features for this account" />
-      <Card>
-        <div className="space-y-4">
-          {features.map(f => (
-            <div key={f.id} className="flex items-center justify-between py-3 border-b border-border last:border-0">
-              <div>
-                <p className="text-sm font-medium">{f.name}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{f.desc}</p>
-              </div>
-              <Switch checked={!!labsFeatures[f.id]} onCheckedChange={() => toggle(f.id)} />
-            </div>
-          ))}
-        </div>
-      </Card>
-    </div>
+    <>
+      <PageHeader title="Labs" description="Try features before they are released. Changes apply to everyone in this sub-account." />
+      <Section title="Experimental Features" description="Turn a feature on or off. You can switch it back at any time.">
+        {features.map(f => (
+          <SettingRow key={f.id} title={f.name} desc={f.desc} htmlFor={`lab-${f.id}`}>
+            <Switch id={`lab-${f.id}`} checked={!!labsFeatures[f.id]} onCheckedChange={() => toggle(f.id)} />
+          </SettingRow>
+        ))}
+      </Section>
+    </>
   );
 }
 
 function AccessDeniedSection({ message }) {
   return (
-    <Card className="max-w-md mx-auto my-12 text-center p-8 border-destructive/30 bg-destructive/5">
-      <Shield className="w-10 h-10 mx-auto mb-3 text-destructive" />
-      <h2 className="text-base font-semibold text-foreground">Access Restricted</h2>
-      <p className="text-xs text-muted-foreground mt-1.5">{message}</p>
-    </Card>
+    <Section>
+      <EmptyState
+        icon={Shield}
+        title="You do not have access to this page"
+        body={`${message} Ask an administrator of this sub-account to change your role.`}
+      />
+    </Section>
   );
 }
 
@@ -276,159 +275,138 @@ function ProfilePasswordSection({ user, accountId }) {
     user?.role === "viewer" ? "Viewer" : "Staff Member";
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <SectionHeader
-        title="Profile & Password"
-        desc="Manage your personal profile details and secure password credentials"
-      />
+    <>
+      <PageHeader title="Profile & Password" description="Your details in this sub-account and the password you sign in with." />
 
       {user?.must_change_password && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3 text-amber-900">
-          <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
-          <div className="text-xs">
-            <p className="font-semibold text-amber-900">Password Change Recommended</p>
-            <p className="text-amber-700 mt-0.5">
-              Your account was created with a temporary password. Please set your personal password below.
-            </p>
+        <div role="status" className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3">
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <div>
+            <p className="text-[13px] font-medium text-amber-300">Set a personal password</p>
+            <p className="mt-0.5 text-[12.5px] text-ink-2">Your account was created with a temporary password. Choose a new one below.</p>
           </div>
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Personal Details */}
-        <Card className="p-6">
-          <div className="flex items-center gap-3 mb-5 pb-3 border-b border-border">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-              {user?.name?.[0] || user?.email?.[0]?.toUpperCase() || "U"}
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-foreground">{user?.name || "User Profile"}</h2>
-              <p className="text-xs text-muted-foreground">{user?.email}</p>
-            </div>
+      <Section title="Profile" description="Contact an administrator to change your email or role.">
+        <div className="flex items-center gap-3 pb-4 border-b border-line">
+          <div aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full border border-line-2 bg-surface-3 text-[14px] font-semibold text-ink-2">
+            {user?.name?.[0] || user?.email?.[0]?.toUpperCase() || "U"}
           </div>
-
-          <div className="space-y-3.5 text-xs">
-            <div>
-              <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Account Role</span>
-              <span className="inline-flex items-center gap-1.5 mt-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                {roleLabel}
-              </span>
-            </div>
-            <div>
-              <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Email</span>
-              <span className="font-mono text-foreground mt-0.5 block">{user?.email || "—"}</span>
-            </div>
-            {user?.phone_number && (
-              <div>
-                <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Phone</span>
-                <span className="font-mono text-foreground mt-0.5 block">{user?.phone_number}</span>
-              </div>
-            )}
-            <div>
-              <span className="text-muted-foreground block text-[11px] uppercase font-semibold">Status</span>
-              <span className="inline-flex items-center gap-1 text-emerald-600 font-medium mt-0.5">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Active
-              </span>
-            </div>
+          <div className="min-w-0">
+            <p className="text-[14px] font-semibold text-ink truncate">{user?.name || "Your Profile"}</p>
+            <p className="text-[12.5px] text-ink-3 truncate">{user?.email}</p>
           </div>
-        </Card>
-
-        {/* Change Password Card */}
-        <Card className="p-6">
-          <div className="flex items-center gap-2 mb-4 pb-3 border-b border-border">
-            <KeyRound className="w-4 h-4 text-primary" />
-            <h2 className="text-sm font-bold text-foreground">Change Password</h2>
+        </div>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-4 pt-4 sm:grid-cols-2">
+          <div>
+            <dt className="text-[12px] font-medium text-ink-3">Role</dt>
+            <dd className="mt-1"><StatusPill tone="blue" dot={false}><ShieldCheck aria-hidden="true" className="w-3 h-3" />{roleLabel}</StatusPill></dd>
           </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <dt className="text-[12px] font-medium text-ink-3">Status</dt>
+            <dd className="mt-1"><StatusPill tone="green">Active</StatusPill></dd>
+          </div>
+          <div>
+            <dt className="text-[12px] font-medium text-ink-3">Email</dt>
+            <dd className="mt-1 font-mono text-[12.5px] text-ink-2 break-all">{user?.email || "—"}</dd>
+          </div>
+          {user?.phone_number && (
             <div>
-              <label className="text-xs font-semibold text-foreground mb-1 block">
-                Current Password <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <Input
-                  type={showCurrent ? "text" : "password"}
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
-                  className="pr-9 text-xs"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrent(!showCurrent)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+              <dt className="text-[12px] font-medium text-ink-3">Phone</dt>
+              <dd className="mt-1 font-mono text-[12.5px] text-ink-2">{user?.phone_number}</dd>
+            </div>
+          )}
+        </dl>
+      </Section>
+
+      <section className="panel">
+        <div className="px-5 pt-4 pb-3">
+          <h2 className="text-[14px] font-semibold text-ink">Change Password</h2>
+          <p className="mt-0.5 text-[12.5px] text-ink-3">Use at least 6 characters. You stay signed in on this device.</p>
+        </div>
+        <form onSubmit={handleSubmit}>
+          <div className="grid grid-cols-1 gap-4 px-5 pb-5 sm:grid-cols-2">
+            <div className="sm:col-span-2 sm:max-w-[calc(50%-8px)]">
+              <div className="space-y-1.5">
+                <label htmlFor="current-password" className="block text-[12.5px] font-medium text-ink-2">Current Password</label>
+                <div className="relative">
+                  <Input id="current-password" name="current-password" autoComplete="current-password"
+                    type={showCurrent ? "text" : "password"}
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter your current password"
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrent(!showCurrent)}
+                    aria-label={showCurrent ? "Hide password" : "Show password"}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
+                  >
+                    {showCurrent ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             </div>
-
-            <div>
-              <label className="text-xs font-semibold text-foreground mb-1 block">
-                New Password <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <Input
-                  type={showNew ? "text" : "password"}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="pr-9 text-xs"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNew(!showNew)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+              <div className="space-y-1.5">
+                <label htmlFor="new-password" className="block text-[12.5px] font-medium text-ink-2">New Password</label>
+                <div className="relative">
+                  <Input id="new-password" name="new-password" autoComplete="new-password"
+                    type={showNew ? "text" : "password"}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNew(!showNew)}
+                    aria-label={showNew ? "Hide password" : "Show password"}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
+                  >
+                    {showNew ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-foreground mb-1 block">
-                Confirm New Password <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <Input
-                  type={showConfirm ? "text" : "password"}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter new password"
-                  className="pr-9 text-xs"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirm(!showConfirm)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+              <div className="space-y-1.5">
+                <label htmlFor="confirm-password" className="block text-[12.5px] font-medium text-ink-2">Confirm New Password</label>
+                <div className="relative">
+                  <Input id="confirm-password" name="confirm-password" autoComplete="new-password"
+                    type={showConfirm ? "text" : "password"}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repeat the new password"
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirm(!showConfirm)}
+                    aria-label={showConfirm ? "Hide password" : "Show password"}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2"
+                  >
+                    {showConfirm ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full text-xs font-semibold"
-            >
-              {loading ? "Updating Password..." : "Update Password"}
+          </div>
+          <div className="flex justify-end border-t border-line px-5 py-3">
+            <Button type="submit" size="sm" disabled={loading}>
+              {loading ? "Updating…" : "Update Password"}
             </Button>
-          </form>
-        </Card>
-      </div>
+          </div>
+        </form>
+      </section>
 
-      {/* Email Sync Section */}
-      <div className="mt-6">
-        <EmailSynchronizationSection currentUserEmail={user?.email} />
-      </div>
-    </div>
+      <EmailSynchronizationSection currentUserEmail={user?.email} />
+    </>
   );
 }
+
+const WIDE_TABS = new Set(["business-profile", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone"]);
 
 export default function AccountSettings() {
   const { accountId } = useParams();
@@ -466,7 +444,7 @@ export default function AccountSettings() {
   const canManageAdvancedSettings = isPlatformAdmin || effectiveIsSubAccountAdmin;
 
   return (
-    <div className="p-8">
+    <Page width={WIDE_TABS.has(tab) ? "wide" : "narrow"}>
       {tab === "business-profile" && <BusinessProfile accountId={accountId} />}
       {tab === "my-profile" && <ProfilePasswordSection user={user} accountId={accountId} />}
       {tab === "billing" && (
@@ -485,31 +463,23 @@ export default function AccountSettings() {
       )}
       {tab === "opportunities-pipelines" && <Placeholder title="Opportunities & Pipelines" desc="Manage pipelines in the CRM page instead." icon={GitBranch} />}
       {tab === "calendars" && <CalendarSettingsTab accountId={accountId} />}
-      {tab === "email-services" && (
-        <div>
-          <EmailServicesSettings subAccountId={accountId} />
-        </div>
-      )}
+      {tab === "email-services" && <EmailServicesSettings subAccountId={accountId} />}
       {tab === "email-sync" && (
-        <div className="max-w-4xl space-y-6">
+        <>
+          <PageHeader title="Email Synchronization" description="Connect a mailbox so emails you send from Nirantar come from your own address." />
           <EmailSynchronizationSection currentUserEmail={user?.email} />
-        </div>
+        </>
       )}
       {tab === "phone" && (
-        <div>
-          <div className="mb-6">
-            <h1 className="text-xl font-bold">Phone System</h1>
-            <p className="text-sm text-muted-foreground mt-1">Manage Twilio phone numbers for this account</p>
-          </div>
+        <>
+          <PageHeader title="Phone System" description="Manage the Twilio phone numbers this sub-account calls and texts from." />
           <SubAccountPhoneSystem />
-        </div>
+        </>
       )}
       {tab === "whatsapp" && <Placeholder title="WhatsApp" desc="Connect WhatsApp Business" icon={MessageCircle} />}
       {tab === "custom-fields" && <CustomFieldsManager />}
       {tab === "custom-values" && (
-        <div className="flex flex-col h-full">
-          <CustomValuesManager />
-        </div>
+        <CustomValuesManager />
       )}
       {tab === "import-data" && (
         canManageAdvancedSettings ? (
@@ -560,6 +530,6 @@ export default function AccountSettings() {
       {tab === "audit-logs" && <AuditLogs accountId={accountId} />}
       {tab === "version-history" && <VersionHistory />}
       {tab === "brand-boards" && <Placeholder title="Brand Boards" desc="Manage brand colors and fonts" icon={Palette} />}
-    </div>
+    </Page>
   );
 }

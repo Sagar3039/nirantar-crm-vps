@@ -1,9 +1,16 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { Star, TrendingUp, Plus, Trash2, Edit2, MessageSquare } from "lucide-react";
+import { Star, Send, Plus, Trash2, Edit2, MessageSquare } from "lucide-react";
+
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 
 
 const _getDocs = async (coll, filters) => {
@@ -118,159 +125,133 @@ export default function AccountReputation() {
     ? (reviews.reduce((acc, curr) => acc + curr.rating, 0) / reviews.length).toFixed(1)
     : "—";
 
+  const fieldLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
+  const selectCls =
+    "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+  const respondedCount = reviews.filter((r) => r.status === "responded").length;
+  const openAdd = () => { resetForm(); setShowForm(true); };
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold">Reputation</h1>
-        <button
-          onClick={() => { resetForm(); setShowForm(true); }}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
-        >
-          <Plus className="w-4 h-4" /> Add Review
-        </button>
-      </div>
+    <Page>
+      <PageHeader
+        title="Reputation"
+        description="Collect and track reviews from Google, Yelp and Facebook."
+        actions={
+          <Button size="sm" onClick={openAdd}>
+            <Plus aria-hidden="true" />
+            Add Review
+          </Button>
+        }
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {[
-          { label: "Avg Rating", value: avgRating, icon: Star, color: "text-yellow-500", bg: "bg-yellow-50" },
-          { label: "Total Reviews", value: reviews.length.toString(), icon: MessageSquare, color: "text-blue-500", bg: "bg-blue-50" },
-          { label: "Requests Sent", value: "0", icon: TrendingUp, color: "text-green-500", bg: "bg-green-50" },
-        ].map((s, i) => (
-          <div key={i} className="bg-card border border-border rounded-xl p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">{s.label}</p>
-              <p className="text-2xl font-bold">{s.value}</p>
-            </div>
-            <div className={`w-10 h-10 rounded-xl ${s.bg} flex items-center justify-center`}>
-              <s.icon className={`w-5 h-5 ${s.color}`} />
-            </div>
-          </div>
-        ))}
-      </div>
+      <StatGrid className="lg:grid-cols-3">
+        <StatCard label="Average Rating" icon={Star} value={avgRating} hint={reviews.length ? "out of 5" : "No reviews yet"} />
+        <StatCard label="Reviews" icon={MessageSquare} value={reviews.length.toLocaleString()} hint={`${respondedCount} responded`} />
+        <StatCard label="Requests Sent" icon={Send} value="0" className="col-span-2 lg:col-span-1" />
+      </StatGrid>
 
-      {showForm && (
-        <div className="bg-card border border-border rounded-xl p-6">
-          <h2 className="text-lg font-semibold mb-4">{editingId ? "Edit Review" : "Add Review"}</h2>
+      <Section flush title="Reviews" description={loading ? "Loading…" : `${reviews.length} review${reviews.length === 1 ? "" : "s"}`}>
+        {loading ? (
+          <ul className="divide-y divide-line border-t border-line">
+            {[0, 1, 2].map((i) => (
+              <li key={i} className="flex items-center gap-3 px-5 py-4">
+                <div className="h-8 w-8 animate-pulse rounded-full bg-surface-3" />
+                <div className="h-3 w-48 animate-pulse rounded bg-surface-3" />
+              </li>
+            ))}
+          </ul>
+        ) : reviews.length === 0 ? (
+          <EmptyState
+            className="border-t border-line"
+            icon={Star}
+            title="No reviews yet"
+            body="Ask customers for a review, or add one you received elsewhere."
+            action={
+              <Button variant="outline" size="sm" onClick={openAdd}>
+                <Plus aria-hidden="true" />
+                Add Review
+              </Button>
+            }
+          />
+        ) : (
+          <ul className="divide-y divide-line border-t border-line">
+            {reviews.map((review) => (
+              <li key={review.id} className="group flex gap-3.5 px-5 py-4 transition-colors hover:bg-surface-2">
+                <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line bg-surface-3 text-[12.5px] font-semibold text-ink-2">
+                  {review.reviewer_name?.[0]?.toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <h3 className="text-[13.5px] font-medium text-ink">{review.reviewer_name}</h3>
+                    <span className="flex" role="img" aria-label={`${review.rating} out of 5 stars`}>
+                      {[...Array(5)].map((_, i) => (
+                        <Star aria-hidden="true" key={i} className={cn("h-3.5 w-3.5", i < review.rating ? "fill-amber-400 text-amber-400" : "text-ink-4")} />
+                      ))}
+                    </span>
+                    <span className="text-[12px] capitalize text-ink-3">{review.platform}</span>
+                    <StatusPill tone={review.status === "responded" ? "green" : "amber"} className="capitalize">
+                      {review.status}
+                    </StatusPill>
+                  </div>
+                  <p className="mt-1.5 text-[13.5px] leading-6 text-ink-2">{review.review_text}</p>
+                </div>
+                <div className="flex shrink-0 items-start gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit review" onClick={() => openEdit(review)}>
+                    <Edit2 aria-hidden="true" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-300" aria-label="Delete review" onClick={() => handleDelete(review.id)}>
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Dialog open={showForm} onOpenChange={setShowForm}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editingId ? "Edit Review" : "Add Review"}</DialogTitle>
+            <DialogDescription>Record a review you received on another platform.</DialogDescription>
+          </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Reviewer Name</label>
-                <input
-                  type="text"
-                  value={form.reviewer_name}
-                  onChange={e => setForm({...form, reviewer_name: e.target.value})}
-                  className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary"
-                  placeholder="John Doe"
-                />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="rv-name" className={fieldLabel}>Reviewer Name</label>
+                <Input id="rv-name" type="text" autoComplete="off" value={form.reviewer_name} onChange={(e) => setForm({ ...form, reviewer_name: e.target.value })} placeholder="Jane Doe" />
               </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Platform</label>
-                <select
-                  value={form.platform}
-                  onChange={e => setForm({...form, platform: e.target.value})}
-                  className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary"
-                >
+              <div>
+                <label htmlFor="rv-platform" className={fieldLabel}>Platform</label>
+                <select id="rv-platform" value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })} className={selectCls}>
                   <option value="google">Google</option>
                   <option value="yelp">Yelp</option>
                   <option value="facebook">Facebook</option>
                 </select>
               </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Rating (1-5)</label>
-                <input
-                  type="number"
-                  min="1" max="5"
-                  value={form.rating}
-                  onChange={e => setForm({...form, rating: e.target.value})}
-                  className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary"
-                />
+              <div>
+                <label htmlFor="rv-rating" className={fieldLabel}>Rating (1–5)</label>
+                <Input id="rv-rating" type="number" inputMode="numeric" min="1" max="5" value={form.rating} onChange={(e) => setForm({ ...form, rating: e.target.value })} />
               </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Status</label>
-                <select
-                  value={form.status}
-                  onChange={e => setForm({...form, status: e.target.value})}
-                  className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary"
-                >
+              <div>
+                <label htmlFor="rv-status" className={fieldLabel}>Status</label>
+                <select id="rv-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className={selectCls}>
                   <option value="pending">Pending</option>
                   <option value="responded">Responded</option>
                 </select>
               </div>
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Review Text</label>
-              <textarea
-                value={form.review_text}
-                onChange={e => setForm({...form, review_text: e.target.value})}
-                className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:border-primary min-h-[100px]"
-                placeholder="Write the review text here..."
-              />
+            <div>
+              <label htmlFor="rv-text" className={fieldLabel}>Review</label>
+              <Textarea id="rv-text" value={form.review_text} onChange={(e) => setForm({ ...form, review_text: e.target.value })} className="min-h-[100px]" placeholder="Paste the review text…" />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 bg-muted text-foreground rounded-lg text-sm font-medium hover:bg-muted/80">Cancel</button>
-              <button type="submit" className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90">Save Review</button>
-            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>Cancel</Button>
+              <Button type="submit">Save Review</Button>
+            </DialogFooter>
           </form>
-        </div>
-      )}
-
-      <div className="bg-card border border-border rounded-xl p-6">
-        <h2 className="text-sm font-semibold mb-4">Recent Reviews</h2>
-        {loading ? (
-          <div className="text-center py-8 text-muted-foreground">Loading reviews...</div>
-        ) : reviews.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <Star className="w-12 h-12 mx-auto opacity-20 mb-3" />
-            <p className="text-sm">No reviews yet</p>
-            <p className="text-xs mt-1">Send review requests to your customers to start collecting feedback</p>
-            <button
-              onClick={() => setShowForm(true)}
-              className="mt-4 px-4 py-2 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors"
-            >
-              Add Manual Review
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {reviews.map(review => (
-              <div key={review.id} className="border border-border rounded-lg p-4 flex gap-4">
-                <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center text-primary font-bold flex-shrink-0">
-                  {review.reviewer_name[0]?.toUpperCase()}
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-semibold">{review.reviewer_name}</h3>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <div className="flex">
-                          {[...Array(5)].map((_, i) => (
-                            <Star key={i} className={`w-3 h-3 ${i < review.rating ? "fill-yellow-400 text-yellow-400" : "text-gray-300"}`} />
-                          ))}
-                        </div>
-                        <span className="text-[10px] text-muted-foreground uppercase px-1.5 py-0.5 bg-muted rounded">
-                          {review.platform}
-                        </span>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${review.status === "responded" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>
-                          {review.status}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button onClick={() => openEdit(review)} className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md">
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button onClick={() => handleDelete(review.id)} className="p-1.5 text-red-500/70 hover:text-red-500 hover:bg-red-50 rounded-md">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-sm text-muted-foreground mt-2">{review.review_text}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+        </DialogContent>
+      </Dialog>
+    </Page>
   );
 }

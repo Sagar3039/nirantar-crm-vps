@@ -85,24 +85,24 @@ export default function ConnectorCard({ item, renderPreview, onMenuToggle, openM
   const isOpen = openMenu === item.connectorId;
 
   return (
-    <div className="relative bg-white border border-border rounded-2xl p-5 flex flex-col shadow-sm hover:shadow-md transition-shadow">
+    <div className="relative panel p-5 flex flex-col transition-colors hover:border-line-2">
       {/* Three-dot menu */}
-      <button
+      <button aria-label="More actions"
         type="button"
         onClick={() => onMenuToggle?.(isOpen ? null : item.connectorId)}
-        className="absolute top-3 right-3 p-1 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md"
+        className="absolute top-3 right-3 p-1 text-ink-4 hover:text-ink hover:bg-surface-3 rounded-md transition-colors"
       >
-        <MoreVertical className="w-4 h-4" />
+        <MoreVertical aria-hidden="true" className="w-4 h-4" />
       </button>
       {isOpen && (
-        <div className="absolute top-9 right-3 z-20 bg-white border border-border rounded-lg shadow-xl py-1 w-40">
+        <div className="absolute top-9 right-3 z-20 bg-surface-2 border border-line-2 rounded-lg py-1 w-40">
           <button
             type="button"
             onClick={() => { onMenuToggle?.(null); handleDisconnect(); }}
             disabled={!connected}
             className={cn(
-              "w-full text-left px-3 py-1.5 text-xs hover:bg-muted",
-              !connected && "text-muted-foreground/40 cursor-not-allowed"
+              "w-full text-left px-3 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink",
+              !connected && "text-ink-4 cursor-not-allowed"
             )}
           >
             Disconnect
@@ -111,23 +111,23 @@ export default function ConnectorCard({ item, renderPreview, onMenuToggle, openM
             href="https://myaccount.google.com/permissions"
             target="_blank"
             rel="noreferrer"
-            className="w-full flex items-center gap-1 text-left px-3 py-1.5 text-xs hover:bg-muted"
+            className="w-full flex items-center gap-1 text-left px-3 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
           >
-            Manage in Google <ExternalLink className="w-3 h-3" />
+            Manage in Google <ExternalLink aria-hidden="true" className="w-3 h-3" />
           </a>
         </div>
       )}
 
       {/* Header */}
       <div className="flex items-center gap-3 mb-3 pr-6">
-        <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
-          <Icon className="w-5 h-5 text-foreground" />
+        <div className="w-9 h-9 rounded-lg border border-line bg-surface-2 flex items-center justify-center flex-shrink-0">
+          <Icon aria-hidden="true" className="w-[18px] h-[18px] text-ink-2" />
         </div>
         <div className="min-w-0">
-          <p className="font-bold text-foreground text-sm leading-tight truncate">{item.name}</p>
+          <p className="font-semibold text-ink text-[14px] leading-tight truncate">{item.name}</p>
           {connected && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 mt-0.5">
-              <Check className="w-3 h-3" /> Connected
+            <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-emerald-400 mt-0.5">
+              <Check aria-hidden="true" className="w-3 h-3" /> Connected
             </span>
           )}
         </div>
@@ -136,27 +136,27 @@ export default function ConnectorCard({ item, renderPreview, onMenuToggle, openM
       {/* Body / preview */}
       {loading ? (
         <div className="flex items-center justify-center py-4 flex-1 mb-4">
-          <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+          <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-ink-4" />
         </div>
       ) : authed === false ? (
-        <div className="flex-1 mb-4 text-xs text-muted-foreground flex flex-col items-center justify-center gap-2 py-3">
+        <div className="flex-1 mb-4 text-[12.5px] text-ink-3 flex flex-col items-center justify-center gap-2 py-3">
           <p>Sign in to connect your account.</p>
           <button
             type="button"
             onClick={() => window.location.href = "/login"}
-            className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline"
+            className="inline-flex items-center gap-1 text-blue-400 font-semibold hover:underline"
           >
-            <LogIn className="w-3.5 h-3.5" /> Sign in
+            <LogIn aria-hidden="true" className="w-3.5 h-3.5" /> Sign in
           </button>
         </div>
       ) : connected && data ? (
         <div className="flex-1 mb-4">
           {renderPreview?.(data) || (
-            <p className="text-xs text-muted-foreground">Connected — data loaded.</p>
+            <p className="text-[12.5px] text-ink-3">Connected — data loaded.</p>
           )}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground leading-relaxed flex-1 mb-4 line-clamp-4">
+        <p className="text-[13px] text-ink-3 leading-relaxed flex-1 mb-4 line-clamp-4">
           {item.description}
         </p>
       )}
@@ -168,18 +168,18 @@ export default function ConnectorCard({ item, renderPreview, onMenuToggle, openM
           onClick={connected ? () => toast.message(`Manage ${item.name}`) : handleConnect}
           disabled={connecting}
           className={cn(
-            "w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold border-2 transition-colors disabled:opacity-60",
+            "w-full flex items-center justify-center gap-1.5 h-8 rounded-lg text-[13px] font-medium border transition-colors disabled:opacity-60",
             connected
-              ? "border-emerald-500 text-emerald-600 hover:bg-emerald-50"
-              : "border-blue-600 text-blue-600 hover:bg-blue-50"
+              ? "border-line-2 bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink"
+              : "border-line-2 bg-surface-2 text-ink hover:bg-surface-3"
           )}
         >
           {connecting ? (
-            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Connecting…</>
+            <><Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> Connecting…</>
           ) : connected ? (
-            <><SlidersHorizontal className="w-3.5 h-3.5" /> Manage</>
+            <><SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5" /> Manage</>
           ) : (
-            <><Link2 className="w-3.5 h-3.5" /> Connect</>
+            <><Link2 aria-hidden="true" className="w-3.5 h-3.5" /> Connect</>
           )}
         </button>
       )}

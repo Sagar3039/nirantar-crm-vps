@@ -42,6 +42,7 @@ const calendarBooking = require("./src/calendarBooking");
 
 module.exports = {
   // OTP Authentication (Twilio Verify)
+  authConfig: otp.authConfig, // public: is SMS set up? does the app still need its first admin?
   sendOtp: otp.sendOtp,
   verifyOtp: otp.verifyOtp,
   linkPhoneNumber: otp.linkPhoneNumber,
@@ -153,6 +154,7 @@ module.exports = {
   automationResumeWaiting: automation.automationResumeWaiting, // wakes contacts after Wait steps
   automationBirthdays: automation.automationBirthdays,
   stopWorkflowEnrollment: automation.stopWorkflowEnrollment,
+  enrollContactsInWorkflow: automation.enrollContactsInWorkflow, // Conversations → bulk "Add to workflow"
   automationWebhook: automation.automationWebhook, // Inbound webhook trigger
 
   // Marketing
@@ -176,6 +178,8 @@ module.exports = {
   billing: billingApi.billing,
   access: billingApi.access, // plan entitlements (drives menus / route guards)
   createSubAccount: billingApi.createSubAccount, // plan-limited sub-account creation
+  subAccountLifecycle: billingApi.subAccountLifecycle, // pause / resume / delete with 24h undo
+  lifecycleTick: billingApi.lifecycleTick, // daily purges + deletion reminders
   saas: billingApi.saas,
   payments: billingApi.payments,
   publicPayments: billingApi.publicPayments,

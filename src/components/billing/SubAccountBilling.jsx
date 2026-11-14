@@ -1,8 +1,12 @@
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { AlertTriangle, Info } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { subTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
-import { PageHeader, Panel, Loading, ErrorBox, StatusBadge, SubTabs, useAsync, fmtUsd, fmtDate } from "./shared";
+import { Panel, Loading, ErrorBox, Notice, StatusBadge, useAsync, fmtUsd, fmtDate } from "./shared";
+import { PageHeader as KitPageHeader, PageTabs } from "@/components/app/kit";
 
 /**
  * Settings -> Billing inside a sub-account (GoHighLevel "Company Billing"):
@@ -10,28 +14,53 @@ import { PageHeader, Panel, Loading, ErrorBox, StatusBadge, SubTabs, useAsync, f
  * this sub-account is subscribed to (if the agency sold it one).
  */
 const TABS = [
-  { id: "wallet", label: "Wallet & Transactions" },
+  { id: "wallet", label: "Wallet" },
   { id: "usage", label: "Usage" },
   { id: "plan", label: "Subscription" },
   { id: "payment-methods", label: "Payment Methods" },
-  { id: "history", label: "Billing History" },
+  { id: "history", label: "Invoices" },
   { id: "details", label: "Billing Details" },
 ];
 
-function SubscriptionTab({ account, canManage }) {
+function SubscriptionTab({ account, canManage, target, selfCancel, reload }) {
   const hasPlan = account.plan_kind === "saas" && account.status !== "none";
+  const [busy, setBusy] = useState(false);
+  const act = async (action, ok, confirmText) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    setBusy(true);
+    try { await bill(target, action); toast.success(ok); await reload(); } catch (e) { toast.error(e.message); } finally { setBusy(false); }
+  };
   return (
-    <Panel title="Your plan" desc="This subscription is provided by your agency.">
+    <Panel title="Your Plan" desc="Your agency provides this subscription.">
       {!hasPlan ? (
-        <p className="text-sm text-slate-600">Your agency manages your access, so there is no separate subscription on this account. You only pay for usage from your wallet.</p>
+        <p className="border-t border-line pt-4 text-[13px] text-ink-2">Your agency manages your access, so this account has no separate subscription to manage.</p>
       ) : (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2"><h3 className="text-lg font-bold text-slate-900">{account.plan_name}</h3><StatusBadge status={account.status} /></div>
-          <p className="text-sm text-slate-600">{fmtUsd(account.price_cents)} / {account.interval === "yearly" ? "year" : "month"}</p>
-          {account.status === "trialing" && <p className="text-sm text-slate-600">Trial ends {fmtDate(account.trial_end)}</p>}
-          {account.status === "active" && <p className="text-sm text-slate-600">{account.cancel_at_period_end ? `Ends ${fmtDate(account.current_period_end)}` : `Renews ${fmtDate(account.current_period_end)}`}</p>}
-          {account.status === "past_due" && <p className="text-sm text-amber-700">Your last payment failed. Update your card in Payment Methods and retry from Billing History.</p>}
-          {!canManage && <p className="text-xs text-slate-500">Contact your agency to change or cancel this plan.</p>}
+        <div className="border-t border-line pt-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2"><h3 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">{account.plan_name}</h3><StatusBadge status={account.status} /></div>
+              <p className="mt-1 text-[13px] text-ink-2 tabular-nums">
+                {fmtUsd(account.price_cents)} / {account.interval === "yearly" ? "year" : "month"}
+                {account.status === "trialing" && <span className="text-ink-3"> · Trial ends {fmtDate(account.trial_end)}</span>}
+                {account.status === "active" && <span className={account.cancel_at_period_end ? "text-red-300" : "text-ink-3"}> · {account.cancel_at_period_end ? `Ends ${fmtDate(account.current_period_end)}` : `Renews ${fmtDate(account.current_period_end)}`}</span>}
+              </p>
+            </div>
+            {canManage && (
+              <div className="flex flex-wrap gap-2">
+                {(["canceled", "unpaid", "past_due"].includes(account.status) || account.cancel_at_period_end) && (
+                  <Button size="sm" disabled={busy} onClick={() => act("saas_reactivate", "Subscription reactivated")}>
+                    {account.status === "past_due" ? "Retry Payment" : account.cancel_at_period_end ? "Keep My Subscription" : "Reactivate Subscription"}
+                  </Button>
+                )}
+                {selfCancel && ["active", "trialing"].includes(account.status) && !account.cancel_at_period_end && (
+                  <Button size="sm" variant="outline" disabled={busy} className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200"
+                    onClick={() => act("saas_cancel", "Cancellation scheduled", `Cancel your subscription? You keep access until ${fmtDate(account.current_period_end)}.`)}>Cancel Subscription</Button>
+                )}
+              </div>
+            )}
+          </div>
+          {account.status === "past_due" && <Notice tone="amber" icon={AlertTriangle} className="mt-4">Your last payment failed. Update your card in Payment Methods, then retry from Invoices.</Notice>}
+          {(!canManage || !selfCancel) && <p className="mt-4 text-[12.5px] text-ink-3">Contact your agency to change or cancel this plan.</p>}
         </div>
       )}
     </Panel>
@@ -49,20 +78,22 @@ export default function SubAccountBilling({ accountId, canManage = true }) {
     return { overview, cat };
   }, [accountId]);
 
-  if (loading && !data) return <Loading label="Loading billing..." />;
+  if (loading && !data) return <Loading label="Loading billing…" />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const { overview, cat } = data;
   const account = overview.account;
   const common = { target, account, methods: overview.payment_methods, testCards: cat.test_cards, rateCard: cat.rate_card, reload };
 
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
   return (
-    <div>
-      <PageHeader title="Billing" desc="Your wallet, usage and payment methods for this account." />
-      <SubTabs tabs={tabs} value={tabs.some((t) => t.id === tab) ? tab : tabs[0].id} onChange={setTab} />
-      {!ent.agencyRebilling && <p className="text-xs text-slate-500 mb-4">Usage such as SMS, calls and email is paid by your agency, so there is no wallet to manage here.</p>}
+    <div className="flex flex-col gap-6">
+      <KitPageHeader title="Billing" description="Your wallet, usage and payment methods for this account.">
+        <PageTabs items={tabs.map((t) => ({ key: t.id, label: t.label }))} value={activeTab} onChange={setTab} />
+      </KitPageHeader>
+      {!ent.agencyRebilling && <Notice tone="neutral" icon={Info}>Your agency pays for usage such as SMS, calls and email, so this account has no wallet to manage.</Notice>}
       {tab === "wallet" && <WalletPanel {...common} isAgency={false} />}
       {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency={false} />}
-      {tab === "plan" && <SubscriptionTab account={account} canManage={canManage} />}
+      {tab === "plan" && <SubscriptionTab account={account} canManage={canManage} target={target} selfCancel={ent.saasSelfCancel} reload={reload} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
       {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} />}
       {tab === "details" && <BillingDetailsPanel target={target} account={account} reload={reload} />}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { cn } from "@/lib/utils";
-import { Phone, Plus, Trash2, Loader2, CheckCircle2, Star, MessageCircle, XCircle } from "lucide-react";
+import { Section, EmptyState, StatusPill } from "@/components/app/kit";
+import { Phone, Plus, Trash2, Loader2, Star, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -25,6 +25,18 @@ const COUNTRY_OPTIONS = [
   { code: "65", label: "🇸🇬 Singapore (+65)" },
   { code: "81", label: "🇯🇵 Japan (+81)" },
 ];
+
+function Capability({ ok, title, okText, missingText }) {
+  return (
+  <div className="flex items-start justify-between gap-4 py-3 border-b border-line last:border-0">
+    <div className="min-w-0">
+      <p className="text-[13.5px] font-medium text-ink">{title}</p>
+      <p className="mt-0.5 text-[12.5px] text-ink-3">{ok ? okText : missingText}</p>
+    </div>
+    <StatusPill tone={ok ? "green" : "amber"}>{ok ? "Ready" : "Not set up"}</StatusPill>
+  </div>
+  );
+}
 
 export default function SubAccountPhoneSystem() {
   const { accountId } = useParams();
@@ -108,17 +120,19 @@ export default function SubAccountPhoneSystem() {
 
   if (loading) return (
     <div className="flex items-center justify-center py-20">
-      <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
+      <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-ink-4" />
+      <span className="sr-only">Loading…</span>
     </div>
   );
 
   if (!status?.connected) return (
-    <div className="text-center py-16">
-      <Phone className="w-12 h-12 mx-auto mb-3 text-muted-foreground opacity-20" />
-      <p className="font-medium text-foreground">No Phone Integration</p>
-      <p className="text-sm text-muted-foreground mt-1">Twilio credentials have not been configured for this account.</p>
-      <p className="text-xs text-muted-foreground mt-1">Ask your agency admin to add credentials in Agency Settings → Phone Integration.</p>
-    </div>
+    <Section>
+      <EmptyState
+        icon={Phone}
+        title="Twilio is not connected"
+        body="Ask your agency admin to add Twilio credentials in Agency Settings, under Phone Integration."
+      />
+    </Section>
   );
 
   const rawAssigned = status.assigned_numbers || [];
@@ -130,141 +144,123 @@ export default function SubAccountPhoneSystem() {
   const availableList = allNumbers.length > 0 ? allNumbers : storedNumbers;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3 p-4 bg-green-50 border border-green-100 rounded-2xl">
-        <CheckCircle2 className="w-5 h-5 text-green-500 flex-shrink-0" />
-        <div className="flex-1">
-          <p className="text-sm font-semibold text-foreground">Twilio Connected</p>
-          <p className="text-xs text-muted-foreground font-mono">{status.account_sid_masked}</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={fetchLiveNumbers} disabled={fetching} className="rounded-xl text-xs gap-1.5">
-          {fetching ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-          {fetching ? "Fetching..." : "Refresh Numbers"}
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className={cn(
-          "flex items-center gap-3 px-4 py-3 rounded-2xl border text-sm",
-          status.voice_configured ? "bg-emerald-50/80 border-emerald-200 text-emerald-900" : "bg-amber-50/80 border-amber-200 text-amber-900"
-        )}>
-          {status.voice_configured ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <XCircle className="w-4 h-4 flex-shrink-0" />}
-          <div>
-            <p className="font-semibold">Browser Calling</p>
-            <p className="text-xs opacity-80">
-              {status.voice_configured ? "API Key + TwiML App configured" : "Add API Key SID, Secret & TwiML App SID to enable the dialer"}
-            </p>
-          </div>
-        </div>
-        <div className={cn(
-          "flex items-center gap-3 px-4 py-3 rounded-2xl border text-sm",
-          status.whatsapp_configured ? "bg-emerald-50/80 border-emerald-200 text-emerald-900" : "bg-amber-50/80 border-amber-200 text-amber-900"
-        )}>
-          <MessageCircle className="w-4 h-4 flex-shrink-0" />
-          <div>
-            <p className="font-semibold">WhatsApp</p>
-            <p className="text-xs opacity-80">
-              {status.whatsapp_configured ? "WhatsApp sender configured" : "No WhatsApp-enabled number set — add one in credentials"}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-card border border-border rounded-2xl p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-sm font-semibold text-foreground">Default Country Code</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Used when contact phone numbers don't include a country code</p>
+    <div className="flex flex-col gap-6">
+      <Section
+        title="Twilio Account"
+        description={<span className="font-mono">{status.account_sid_masked}</span>}
+        actions={
+          <>
+            <StatusPill tone="green">Connected</StatusPill>
+            <Button variant="outline" size="sm" onClick={fetchLiveNumbers} disabled={fetching}>
+              {fetching ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />}
+              {fetching ? "Fetching…" : "Refresh Numbers"}
+            </Button>
+          </>
+        }
+      >
+        <Capability
+          ok={status.voice_configured}
+          title="Browser Calling"
+          okText="API key and TwiML app are configured."
+          missingText="Add an API key SID, secret and TwiML app SID to turn on the dialer."
+        />
+        <Capability
+          ok={status.whatsapp_configured}
+          title="WhatsApp"
+          okText="A WhatsApp sender is configured."
+          missingText="Add a WhatsApp-enabled number in the Twilio credentials."
+        />
+        <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+          <div className="min-w-0">
+            <label htmlFor="phone-default-country" className="text-[13.5px] font-medium text-ink">Default Country Code</label>
+            <p className="mt-0.5 text-[12.5px] text-ink-3">Used when a contact's number has no country code.</p>
           </div>
           <select
+            id="phone-default-country"
             value={status.default_country_code}
             onChange={(e) => changeCountryCode(e.target.value)}
             disabled={working === "country"}
-            className="border border-border rounded-xl px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white min-w-[180px]"
+            className="h-9 border border-line-2 rounded-lg px-3 text-[13px] text-ink bg-surface-3 min-w-[200px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-60"
           >
             {COUNTRY_OPTIONS.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
           </select>
         </div>
-      </div>
+      </Section>
 
-      <div>
-        <h3 className="text-sm font-semibold text-foreground mb-3">Assigned Phone Numbers ({assignedNumbers.length})</h3>
+      <Section flush title="Assigned Numbers" description={`${assignedNumbers.length} ${assignedNumbers.length === 1 ? "number" : "numbers"} this sub-account calls and texts from.`}>
         {assignedNumbers.length === 0 ? (
-          <div className="bg-card border border-border rounded-2xl p-6 text-center text-muted-foreground">
-            <p className="text-sm">No numbers assigned yet. Fetch and assign numbers from below.</p>
+          <div className="border-t border-line">
+            <EmptyState compact icon={Phone} title="No numbers assigned" body="Add a number from the available list below." />
           </div>
         ) : (
-          <div className="bg-card border border-border rounded-2xl overflow-hidden divide-y divide-border">
+          <ul className="border-t border-line divide-y divide-line">
             {assignedNumbers.map((num) => {
               const isDefault = num === defaultNumber;
               return (
-                <div key={num} className="flex items-center gap-3 px-4 py-3">
-                  <Phone className={cn("w-4 h-4 flex-shrink-0", isDefault ? "text-primary" : "text-muted-foreground")} />
-                  <div className="flex-1 min-w-0">
-                    <span className="text-sm font-mono font-medium">{num}</span>
+                <li key={num} className="flex items-center gap-3 px-5 py-2.5">
+                  <Phone aria-hidden="true" className="w-4 h-4 flex-shrink-0 text-ink-4" />
+                  <div className="flex-1 min-w-0 flex items-center gap-2">
+                    <span className="text-[13px] font-mono text-ink">{num}</span>
                     {(() => {
                       const f = (allNumbers.find((n) => (n.phone_number || n) === num) || {}).friendly_name;
-                      return f && f !== num ? <span className="ml-2 text-xs text-muted-foreground">{f}</span> : null;
+                      return f && f !== num ? <span className="text-[12px] text-ink-3 truncate">{f}</span> : null;
                     })()}
-                    {isDefault && <span className="ml-2 text-[10px] bg-primary/10 text-primary px-2 py-0.5 rounded-full font-semibold">Default</span>}
+                    {isDefault && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
                   </div>
                   {!isDefault && (
-                    <Button variant="outline" size="sm" onClick={() => setDefault(num)} disabled={working === num} className="rounded-xl text-xs gap-1.5">
-                      {working === num ? <Loader2 className="w-3 h-3 animate-spin" /> : <Star className="w-3 h-3" />}
+                    <Button variant="ghost" size="sm" onClick={() => setDefault(num)} disabled={working === num}>
+                      {working === num ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Star aria-hidden="true" className="w-3.5 h-3.5" />}
                       Set Default
                     </Button>
                   )}
                   <Button
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={() => unassign(num)}
                     disabled={!!working}
-                    className="rounded-xl text-xs gap-1.5 text-destructive hover:text-destructive border-destructive/20 hover:bg-destructive/5"
+                    className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
                   >
-                    {working === num ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                    {working === num ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />}
                     Disconnect
                   </Button>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-      </div>
+      </Section>
 
-      {availableList.length > 0 && (
-        <div>
-          <h3 className="text-sm font-semibold text-foreground mb-3">Available Numbers ({availableList.length})</h3>
-          <div className="bg-card border border-border rounded-2xl overflow-hidden divide-y divide-border">
+      {availableList.length > 0 ? (
+        <Section flush title="Available Numbers" description={`${availableList.length} numbers in your Twilio account.`}>
+          <ul className="border-t border-line divide-y divide-line">
             {availableList.map((n) => {
               const phoneNumber = n.phone_number || n;
               const friendlyName = n.friendly_name || phoneNumber;
               const isAssigned = assignedNumbers.includes(phoneNumber);
               return (
-                <div key={phoneNumber} className="flex items-center gap-3 px-4 py-3">
-                  <Phone className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                <li key={phoneNumber} className="flex items-center gap-3 px-5 py-2.5">
+                  <Phone aria-hidden="true" className="w-4 h-4 text-ink-4 flex-shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <span className="text-sm font-mono font-medium">{phoneNumber}</span>
-                    {friendlyName !== phoneNumber && <span className="text-xs text-muted-foreground ml-2">{friendlyName}</span>}
+                    <span className="text-[13px] font-mono text-ink">{phoneNumber}</span>
+                    {friendlyName !== phoneNumber && <span className="text-[12px] text-ink-3 ml-2">{friendlyName}</span>}
                   </div>
                   {isAssigned ? (
-                    <span className="text-xs bg-green-100 text-green-700 px-2.5 py-1 rounded-full font-medium">Assigned</span>
+                    <StatusPill tone="green">Assigned</StatusPill>
                   ) : (
-                    <Button size="sm" onClick={() => assign(n)} disabled={!!working} className="rounded-xl text-xs gap-1.5">
-                      {working === phoneNumber ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
-                      Add
+                    <Button variant="outline" size="sm" onClick={() => assign(n)} disabled={!!working}>
+                      {working === phoneNumber ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Plus aria-hidden="true" className="w-3.5 h-3.5" />}
+                      Add Number
                     </Button>
                   )}
-                </div>
+                </li>
               );
             })}
-          </div>
-        </div>
-      )}
-
-      {availableList.length === 0 && (
-        <div className="bg-card border border-border rounded-2xl p-6 text-center text-muted-foreground">
-          <p className="text-sm">Click <strong>Refresh Numbers</strong> to load phone numbers from your Twilio account.</p>
-        </div>
+          </ul>
+        </Section>
+      ) : (
+        <Section>
+          <EmptyState compact icon={RefreshCw} title="No numbers loaded" body="Select Refresh Numbers to load the phone numbers in your Twilio account." />
+        </Section>
       )}
     </div>
   );

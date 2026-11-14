@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from '@/App.jsx'
+import PageErrorBoundary from '@/components/PageErrorBoundary'
 import '@/index.css'
 
 // Force neutral Nirantar branding (overrides platform-injected "Base44" title/favicon)
@@ -22,6 +23,10 @@ applyBranding();
 setTimeout(applyBranding, 0);
 setTimeout(applyBranding, 500);
 
+// Outermost safety net: a crash in a provider, the router or anything above the layouts shows a reload panel
+// instead of a blank screen. (Each layout has its own boundary below this one, so most crashes never get this far.)
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <App />
+  <PageErrorBoundary fullScreen>
+    <App />
+  </PageErrorBoundary>
 )

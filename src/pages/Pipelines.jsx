@@ -5,7 +5,7 @@ export default function Pipelines() {
     <PipelineBoard
       accountId={null}
       title="Sales Pipelines"
-      subtitle="Agency-wide sales pipelines, stage aggregations, and revenue tracking"
+      subtitle="Deals across every sub-account, grouped by stage."
     />
   );
 }

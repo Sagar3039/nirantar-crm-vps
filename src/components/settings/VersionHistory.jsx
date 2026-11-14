@@ -12,8 +12,9 @@ import {
   History, RotateCcw, Plus, Trash2, Settings as SettingsIcon,
   Users, Loader2
 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc, _getDoc } from "@/lib/firestoreCrud";
+import { Button } from "@/components/ui/button";
+import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
+import { _getDocs, _deleteDoc } from "@/lib/firestoreCrud";
 
 function fmt(ts) {
   if (!ts) return "—";
@@ -97,77 +98,54 @@ export default function VersionHistory() {
   };
 
   return (
-    <div>
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold flex items-center gap-2">
-            <History className="w-5 h-5 text-primary" /> Version History
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Snapshots are captured automatically before settings changes and bulk contact actions. Restore any snapshot to roll back.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleCreateManual}
-          disabled={creating}
-          className="flex items-center gap-1.5 px-3.5 py-2 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-60 flex-shrink-0"
-        >
-          {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-          Capture snapshot
-        </button>
-      </div>
-
-      {/* Scope tabs */}
-      <div className="flex items-center gap-1 mb-4 border-b border-border">
-        {[
-          { id: "settings", label: "Account Settings", icon: SettingsIcon },
-          { id: "contacts", label: "Contacts Data", icon: Users }
-        ].map(t => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setScope(t.id)}
-            className={cn(
-              "flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors",
-              scope === t.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <t.icon className="w-3.5 h-3.5" /> {t.label}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Version History"
+        description="Snapshots are taken before settings changes and bulk contact actions. Restore one to roll back."
+        actions={
+          <Button type="button" size="sm" onClick={handleCreateManual} disabled={creating}>
+            {creating ? <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> : <Plus aria-hidden="true" className="w-4 h-4" />}
+            {creating ? "Capturing…" : "Capture Snapshot"}
+          </Button>
+        }
+      >
+        <PageTabs
+          value={scope}
+          onChange={setScope}
+          items={[
+            { key: "settings", label: "Account Settings", icon: SettingsIcon },
+            { key: "contacts", label: "Contacts Data", icon: Users }
+          ]}
+        />
+      </PageHeader>
 
       {/* Snapshot list */}
-      <div className="space-y-2.5">
+      <Section flush>
         {loading ? (
-          <div className="flex items-center justify-center py-16 text-muted-foreground">
-            <Loader2 className="w-5 h-5 animate-spin" />
+          <div className="flex items-center justify-center py-16 text-ink-4">
+            <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin" />
+            <span className="sr-only">Loading…</span>
           </div>
         ) : snapshots.length === 0 ? (
-          <div className="text-center py-16 border border-dashed border-border rounded-2xl">
-            <History className="w-10 h-10 mx-auto mb-3 opacity-20" />
-            <p className="font-medium text-foreground text-sm">No snapshots yet</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Snapshots will appear here automatically as you make changes, or capture one manually.
-            </p>
-          </div>
+          <EmptyState
+            icon={History}
+            title="No snapshots yet"
+            body="A snapshot is saved each time you change settings. Capture one now to keep the current state."
+          />
         ) : (
-          snapshots.map(snap => (
-            <div
+          <ul className="divide-y divide-line">
+          {snapshots.map(snap => (
+            <li
               key={snap.id}
-              className="flex items-center justify-between gap-3 p-3.5 border border-border rounded-xl bg-card hover:shadow-sm transition-shadow"
+              className="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-surface-2"
             >
               <div className="min-w-0 flex items-center gap-3">
-                <div className={cn(
-                  "w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0",
-                  scope === "settings" ? "bg-blue-50 text-blue-600" : "bg-emerald-50 text-emerald-600"
-                )}>
-                  {scope === "settings" ? <SettingsIcon className="w-4 h-4" /> : <Users className="w-4 h-4" />}
+                <div className="w-8 h-8 rounded-lg border border-line bg-surface-2 text-ink-3 flex items-center justify-center flex-shrink-0">
+                  {scope === "settings" ? <SettingsIcon aria-hidden="true" className="w-4 h-4" /> : <Users aria-hidden="true" className="w-4 h-4" />}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground truncate">{snap.summary || (scope === "settings" ? "Settings snapshot" : "Contacts snapshot")}</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                  <p className="text-[13.5px] font-medium text-ink truncate">{snap.summary || (scope === "settings" ? "Settings snapshot" : "Contacts snapshot")}</p>
+                  <p className="text-[12px] text-ink-3 mt-0.5 tabular-nums">
                     {fmt(snap.created_date)} · by {snap.created_by_name || "System"}
                   </p>
                 </div>
@@ -178,25 +156,26 @@ export default function VersionHistory() {
                   type="button"
                   onClick={() => handleRestore(snap)}
                   disabled={busy === snap.id}
-                  className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors disabled:opacity-60"
+                  className="flex items-center gap-1 h-7 px-2.5 text-[12.5px] font-medium text-ink-2 border border-line-2 hover:bg-surface-3 hover:text-ink rounded-md transition-colors disabled:opacity-60"
                   title="Restore this snapshot"
                 >
-                  {busy === snap.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                  {busy === snap.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw aria-hidden="true" className="w-3.5 h-3.5" />}
                   Restore
                 </button>
-                <button
+                <button aria-label="Delete snapshot"
                   type="button"
                   onClick={() => handleDelete(snap)}
-                  className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-muted rounded-lg transition-colors"
+                  className="p-1.5 text-ink-3 hover:text-red-300 hover:bg-surface-3 rounded-lg transition-colors"
                   title="Delete snapshot"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
-          ))
+            </li>
+          ))}
+          </ul>
         )}
-      </div>
+      </Section>
     </div>
   );
 }

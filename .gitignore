@@ -143,3 +143,9 @@ dist
 .yarn/install-state.gz
 .pnp.*
 .agents/
+
+# Local tooling and browser-test state
+.claude/
+.taste-skill/
+.playwright/
+.playwright-cli/

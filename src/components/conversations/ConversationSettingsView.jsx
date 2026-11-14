@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Page, PageHeader, Section, StatusPill } from "@/components/app/kit";
 import { toast } from "sonner";
 import { getTwilioStatus, setDefaultTwilioNumber } from "@/lib/twilioCredentialsService";
 
@@ -28,34 +30,35 @@ export default function ConversationSettingsView({ accountId, numbers = [] }) {
   };
 
   return (
-    <div className="flex-1 overflow-auto p-6 space-y-4">
-      <h2 className="text-base font-bold text-foreground">Conversation Settings</h2>
+    <Page width="narrow">
+      <PageHeader as="h2" title="Conversation Settings" description="Choose the number your texts are sent from by default." />
 
-      <div className="border border-border rounded-xl bg-white p-4 space-y-3 max-w-xl">
-        <div>
-          <label className="text-xs font-semibold text-foreground mb-1 block">Default sending number</label>
-          <select
-            value={defaultNumber}
-            onChange={(e) => setLocalDefaultNumber(e.target.value)}
-            className="w-full border border-input rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary bg-white"
-          >
-            <option value="">System default</option>
-            {numbers.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
+      <Section title="Sending Number" description="Used for SMS and WhatsApp unless you pick another number in the composer.">
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="conv-default-number" className="mb-1.5 block text-[12.5px] font-medium text-ink-2">Default Sending Number</label>
+            <select
+              id="conv-default-number"
+              value={defaultNumber}
+              onChange={(e) => setLocalDefaultNumber(e.target.value)}
+              className="h-9 w-full rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] text-ink tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              <option value="">System default</option>
+              {numbers.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+          <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
+            Provider
+            <StatusPill tone={status?.connected ? "green" : "amber"}>{status?.connected ? "Connected" : "Not Connected"}</StatusPill>
+            {status?.account_sid_masked && <span className="font-mono text-[11.5px] text-ink-4">{status.account_sid_masked}</span>}
+          </div>
+          <div className="flex justify-end border-t border-line pt-4">
+            <Button size="sm" onClick={save} disabled={saving}>
+              {saving ? "Saving…" : "Save Settings"}
+            </Button>
+          </div>
         </div>
-        <div className="text-xs text-muted-foreground">
-          Provider status: <span className="font-semibold text-foreground capitalize">{status?.connected ? "connected" : "not connected"}</span>
-          {status?.account_sid_masked && <span> · {status.account_sid_masked}</span>}
-        </div>
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving}
-          className="px-4 py-2 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary/90 disabled:opacity-60"
-        >
-          {saving ? "Saving..." : "Save settings"}
-        </button>
-      </div>
-    </div>
+      </Section>
+    </Page>
   );
 }

@@ -39,6 +39,7 @@ export default function ContactsImportPage() {
 
   return (
     <ImportWizard
+      variant="page"
       accountId={accountId}
       onClose={handleClose}
       onComplete={handleComplete}

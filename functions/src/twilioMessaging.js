@@ -89,7 +89,7 @@ async function deliverSms(accountId, { to, from, message }) {
   }
 
   await enforceRateLimit("sms", accountId, SMS_RATE_LIMIT_PER_MINUTE);
-  await billingHooks.checkCanSend(accountId); // only blocks if the account opted into "pause when wallet is empty"
+  await billingHooks.checkCanSend(accountId); // blocks when the agency/client is locked or the wallet is too low
 
   const cred = await getTwilioCredDoc(accountId);
   const hasAuthToken = Boolean(cred?.auth_token);

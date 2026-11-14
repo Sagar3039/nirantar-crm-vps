@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from "recharts";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { Users, GitBranch, DollarSign, LineChart as LineChartIcon, Megaphone } from "lucide-react";
+import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
 
 
 const _getDocs = async (coll, filters) => {
@@ -32,7 +34,7 @@ const _getDoc = async (coll, id) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
-const COLORS = ["#6366f1","#22c55e","#f59e0b","#ef4444"];
+const STATUS_COLORS = { lead: "#2563eb", prospect: "#93c5fd", customer: "#10b981", churned: "#ef4444" };
 
 export default function AccountReporting() {
   const { accountId } = useParams();
@@ -90,80 +92,109 @@ export default function AccountReporting() {
     clicked: c.clicked || 0
   }));
 
+  const tick = { fill: "#8a8f98", fontSize: 11 };
+  const tooltipProps = {
+    contentStyle: { background: "#141516", border: "1px solid #34343a", borderRadius: 8, fontSize: 12, color: "#d0d6e0" },
+    labelStyle: { color: "#8a8f98" },
+    itemStyle: { color: "#f7f8f8" },
+    cursor: { fill: "rgba(255,255,255,0.03)", stroke: "#34343a" },
+  };
+  const Legend = ({ items }) => (
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-3">
+      {items.map((it) => (
+        <li key={it.label} className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: it.color }} />
+          {it.label}
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
-    <div className="p-6 space-y-6">
-      <h1 className="text-xl font-bold">Reporting</h1>
+    <Page>
+      <PageHeader title="Reporting" description="Contacts, deals and campaign results for this account." />
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-card border border-border rounded-xl p-4 text-center">
-          <p className="text-3xl font-bold text-foreground">{contactList.length}</p>
-          <p className="text-xs text-muted-foreground mt-1">Total Contacts</p>
-        </div>
-        <div className="bg-card border border-border rounded-xl p-4 text-center">
-          <p className="text-3xl font-bold text-foreground">{dealList.length}</p>
-          <p className="text-xs text-muted-foreground mt-1">Total Deals</p>
-        </div>
-        <div className="bg-card border border-border rounded-xl p-4 text-center">
-          <p className="text-3xl font-bold text-green-600">${wonRevenue.toLocaleString()}</p>
-          <p className="text-xs text-muted-foreground mt-1">Revenue Won</p>
-        </div>
-      </div>
+      <StatGrid className="lg:grid-cols-3">
+        <StatCard label="Contacts" icon={Users} value={contactList.length.toLocaleString()} to={`/account/${accountId}/contacts`} />
+        <StatCard label="Deals" icon={GitBranch} value={dealList.length.toLocaleString()} to={`/account/${accountId}/opportunities`} />
+        <StatCard label="Revenue Won" icon={DollarSign} value={`$${wonRevenue.toLocaleString()}`} className="col-span-2 lg:col-span-1" />
+      </StatGrid>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-card border border-border rounded-xl p-6">
-          <h2 className="text-sm font-semibold mb-4">Monthly Growth & Revenue</h2>
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <Section
+          className="lg:col-span-2"
+          title="Growth by Month"
+          description="New contacts and deal value created each month"
+          actions={<Legend items={[{ label: "Contacts", color: "#2563eb" }, { label: "Deal value", color: "#8a8f98" }]} />}
+        >
           {monthlyData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={monthlyData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                <YAxis yAxisId="left" tick={{ fontSize: 11 }} />
-                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Line yAxisId="left" type="monotone" dataKey="contacts" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} name="Contacts" />
-                <Line yAxisId="right" type="monotone" dataKey="revenue" stroke="#22c55e" strokeWidth={2} dot={false} name="Revenue" />
+            <ResponsiveContainer width="100%" height={240}>
+              <LineChart data={monthlyData} margin={{ top: 8, right: 0, left: -12, bottom: 0 }}>
+                <CartesianGrid stroke="#23252a" vertical={false} />
+                <XAxis dataKey="month" tick={tick} tickLine={false} axisLine={false} dy={6} />
+                <YAxis yAxisId="left" tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
+                <YAxis yAxisId="right" orientation="right" tick={tick} tickLine={false} axisLine={false} />
+                <Tooltip {...tooltipProps} />
+                <Line yAxisId="left" type="monotone" dataKey="contacts" stroke="#2563eb" strokeWidth={2} dot={monthlyData.length < 3 ? { r: 3, fill: "#2563eb", strokeWidth: 0 } : false} name="Contacts" />
+                <Line yAxisId="right" type="monotone" dataKey="revenue" stroke="#8a8f98" strokeWidth={1.5} strokeDasharray="4 4" dot={monthlyData.length < 3 ? { r: 3, fill: "#8a8f98", strokeWidth: 0 } : false} name="Deal value" />
               </LineChart>
             </ResponsiveContainer>
           ) : (
-            <p className="text-center text-muted-foreground text-sm py-16">No data yet</p>
+            <EmptyState compact icon={LineChartIcon} title="No monthly data yet" body="Add contacts or deals and this chart fills in by month." />
           )}
-        </div>
+        </Section>
 
-        <div className="bg-card border border-border rounded-xl p-6">
-          <h2 className="text-sm font-semibold mb-4">Contact Status</h2>
+        <Section title="Contacts by Status">
           {statusData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={200}>
-              <PieChart>
-                <Pie data={statusData} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value">
-                  {statusData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
+            <>
+              <ResponsiveContainer width="100%" height={180}>
+                <PieChart>
+                  <Pie data={statusData} cx="50%" cy="50%" innerRadius={52} outerRadius={72} dataKey="value" paddingAngle={2} stroke="none">
+                    {statusData.map((d) => <Cell key={d.name} fill={STATUS_COLORS[d.name] || "#62666d"} />)}
+                  </Pie>
+                  <Tooltip {...tooltipProps} />
+                </PieChart>
+              </ResponsiveContainer>
+              <ul className="mt-2 divide-y divide-line border-t border-line">
+                {statusData.map((d) => (
+                  <li key={d.name} className="flex items-center justify-between py-2 text-[13px]">
+                    <span className="flex items-center gap-2 capitalize text-ink-2">
+                      <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[d.name] || "#62666d" }} />
+                      {d.name}
+                    </span>
+                    <span className="tabular-nums text-ink">{d.value}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : (
-            <p className="text-center text-muted-foreground text-sm py-16">No data yet</p>
+            <EmptyState compact icon={Users} title="No contact statuses yet" body="Set a status on contacts to see the split here." />
           )}
-        </div>
+        </Section>
 
-        <div className="bg-card border border-border rounded-xl p-6 md:col-span-2">
-          <h2 className="text-sm font-semibold mb-4">Campaign Performance</h2>
+        <Section
+          className="lg:col-span-3"
+          title="Campaign Performance"
+          description="Sent, opened and clicked per campaign"
+          actions={campaignData.length > 0 ? <Legend items={[{ label: "Sent", color: "#34343a" }, { label: "Opened", color: "#2563eb" }, { label: "Clicked", color: "#93c5fd" }]} /> : null}
+        >
           {campaignData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={250}>
-              <BarChart data={campaignData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip cursor={{ fill: 'transparent' }} />
-                <Bar dataKey="sent" fill="#6366f1" name="Sent" />
-                <Bar dataKey="opened" fill="#22c55e" name="Opened" />
-                <Bar dataKey="clicked" fill="#f59e0b" name="Clicked" />
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={campaignData} margin={{ top: 8, right: 0, left: -12, bottom: 0 }} barGap={2}>
+                <CartesianGrid stroke="#23252a" vertical={false} />
+                <XAxis dataKey="name" tick={tick} tickLine={false} axisLine={false} dy={6} />
+                <YAxis tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
+                <Tooltip {...tooltipProps} />
+                <Bar dataKey="sent" fill="#34343a" name="Sent" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="opened" fill="#2563eb" name="Opened" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="clicked" fill="#93c5fd" name="Clicked" radius={[3, 3, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <p className="text-center text-muted-foreground text-sm py-16">No campaign data yet</p>
+            <EmptyState compact icon={Megaphone} title="No campaigns yet" body="Send a campaign from Marketing and its results show up here." />
           )}
-        </div>
+        </Section>
       </div>
-    </div>
+    </Page>
   );
 }
