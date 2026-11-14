@@ -103,9 +103,16 @@ const AuthenticatedApp = () => {
   // Invite links manage their own sign-in / sign-up, so they stay mounted through auth changes
   // (replacing them with a spinner used to throw away the page mid sign-up).
   const isInviteRoute = location.pathname.startsWith('/join/') || location.pathname.startsWith('/invite/');
+  // The landing page, hosted checkout and public booking pages never read the login state, so they render
+  // straight away instead of waiting behind a spinner for Firebase Auth to start.
+  const isStaticPublicRoute =
+    location.pathname === '/' ||
+    location.pathname.startsWith('/pay/') ||
+    location.pathname.startsWith('/book/') ||
+    location.pathname.startsWith('/booking/');
 
   // Show loading spinner while checking app public settings or auth
-  if ((isLoadingPublicSettings || isLoadingAuth) && !isInviteRoute) {
+  if ((isLoadingPublicSettings || isLoadingAuth) && !isInviteRoute && !isStaticPublicRoute) {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-surface-1">
         <div className="w-8 h-8 border-4 border-line-2 border-t-blue-500 rounded-full animate-spin"></div>
@@ -114,7 +121,7 @@ const AuthenticatedApp = () => {
   }
 
   // Handle authentication errors
-  if (authError && !isInviteRoute) {
+  if (authError && !isInviteRoute && !isStaticPublicRoute) {
     if (authError.type === 'user_not_registered') {
       return <UserNotRegisteredError />;
     }

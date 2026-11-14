@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import pageHtml from "./landing/home.html?raw";
+import { BASE, STYLES, MODULES, preloadLandingAssets } from "./landing/assets";
 
 /**
  * Public home page, built with the Taste Skill kit (public/taste/assets) in a Linear-style dark
@@ -11,24 +12,6 @@ import pageHtml from "./landing/home.html?raw";
  *     modules (system, motion, layout, diagrams) - they own every behaviour, add no React state to it
  *   - routes clicks on /login and /signup through the SPA router
  */
-const BASE = "/taste/assets/";
-const STYLES = [
-  "https://fonts.googleapis.com/css2?family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap",
-  "system.css",
-  "ui/base.css",
-  "ui/cards.css",
-  "motion/motion.css",
-  "layout/layout.css",
-  "icons/icon.css",
-  "diagrams/diagram.css",
-  "ui/window/fragment.css",
-  "ui/chat/fragment.css",
-  "ui/notify/fragment.css",
-  "ui/stat/fragment.css",
-  "ui/toggles/fragment.css",
-  "ui/checklist/fragment.css",
-];
-const MODULES = ["system.js", "motion/motion.js", "layout/layout.js", "diagrams/mount.js"];
 
 /* The palette start.mjs printed for the client's colours (keep as printed). */
 const TOKENS = `:root {
@@ -110,6 +93,7 @@ export default function LandingPage() {
 
   useEffect(() => {
     let cancelled = false;
+    preloadLandingAssets(); // no-op when main.jsx already started them
     const root = document.documentElement;
     const prev = { title: document.title, attrs: {}, metas: [] };
 
@@ -140,6 +124,8 @@ export default function LandingPage() {
       const mods = await Promise.all(MODULES.map((m) => importStatic(new URL(BASE + m, window.location.origin).href).catch((e) => { console.warn("taste kit:", m, e); return null; })));
       if (modulesLoaded) mods.forEach((m) => { try { m?.default?.init?.(); } catch (e) { console.warn("taste kit init:", e); } });
       modulesLoaded = true;
+      // Tell main.jsx the page is fully up, so it can warm the rest of the app in the background.
+      window.dispatchEvent(new Event("landing:ready"));
     });
 
     return () => {

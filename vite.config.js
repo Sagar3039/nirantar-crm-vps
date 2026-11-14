@@ -25,16 +25,16 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 1200,
       rollupOptions: {
         output: {
+          // Only group what every page needs (React + core Firebase). Everything else - charts, lodash,
+          // date-fns, editors, resizable panels, Firebase Storage - is left to Rollup so it lands in the
+          // chunk of the page that uses it and is never downloaded up front.
           manualChunks(id) {
-            if (id.includes('node_modules')) {
-              if (id.includes('firebase')) return 'vendor-firebase';
-              if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
-              // Only needed on demand (a call is placed / a celebration plays): keep them out of the always-loaded chunk.
-              if (id.includes('@twilio')) return 'vendor-twilio';
-              if (id.includes('canvas-confetti')) return 'vendor-confetti';
-              if (id.includes('lucide-react')) return 'vendor-icons';
-              return 'vendor-core';
-            }
+            if (!id.includes('node_modules')) return undefined;
+            const n = id.replace(/\\/g, '/');
+            if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router)\//.test(n)) return 'vendor-react';
+            if (/node_modules\/(@firebase\/storage|firebase\/storage)\//.test(n)) return undefined;
+            if (/node_modules\/(@firebase|firebase|re2js|idb)\//.test(n)) return 'vendor-firebase';
+            return undefined;
           },
         },
       },

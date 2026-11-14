@@ -51,8 +51,7 @@ import {
   PopoverTrigger,
   PopoverContent,
 } from "@/components/ui/popover";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { storage, auth, db } from "@/lib/firebase";
+import { auth, db, getStorageInstance } from "@/lib/firebase";
 import { collection, query, where, onSnapshot, addDoc } from "firebase/firestore";
 import { renderTemplate } from "@/lib/templateRender";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
@@ -317,6 +316,7 @@ export default function ChatThread({
     try {
       const timestamp = Date.now();
       const storagePath = `attachments/${accountId}/${contact?.id || "unknown"}/${timestamp}_${file.name}`;
+      const [{ ref, uploadBytes, getDownloadURL }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
       const storageRef = ref(storage, storagePath);
       await uploadBytes(storageRef, file);
       const downloadUrl = await getDownloadURL(storageRef);

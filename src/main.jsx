@@ -1,6 +1,7 @@
-import React from 'react'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
 import ReactDOM from 'react-dom/client'
-import App from '@/App.jsx'
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { preloadLandingAssets } from '@/pages/landing/assets'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
 import '@/index.css'
 
@@ -25,8 +26,70 @@ setTimeout(applyBranding, 500);
 
 // Outermost safety net: a crash in a provider, the router or anything above the layouts shows a reload panel
 // instead of a blank screen. (Each layout has its own boundary below this one, so most crashes never get this far.)
+// Fast start for the public landing page: on "/" only React + the landing chunk download. The full app
+// (Firebase, auth, the logged-in shell) is fetched in the background once the page is idle, and takes over
+// the moment the visitor navigates anywhere else. Every other URL boots the full app straight away.
+const loadApp = () => import('@/App.jsx');
+const App = lazy(loadApp);
+const LandingPage = lazy(() => import('@/pages/LandingPage'));
+const startsOnLanding = window.location.pathname === '/';
+if (!startsOnLanding) loadApp(); // start the download before React even renders
+else {
+  // Every Taste kit file the landing page uses starts downloading now, in parallel.
+  preloadLandingAssets();
+  // The moment a visitor points at, focuses or taps an in-app link, fetch the app so the click is instant.
+  const onIntent = (e) => {
+    const a = e.target?.closest?.("a[href^='/']");
+    if (!a || a.getAttribute('href') === '/') return;
+    loadApp();
+    for (const t of ['pointerover', 'focusin', 'touchstart']) document.removeEventListener(t, onIntent, true);
+  };
+  for (const t of ['pointerover', 'focusin', 'touchstart']) document.addEventListener(t, onIntent, { capture: true, passive: true });
+}
+
+function LeaveLanding({ onLeave }) {
+  const { pathname } = useLocation();
+  useEffect(() => { if (pathname !== '/') onLeave(); }, [pathname, onLeave]);
+  return null;
+}
+
+function Root() {
+  const [full, setFull] = useState(!startsOnLanding);
+  useEffect(() => {
+    if (full) return undefined;
+    // Warm the app chunk only after the landing page is fully up (its own scripts loaded), then wait for an
+    // idle moment, so the download and parse never compete with what the visitor is looking at.
+    // Fallback: 6 s after start if the ready signal never comes.
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
+    let timer = 0;
+    const warm = () => { window.removeEventListener('landing:ready', warm); clearTimeout(fallback); timer = setTimeout(() => idle(() => { loadApp(); }, { timeout: 4000 }), 1500); };
+    const fallback = setTimeout(warm, 6000);
+    window.addEventListener('landing:ready', warm);
+    return () => { window.removeEventListener('landing:ready', warm); clearTimeout(fallback); clearTimeout(timer); };
+  }, [full]);
+
+  if (full) {
+    return (
+      <Suspense fallback={null}>
+        <App />
+      </Suspense>
+    );
+  }
+  return (
+    <BrowserRouter>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="*" element={<LeaveLanding onLeave={() => setFull(true)} />} />
+        </Routes>
+      </Suspense>
+      <LeaveLanding onLeave={() => setFull(true)} />
+    </BrowserRouter>
+  );
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <PageErrorBoundary fullScreen>
-    <App />
+    <Root />
   </PageErrorBoundary>
 )

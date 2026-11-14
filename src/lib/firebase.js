@@ -2,7 +2,6 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
-import { getStorage, connectStorageEmulator } from 'firebase/storage';
 
 const useEmulator = typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true';
 
@@ -22,7 +21,22 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const functions = getFunctions(app);
-export const storage = getStorage(app);
+
+// Firebase Storage (~130 KB) is only needed when someone attaches a file, so it is loaded on first use
+// instead of on every page load.
+let storagePromise = null;
+export function getStorageInstance() {
+  if (!storagePromise) {
+    storagePromise = import('firebase/storage').then(({ getStorage, connectStorageEmulator }) => {
+      const storage = getStorage(app);
+      if (useEmulator) {
+        try { connectStorageEmulator(storage, '127.0.0.1', 9199); } catch (err) { console.warn("Could not connect to the Storage emulator:", err); }
+      }
+      return storage;
+    });
+  }
+  return storagePromise;
+}
 
 // Only connect to emulators if explicitly requested via environment variable
 if (useEmulator) {
@@ -30,7 +44,6 @@ if (useEmulator) {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
-    connectStorageEmulator(storage, '127.0.0.1', 9199);
   } catch (err) {
     console.warn("Could not connect to Firebase emulators:", err);
   }
