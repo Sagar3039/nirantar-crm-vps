@@ -12,7 +12,7 @@ async function invoke(name, payload = {}) {
     const res = await httpsCallable(functions, name)(payload);
     return res.data;
   } catch (err) {
-    const e = new Error(err?.message?.replace(/^.*?:\s*(?=[A-Z])/, "") || "Something went wrong. Try again.");
+    const e = new Error(err?.message?.replace(/^.*?:\s*(?=[A-Z])/, "").replace(/\s*\[\d{3}\]\s*$/, "") || "Something went wrong. Try again.");
     e.code = err?.code;
     throw e;
   }

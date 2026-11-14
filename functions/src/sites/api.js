@@ -338,7 +338,8 @@ function send(res, out) {
 }
 
 async function sitesPublicHandler(req, res) {
-  const path = String(req.path || "/").replace(/\/+$/, "") || "/";
+  // Direct calls arrive as /form; through the Hosting rewrite (/api/sitesPublic/**) as /api/sitesPublic/form.
+  const path = String(req.path || "/").replace(/^\/api\/sitesPublic(?=\/|$)/, "").replace(/\/+$/, "") || "/";
   try {
     if (req.method === "GET" && path === "/form") return send(res, await getPublicForm({ accountId: req.query.accountId, formId: req.query.formId }));
     if (req.method === "GET" && path === "/page") {

@@ -20,6 +20,7 @@ import PlatformLayout from './components/PlatformLayout';
 import NoSubAccountAssigned from './components/NoSubAccountAssigned';
 import FirstLoginPasswordModal from './components/auth/FirstLoginPasswordModal';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
+import { isVisitorPath } from '@/lib/publicPaths';
 
 // Every page is its own chunk, downloaded the first time it is opened (see lazyWithRetry).
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
@@ -40,6 +41,11 @@ const Opportunities = lazyWithRetry(() => import('./pages/account/Opportunities'
 const AccountPayments = lazyWithRetry(() => import('./pages/account/AccountPayments'));
 const PublicPay = lazyWithRetry(() => import('./pages/PublicPay'));
 const PublicBooking = lazyWithRetry(() => import('./pages/PublicBooking'));
+const AppointmentManage = lazyWithRetry(() => import('./pages/public/AppointmentManage'));
+const PublicForm = lazyWithRetry(() => import('./pages/public/sites/PublicForm'));
+const PublicSitePage = lazyWithRetry(() => import('./pages/public/sites/PublicSitePage'));
+const MemberPortal = lazyWithRetry(() => import('./pages/portal/MemberPortal'));
+const CustomLinkFrame = lazyWithRetry(() => import('./components/settings/agency/CustomLinkFrame'));
 const AccountAIAgents = lazyWithRetry(() => import('./pages/account/AccountAIAgents'));
 const AccountMarketing = lazyWithRetry(() => import('./pages/account/AccountMarketing'));
 const AccountAutomation = lazyWithRetry(() => import('./pages/account/AccountAutomation'));
@@ -56,18 +62,12 @@ const AccountMemberships = lazyWithRetry(() => import('./pages/account/AccountMe
 const AccountMediaStorage = lazyWithRetry(() => import('./pages/account/AccountMediaStorage'));
 const AccountAppMarketplace = lazyWithRetry(() => import('./pages/account/AccountAppMarketplace'));
 const AccountMobileApp = lazyWithRetry(() => import('./pages/account/AccountMobileApp'));
-const Prospecting = lazyWithRetry(() => import('./pages/Prospecting'));
 const AccountSnapshots = lazyWithRetry(() => import('./pages/AccountSnapshots'));
 const Reselling = lazyWithRetry(() => import('./pages/Reselling'));
 const AddOns = lazyWithRetry(() => import('./pages/AddOns'));
 const AffiliatePortal = lazyWithRetry(() => import('./pages/AffiliatePortal'));
 const TemplateLibrary = lazyWithRetry(() => import('./pages/TemplateLibrary'));
-const Partners = lazyWithRetry(() => import('./pages/Partners'));
-const University = lazyWithRetry(() => import('./pages/University'));
 const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
-const MobileApp = lazyWithRetry(() => import('./pages/MobileApp'));
-const DesktopApp = lazyWithRetry(() => import('./pages/DesktopApp'));
-const AppMarketplace = lazyWithRetry(() => import('./pages/AppMarketplace'));
 const LandingPage = lazyWithRetry(() => import('./pages/LandingPage'));
 const Login = lazyWithRetry(() => import('./pages/Login'));
 const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'));
@@ -103,13 +103,14 @@ const AuthenticatedApp = () => {
   // Invite links manage their own sign-in / sign-up, so they stay mounted through auth changes
   // (replacing them with a spinner used to throw away the page mid sign-up).
   const isInviteRoute = location.pathname.startsWith('/join/') || location.pathname.startsWith('/invite/');
-  // The landing page, hosted checkout and public booking pages never read the login state, so they render
-  // straight away instead of waiting behind a spinner for Firebase Auth to start.
-  const isStaticPublicRoute =
-    location.pathname === '/' ||
-    location.pathname.startsWith('/pay/') ||
-    location.pathname.startsWith('/book/') ||
-    location.pathname.startsWith('/booking/');
+  // Public pages for customers / visitors (hosted checkout, booking, appointment manage links, forms, published
+  // sites, the member portal). None of them depend on the staff login state. (src/main.jsx renders them without
+  // this file at all on a direct visit; these routes are used when the app is already running.)
+  const isVisitorRoute = isVisitorPath(location.pathname);
+  const isPortalRoute = location.pathname.startsWith('/portal/');
+  // The landing page and the visitor pages never read the login state, so they render straight away instead of
+  // waiting behind a spinner for Firebase Auth to start.
+  const isStaticPublicRoute = location.pathname === '/' || isVisitorRoute;
 
   // Show loading spinner while checking app public settings or auth
   if ((isLoadingPublicSettings || isLoadingAuth) && !isInviteRoute && !isStaticPublicRoute) {
@@ -141,9 +142,7 @@ const AuthenticatedApp = () => {
     location.pathname === '/' ||
     location.pathname === '/login' ||
     location.pathname === '/signup' ||
-    location.pathname.startsWith('/pay/') ||
-    location.pathname.startsWith('/book/') ||
-    location.pathname.startsWith('/booking/') ||
+    isVisitorRoute ||
     isInviteRoute;
 
   if (!isAuthenticated && !isPublicRoute) {
@@ -153,7 +152,7 @@ const AuthenticatedApp = () => {
 
   // People who signed themselves up (agency owners) must verify a phone. Invited team members are
   // never forced through SMS: their agency vouched for them, and many are added without a phone.
-  if (isAuthenticated && user?.needsPhoneVerification && location.pathname !== '/login' && !isInviteRoute) {
+  if (isAuthenticated && user?.needsPhoneVerification && location.pathname !== '/login' && !isInviteRoute && !isVisitorRoute) {
     return <Navigate to="/login" replace />;
   }
 
@@ -173,7 +172,7 @@ const AuthenticatedApp = () => {
   // Render the main app
   return (
     <>
-    <FirstLoginPasswordModal />
+    {!isVisitorRoute && !isPortalRoute && <FirstLoginPasswordModal />}
     <EntitlementsProvider>
     <OnboardingGate show={showOnboarding} onDone={() => setDismissedOnboarding(true)} />
     <Suspense fallback={<PageLoader fullScreen />}>
@@ -188,6 +187,11 @@ const AuthenticatedApp = () => {
       <Route path="/book/:slug" element={<PublicBooking />} />
       <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />
       <Route path="/booking/:slug" element={<PublicBooking />} />
+      <Route path="/appointment/:token" element={<AppointmentManage />} />
+      <Route path="/f/:accountId/:formId" element={<PublicForm />} />
+      <Route path="/s/:accountId/:siteSlug" element={<PublicSitePage />} />
+      <Route path="/s/:accountId/:siteSlug/:pageSlug" element={<PublicSitePage />} />
+      <Route path="/portal/:accountId" element={<MemberPortal />} />
       <Route path="/no-access" element={<NoSubAccountAssigned />} />
 
       {/* =========================================================================
@@ -221,19 +225,18 @@ const AuthenticatedApp = () => {
           <Route path="/sub-accounts" element={<SubAccounts />} />
           <Route path="/sub-accounts/:accountId/config" element={<SubAccountConfig />} />
           <Route path="/team" element={<Navigate to="/settings?tab=team" replace />} />
-          <Route path="/prospecting" element={<Prospecting />} />
           <Route path="/snapshots" element={<AccountSnapshots />} />
           <Route path="/reselling" element={<Reselling />} />
           <Route path="/add-ons" element={<AddOns />} />
           <Route path="/affiliate" element={<AffiliatePortal />} />
           <Route path="/templates" element={<TemplateLibrary />} />
-          <Route path="/partners" element={<Partners />} />
-          <Route path="/university" element={<University />} />
           <Route path="/ideas" element={<Ideas />} />
-          <Route path="/mobile-app" element={<MobileApp />} />
-          <Route path="/desktop-app" element={<DesktopApp />} />
-          <Route path="/marketplace" element={<AppMarketplace />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/custom/:linkId" element={<CustomLinkFrame />} />
+          {/* Removed placeholder pages: old bookmarks land on the dashboard. */}
+          {['/prospecting', '/partners', '/university', '/mobile-app', '/desktop-app', '/marketplace'].map((p) => (
+            <Route key={p} path={p} element={<Navigate to="/dashboard" replace />} />
+          ))}
         </Route>
       </Route>
 
@@ -262,6 +265,7 @@ const AuthenticatedApp = () => {
         <Route path="media-storage" element={<AccountMediaStorage />} />
         <Route path="app-marketplace" element={<AccountAppMarketplace />} />
         <Route path="mobile-app" element={<AccountMobileApp />} />
+        <Route path="custom/:linkId" element={<CustomLinkFrame />} />
       </Route>
       {/* Exact GoHighLevel URL format support */}
       <Route path="/v2/location/:accountId/contacts/import" element={<LocationImportRedirect />} />

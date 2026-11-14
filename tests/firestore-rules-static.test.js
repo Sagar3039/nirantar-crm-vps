@@ -121,7 +121,12 @@ describe('firestore.rules - secrets and server-owned data are closed to the brow
   }
   it('BulkAction jobs cannot be created or edited from the browser, only removed once finished', () => {
     const a = allows(blocks.BulkAction);
-    assert.ok(a.find((x) => x.ops.includes('create') && x.ops.includes('update')).cond === 'false');
+    assert.ok(a.find((x) => x.ops.includes('update')).cond === 'false');
+    // The browser may only log finished, non-messaging history rows (imports, bulk tag) - never a runnable job.
+    const create = a.find((x) => x.ops.includes('create')).cond;
+    assert.match(create, /status.*completed/);
+    assert.match(create, /!\('target_contacts' in request\.resource\.data\)/);
+    assert.ok(!/'(sms|email|whatsapp)'/.test(create), 'a messaging channel can be created from the browser');
     assert.match(a.find((x) => x.ops.includes('delete')).cond, /completed.*failed.*cancelled/);
   });
   it('platform-wide SystemSettings is for the platform admin only', () => {
@@ -143,7 +148,7 @@ describe('firestore.rules - tenant data is always scoped', () => {
     });
     it(`${c}: updates cannot move a document to another tenant`, () => {
       const upd = allows(blocks[c]).filter((x) => x.ops.includes('update') && x.cond !== 'false');
-      for (const u of upd) assert.match(u.cond, /canUpdateTenantDoc\(|canFullyUpdateTenantDoc\(/, `${c}: ${u.cond}`);
+      for (const u of upd) assert.match(u.cond, /canUpdateTenantDoc\(|canFullyUpdateTenantDoc\(|preservesTenantScope\(/, `${c}: ${u.cond}`);
     });
   }
   it('the tenant scope helper locks sub_account_id and agency_id on update', () => {

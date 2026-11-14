@@ -55,7 +55,7 @@ describe('who will receive it - identical to the server rules', () => {
     assert.deepEqual(s.counts, { duplicate_address: 1, no_valid_email: 2, unsubscribed_or_dnd_email: 2 });
   });
   it('matches the server classify() for every contact and both channels', () => {
-    for (const channel of ['sms', 'email']) {
+    for (const channel of ['sms', 'email', 'whatsapp']) {
       for (const c of contacts) {
         const mine = B.classifyContact(channel, c);
         const theirs = server.classify(channel, c);

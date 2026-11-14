@@ -31,7 +31,6 @@ import {
   PuzzleIcon,
   Handshake,
   BookOpen,
-  UserSearch,
   Shield,
   ShieldCheck,
   X,
@@ -438,17 +437,6 @@ const AGENCY_PAGES = [
     keywords: ["team", "users", "staff", "employees", "permissions", "roles", "invite"]
   },
   {
-    id: "agency-prospecting",
-    title: "Prospecting & Lead Gen",
-    subtitle: "Local business audit, lead finder and client prospecting",
-    path: "/prospecting",
-    category: "Pages & Settings",
-    categoryKey: "navigation",
-    type: "page",
-    icon: UserSearch,
-    keywords: ["prospecting", "leads", "audit", "local businesses", "discovery"]
-  },
-  {
     id: "agency-pipelines",
     title: "Pipelines",
     subtitle: "Agency-wide sales pipelines and client acquisition deals",
@@ -524,17 +512,6 @@ const AGENCY_PAGES = [
     type: "page",
     icon: BookOpen,
     keywords: ["templates", "funnels", "designs", "library"]
-  },
-  {
-    id: "agency-marketplace",
-    title: "App Marketplace",
-    subtitle: "Browse agency apps and third-party tools",
-    path: "/marketplace",
-    category: "Pages & Settings",
-    categoryKey: "navigation",
-    type: "page",
-    icon: Store,
-    keywords: ["marketplace", "apps", "integrations", "tools"]
   },
   {
     id: "agency-settings",

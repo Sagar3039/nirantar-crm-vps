@@ -243,7 +243,7 @@ const recomputeContactScores = onCall({ timeoutSeconds: 300 }, async (request) =
 
 // --------------------------------------------------------------- REST API --
 
-const apiHandler = createApiHandler({ db, docIdField: admin.firestore.FieldPath.documentId() });
+const apiHandler = createApiHandler({ db, docIdField: require("firebase-admin/firestore").FieldPath.documentId() });
 const api = onRequest({ cors: false, timeoutSeconds: 30 }, (req, res) => apiHandler.handle(req, res));
 
 // ---------------------------------------------------------- audit triggers --

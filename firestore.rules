@@ -179,16 +179,29 @@ service cloud.firestore {
         || (isActiveUser() && assignedToDoc(data));
     }
 
+    // Maintenance mode (Platform Settings -> SystemSettings/platform_config.maintenanceMode): browser writes are
+    // blocked for everyone except platform admins. Cloud Functions use the Admin SDK and are never affected.
+    function maintenanceOn() {
+      return exists(/databases/$(database)/documents/SystemSettings/platform_config)
+        && get(/databases/$(database)/documents/SystemSettings/platform_config).data.get('maintenanceMode', false) == true;
+    }
+
+    function writesAllowed() {
+      return isPlatformAdmin() || !maintenanceOn();
+    }
+
     function canFullyWriteTenantDoc(data) {
-      return isPlatformAdmin()
+      return writesAllowed() && (
+        isPlatformAdmin()
         || ownsDoc(data)
-        || (isSubAccountAdminForDoc(data) && assignedToDoc(data));
+        || (isSubAccountAdminForDoc(data) && assignedToDoc(data)));
     }
 
     function canWriteTenantDoc(data, moduleName, action) {
       return canFullyWriteTenantDoc(data)
         || (
-          isStaffForDoc(data)
+          writesAllowed()
+          && isStaffForDoc(data)
           && assignedToDoc(data)
           && (
             action == 'delete'
@@ -232,9 +245,10 @@ service cloud.firestore {
         || (isActiveUser() && sameAgency(agencyId));
       allow create: if isPlatformAdmin();
       // An agency owner may edit their agency, but never its suspension status.
+      // referral_code / referred_by_* are written by the agencyAffiliate callable and sign-up functions.
       allow update: if isPlatformAdmin()
-        || (isAgencyOwner() && sameAgency(agencyId)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']));
+        || (isAgencyOwner() && sameAgency(agencyId) && writesAllowed()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'referral_code', 'referred_by_agency_id', 'referred_by_code']));
       allow delete: if isPlatformAdmin();
     }
 
@@ -275,7 +289,9 @@ service cloud.firestore {
       // Plan-linked fields are server-owned: nobody can edit them from the browser
       // (e.g. to move a client onto a SaaS plan they never bought).
       allow update: if isPlatformAdmin()
-        || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'previous_lifecycle_status'])
+        // stripe_connect is a display mirror of PaySettings/{id}.stripe, written by the Stripe OAuth callback.
+        || (writesAllowed()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'previous_lifecycle_status', 'stripe_connect'])
           && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
           // Viewers are read-only everywhere, including the sub-account's own settings document.
@@ -308,11 +324,22 @@ service cloud.firestore {
     // defaults. Viewer is always read-only (staffModulePermission is
     // never reached for viewer since isStaff() is false).
 
+    // ---- Conversation AI: every write goes through the aiAgent* / aiSuggestion* callables ----------------
     match /AIAgent/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
-      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+      allow write: if false;
+    }
+
+    // Draft replies waiting for a human (Use / Dismiss in the conversation thread).
+    match /AISuggestion/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    // Reply / token usage log.
+    match /AIUsage/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
     }
 
     match /Activity/{docId} {
@@ -389,10 +416,13 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
+    // manage_token_hash / manage_nonce back the signed /appointment/:token links: only functions set them.
     match /Appointment/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
+      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create')
+        && !request.resource.data.keys().hasAny(['manage_token_hash', 'manage_nonce']);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars')
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['manage_token_hash', 'manage_nonce']);
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
@@ -430,11 +460,23 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
-    // Bulk SMS / email jobs are created and run by Cloud Functions (startBulkMessage, controlBulkAction); the
-    // browser only reads them. Only finished jobs can be removed from the log.
+    // Bulk SMS / email / WhatsApp jobs are created and run by Cloud Functions (startBulkMessage, controlBulkAction).
+    // The browser may only add finished HISTORY rows for non-messaging operations it ran itself (contact CSV import,
+    // opportunity CSV import, bulk add-tag): never a job the bulk engine picks up (no target list, already finished).
+    // Only finished jobs can be removed from the log.
     match /BulkAction/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create, update: if false;
+      allow create: if request.resource.data.get('status', '') in ['completed', 'failed']
+        && !('target_contacts' in request.resource.data)
+        && (
+          (request.resource.data.get('channel', '') == 'opportunity_import'
+            && canWriteTenantDoc(request.resource.data, 'opportunities', 'create'))
+          || (request.resource.data.get('channel', '') == 'tag'
+            && canWriteTenantDoc(request.resource.data, 'contacts', 'edit'))
+          || (request.resource.data.get('channel', '') == 'import'
+            && canWriteTenantDoc(request.resource.data, 'contacts', 'create'))
+        );
+      allow update: if false;
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete')
         && resource.data.status in ['completed', 'failed', 'cancelled'];
     }
@@ -527,11 +569,13 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
     }
 
+    // Legacy collection (Deal is the only opportunity collection now): read for display, update/delete for
+    // "migrate on edit" (the board writes the Deal twin with the same id, then deletes this doc); no new docs.
     match /Opportunity/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
+      allow create: if false;
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities');
-      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
+      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
     }
 
     match /Conversation/{docId} {
@@ -571,10 +615,10 @@ service cloud.firestore {
 
     // Payments/billing: Staff has no access at all per the spec
     // ("Billing ❌" for Staff/Viewer) - only sub_account_admin and above.
+    // Legacy manual payments: read-only (the Payments module - PayInvoice / PayTransaction - owns money now).
     match /Payment/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow create, update: if false;
       allow delete: if canFullyWriteTenantDoc(resource.data);
     }
 
@@ -605,6 +649,125 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
+    // ---- Sites: forms & surveys, published pages ---------------------------------------------------------
+    // Forms are edited in the app and read publicly only through the sitesPublic function.
+    match /Form/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'sites', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'sites');
+      allow delete: if canWriteTenantDoc(resource.data, 'sites', 'delete');
+    }
+
+    // Written only by the submitForm function.
+    match /FormSubmission/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    // Published page snapshots + stats counters: written only by publishSite / sitesPublic.
+    match /SitePage/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    // Slug index (id "<accountId>__<slug>"): written only by publishSite.
+    match /SiteSlug/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    // Custom-domain claims (id = hostname), created by publishSite. `verified` is flipped by a platform admin
+    // once the domain is live in Firebase Hosting (DEPLOY.md). Nobody else writes here.
+    match /SiteDomain/{domain} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow update: if isPlatformAdmin()
+        && canFullyUpdateTenantDoc(resource.data, request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verified', 'verified_at', 'updated_at']);
+      allow create, delete: if false;
+    }
+
+    // Per-session dedupe markers for page views / conversions (TTL on expires_at). Server only.
+    match /SiteVisit/{docId} {
+      allow read, write: if false;
+    }
+
+    // Sub-account URL redirects (Settings -> Domains & URL Redirects). Served by the sites renderer (Admin SDK).
+    match /UrlRedirect/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'account_tools', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'account_tools');
+      allow delete: if canWriteTenantDoc(resource.data, 'account_tools', 'delete');
+    }
+
+    // ---- Media storage ------------------------------------------------------------------------------------
+    match /MediaFolder/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    // ---- Reputation (the Review block stays client-editable) --------------------------------------------
+    match /ReviewRequest/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    // One doc per sub-account (id = accountId), written by the saveReputationSettings callable (holds the widget token).
+    match /ReputationSettings/{accountId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    // SendGrid Event Webhook idempotency log. Functions only.
+    match /SendgridEvent/{docId} {
+      allow read, write: if false;
+    }
+
+    // ---- Memberships: content is edited in the app; members, grants and progress only via callables ------
+    match /Course/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /CourseModule/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /Lesson/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /Offer/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
+    }
+
+    match /Member/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    match /MemberAccess/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
+    match /LessonProgress/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
+    }
+
     match /SmartList/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
@@ -617,6 +780,35 @@ service cloud.firestore {
       allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'conversations');
       allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
+    }
+
+    // Snippet folders (folders can exist before they hold a snippet).
+    match /SnippetFolder/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'conversations', 'create');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'conversations');
+      allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
+    }
+
+    // Team-shared read receipts + personal stars per conversation. Doc id = `${sub_account_id}_${contact_id}`.
+    // Anyone who can read the sub-account's conversations may record that they read / starred one (viewers
+    // included), but only those keys may change.
+    match /ConversationState/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if writesAllowed() && canReadTenantDoc(request.resource.data)
+        && docId == request.resource.data.sub_account_id + '_' + request.resource.data.contact_id;
+      allow update: if writesAllowed() && canReadTenantDoc(resource.data)
+        && preservesTenantScope(resource.data, request.resource.data)
+        && request.resource.data.contact_id == resource.data.contact_id
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['read_by', 'last_read_at', 'last_read_by', 'starred_by', 'updated_at', 'sub_account_id', 'contact_id']);
+      allow delete: if canFullyWriteTenantDoc(resource.data);
+    }
+
+    // Scheduled messages: written ONLY by the scheduleMessage callable and the sendScheduledMessages job.
+    match /ScheduledMessage/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
     }
 
     match /Task/{docId} {
@@ -676,6 +868,24 @@ service cloud.firestore {
     match /OAuthStates/{docId} { allow read, write: if false; }
     // CalendarConnections: Google / Cal.com / Calendly tokens + API keys (encrypted). Functions only.
     match /CalendarConnections/{docId} { allow read, write: if false; }
+    // HMAC key for appointment manage links (generated once by functions/src/calendarBooking.js).
+    match /CalendarSecrets/{docId} { allow read, write: if false; }
+    // Fixed-window counters for public endpoints (functions/src/lib/rateLimit.js).
+    match /RateLimits/{docId} { allow read, write: if false; }
+    // Reply-To routing tokens for inbound email (reply+<token>@INBOUND_EMAIL_DOMAIN).
+    match /EmailReplyRoute/{docId} { allow read, write: if false; }
+
+    // ---- Agency: audit trail + feature ideas -----------------------------
+    // Written only by Cloud Functions (functions/src/lib/audit.js writeAudit); the UI reads it via listAuditLogs.
+    match /AuditLog/{docId} {
+      allow read: if isPlatformAdmin()
+        || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)))
+        || (resource.data.get('sub_account_id', null) != null
+            && isSubAccountAdminForDoc(resource.data) && assignedToDoc(resource.data));
+      allow write: if false;
+    }
+    // Feature ideas board: only through the `ideas` callable.
+    match /Idea/{docId} { allow read, write: if false; }
 
     // ---- Billing (prototype, mock provider) ------------------------------
     // Written ONLY by Cloud Functions (Admin SDK) so a customer can never edit
@@ -694,6 +904,12 @@ service cloud.firestore {
     match /PayLink/{docId} { allow read, write: if false; }
     match /PayTransaction/{docId} { allow read, write: if false; }
     match /PaySubscription/{docId} { allow read, write: if false; }
+    // Sub-account Payments module (paymentsHub / paymentsPublic / Stripe webhook): functions only.
+    match /PaySettings/{docId} { allow read, write: if false; }      // tax rates, reminders, numbering, Stripe connection
+    match /PayEstimate/{docId} { allow read, write: if false; }
+    match /PayCoupon/{docId} { allow read, write: if false; }
+    match /PayConnectState/{docId} { allow read, write: if false; }  // one-time Stripe OAuth state tokens
+    match /PayWebhookEvent/{docId} { allow read, write: if false; }  // Stripe event ids (idempotency)
     match /ApiKey/{docId} { allow read, write: if false; }
     match /BillingWebhookEvent/{docId} { allow read, write: if false; }
     match /BillingDispute/{docId} { allow read, write: if false; }

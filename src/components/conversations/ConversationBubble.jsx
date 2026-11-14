@@ -239,6 +239,13 @@ export function resolveMessageSender(message, currentUser, staffList = []) {
     }
   }
 
+  // Conversation AI auto-replies carry sender_name "AI: <agent>" (sender_id is the agent owner's uid, which would
+  // otherwise show that person's name). A reply a person approved keeps the person's name plus an AI marker.
+  if (message.ai_generated) {
+    if (message.automated && message.sender_name) senderName = message.sender_name;
+    else if (!/\bAI\b/.test(senderName)) senderName = `${senderName} (AI draft)`;
+  }
+
   if (!senderPhoto && message.sender_photo) {
     senderPhoto = message.sender_photo;
   }

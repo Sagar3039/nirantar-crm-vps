@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useAuth } from '@/lib/AuthContext';
+import { useAuth, REFERRAL_KEY } from '@/lib/AuthContext';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,8 +13,9 @@ import { Loader2, RotateCw, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, L
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { sendPasswordResetEmail, sendEmailVerification } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { sendPasswordResetEmail, sendEmailVerification, getMultiFactorResolver, TotpMultiFactorGenerator } from 'firebase/auth';
+import { httpsCallable } from 'firebase/functions';
+import { auth, functions } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 
 import { COUNTRIES } from '@/utils/countries';
@@ -25,6 +26,8 @@ const COUNTRY_CODES = COUNTRIES.map((c) => ({
   country: c.code,
   label: `${getCountryFlag(c.code)} +${c.dialCode} (${c.name})`,
 }));
+
+const readReferral = () => { try { return localStorage.getItem(REFERRAL_KEY) || undefined; } catch { return undefined; } };
 
 export default function Login({ defaultMode = 'login' }) {
   const {
@@ -38,6 +41,7 @@ export default function Login({ defaultMode = 'login' }) {
     user,
     logout,
     authConfig,
+    authError,
   } = useAuth();
   // Without SMS configured there is no OTP: everything happens with email + password.
   const smsEnabled = authConfig?.smsEnabled === true;
@@ -76,6 +80,74 @@ export default function Login({ defaultMode = 'login' }) {
   const [phoneHint, setPhoneHint] = useState('');
 
   const timerRef = useRef(null);
+
+  // Two-factor sign-in (TOTP enrolled in Settings -> My Profile): the resolver from auth/multi-factor-auth-required.
+  const [mfa, setMfa] = useState(null); // { resolver, hint } | null
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState('');
+
+  // Platform Settings: maintenance message and whether new agencies may sign up (public callable, no auth).
+  const [platform, setPlatform] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    httpsCallable(functions, 'getPlatformStatus')({})
+      .then((r) => { if (!cancelled) setPlatform(r.data || null); })
+      .catch(() => { /* not deployed / offline: behave as before */ });
+    return () => { cancelled = true; };
+  }, []);
+  const signupsClosed = platform?.allowSelfRegistration === false;
+
+  // Affiliate links: /signup?ref=CODE. Kept until the first profile is created (AuthContext sends and clears it).
+  useEffect(() => {
+    const ref = new URLSearchParams(location.search).get('ref');
+    if (ref && /^[A-Za-z0-9]{4,32}$/.test(ref)) {
+      try { localStorage.setItem(REFERRAL_KEY, ref.toUpperCase()); } catch { /* storage unavailable */ }
+    }
+  }, [location.search]);
+
+  // Signed out by the server (maintenance mode / sign-ups closed): say why.
+  useEffect(() => {
+    if (authError?.type === 'platform_blocked' && authError.message) setError(authError.message);
+  }, [authError]);
+
+  /** Firebase asks for the second factor: switch to the code step if it is a TOTP (authenticator app) factor. */
+  const startSecondFactor = (err) => {
+    if (err?.code !== 'auth/multi-factor-auth-required') return false;
+    try {
+      const resolver = getMultiFactorResolver(auth, err);
+      const hint = resolver.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID);
+      if (!hint) {
+        setError('This account uses a second factor that this sign-in page does not support. Contact your administrator.');
+        return true;
+      }
+      setMfaCode('');
+      setMfaError('');
+      setMfa({ resolver, hint });
+    } catch (e) {
+      setError(e?.message || 'Two-factor sign-in failed. Please try again.');
+    }
+    return true;
+  };
+
+  const handleMfaSubmit = async (e) => {
+    if (e) e.preventDefault();
+    const code = mfaCode.replace(/\D/g, '');
+    if (code.length !== 6) { setMfaError('Enter the 6-digit code from your authenticator app.'); return; }
+    setMfaBusy(true);
+    setMfaError('');
+    try {
+      const assertion = TotpMultiFactorGenerator.assertionForSignIn(mfa.hint.uid, code);
+      await mfa.resolver.resolveSignIn(assertion);
+      setMfa(null); // onAuthStateChanged takes over from here
+    } catch (err) {
+      setMfaError(err?.code === 'auth/invalid-verification-code' || err?.code === 'auth/totp-challenge-timeout'
+        ? 'That code is not valid. Check the time on your phone and try the newest code.'
+        : err?.message || 'Could not verify the code.');
+    } finally {
+      setMfaBusy(false);
+    }
+  };
 
   // Check if authenticated user requires phone number linking (e.g. Google Sign-In)
   const isGoogleLinking = Boolean(isAuthenticated && user?.needsPhoneVerification);
@@ -129,6 +201,7 @@ export default function Login({ defaultMode = 'login' }) {
   const handlePasswordSignup = async (e) => {
     if (e) e.preventDefault();
     setError(null);
+    if (signupsClosed) { setError('New sign-ups are closed. Ask an agency to invite you instead.'); return; }
     const cleanEmail = email.trim().toLowerCase();
     if (!firstName.trim()) { setError('Please enter your first name.'); return; }
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Please enter a valid email address.'); return; }
@@ -257,6 +330,7 @@ export default function Login({ defaultMode = 'login' }) {
             displayName: `${firstName.trim()} ${lastName.trim()}`.trim() || targetEmail,
             // "Sign in" never creates an account; only "Sign up" does.
             mode: authMode,
+            ...(authMode === 'signup' ? { ref: readReferral() } : {}),
           }
         );
       }
@@ -292,6 +366,7 @@ export default function Login({ defaultMode = 'login' }) {
     try {
       await loginWithGoogle();
     } catch (err) {
+      if (startSecondFactor(err)) return;
       setError(err.message || 'Google authentication failed.');
     } finally {
       setLoading(false);
@@ -315,6 +390,7 @@ export default function Login({ defaultMode = 'login' }) {
     try {
       await loginWithEmail(cleanEmail, password);
     } catch (err) {
+      if (startSecondFactor(err)) return;
       console.error('Password login error:', err);
       let msg = err.message || 'Failed to sign in. Please check your email and password.';
       if (
@@ -470,6 +546,17 @@ export default function Login({ defaultMode = 'login' }) {
             </p>
           </div>
 
+          {platform?.maintenanceMode && (
+            <div role="status" className="mb-4 rounded-[8px] border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <p className="font-semibold">Maintenance in progress</p>
+              <p className="mt-1">{platform.maintenanceMessage || 'The platform is under maintenance. Please try again later.'}</p>
+            </div>
+          )}
+          {isSignUp && signupsClosed && !isGoogleLinking && (
+            <div role="status" className="mb-4 rounded-[8px] border border-[#23252a] bg-white/5 p-3 text-xs text-[#d0d6e0]">
+              New sign-ups are closed. Ask an agency to invite you, or log in if you already have an account.
+            </div>
+          )}
           {error && (
             <div className="mb-4 rounded-[8px] bg-red-500/10 border border-red-500/30 p-3 text-xs text-red-300 animate-in fade-in">
               <div className="flex items-start gap-2.5">
@@ -936,7 +1023,7 @@ export default function Login({ defaultMode = 'login' }) {
                     Log in
                   </button>
                 </p>
-              ) : (
+              ) : signupsClosed ? null : (
                 <p className="text-[11px] text-[#8a8f98] font-medium">
                   Don't have an account?{' '}
                   <button
@@ -953,6 +1040,47 @@ export default function Login({ defaultMode = 'login' }) {
         </div>
 
       </div>
+
+      {/* Two-factor (authenticator app) step of a password / Google sign-in */}
+      <Dialog open={Boolean(mfa)} onOpenChange={(open) => { if (!open && !mfaBusy) setMfa(null); }}>
+        <DialogContent className="max-w-md rounded-[8px] p-6 shadow-2xl">
+          <DialogHeader>
+            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-blue-500/10">
+              <ShieldCheck className="h-6 w-6 text-blue-500" aria-hidden="true" />
+            </div>
+            <DialogTitle className="text-lg font-bold text-[#f7f8f8]">Two-step verification</DialogTitle>
+            <DialogDescription className="text-xs text-[#8a8f98]">
+              Enter the 6-digit code from your authenticator app{mfa?.hint?.displayName ? ` (${mfa.hint.displayName})` : ''}.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleMfaSubmit} className="space-y-4 pt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="mfa-code" className="text-xs font-semibold text-[#d0d6e0]">Authentication code</Label>
+              <Input
+                id="mfa-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={6}
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+                className="h-11 text-center font-mono text-lg tracking-[0.4em]"
+                aria-invalid={Boolean(mfaError)}
+                aria-describedby={mfaError ? 'mfa-error' : undefined}
+              />
+              {mfaError && <p id="mfa-error" className="text-xs text-red-400">{mfaError}</p>}
+            </div>
+            <DialogFooter className="pt-2">
+              <Button type="button" variant="outline" onClick={() => setMfa(null)} disabled={mfaBusy}>Cancel</Button>
+              <Button type="submit" disabled={mfaBusy || mfaCode.length !== 6}>
+                {mfaBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                Verify
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Forgot Password Dialog */}
       <Dialog open={forgotPasswordOpen} onOpenChange={setForgotPasswordOpen}>

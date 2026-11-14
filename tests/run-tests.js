@@ -24,13 +24,22 @@ const iconsFile = path.join(__dirname, 'step-icons.test.js');
 const statsFile = path.join(__dirname, 'campaign-stats.test.js');
 const pricingFile = path.join(__dirname, 'landing-pricing.test.js');
 const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
+// Build-wave suites (crm, conversations, sites, growth)
+const waveFiles = [
+  'crm-model.test.js',
+  'conversation-state.test.js',
+  'sites-model.test.js',
+  'growth-reporting.test.js',
+  'growth-email-blocks.test.js',
+  'growth-automation-builder.test.js',
+].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');
 console.log('🚀 Running GoHighLevel CRM, Pipeline & Marketing Hub Test Track');
 console.log('================================================================\n');
 
 const testStream = run({
-  files: [testFile, adversarialFile, challenger1File, permissionsFile, otpFile, marketingFile, workflowFile, bulkFile, convBulkFile, hooksFile, readFile_, iconsFile, statsFile, pricingFile, rulesFile],
+  files: [testFile, adversarialFile, challenger1File, permissionsFile, otpFile, marketingFile, workflowFile, bulkFile, convBulkFile, hooksFile, readFile_, iconsFile, statsFile, pricingFile, rulesFile, ...waveFiles],
 });
 
 testStream

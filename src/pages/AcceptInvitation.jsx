@@ -188,11 +188,21 @@ export default function AcceptInvitation() {
       // After sign-in/up, auto-accept
       await handleAcceptInvite();
     } catch (err) {
+      if (sendToTwoStepSignIn(err)) return;
       console.error("Auth error:", err);
       toast.error(err?.message || "Authentication failed");
     } finally {
       setAuthSubmitting(false);
     }
+  };
+
+  // Accounts with two-step verification finish signing in on /login (it has the authenticator-code step), then
+  // come straight back here; the invite token is remembered in this tab.
+  const sendToTwoStepSignIn = (err) => {
+    if (err?.code !== "auth/multi-factor-auth-required") return false;
+    toast.info("This account uses two-step verification. Sign in with your code, then the invitation opens again.");
+    navigate(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+    return true;
   };
 
   const handleGoogleSignIn = async () => {
@@ -202,6 +212,7 @@ export default function AcceptInvitation() {
       await loginWithGoogle();
       await handleAcceptInvite();
     } catch (err) {
+      if (sendToTwoStepSignIn(err)) return;
       console.error("Google login error:", err);
       toast.error(err?.message || "Google sign-in failed");
     } finally {

@@ -52,4 +52,10 @@ export class GoogleAuthProvider {} export class EmailAuthProvider { static crede
 export const onAuthStateChanged = (a, cb) => { queueMicrotask(() => cb(a.currentUser)); return () => {}; };
 const noop = async () => ({});
 export const createUserWithEmailAndPassword = noop, linkWithPopup = noop, reauthenticateWithCredential = noop, reauthenticateWithPopup = noop, sendPasswordResetEmail = noop, sendEmailVerification = noop, signInWithCustomToken = noop, signInWithEmailAndPassword = noop, signInWithPopup = noop, signOut = noop, updatePassword = noop, updateProfile = noop;
+// Two-factor (TOTP): nobody in the fixture has a second factor enrolled.
+export const multiFactor = () => ({ enrolledFactors: [], getSession: noop, enroll: noop, unenroll: noop });
+export const getMultiFactorResolver = () => ({ hints: [], resolveSignIn: noop });
+export class TotpMultiFactorGenerator { static FACTOR_ID = "totp"; static generateSecret = noop; static assertionForEnrollment() { return {}; } static assertionForSignIn() { return {}; } }
+export const sendSignInLinkToEmail = noop, signInWithEmailLink = noop, isSignInWithEmailLink = () => false;
 export const ref = () => ({}), uploadBytes = noop, getDownloadURL = async () => '';
+export const arrayUnion = (...v) => v, deleteField = () => undefined; // sentinels: enough for screens that only render

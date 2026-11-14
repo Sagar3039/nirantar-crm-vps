@@ -2,6 +2,7 @@ const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https")
 const twilio = require("twilio");
 const { admin, db } = require("./lib/admin");
 const { ROLES, findUserDocByPhone } = require("./lib/guard");
+const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
 const { getTwilioCredDoc, listTwilioCredDocs, patchTwilioCredDoc } = require("./lib/credentialsStore");
 
 // Rate limit configurations
@@ -415,6 +416,12 @@ async function handleSendOtp({ phoneNumber, countryCode, clientIp, email, mode }
  */
 async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
   let firebaseUser = null;
+  // Platform Settings: maintenance mode (everyone but platform admins) and closed self sign-up.
+  const platformConfig = await getPlatformConfig(db);
+  const enforcePlatform = (opts) => {
+    const decision = platformAccessDecision(platformConfig, opts);
+    if (!decision.allowed) throw new HttpsError(decision.code, decision.message);
+  };
   const userEmail = extra.email ? extra.email.trim().toLowerCase() : null;
   const displayName = extra.displayName || (extra.firstName || extra.lastName ? `${extra.firstName || ""} ${extra.lastName || ""}`.trim() : null);
 
@@ -500,6 +507,10 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
   if (!firebaseUser && !matchedInvitedDoc && extra.mode === "login") {
     throw new HttpsError("not-found", "No account is registered with this phone number. Sign up first, or sign in with your email and password.");
   }
+
+  // A brand-new, uninvited person would get their own agency: refuse BEFORE creating any Auth user when the
+  // platform is in maintenance or sign-ups are closed.
+  if (!firebaseUser && !matchedInvitedDoc) enforcePlatform({ profile: null, creatingAgency: true });
 
   // 4. If no user exists, create a new Firebase Auth user
   if (!firebaseUser) {
@@ -610,6 +621,7 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
         // Truly brand-new independent user (not invited): Create an Agency and assign as Agency Owner
         // Only the very first user of a fresh install becomes platform admin. Before, a stranger
         // signing up while every admin happened to be suspended became platform admin.
+        enforcePlatform({ profile: null, creatingAgency: true });
         const [adminSnap, bootSnap] = await Promise.all([
           db.collection("Users").where("role", "==", ROLES.PLATFORM_ADMIN).limit(1).get(),
           db.collection("System").doc("bootstrap").get(),
@@ -620,11 +632,14 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
         const resolvedName = displayName || firebaseUser.displayName || userEmail || normalizedPhone;
         let agencyId = null;
         if (!isFirstUser) {
+          // Affiliate attribution: /signup?ref=<code> -> the referring agency (never blocks a sign-up).
+          const referral = await resolveReferralCode(db, extra.ref);
           const agencyRef = await db.collection("Agency").add({
             name: `${resolvedName}'s Agency`,
             owner_phone: normalizedPhone,
             owner_email: userEmail || firebaseUser.email || null,
             status: "active",
+            ...(referral ? { referred_by_agency_id: referral.agencyId, referred_by_code: referral.code } : {}),
             created_at: now,
             updated_at: now,
           });
@@ -670,6 +685,9 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
     }
   }
 
+  // Maintenance mode keeps everyone but platform admins out (the profile is known now).
+  enforcePlatform({ profile: userProfile });
+
   // 6. Generate Firebase Custom Token for client authentication
   let customToken;
   try {
@@ -708,7 +726,7 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
 /**
  * Core verify OTP logic.
  */
-async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode }) {
+async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref }) {
   const cleanEmail = email ? email.trim().toLowerCase() : null;
   let rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
 
@@ -794,6 +812,7 @@ async function handleVerifyOtp({ phoneNumber, code, countryCode, email, firstNam
     const authResult = await resolveOrCreateOtpUser(normalizedPhone, {
       email,
       mode: mode === "login" ? "login" : "signup",
+      ref: typeof ref === "string" ? ref : null,
       firstName,
       lastName,
       displayName: displayName || fullName || (firstName || lastName ? `${firstName || ""} ${lastName || ""}`.trim() : null),
@@ -869,8 +888,8 @@ const sendOtp = onCall({ cors: true }, async (request) => {
  * Callable: Verify OTP
  */
 const verifyOtp = onCall({ cors: true }, async (request) => {
-  const { phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode } = request.data || {};
-  return handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode });
+  const { phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref } = request.data || {};
+  return handleVerifyOtp({ phoneNumber, code, countryCode, email, firstName, lastName, fullName, displayName, mode, ref });
 });
 
 /**

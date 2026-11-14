@@ -101,3 +101,115 @@ touch them. No change needed there.
 - Settings → Email: rebranded to SendGrid, added a "Test Connection" button (verifies the key without sending mail), inline from-address validation.
 - Settings → Phone Integration: added the missing **WhatsApp Sender Number** field (previously uncomfigurable in the UI despite the backend supporting it), and Voice/WhatsApp configuration status badges.
 - Settings → Sub-account phone numbers: fixed a bug where a failed assign/unassign/set-default/country-code call left the button stuck in a permanent loading spinner with no error shown.
+
+## Round 3 — build wave (CRM, conversations, calendars, payments, growth, sites, agency)
+
+Everything below is optional in the sense that **no missing key crashes a page or a function**: each feature shows a
+"connect X / add your key" state or degrades (details per row). Deploy order:
+
+```bash
+cd functions && npm install && cd ..           # adds stripe@18.5.0 and @anthropic-ai/sdk@1.8.0
+npm run build
+firebase deploy --only firestore:rules,firestore:indexes,storage,functions,hosting
+```
+
+The first deploy of `storage.rules` asks to let the Storage service agent read Firestore (the rules check the caller's
+`Users` doc and the `SubAccount` doc with `firestore.get()`): **accept it**, otherwise every upload is refused.
+
+### 1. Secrets and environment variables
+
+Plain env values go in `functions/.env` (or `.env.<project>`); secrets with `firebase functions:secrets:set NAME`.
+
+| Name | Kind | Enables | When missing |
+|---|---|---|---|
+| `STRIPE_SECRET_KEY` | env (or secret, see note) | Sub-account Payments with real Stripe (Checkout, Connect, refunds) | Payments runs in clearly labelled **Test mode** (Stripe test cards only) |
+| `STRIPE_CONNECT_CLIENT_ID` | env | "Connect with Stripe" (Standard Connect OAuth, `ca_...`) | Connect button hidden; only Test mode |
+| `STRIPE_WEBHOOK_SECRET` | env | `paymentsStripeWebhook` signature check (`whsec_...` of the **Connect** endpoint) | Webhook answers 503; the return page still confirms Checkout payments |
+| `STRIPE_CONNECT_REDIRECT_URI` | env, optional | OAuth redirect | `https://us-central1-<project>.cloudfunctions.net/paymentsStripeOAuthCallback` |
+| `PAYMENTS_ALLOWED_ORIGINS` | env, optional | Extra web origins (custom domains) allowed for Checkout / OAuth return | Default list + project hosting domains |
+| `BILLING_PROVIDER=stripe` | env, optional | Agency subscription billing through Stripe | Stays `mock` |
+| `APP_BASE_URL` | env, optional (comma list) | Links in emails/SMS (appointment manage links, invoices, OAuth return); allows a custom app domain | `https://<project>.web.app` (booking links also accept the page's own origin when it is a project domain or localhost) |
+| `APPOINTMENT_LINK_SECRET` | env, optional (>= 16 chars) | HMAC key of `/appointment/:token` links | A random key is generated once and stored in `CalendarSecrets/manage_links`. Changing it invalidates existing links |
+| `ANTHROPIC_API_KEY` | **secret** (`defineSecret`) | Conversation AI (auto replies, suggestions, test chat) with `claude-opus-5-5` | AI Agents page shows "Add your Anthropic API key"; the inbound trigger logs and does nothing |
+| `SENDGRID_WEBHOOK_PUBLIC_KEY` | env (base64 DER or PEM) | Signature check of the SendGrid Event Webhook (`sendgridEvents`) | Events accepted unsigned, with a logged warning |
+| `INBOUND_EMAIL_DOMAIN` | env | `Reply-To: reply+<token>@domain` on outgoing email + inbound parsing (`emailInbound`) | No Reply-To; the webhook answers 200 "not configured" |
+| `INBOUND_EMAIL_WEBHOOK_KEY` | env | Required `?key=` on the inbound parse webhook; salts routing tokens | Webhook accepts posts without a key (tokens are still unguessable HMACs) |
+| `SITES_IP_SALT` | env, optional | Salt for the IP hash stored on form submissions | Built-in default |
+| `VITE_APP_HOSTS` | **web build** env (comma list) | Hostnames that serve the app itself (e.g. `app.example.com`) | `*.web.app`, `*.firebaseapp.com`, localhost and LAN IPs are always app hosts. Any other host first asks `sitesPublic` whether a published site is connected to it, then boots the app - set this to skip that request on your own custom app domain |
+| `VITE_SITES_API_BASE` | web build env, optional | Call `sitesPublic` / `submitForm` through Hosting (`https://<app>/api`) instead of `cloudfunctions.net` | Direct function URLs |
+| `ZOOM_CLIENT_ID` / `ZOOM_CLIENT_SECRET` | not implemented | - | Zoom shown as "not set up"; Google Meet and Teams work |
+
+Stripe via Secret Manager instead of `.env`: set the secrets, then add
+`secrets: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_CONNECT_CLIENT_ID"]` to the six exports in
+`functions/src/wave/payments.js` (left out on purpose: binding a secret that does not exist fails the deploy).
+
+### 2. Third-party dashboards
+
+**Stripe (live)**
+1. Connect -> Settings -> OAuth: enable OAuth for Standard accounts, add the redirect URI above.
+2. Developers -> Webhooks -> Add endpoint, **"Listen to events on Connected accounts"**,
+   URL `https://us-central1-<project>.cloudfunctions.net/paymentsStripeWebhook`, events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`,
+   `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `account.updated`,
+   `account.application.deauthorized`. Its signing secret is `STRIPE_WEBHOOK_SECRET`. (The agency `stripeWebhook` +
+   `BILLING_WEBHOOK_SECRET` is separate and unchanged.)
+
+**SendGrid**
+- *Inbound Parse* (email replies land in Conversations): MX record of `INBOUND_EMAIL_DOMAIN` -> `mx.sendgrid.net`;
+  Settings -> Inbound Parse -> URL `https://<app>/webhooks/email-inbound?key=<INBOUND_EMAIL_WEBHOOK_KEY>`;
+  leave "POST the raw, full MIME message" **off**.
+- *Event Webhook* (opens, clicks, bounces, spam, unsubscribes; campaign A/B winner): Settings -> Mail Settings ->
+  Event Webhook, POST URL `https://<app>/webhooks/sendgrid-events` (or the direct `sendgridEvents` function URL),
+  events Delivered, Bounced, Dropped, Spam Reports, Unsubscribe, Group Unsubscribe, Opened, Clicked. Enable *Signed
+  Event Webhook* and put the verification key in `SENDGRID_WEBHOOK_PUBLIC_KEY`.
+
+**Google / Microsoft mailbox sync** (`pollMailboxInbound`, every 5 min): the Gmail connection now also requests
+`gmail.readonly` - a **restricted** scope: add it to the OAuth consent screen; production use needs Google
+verification (security assessment). Microsoft: add the delegated `Mail.Read` permission to the Azure app. Existing
+connections keep sending; inbound sync starts after the user reconnects (My Profile -> Email Synchronization).
+
+### 3. Firebase Auth settings
+
+- **Email link (passwordless) sign-in**: Authentication -> Sign-in method -> Email/Password -> enable "Email link".
+  Used by the member portal (`/portal/:accountId`). Add every app / custom domain to *Authorized domains*.
+- **TOTP multi-factor**: enable TOTP MFA for the project (Identity Platform; e.g.
+  `gcloud identity-platform config update --enable-totp-mfa` or the Admin SDK `projectConfigManager().updateProjectConfig({ multiFactorConfig: { providerConfigs: [{ state: "ENABLED", totpProviderConfig: { adjacentIntervals: 5 } }] } })`).
+  Users enrol in Settings -> My Profile; `/login` then asks for the authenticator code after the password / Google step.
+- Members of the portal carry the custom claim `member_of`; `ensureUserProfile` never creates a staff profile or an
+  agency for them.
+
+### 4. Firestore TTL and indexes
+
+- `firestore.indexes.json` declares a TTL policy on `SiteVisit.expires_at` (`fieldOverrides`, `ttl: true`), deployed
+  with `firestore:indexes`. If your CLI version ignores it: Console -> Firestore -> TTL -> collection `SiteVisit`,
+  field `expires_at`. Without it the small dedupe markers just accumulate.
+- New composite indexes (ScheduledMessage, Appointment, FormSubmission, memberships, AuditLog, UrlRedirect, PayCoupon,
+  Activity by type) are in `firestore.indexes.json`. Every query that uses one falls back to a slower path until the
+  index finishes building.
+
+### 5. Hosting rewrites added
+
+`/webhooks/email-inbound` -> `emailInbound`, `/webhooks/sendgrid-events` -> `sendgridEvents`,
+`/api/sitesPublic/**` -> `sitesPublic`, `/api/submitForm` -> `submitForm`, `/api/**` -> `api` (public REST API,
+`/api/v1/contacts` ...). The SPA catch-all stays last.
+
+### 6. Custom domains for funnels / websites
+
+1. The customer adds the DNS records the site editor shows (CNAME `<sub>` -> `<project>.web.app`, or A `@` ->
+   `199.36.158.100` for an apex), and publishes: `SiteDomain/{hostname}` is created with `verified: false`.
+2. Add the domain in Firebase Hosting (Console -> Hosting -> Add custom domain, or the Hosting REST API
+   `projects.sites.customDomains.create`). Send the customer the TXT ownership record Hosting asks for.
+3. When Hosting shows the domain connected and the certificate active, a platform admin sets
+   `SiteDomain/{hostname}.verified = true` (the rules allow exactly that field change). Until then the editor shows
+   "Waiting for setup" and `sitesPublic` refuses to serve the host.
+4. Visitors to `https://www.customer.com/` now get the published site: `src/main.jsx` sees an unknown host, asks
+   `sitesPublic` for it and renders the site without loading the app.
+5. Scale: Hosting limits custom domains per site. For many customers, put an external HTTPS load balancer with
+   Certificate Manager (or a SaaS custom-hostname product) in front; the `SiteDomain` lookup stays the same.
+
+### 7. Maintenance mode
+
+Platform Settings -> maintenance mode now (a) makes `ensureUserProfile` / OTP sign-in refuse everyone except platform
+admins (they are signed out with the configured message), and (b) blocks **browser** writes in `firestore.rules` for
+everyone except platform admins. Cloud Functions (Admin SDK) keep working, so webhooks and scheduled jobs continue.
+"Allow self registration = off" refuses new agencies from password, Google and phone sign-up.

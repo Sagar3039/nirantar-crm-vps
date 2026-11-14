@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { preloadLandingAssets } from '@/pages/landing/assets'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
+import { isAppHost, isVisitorPath } from '@/lib/publicPaths'
 import '@/index.css'
 
 // Force neutral Nirantar branding (overrides platform-injected "Base44" title/favicon)
@@ -19,22 +20,42 @@ const applyBranding = () => {
   if (!icon.href.includes("data:image/svg")) icon.href = FAVICON_HREF;
 };
 
-applyBranding();
-// Re-apply once after the platform runtime script finishes injecting
-setTimeout(applyBranding, 0);
-setTimeout(applyBranding, 500);
+const path = window.location.pathname;
+// A host that is not one of the app's own (see isAppHost / VITE_APP_HOSTS) may be a customer's custom domain
+// pointed at a published funnel or website. Only "/" and "/<page-slug>" can be site pages there.
+const onUnknownHost = !isAppHost(window.location.hostname, import.meta.env.VITE_APP_HOSTS);
+const mayBeCustomDomainSite = onUnknownHost && /^\/[^/]*$/.test(path);
+// Published funnels / forms (and custom-domain sites) set their own title and favicon.
+const ownBranding = mayBeCustomDomainSite || path.startsWith('/f/') || path.startsWith('/s/');
 
-// Outermost safety net: a crash in a provider, the router or anything above the layouts shows a reload panel
-// instead of a blank screen. (Each layout has its own boundary below this one, so most crashes never get this far.)
-// Fast start for the public landing page: on "/" only React + the landing chunk download. The full app
-// (Firebase, auth, the logged-in shell) is fetched in the background once the page is idle, and takes over
-// the moment the visitor navigates anywhere else. Every other URL boots the full app straight away.
+if (!ownBranding) {
+  applyBranding();
+  // Re-apply once after the platform runtime script finishes injecting
+  setTimeout(applyBranding, 0);
+  setTimeout(applyBranding, 500);
+}
+
+// Fast start for public pages. On the landing page ("/") and on visitor pages (hosted checkout, booking,
+// appointment manage links, forms, published sites, member portal) only React + that page's chunk download.
+// The full app (auth, the signed-in shell, every provider) is fetched only when needed and takes over the moment
+// the visitor navigates anywhere else. Every other URL boots the full app straight away.
 const loadApp = () => import('@/App.jsx');
 const App = lazy(loadApp);
 const LandingPage = lazy(() => import('@/pages/LandingPage'));
-const startsOnLanding = window.location.pathname === '/';
-if (!startsOnLanding) loadApp(); // start the download before React even renders
-else {
+const PublicPay = lazy(() => import('@/pages/PublicPay'));
+const PublicBooking = lazy(() => import('@/pages/PublicBooking'));
+const AppointmentManage = lazy(() => import('@/pages/public/AppointmentManage'));
+const PublicForm = lazy(() => import('@/pages/public/sites/PublicForm'));
+const PublicSitePage = lazy(() => import('@/pages/public/sites/PublicSitePage'));
+const MemberPortal = lazy(() => import('@/pages/portal/MemberPortal'));
+
+const startsOnLanding = path === '/' && !onUnknownHost;
+const startsOnVisitorPage = isVisitorPath(path);
+const startsLight = startsOnLanding || startsOnVisitorPage || mayBeCustomDomainSite;
+const isLightPath = (p) => p === '/' || isVisitorPath(p);
+
+if (!startsLight) loadApp(); // start the download before React even renders
+else if (startsOnLanding) {
   // Every Taste kit file the landing page uses starts downloading now, in parallel.
   preloadLandingAssets();
   // The moment a visitor points at, focuses or taps an in-app link, fetch the app so the click is instant.
@@ -47,16 +68,88 @@ else {
   for (const t of ['pointerover', 'focusin', 'touchstart']) document.addEventListener(t, onIntent, { capture: true, passive: true });
 }
 
-function LeaveLanding({ onLeave }) {
+function LeaveLight({ onLeave }) {
   const { pathname } = useLocation();
-  useEffect(() => { if (pathname !== '/') onLeave(); }, [pathname, onLeave]);
+  useEffect(() => { if (!isLightPath(pathname)) onLeave(); }, [pathname, onLeave]);
   return null;
 }
 
+/** Hands over to the full app as soon as it renders (a URL the light router does not know). */
+function Leave({ onLeave }) {
+  useEffect(() => { onLeave(); }, [onLeave]);
+  return null;
+}
+
+/** "/" and visitor pages without App.jsx. */
+function LightRoutes({ onLeave }) {
+  return (
+    <BrowserRouter>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/pay/:type/:token" element={<PublicPay />} />
+          <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
+          <Route path="/book/:slug" element={<PublicBooking />} />
+          <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />
+          <Route path="/booking/:slug" element={<PublicBooking />} />
+          <Route path="/appointment/:token" element={<AppointmentManage />} />
+          <Route path="/f/:accountId/:formId" element={<PublicForm />} />
+          <Route path="/s/:accountId/:siteSlug" element={<PublicSitePage />} />
+          <Route path="/s/:accountId/:siteSlug/:pageSlug" element={<PublicSitePage />} />
+          <Route path="/portal/:accountId" element={<MemberPortal />} />
+          {/* Anything else (an unknown /f/... shape included) is the full app's job. */}
+          <Route path="*" element={<Leave onLeave={onLeave} />} />
+        </Routes>
+      </Suspense>
+      <LeaveLight onLeave={onLeave} />
+    </BrowserRouter>
+  );
+}
+
+/** A customer's own domain: "/" and "/<page-slug>" of the site published on it. */
+function CustomDomainSite({ onLeave }) {
+  const host = window.location.hostname;
+  return (
+    <BrowserRouter>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/" element={<PublicSitePage host={host} />} />
+          <Route path="/:pageSlug" element={<PublicSitePage host={host} />} />
+          <Route path="*" element={<Leave onLeave={onLeave} />} />
+        </Routes>
+      </Suspense>
+    </BrowserRouter>
+  );
+}
+
 function Root() {
-  const [full, setFull] = useState(!startsOnLanding);
+  // 'app' = the full app; 'light' = landing / visitor pages; 'probe' -> 'site' = checking the host for a site.
+  const [mode, setMode] = useState(() => {
+    if (mayBeCustomDomainSite) return 'probe';
+    if (startsOnLanding || startsOnVisitorPage) return 'light';
+    return 'app';
+  });
+  const toApp = React.useCallback(() => setMode('app'), []);
+
+  // Unknown host: is a published site connected to it? If not (e.g. the app itself on a domain missing from
+  // VITE_APP_HOSTS) boot the app as usual.
   useEffect(() => {
-    if (full) return undefined;
+    if (mode !== 'probe') return undefined;
+    const ctrl = new AbortController();
+    import('@/components/sites/publicApi')
+      .then(({ fetchPublicPage }) => fetchPublicPage({ host: window.location.hostname }, { signal: ctrl.signal }))
+      .then(() => setMode('site'))
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        loadApp();
+        applyBranding();
+        setMode(path === '/' || isVisitorPath(path) ? 'light' : 'app');
+      });
+    return () => ctrl.abort();
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== 'light' || !startsOnLanding) return undefined;
     // Warm the app chunk only after the landing page is fully up (its own scripts loaded), then wait for an
     // idle moment, so the download and parse never compete with what the visitor is looking at.
     // Fallback: 6 s after start if the ready signal never comes.
@@ -66,26 +159,18 @@ function Root() {
     const fallback = setTimeout(warm, 6000);
     window.addEventListener('landing:ready', warm);
     return () => { window.removeEventListener('landing:ready', warm); clearTimeout(fallback); clearTimeout(timer); };
-  }, [full]);
+  }, [mode]);
 
-  if (full) {
+  if (mode === 'app') {
     return (
       <Suspense fallback={null}>
         <App />
       </Suspense>
     );
   }
-  return (
-    <BrowserRouter>
-      <Suspense fallback={null}>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="*" element={<LeaveLanding onLeave={() => setFull(true)} />} />
-        </Routes>
-      </Suspense>
-      <LeaveLanding onLeave={() => setFull(true)} />
-    </BrowserRouter>
-  );
+  if (mode === 'probe') return null;
+  if (mode === 'site') return <CustomDomainSite onLeave={toApp} />;
+  return <LightRoutes onLeave={toApp} />;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(

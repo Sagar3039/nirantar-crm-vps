@@ -169,6 +169,12 @@ const ensureUserProfile = onCall(async (request) => {
   const now = new Date().toISOString();
   let existing = await getUserDoc(auth.uid);
 
+  // Membership-portal members (custom claim member_of, see growth/memberships.js) are customers, not staff:
+  // never create a team profile (or an agency) for them.
+  if (!existing && Array.isArray(auth.token?.member_of) && auth.token.member_of.length > 0) {
+    return { member: true };
+  }
+
   // Platform Settings: maintenance mode keeps everyone except platform admins out.
   const platformConfig = await getPlatformConfig(db);
   const enforcePlatform = (opts) => {

@@ -40,7 +40,10 @@ const MAX_BATCH = 10000;
 const DAY_MS = 86400000;
 const UNIT_MS = { minutes: 60000, hours: 3600000, days: DAY_MS };
 
-const TYPES = { sms: "send_sms", email: "send_email" };
+const TYPES = { sms: "send_sms", email: "send_email", whatsapp: "send_whatsapp" };
+/** Channels that go through Twilio messaging (phone number + text). */
+const isPhoneChannel = (channel) => channel === "sms" || channel === "whatsapp";
+const CHANNEL_LABEL = { sms: "SMS", email: "Email", whatsapp: "WhatsApp" };
 
 // ---- eligibility ------------------------------------------------------------
 
@@ -50,10 +53,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Can this contact receive the message on this channel right now? */
 function classify(channel, contact) {
   if (!contact) return { ok: false, reason: "contact_not_found" };
-  if (channel === "sms") {
+  if (isPhoneChannel(channel)) {
     const digits = String(contact.phone || "").replace(/\D/g, "");
     if (digits.length < 7) return { ok: false, reason: "no_phone" };
-    if (isDnd(contact, "sms")) return { ok: false, reason: "dnd_sms" };
+    if (isDnd(contact, channel)) return { ok: false, reason: channel === "whatsapp" ? "dnd_whatsapp" : "dnd_sms" };
     // "+1 555 000 1001" and "(555) 000-1001" are one number: duplicates are found by the last 10 digits
     return { ok: true, address: digits, key: digits.slice(-10) };
   }
@@ -66,6 +69,7 @@ function classify(channel, contact) {
 const SKIP_LABELS = {
   no_phone: "No valid phone number",
   dnd_sms: "SMS Do Not Disturb",
+  dnd_whatsapp: "WhatsApp Do Not Disturb",
   no_valid_email: "No valid email",
   unsubscribed_or_dnd_email: "Unsubscribed / email DND",
   duplicate_address: "Duplicate address",
@@ -187,7 +191,9 @@ async function readStatus(actionId) {
 async function sendSmsOne({ action, contact, recipientId, creator }) {
   const message = renderTemplate(String(action.content?.message || ""), contact).trim();
   if (!message) return { ok: false, reason: "Message is empty after merge tags." };
-  const { sid, status, formattedTo, isWhatsApp } = await deliverSms(action.sub_account_id, { to: contact.phone, from: action.content?.from_number || undefined, message });
+  // WhatsApp goes through the same Twilio helper with a whatsapp: address (it picks the configured WhatsApp sender).
+  const to = action.channel === "whatsapp" ? `whatsapp:${String(contact.phone).replace(/^whatsapp:/, "")}` : contact.phone;
+  const { sid, status, formattedTo, isWhatsApp } = await deliverSms(action.sub_account_id, { to, from: action.content?.from_number || undefined, message });
   const creatorName = creator?.display_name || creator?.name || creator?.full_name || (creator?.email ? creator.email.split("@")[0] : "Bulk action");
   await db.collection("Activity").add({
     type: isWhatsApp ? "whatsapp" : "sms",
@@ -217,7 +223,7 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
   }
 
   try {
-    await enforceRateLimit(action.channel === "sms" ? "bulk_sms" : "bulk_email", action.sub_account_id, action.channel === "sms" ? SMS_PER_MINUTE : EMAIL_PER_MINUTE);
+    await enforceRateLimit(isPhoneChannel(action.channel) ? "bulk_sms" : "bulk_email", action.sub_account_id, isPhoneChannel(action.channel) ? SMS_PER_MINUTE : EMAIL_PER_MINUTE);
   } catch (err) {
     if (err?.code === "resource-exhausted") return { outcome: "deferred" };
     throw err;
@@ -226,7 +232,7 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
   await ref.update({ status: "sending", updated_at: new Date().toISOString() }); // if a worker dies now, the row is failed, never resent
   let result;
   try {
-    if (action.channel === "sms") {
+    if (isPhoneChannel(action.channel)) {
       result = await sendSmsOne({ action, contact, recipientId: recipient.id, creator });
     } else {
       const c = action.content || {};
@@ -364,21 +370,25 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   if (msgPerm && msgPerm.send === false) throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account.");
 
   const d = data || {};
-  const channel = d.channel === "email" ? "email" : d.channel === "sms" ? "sms" : null;
-  if (!channel) throw new HttpsError("invalid-argument", "channel must be sms or email.");
+  const channel = ["sms", "email", "whatsapp"].includes(d.channel) ? d.channel : null;
+  if (!channel) throw new HttpsError("invalid-argument", "channel must be sms, whatsapp or email.");
   const ids = Array.from(new Set((Array.isArray(d.contactIds) ? d.contactIds : []).map(String).filter(Boolean)));
   if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one contact.");
   if (ids.length > MAX_RECIPIENTS) throw new HttpsError("invalid-argument", `A bulk action can include at most ${MAX_RECIPIENTS} contacts. Split the list.`);
   const delivery = normalizeDelivery(d.delivery);
 
   const content = {};
-  if (channel === "sms") {
+  if (isPhoneChannel(channel)) {
     content.message = requireString(d.message, "message").trim();
     if (content.message.length > 1600) throw new HttpsError("invalid-argument", "Message is too long (max 1600 characters).");
     if (d.from_number) content.from_number = String(d.from_number);
     const cred = await getTwilioCredDoc(accountId);
     if (!cred?.account_sid) throw new HttpsError("failed-precondition", "Twilio is not configured. Add it in Settings → Phone Integration.");
-    if (!cred.default_number && !(cred.assigned_numbers || []).length) throw new HttpsError("failed-precondition", "No phone number is assigned to this sub-account.");
+    if (channel === "whatsapp") {
+      if (!cred.whatsapp_number) throw new HttpsError("failed-precondition", "No WhatsApp sender configured. Set a WhatsApp-enabled Twilio number in Settings → WhatsApp.");
+    } else if (!cred.default_number && !(cred.assigned_numbers || []).length) {
+      throw new HttpsError("failed-precondition", "No phone number is assigned to this sub-account.");
+    }
   } else {
     content.subject = requireString(d.subject, "subject").trim().slice(0, 300);
     content.body = requireString(d.body, "body");
@@ -413,11 +423,11 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
   const eligible = rows.filter((r) => r.check.ok).length;
   if (eligible === 0) {
     const why = Object.entries(skipCounts).map(([k, v]) => `${v} × ${SKIP_LABELS[k] || k}`).join(", ");
-    throw new HttpsError("failed-precondition", `None of the selected contacts can receive this ${channel === "sms" ? "SMS" : "email"} (${why}).`);
+    throw new HttpsError("failed-precondition", `None of the selected contacts can receive this ${channel === "email" ? "email" : CHANNEL_LABEL[channel]} (${why}).`);
   }
 
   const now = new Date();
-  const name = String(d.action_name || "").trim().slice(0, 100) || `Bulk ${channel === "sms" ? "SMS" : "Email"} - ${now.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  const name = String(d.action_name || "").trim().slice(0, 100) || `Bulk ${CHANNEL_LABEL[channel]} - ${now.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
   const actionRef = db.collection("BulkAction").doc();
   const base = {
     sub_account_id: accountId, type: TYPES[channel], channel, action_name: name, name,
@@ -437,7 +447,7 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
       const common = {
         campaign_id: actionRef.id, parent_collection: "BulkAction", bulk: true, sub_account_id: accountId, contact_id: r.contactId, channel,
         contact_name: r.contact ? `${r.contact.first_name || ""} ${r.contact.last_name || ""}`.trim() || r.contact.email || r.contact.phone || "" : "",
-        email: channel === "email" ? r.contact?.email || null : null, phone: channel === "sms" ? r.contact?.phone || null : null,
+        email: channel === "email" ? r.contact?.email || null : null, phone: isPhoneChannel(channel) ? r.contact?.phone || null : null,
         opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, open_count: 0, click_count: 0, created_at: createdAt,
       };
       return ref.set(r.check.ok ? { ...common, status: "pending", unsub_token: newToken() } : { ...common, status: "skipped", error: r.check.reason });

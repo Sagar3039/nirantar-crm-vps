@@ -11,7 +11,7 @@
 
 const { setGlobalOptions } = require("firebase-functions/v2");
 setGlobalOptions({
-  maxInstances: 10,
+  maxInstances: 5, // 177 functions x 5 x 0.167 vCPU stays well inside the regional Cloud Run CPU quota; raise per function if traffic needs it
   memory: "256MiB",
   cpu: "gcf_gen1",
   concurrency: 1,

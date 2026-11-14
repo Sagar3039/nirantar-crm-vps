@@ -16,7 +16,7 @@ async function invoke(name, payload) {
     const res = await callable(name)(payload);
     return res.data;
   } catch (err) {
-    const e = new Error(err?.message?.replace(/^.*?:\s*(?=[A-Z])/, "") || "Something went wrong. Please try again.");
+    const e = new Error(err?.message?.replace(/^.*?:\s*(?=[A-Z])/, "").replace(/\s*\[\d{3}\]\s*$/, "") || "Something went wrong. Please try again.");
     e.code = err?.code;
     throw e;
   }

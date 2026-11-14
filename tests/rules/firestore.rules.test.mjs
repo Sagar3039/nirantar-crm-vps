@@ -257,6 +257,12 @@ describe('firestore.rules (emulator)', { skip }, () => {
     });
     it('bulk jobs cannot be created or edited from the browser; only finished ones can be removed', async () => {
       await assertFails(ref(as('adminS1'), 'BulkAction', 'new').set({ sub_account_id: 'S1', agency_id: 'A', status: 'running' }));
+      // finished history rows of browser-run operations are fine; anything with a target list or a messaging channel is not
+      await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'imp').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'import' }));
+      await assertSucceeds(ref(as('staffS1'), 'BulkAction', 'tag').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'tag' }));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'sms').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'sms' }));
+      await assertFails(ref(as('adminS1'), 'BulkAction', 'tgt').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'tag', target_contacts: ['c1'] }));
+      await assertFails(ref(as('viewerS1'), 'BulkAction', 'v').set({ sub_account_id: 'S1', agency_id: 'A', status: 'completed', channel: 'tag' }));
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').update({ status: 'completed' }));
       await assertFails(ref(as('adminS1'), 'BulkAction', 'bRun').delete());
       await assertSucceeds(ref(as('adminS1'), 'BulkAction', 'bDone').delete());
@@ -293,6 +299,53 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('viewerS1'), 'QuickNote', 'n1').get());
       await assertSucceeds(ref(as('viewerS1'), 'QuickNote', 'n2').set({ owner_uid: 'viewerS1', text: 'x' }));
       await assertFails(ref(as('viewerS1'), 'QuickNote', 'n3').set({ owner_uid: 'staffS1', text: 'x' }));
+    });
+  });
+
+  describe('build wave collections', () => {
+    it('maintenance mode blocks browser writes for everyone but the platform admin', async () => {
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('SystemSettings').doc('platform_config').set({ maintenanceMode: true }));
+      await assertFails(ref(as('ownerA'), 'Contact', 'c1').update({ name: 'x' }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'new').set({ sub_account_id: 'S1', agency_id: 'A' }));
+      await assertFails(ref(as('ownerA'), 'Agency', 'A').update({ name: 'x' }));
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'c1').get());
+      await assertSucceeds(ref(as('pa'), 'Contact', 'c1').update({ name: 'x' }));
+      await env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('SystemSettings').doc('platform_config').set({ maintenanceMode: false }));
+      await assertSucceeds(ref(as('ownerA'), 'Contact', 'c1').update({ name: 'y' }));
+    });
+    it('function-only collections are closed to the browser', async () => {
+      for (const c of ['PaySettings', 'PayEstimate', 'PayCoupon', 'CalendarSecrets', 'RateLimits', 'EmailReplyRoute', 'Idea', 'SiteVisit', 'SendgridEvent']) {
+        await assertFails(ref(as('pa'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
+        await assertFails(ref(as('ownerA'), c, 'x').get());
+      }
+      for (const c of ['FormSubmission', 'SitePage', 'ScheduledMessage', 'AISuggestion', 'AIAgent', 'Member', 'ReviewRequest']) {
+        await assertFails(ref(as('ownerA'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
+      }
+    });
+    it('forms, folders and redirects follow sub-account tenancy', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'Form', 'f1').set({ sub_account_id: 'S1', agency_id: 'A', name: 'Lead form' }));
+      await assertFails(ref(as('staffS1'), 'Form', 'f2').set({ sub_account_id: 'S2', agency_id: 'A' }));
+      await assertFails(ref(as('viewerS1'), 'SnippetFolder', 'sf').set({ sub_account_id: 'S1', agency_id: 'A' }));
+      await assertSucceeds(ref(as('staffS1'), 'UrlRedirect', 'u1').set({ sub_account_id: 'S1', agency_id: 'A', path: '/a' }));
+      await assertFails(ref(as('staffS1'), 'UrlRedirect', 'u1').update({ sub_account_id: 'S2' }));
+    });
+    it('conversation state: viewers may record read/star, nothing else, only under the right id', async () => {
+      await assertSucceeds(ref(as('viewerS1'), 'ConversationState', 'S1_c1').set({ sub_account_id: 'S1', contact_id: 'c1', read_by: { viewerS1: 1 } }));
+      await assertSucceeds(ref(as('viewerS1'), 'ConversationState', 'S1_c1').update({ starred_by: ['viewerS1'] }));
+      await assertFails(ref(as('viewerS1'), 'ConversationState', 'S1_c1').update({ note: 'x' }));
+      await assertFails(ref(as('viewerS1'), 'ConversationState', 'S2_c1').set({ sub_account_id: 'S1', contact_id: 'c1' }));
+      await assertFails(ref(as('staffS1'), 'ConversationState', 'S2_c2').set({ sub_account_id: 'S2', contact_id: 'c2' }));
+    });
+    it('appointment manage-link fields and the SubAccount Stripe mirror are server-owned', async () => {
+      await assertFails(ref(as('staffS1'), 'Appointment', 'ap').set({ sub_account_id: 'S1', agency_id: 'A', manage_token_hash: 'h' }));
+      await assertSucceeds(ref(as('staffS1'), 'Appointment', 'ap').set({ sub_account_id: 'S1', agency_id: 'A' }));
+      await assertFails(ref(as('staffS1'), 'Appointment', 'ap').update({ manage_nonce: 'n' }));
+      await assertFails(ref(as('ownerA'), 'SubAccount', 'S1').update({ stripe_connect: { id: 'acct_x' } }));
+      await assertSucceeds(ref(as('ownerA'), 'SubAccount', 'S1').update({ name: 'Renamed' }));
+    });
+    it('legacy Opportunity / Payment: no new docs from the browser', async () => {
+      await assertFails(ref(as('ownerA'), 'Opportunity', 'o1').set({ sub_account_id: 'S1', agency_id: 'A' }));
+      await assertFails(ref(as('ownerA'), 'Payment', 'p1').set({ sub_account_id: 'S1', agency_id: 'A' }));
     });
   });
 

@@ -387,7 +387,6 @@ async function actionUpsertOpportunity(cfg, run) {
     const update = { stage, status, updated_at: now, automation_meta: { last_run_id: run.runId, updated_at: now } };
     if (Number.isFinite(value) && cfg.value !== "" && cfg.value !== undefined) update.value = value;
     await db.collection("Deal").doc(existing.id).update(update);
-    await db.collection("Opportunity").doc(existing.id).set(update, { merge: true }).catch(() => null);
     return `Opportunity "${existing.title || existing.id}" moved to "${stage}"${status !== "open" ? ` (${status})` : ""}.`;
   }
 
@@ -401,7 +400,6 @@ async function actionUpsertOpportunity(cfg, run) {
     created_by_automation_id: automation.id, created_at: now, updated_at: now,
   };
   const ref = await db.collection("Deal").add(deal);
-  await db.collection("Opportunity").doc(ref.id).set(deal).catch(() => null); // the pipeline board keeps this mirror too
   return `Opportunity "${title}" created in "${stage}".`;
 }
 

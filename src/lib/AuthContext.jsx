@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback, useMemo, useRef } from 'react';
 import { auth, functions, db } from '@/lib/firebase';
 import { onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signInWithCustomToken } from 'firebase/auth';
 import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
@@ -10,6 +10,25 @@ import { queryClientInstance } from '@/lib/query-client';
 /** Set by the invite page before sign-up so the first profile joins the inviting agency instead of creating one. */
 export const PENDING_INVITE_KEY = 'nirantar_pending_invite';
 const pendingInviteToken = () => { try { return sessionStorage.getItem(PENDING_INVITE_KEY) || undefined; } catch { return undefined; } };
+
+/** Affiliate code from /signup?ref=CODE (saved by Login.jsx); sent with the first profile so the new agency is attributed. */
+export const REFERRAL_KEY = 'nirantar_ref';
+const pendingReferral = () => { try { return localStorage.getItem(REFERRAL_KEY) || undefined; } catch { return undefined; } };
+const clearReferral = () => { try { localStorage.removeItem(REFERRAL_KEY); } catch { /* storage unavailable */ } };
+const profileRequest = () => ({ inviteToken: pendingInviteToken(), ref: pendingReferral() });
+
+/** Member portal (/portal/...): members are customers. Never create a staff profile for them. */
+const onMemberPortal = () => typeof window !== 'undefined' && window.location.pathname.startsWith('/portal/');
+
+/**
+ * ensureUserProfile refuses with `unavailable` during maintenance mode and `permission-denied` when self sign-up
+ * is closed (functions/src/agency/platform.js). Those must sign the person out, not be papered over by a stored profile.
+ */
+const platformBlockMessage = (err) => {
+  const code = err?.code || '';
+  if (code !== 'functions/unavailable' && code !== 'functions/permission-denied') return null;
+  return err?.message || (code === 'functions/unavailable' ? 'The platform is under maintenance. Please try again later.' : 'Sign-ups are closed.');
+};
 
 /** Everything the previous user left in this browser tab. */
 const USER_SCOPED_KEYS = {
@@ -152,6 +171,8 @@ export const AuthProvider = ({ children }) => {
   const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(false);
   const [authError, setAuthError] = useState(null);
   const [appPublicSettings, setAppPublicSettings] = useState(null);
+  // Why the last profile load signed the user out (maintenance mode / sign-ups closed), shown on /login.
+  const blockedMessageRef = useRef(null);
 
   // Kept in sync during render (not in an effect) so child pages that fetch on
   // mount already see the current user.
@@ -199,9 +220,17 @@ export const AuthProvider = ({ children }) => {
     try {
       let data = null;
       try {
-        const res = await httpsCallable(functions, 'ensureUserProfile')({ inviteToken: pendingInviteToken() });
+        const res = await httpsCallable(functions, 'ensureUserProfile')(profileRequest());
         data = res.data;
+        if (data?.member) return null; // a member-portal customer, not a team member
+        clearReferral();
       } catch (fnErr) {
+        const blocked = platformBlockMessage(fnErr);
+        if (blocked) {
+          blockedMessageRef.current = blocked;
+          await signOut(auth).catch(() => {});
+          return null;
+        }
         // Never fabricate roles/agencies in the browser: just read what the
         // server has stored (rules only allow reading our own document).
         console.warn('ensureUserProfile failed, reading profile as stored:', fnErr);
@@ -246,6 +275,11 @@ export const AuthProvider = ({ children }) => {
       if (!firebaseUser) {
         setUser(null);
         setIsAuthenticated(false);
+        // Signed out because the platform refused the profile (maintenance / sign-ups closed): say why on /login.
+        if (blockedMessageRef.current) {
+          setAuthError({ type: 'platform_blocked', message: blockedMessageRef.current });
+          blockedMessageRef.current = null;
+        }
         setIsLoadingAuth(false);
         return;
       }
@@ -263,14 +297,41 @@ export const AuthProvider = ({ children }) => {
           console.warn('Direct Firestore read error:', snapErr.message);
         }
 
+        // A member signing in to the member portal (no team profile): keep the plain Firebase user and never
+        // call ensureUserProfile, which would create a staff profile and an agency for them.
+        if (onMemberPortal() && Object.keys(data).length === 0) {
+          if (stale()) return;
+          setUser(null);
+          setIsAuthenticated(false);
+          setIsLoadingAuth(false);
+          return;
+        }
+
         // 2. Call ensureUserProfile to sync roles/agencies
         try {
-          const res = await httpsCallable(functions, 'ensureUserProfile')({ inviteToken: pendingInviteToken() });
+          const res = await httpsCallable(functions, 'ensureUserProfile')(profileRequest());
+          if (res?.data?.member) {
+            // The server recognised a member-portal customer (member_of claim): no team access.
+            if (stale()) return;
+            setUser(null);
+            setIsAuthenticated(false);
+            setIsLoadingAuth(false);
+            return;
+          }
           if (res?.data) {
             data = { ...data, ...res.data };
+            clearReferral();
           }
         } catch (fnErr) {
           if (stale()) return;
+          const blocked = platformBlockMessage(fnErr);
+          if (blocked) {
+            blockedMessageRef.current = blocked;
+            setUser(null);
+            setIsAuthenticated(false);
+            await signOut(auth).catch(() => {});
+            return;
+          }
           // Do NOT self-assign a role or create an Agency from the browser.
           // Roles/agencies are only ever granted by the ensureUserProfile
           // Cloud Function; surface the failure instead.

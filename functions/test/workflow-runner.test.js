@@ -538,7 +538,7 @@ test("create/update opportunity: creates once, then moves the open deal; validat
   assert.strictEqual(deals().length, 1);
   assert.strictEqual(deals()[0].title, "Deal for Jane");
   assert.strictEqual(deals()[0].created_by_automation_id, "w1");
-  assert.ok(store.has(`Opportunity/${deals()[0].id}`));
+  assert.ok(!store.has(`Opportunity/${deals()[0].id}`)); // Deal is the only opportunity collection: no legacy mirror
 
   putWf(wf({ steps: [{ id: "o", kind: "action", type: "create_update_opportunity", config: { pipeline_id: "p1", stage: "Proposal" } }] }));
   await runner.processEvents([created()], "op2");

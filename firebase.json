@@ -3,6 +3,9 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
+  "storage": {
+    "rules": "storage.rules"
+  },
   "functions": [
     {
       "source": "functions",
@@ -67,6 +70,26 @@
       {
         "source": "/oauth/calendar/callback",
         "function": "calendarOAuthCallback"
+      },
+      {
+        "source": "/webhooks/email-inbound",
+        "function": "emailInbound"
+      },
+      {
+        "source": "/webhooks/sendgrid-events",
+        "function": "sendgridEvents"
+      },
+      {
+        "source": "/api/sitesPublic/**",
+        "function": "sitesPublic"
+      },
+      {
+        "source": "/api/submitForm",
+        "function": "submitForm"
+      },
+      {
+        "source": "/api/**",
+        "function": "api"
       },
       {
         "source": "**",
@@ -143,6 +166,9 @@
     },
     "ui": {
       "enabled": false
+    },
+    "storage": {
+      "port": 9199
     }
   }
 }

@@ -88,8 +88,8 @@ const visit = async (url, { labels, extra, settings = false } = {}) => {
 };
 
 // ---- agency level ----
-const AGENCY = ['Agency Dashboard', 'Sub-Accounts', 'Prospecting'];
-const agencyRoutes = ['/dashboard', '/contacts', '/contacts/import', '/pipelines', '/campaigns', '/automations', '/reports', '/sub-accounts', '/sub-accounts/acc1/config', '/prospecting', '/snapshots', '/reselling', '/add-ons', '/affiliate', '/templates', '/partners', '/university', '/ideas', '/mobile-app', '/desktop-app', '/marketplace', '/team'];
+const AGENCY = ['Agency Dashboard', 'Sub-Accounts', 'Account Snapshots'];
+const agencyRoutes = ['/dashboard', '/contacts', '/contacts/import', '/pipelines', '/campaigns', '/automations', '/reports', '/sub-accounts', '/sub-accounts/acc1/config', '/prospecting' /* removed page: redirects to the dashboard */, '/snapshots', '/reselling', '/add-ons', '/affiliate', '/templates', '/ideas', '/custom/link1', '/team'];
 for (const r of agencyRoutes) await visit(r, { labels: AGENCY, settings: r === '/team' }); // /team redirects into Settings
 for (const tab of ['my-profile', 'company', 'team', 'billing', 'phone', 'email-services', 'api-keys', 'stripe']) {
   await visit(`/settings?tab=${tab}`, { labels: AGENCY, settings: true, extra: () => (document.querySelector('[role="alert"]') || settingsMenu()?.textContent.includes('My Profile') ? [] : ['Settings menu missing']) });

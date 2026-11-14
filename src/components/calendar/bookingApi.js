@@ -19,6 +19,7 @@ export const cancelAppointment = (token, reason) => call("cancelAppointment", { 
 
 /** Firebase callable error -> message a visitor can act on. */
 export function bookingErrorMessage(err, fallback = "Something went wrong. Please try again.") {
+  if (err?.message) err = { code: err.code, message: String(err.message).replace(/\s*\[\d{3}\]\s*$/, "") };
   const code = String(err?.code || "").replace(/^functions\//, "");
   if (code === "not-found") return err.message || "This page doesn't exist anymore.";
   if (["invalid-argument", "failed-precondition", "resource-exhausted"].includes(code)) return err.message || fallback;

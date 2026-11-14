@@ -55,6 +55,7 @@ import { auth, db } from "@/lib/firebase";
 import { uploadConversationAttachment, formatBytes, MAX_ATTACHMENT_BYTES } from "@/lib/conversationMessaging";
 import ScheduledMessages, { ScheduleDialog } from "@/components/conversations/ScheduledMessages";
 import PaymentLinkPicker from "@/components/conversations/PaymentLinkPicker";
+import AiSuggestions from "@/components/conversations/AiSuggestions";
 import { collection, query, where, onSnapshot, addDoc } from "firebase/firestore";
 import { renderTemplate } from "@/lib/templateRender";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
@@ -605,6 +606,7 @@ export default function ChatThread({
             })
           )}
           <ScheduledMessages accountId={accountId} contactId={contact?.id} />
+          <AiSuggestions accountId={accountId} contactId={contact?.id} />
         </div>
 
         {/* Composer */}

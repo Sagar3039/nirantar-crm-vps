@@ -34,6 +34,7 @@ export function smsSegments(text) {
 export const SKIP_LABELS = {
   no_phone: "No valid phone number",
   dnd_sms: "SMS Do Not Disturb",
+  dnd_whatsapp: "WhatsApp Do Not Disturb",
   no_valid_email: "No valid email",
   unsubscribed_or_dnd_email: "Unsubscribed / email DND",
   duplicate_address: "Duplicate address",
@@ -45,10 +46,10 @@ const isDnd = (c, ch) => Boolean(c?.dnd_settings?.all || c?.dnd_settings?.[ch]);
 
 export function classifyContact(channel, contact) {
   if (!contact) return { ok: false, reason: "contact_not_found" };
-  if (channel === "sms") {
+  if (channel === "sms" || channel === "whatsapp") {
     const digits = String(contact.phone || "").replace(/\D/g, "");
     if (digits.length < 7) return { ok: false, reason: "no_phone" };
-    if (isDnd(contact, "sms")) return { ok: false, reason: "dnd_sms" };
+    if (isDnd(contact, channel)) return { ok: false, reason: channel === "whatsapp" ? "dnd_whatsapp" : "dnd_sms" };
     return { ok: true, address: digits, key: digits.slice(-10) }; // same number written with / without country code = one contact
   }
   const email = String(contact.email || "").trim().toLowerCase();

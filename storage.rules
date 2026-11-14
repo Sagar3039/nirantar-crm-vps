@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// Firebase Storage rules. Every app upload lives under accounts/{accountId}/... and is governed by the same tenancy
+// model as firestore.rules (platform admin; the agency owner of the sub-account's agency; users assigned to the
+// sub-account; the sub-account owner). The checks read the caller's Users doc and the SubAccount doc with
+// cross-service firestore.get() - the first deploy asks to let the Storage service agent read Firestore: accept it.
+//
+// People OUTSIDE the team (Twilio fetching MMS media, email recipients, visitors of published sites) use the
+// tokenised download URL returned by getDownloadURL(), which bypasses these rules. The only public path is
+// accounts/{accountId}/sites/** (published page images, og:image) so plain object URLs work too.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function profile() {
+      return firestore.get(/databases/(default)/documents/Users/$(request.auth.uid)).data;
+    }
+
+    function subAccount(accountId) {
+      return firestore.get(/databases/(default)/documents/SubAccount/$(accountId)).data;
+    }
+
+    function isActiveUser() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/Users/$(request.auth.uid))
+        && profile().get('status', '') == 'active';
+    }
+
+    // Mirrors canReadTenantDoc() in firestore.rules (plus the sub-account owner, like the SubAccount read rule).
+    function canUseAccount(accountId) {
+      return isActiveUser()
+        && firestore.exists(/databases/(default)/documents/SubAccount/$(accountId))
+        && (
+          profile().get('role', '') == 'platform_admin'
+          || (profile().get('role', '') == 'agency_owner'
+              && subAccount(accountId).get('agency_id', null) != null
+              && subAccount(accountId).get('agency_id', null) == profile().get('agency_id', null))
+          || accountId in profile().get('assigned_subaccounts', [])
+          || subAccount(accountId).get('owner_uid', '') == request.auth.uid
+        );
+    }
+
+    // Mirrors roleFor() / isViewerFor(): the per-sub-account role wins over the global one. Viewers are read-only.
+    function isViewerFor(accountId) {
+      return profile().get('subaccount_access', {}).get(accountId, {}).get('role', profile().get('role', 'viewer')) == 'viewer';
+    }
+
+    function canEditAccount(accountId) {
+      return canUseAccount(accountId) && !isViewerFor(accountId);
+    }
+
+    // Contact documents (Contact detail -> Documents): accounts/{a}/contacts/{contactId}/{timestamp}_{name}
+    match /accounts/{accountId}/contacts/{contactId}/{fileName} {
+      allow read: if canUseAccount(accountId);
+      allow create: if canEditAccount(accountId)
+        && request.resource.size > 0
+        && request.resource.size < 25 * 1024 * 1024;
+      allow update: if false;
+      allow delete: if canEditAccount(accountId);
+    }
+
+    // Conversation attachments: composer uploads (accounts/{a}/conversations/{contactId}/...) and inbound email
+    // attachments the server stores under .../conversations/inbound/... (Admin SDK, not subject to rules).
+    match /accounts/{accountId}/conversations/{allPaths=**} {
+      allow read: if canUseAccount(accountId);
+      allow create: if canEditAccount(accountId)
+        && request.resource.size > 0
+        && request.resource.size < 10 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
+    // Media Storage library: accounts/{a}/media/{folder}/{timestamp}_{name}
+    match /accounts/{accountId}/media/{folder}/{fileName} {
+      allow read: if canUseAccount(accountId);
+      allow create: if canEditAccount(accountId)
+        && request.resource.size > 0
+        && request.resource.size < 50 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType.matches('video/.*')
+            || request.resource.contentType.matches('audio/.*')
+            || request.resource.contentType in [
+              'application/pdf', 'text/plain', 'text/csv', 'application/zip',
+              'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+            ]);
+      allow update: if false;
+      allow delete: if canEditAccount(accountId);
+    }
+
+    // Funnel / website images (section images, og:image). Published pages are public, so these are world-readable.
+    match /accounts/{accountId}/sites/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if canEditAccount(accountId)
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if canEditAccount(accountId);
+    }
+
+    // Everything else (including the old composer path attachments/**) is closed.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

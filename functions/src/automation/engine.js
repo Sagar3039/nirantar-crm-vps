@@ -215,6 +215,8 @@ function detectDealEvents(dealId, before, after) {
   const base = { subAccountId, contactId: after.contact_id || null, collection: "Deal", recordId: dealId };
 
   if (!before) {
+    // Moving a legacy Opportunity into Deal (migrateOpportunities / migrate-on-edit) is not a new opportunity.
+    if (after.migrated_from === "Opportunity") return [];
     return [{ ...base, type: TRIGGER_TYPES.OPPORTUNITY_CREATED, payload: { stage: after.stage || "", pipeline_id: after.pipeline_id || "" } }];
   }
   const events = [];
