@@ -1,0 +1,250 @@
+/**
+ * Conversations end to end against an in-memory Firestore: one Activity per outbound email (server-owned), DND
+ * refusal, STOP / START, scheduled send, inbound email dedupe and the mailbox poll.
+ */
+const test = require("node:test");
+const assert = require("node:assert");
+const path = require("node:path");
+
+// ---- in-memory Firestore with merge / create / orderBy -------------------------------------------
+const store = new Map();
+const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+const deepMerge = (a, b) => {
+  const out = { ...(a || {}) };
+  for (const [k, v] of Object.entries(b || {})) out[k] = v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object" && !Array.isArray(out[k]) ? deepMerge(out[k], v) : v;
+  return out;
+};
+let auto = 0;
+function ref(coll, id) {
+  const key = `${coll}/${id}`;
+  return {
+    id,
+    async get() { return { id, exists: store.has(key), data: () => clone(store.get(key)), ref: ref(coll, id) }; },
+    async set(data, opts = {}) { store.set(key, opts.merge ? deepMerge(store.get(key), clone(data)) : clone(data)); },
+    async create(data) { if (store.has(key)) { const e = new Error("already exists"); e.code = 6; throw e; } store.set(key, clone(data)); },
+    async update(data) { if (!store.has(key)) throw new Error("not found"); store.set(key, { ...store.get(key), ...clone(data) }); },
+    async delete() { store.delete(key); },
+  };
+}
+function q(coll, filters = [], order = null, lim = Infinity) {
+  return {
+    where: (f, op, v) => q(coll, [...filters, [f, op, v]], order, lim),
+    orderBy: (f) => q(coll, filters, f, lim),
+    limit: (n) => q(coll, filters, order, n),
+    async get() {
+      let docs = [];
+      for (const [key, data] of store) {
+        if (!key.startsWith(`${coll}/`)) continue;
+        const ok = filters.every(([f, op, v]) => (op === "==" ? data[f] === v : op === "<=" ? data[f] <= v : op === "in" ? v.includes(data[f]) : false));
+        if (ok) { const id = key.slice(coll.length + 1); docs.push({ id, data: () => clone(data), ref: ref(coll, id) }); }
+      }
+      if (order) docs.sort((a, b) => String(a.data()[order]).localeCompare(String(b.data()[order])));
+      docs = docs.slice(0, lim);
+      return { docs, empty: !docs.length, size: docs.length };
+    },
+  };
+}
+const db = {
+  collection: (coll) => ({
+    doc: (id) => ref(coll, id === undefined ? `auto${++auto}` : id),
+    where: (...a) => q(coll).where(...a),
+    async add(data) { const id = `auto${++auto}`; store.set(`${coll}/${id}`, clone(data)); return { id }; },
+  }),
+  async runTransaction(fn) { return fn({ get: (r) => r.get(), set: (r, d) => r.set(d), update: (r, d) => r.update(d) }); },
+};
+
+// ---- module stubs --------------------------------------------------------------------------------
+function stub(rel, exports_) {
+  const abs = require.resolve(path.join(__dirname, "..", rel));
+  require.cache[abs] = { id: abs, filename: abs, loaded: true, exports: exports_ };
+}
+const sent = { sms: [], email: [] };
+require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue: { increment: (n) => n } } };
+require.cache[require.resolve("twilio")] = {
+  id: "twilio", filename: "twilio", loaded: true,
+  exports: () => ({ messages: { create: async (m) => { sent.sms.push(m); return { sid: `SM${sent.sms.length}`, status: "queued" }; } } }),
+};
+stub("src/lib/admin.js", { db, admin: {} });
+stub("src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
+stub("src/billing/hooks.js", { checkCanSend: async () => {}, recordSms: async () => {}, recordEmail: async () => {}, recordInboundSms: async () => {} });
+stub("src/lib/credentialsStore.js", {
+  getTwilioCredDoc: async () => ({ account_sid: "AC1", auth_token: "t", default_number: "+15550000000", assigned_numbers: ["+15550000000"], whatsapp_number: "+15559999999" }),
+  getEmailSettingsDoc: async () => ({}),
+  upsertEmailSettingsDoc: async () => ({}),
+  agencyIdForKey: async () => null,
+  getTwilioCredDocForInbound: async () => null,
+});
+stub("src/mailbox.js", {
+  MAILBOX_SECRETS: [],
+  CONNECTIONS: "OAuthConnections",
+  PROVIDERS: { google: { hasReadScope: () => true } },
+  encKey: () => "k",
+  htmlToText: (h) => String(h || "").replace(/<[^>]+>/g, ""),
+  resolveSendingMailbox: async () => ({ provider: "google", email: "agent@gmail.com" }),
+  sendFromMailbox: async (conn, m) => { sent.email.push(m); return { success: true, id: `gm${sent.email.length}`, from: conn.email, to: m.to, provider: "google" }; },
+  getValidAccessToken: async () => "token",
+});
+
+const { performEmailSend } = require("../src/email");
+const { performSmsSend } = require("../src/twilioMessaging");
+const { handleOptKeyword } = require("../src/smsWebhooks");
+const { runDueScheduledMessages } = require("../src/conversations/scheduled");
+const { writeInboundEmailActivity, pollConnection } = require("../src/conversations/inboundEmail");
+
+const sender = { uid: "u1", profile: { email: "agent@x.com", display_name: "Agent One", status: "active", role: "agency_owner", agency_id: "ag1" }, token: {} };
+const activities = () => [...store.entries()].filter(([k]) => k.startsWith("Activity/")).map(([k, v]) => ({ id: k.slice(9), ...v }));
+
+function seed() {
+  store.clear(); sent.sms.length = 0; sent.email.length = 0;
+  store.set("SubAccount/s1", { agency_id: "ag1", name: "Acme" });
+  store.set("Users/u1", sender.profile);
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", last_name: "Lee", phone: "+15551112222", email: "ann@x.com" });
+  store.set("Contact/foreign", { sub_account_id: "s2", first_name: "Eve", phone: "+15553334444", email: "eve@x.com" });
+}
+
+test("email: exactly one outbound Activity, written by the server, with attachments recorded", async () => {
+  seed();
+  const pathA = "accounts/s1/conversations/c1/1_a.txt";
+  // attachments are downloaded from Storage: stub the storage helper
+  stub("src/conversations/storage.js", { loadAttachmentFiles: async (list) => list.map((a) => ({ filename: a.name, content_type: a.content_type, data: Buffer.from("x") })) });
+  const res = await performEmailSend("s1", sender, {
+    to: "ann@x.com", subject: "Quote", text: "Here you go", contactId: "c1",
+    attachments: [{ path: pathA, url: `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(pathA)}?alt=media`, name: "a.txt", content_type: "text/plain", size: 1 }],
+  });
+  const acts = activities();
+  assert.equal(acts.length, 1, "one Activity only");
+  assert.equal(res.activityId, acts[0].id);
+  assert.equal(acts[0].type, "email");
+  assert.equal(acts[0].direction, "outbound");
+  assert.equal(acts[0].contact_id, "c1");
+  assert.equal(acts[0].attachments[0].name, "a.txt");
+  assert.equal(sent.email[0].attachments.length, 1, "file passed to the mailbox send");
+});
+
+test("email: refused when the contact has email DND (or global DND); nothing sent or stored", async () => {
+  seed();
+  store.set("Contact/c1", { ...store.get("Contact/c1"), dnd_settings: { email: true } });
+  await assert.rejects(performEmailSend("s1", sender, { to: "ann@x.com", subject: "Hi", text: "x", contactId: "c1" }), /Do Not Disturb turned on for email/);
+  store.set("Contact/c1", { ...store.get("Contact/c1"), dnd_settings: { all: true } });
+  // found by address even without contactId
+  await assert.rejects(performEmailSend("s1", sender, { to: "ann@x.com", subject: "Hi", text: "x" }), /all channels/);
+  assert.equal(sent.email.length, 0);
+  assert.equal(activities().length, 0);
+});
+
+test("SMS: DND refusal per channel; WhatsApp uses the configured WhatsApp sender; foreign contact ids are ignored", async () => {
+  seed();
+  store.set("Contact/c1", { ...store.get("Contact/c1"), dnd_settings: { sms: true } });
+  await assert.rejects(performSmsSend("s1", sender, { to: "+15551112222", message: "hi", contactId: "c1" }), /Do Not Disturb turned on for SMS/);
+  assert.equal(sent.sms.length, 0);
+
+  // WhatsApp is a separate channel: allowed
+  const wa = await performSmsSend("s1", sender, { to: "whatsapp:+15551112222", from: "whatsapp:+15550000000", message: "hi {{contact.first_name}}", contactId: "c1" });
+  assert.equal(wa.channel, "whatsapp");
+  assert.equal(sent.sms[0].from, "whatsapp:+15559999999", "configured WhatsApp sender wins over a client-supplied one");
+  assert.equal(sent.sms[0].body, "hi Ann");
+
+  // a contact of another sub-account is never used for merge tags / linking
+  await performSmsSend("s1", sender, { to: "+15557778888", message: "hi {{contact.first_name}}", contactId: "foreign" });
+  assert.equal(sent.sms[1].body, "hi Friend");
+});
+
+test("SMS: MMS media URLs go to Twilio and the Activity lists the attachments", async () => {
+  seed();
+  const p = "accounts/s1/conversations/c1/2_pic.png";
+  const url = `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(p)}?alt=media&token=1`;
+  const r = await performSmsSend("s1", sender, { to: "+15551112222", message: "", contactId: "c1", attachments: [{ path: p, url, name: "pic.png", content_type: "image/png", size: 10 }] });
+  assert.deepEqual(sent.sms[0].mediaUrl, [url]);
+  assert.equal(sent.sms[0].body, undefined, "picture-only message");
+  const act = store.get(`Activity/${r.activityId}`);
+  assert.equal(act.attachments[0].name, "pic.png");
+  assert.match(act.title, /^MMS Sent/);
+});
+
+test("STOP sets SMS DND + logs a note + returns the confirmation; START clears it", async () => {
+  seed();
+  const reply = await handleOptKeyword({ accountId: "s1", contactId: "c1", contactName: "Ann Lee", body: "Stop", isWhatsApp: false });
+  assert.match(reply, /unsubscribed.*Acme/);
+  assert.equal(store.get("Contact/c1").dnd_settings.sms, true);
+  const note = activities().find((a) => a.dnd_event === "stop");
+  assert.equal(note.type, "note");
+  assert.equal(note.visibility, "internal");
+  await assert.rejects(performSmsSend("s1", sender, { to: "+15551112222", message: "hi", contactId: "c1" }), /Do Not Disturb/);
+
+  const back = await handleOptKeyword({ accountId: "s1", contactId: "c1", contactName: "Ann Lee", body: "START", isWhatsApp: false });
+  assert.match(back, /resubscribed/);
+  assert.equal(store.get("Contact/c1").dnd_settings.sms, false);
+  assert.equal(await handleOptKeyword({ accountId: "s1", contactId: "c1", body: "please stop by tomorrow" }), null);
+});
+
+test("scheduled send: due messages go out once through the live path; DND at send time fails it; future ones wait", async () => {
+  seed();
+  const base = { sub_account_id: "s1", contact_id: "c1", created_by: "u1", created_by_name: "Agent One", attachments: [], status: "scheduled" };
+  store.set("ScheduledMessage/m1", { ...base, channel: "sms", to: "+15551112222", body: "Reminder", send_at: "2026-01-01T10:00:00.000Z" });
+  store.set("ScheduledMessage/m2", { ...base, channel: "email", to: "ann@x.com", subject: "Hello", body: "Email body", send_at: "2026-01-01T10:00:00.000Z" });
+  store.set("ScheduledMessage/m3", { ...base, channel: "sms", to: "+15551112222", body: "Later", send_at: "2026-01-02T10:00:00.000Z" });
+  store.set("ScheduledMessage/m4", { ...base, channel: "sms", to: "+15551112222", body: "Canceled", status: "canceled", send_at: "2026-01-01T09:00:00.000Z" });
+
+  const r = await runDueScheduledMessages({ nowIso: "2026-01-01T10:00:30.000Z" });
+  assert.deepEqual(r, { sent: 2, failed: 0, retried: 0 });
+  assert.equal(store.get("ScheduledMessage/m1").status, "sent");
+  assert.equal(store.get("ScheduledMessage/m2").status, "sent");
+  assert.equal(store.get("ScheduledMessage/m3").status, "scheduled");
+  assert.equal(store.get("ScheduledMessage/m4").status, "canceled");
+  const smsAct = store.get(`Activity/${store.get("ScheduledMessage/m1").activity_id}`);
+  assert.equal(smsAct.scheduled_message_id, "m1");
+  assert.equal(smsAct.description, "Reminder");
+  assert.equal(sent.email.length, 1);
+
+  // a second sweep sends nothing again
+  assert.deepEqual(await runDueScheduledMessages({ nowIso: "2026-01-01T10:01:30.000Z" }), { sent: 0, failed: 0, retried: 0 });
+
+  // DND switched on before it is due -> failed with the reason, nothing sent
+  store.set("Contact/c1", { ...store.get("Contact/c1"), dnd_settings: { sms: true } });
+  const before = sent.sms.length;
+  const r2 = await runDueScheduledMessages({ nowIso: "2026-01-02T10:00:30.000Z" });
+  assert.equal(r2.failed, 1);
+  assert.match(store.get("ScheduledMessage/m3").error, /Do Not Disturb/);
+  assert.equal(sent.sms.length, before);
+});
+
+test("scheduled send: refused when the person who scheduled it lost access", async () => {
+  seed();
+  store.set("Users/u1", { ...sender.profile, agency_id: "other" });
+  store.set("ScheduledMessage/m1", { sub_account_id: "s1", contact_id: "c1", created_by: "u1", channel: "sms", to: "+15551112222", body: "x", attachments: [], status: "scheduled", send_at: "2026-01-01T10:00:00.000Z" });
+  const r = await runDueScheduledMessages({ nowIso: "2026-01-01T10:00:30.000Z" });
+  assert.equal(r.failed, 1);
+  assert.match(store.get("ScheduledMessage/m1").error, /can no longer message/);
+  assert.equal(sent.sms.length, 0);
+});
+
+test("inbound email: stored once per Message-ID (inbound parse + mailbox poll share the id)", async () => {
+  seed();
+  const contact = { id: "c1", ...store.get("Contact/c1") };
+  const args = { accountId: "s1", contact, messageId: "<m1@x.com>", subject: "Re: Quote", text: "Yes!\n\nOn Mon, Agent wrote:\n> Quote", fromEmail: "ann@x.com", provider: "inbound_parse" };
+  assert.equal(await writeInboundEmailActivity(args), true);
+  assert.equal(await writeInboundEmailActivity({ ...args, provider: "google" }), false);
+  const acts = activities();
+  assert.equal(acts.length, 1);
+  assert.equal(acts[0].direction, "inbound");
+  assert.equal(acts[0].type, "email");
+  assert.equal(acts[0].description, "Yes!");
+  assert.equal(acts[0].title, "Re: Quote");
+});
+
+test("mailbox poll: records contacts' emails in sub-accounts the owner can access, skips own and unknown senders", async () => {
+  seed();
+  store.set("OAuthConnections/u1_google", { uid: "u1", provider: "google", email: "agent@gmail.com", status: "connected" });
+  const messages = [
+    { messageId: "<a@x>", from: "ann@x.com", subject: "Hi", text: "Question", receivedMs: Date.now() - 1000, attachments: [] },
+    { messageId: "<b@x>", from: "eve@x.com", subject: "Other tenant", text: "x", receivedMs: Date.now() - 900, attachments: [] },
+    { messageId: "<c@x>", from: "agent@gmail.com", subject: "Me", text: "x", receivedMs: Date.now() - 800, attachments: [] },
+    { messageId: "<d@x>", from: "stranger@x.com", subject: "Spam", text: "x", receivedMs: Date.now() - 700, attachments: [] },
+  ];
+  const conn = { id: "u1_google", ...store.get("OAuthConnections/u1_google") };
+  const n = await pollConnection(conn, { fetchMessages: async () => messages, getToken: async () => "t" });
+  assert.equal(n, 1, "only Ann (s1, same agency); Eve is in s2 which the owner cannot access");
+  assert.equal(activities()[0].contact_id, "c1");
+  assert.ok(store.get("OAuthConnections/u1_google").inbound_synced_at);
+  assert.equal(await pollConnection(conn, { fetchMessages: async () => messages, getToken: async () => "t" }), 0, "dedupe on re-poll");
+});

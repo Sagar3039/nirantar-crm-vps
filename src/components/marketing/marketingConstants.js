@@ -23,7 +23,7 @@ export const MARKETING_TABS = [
     id: "social",
     label: "Social Planner",
     icon: Share2,
-    description: "Schedule and manage social media posts across channels",
+    description: "Plan posts by channel; connect accounts to auto-publish",
   },
   {
     id: "snippets",
@@ -59,13 +59,13 @@ export const MARKETING_TABS = [
     id: "ad-manager",
     label: "Ad Manager",
     icon: Target,
-    description: "Track ad performance across Google, Meta, and LinkedIn",
+    description: "Record ad spend and results from Google, Meta and LinkedIn",
   },
   {
     id: "prospecting",
     label: "Prospecting",
     icon: UserSearch,
-    description: "B2B local lead search and contact enrichment",
+    description: "Add prospective business leads by hand and follow up from Contacts",
   },
 ];
 

@@ -1,42 +1,50 @@
 import { useState, useEffect } from "react";
 import { Save } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Page, PageHeader, Section } from "@/components/app/kit";
+import { Page, PageHeader, Section, Field, fieldClass } from "@/components/app/kit";
 import { toast } from "sonner";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
+const DEFAULTS = { allowSelfRegistration: true, maintenanceMode: false, maintenanceMessage: "" };
+
+/**
+ * SystemSettings/platform_config. Read server-side by functions/src/agency/platform.js:
+ *  - allowSelfRegistration=false: the sign-up path refuses to create a new agency (invites still work).
+ *  - maintenanceMode=true: sign-in/profile loading is refused for everyone but platform admins, and every
+ *    layout shows a banner (public `getPlatformStatus` callable).
+ */
 export default function PlatformSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [settings, setSettings] = useState({
-    platformName: "NIRANTAR CRM",
-    supportEmail: "support@nirantarcrm.com",
-    twilioAccountSid: "",
-    twilioAuthToken: "",
-    defaultSmsSender: "NIRANTAR",
-    allowSelfRegistration: true,
-    maintenanceMode: false,
-  });
-
-  const loadSettings = async () => {
-    setLoading(true);
-    try {
-      const snap = await getDoc(doc(db, "SystemSettings", "platform_config")).catch(() => null);
-      if (snap && snap.exists()) {
-        setSettings((prev) => ({ ...prev, ...snap.data() }));
-      }
-    } catch (err) {
-      console.error("Error loading system settings:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [settings, setSettings] = useState(DEFAULTS);
+  const [saved, setSaved] = useState(DEFAULTS);
+  const [hasLegacySecrets, setHasLegacySecrets] = useState(false);
 
   useEffect(() => {
-    loadSettings();
+    let alive = true;
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, "SystemSettings", "platform_config"));
+        if (!alive) return;
+        const d = snap.exists() ? snap.data() : {};
+        const next = {
+          allowSelfRegistration: d.allowSelfRegistration !== false,
+          maintenanceMode: d.maintenanceMode === true,
+          maintenanceMessage: d.maintenanceMessage || "",
+        };
+        setSettings(next);
+        setSaved(next);
+        setHasLegacySecrets(Boolean(d.twilioAccountSid || d.twilioAuthToken));
+      } catch (err) {
+        toast.error(err.message || "Could not load platform settings.");
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
   }, []);
 
   const handleSave = async (e) => {
@@ -44,126 +52,96 @@ export default function PlatformSettings() {
     setSaving(true);
     try {
       await setDoc(doc(db, "SystemSettings", "platform_config"), {
-        ...settings,
+        allowSelfRegistration: Boolean(settings.allowSelfRegistration),
+        maintenanceMode: Boolean(settings.maintenanceMode),
+        maintenanceMessage: settings.maintenanceMessage.trim().slice(0, 500),
+        // Older versions stored Twilio secrets here in plain text; nothing read them. Remove them on save.
+        twilioAccountSid: deleteField(),
+        twilioAuthToken: deleteField(),
+        defaultSmsSender: deleteField(),
+        platformName: deleteField(),
+        supportEmail: deleteField(),
         updated_at: new Date().toISOString(),
-      });
-      toast.success("Platform settings saved");
+      }, { merge: true });
+      setSaved(settings);
+      setHasLegacySecrets(false);
+      toast.success("Platform settings saved. They apply within about 30 seconds.");
     } catch (err) {
-      console.error("Error saving platform settings:", err);
-      toast.error(err.message || "Failed to save platform settings");
+      toast.error(err.message || "Could not save platform settings. Try again.");
     } finally {
       setSaving(false);
     }
   };
 
-  const labelCls = "text-[12.5px] font-medium text-ink-3";
+  const dirty = JSON.stringify(settings) !== JSON.stringify(saved);
 
   return (
     <Page width="narrow">
-      <PageHeader
-        title="Platform Settings"
-        description="Platform name, support contact, the master SMS gateway and sign-up policies."
-      />
+      <PageHeader title="Platform Settings" description="Sign-up policy and maintenance mode for the whole platform." />
 
       <form onSubmit={handleSave} className="flex flex-col gap-6" aria-busy={loading}>
-        <Section title="Identity" description="Shown to agencies in emails and the sign-in page.">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="ps-name" className={labelCls}>Platform name</label>
-              <Input
-                id="ps-name"
-                value={settings.platformName}
-                onChange={(e) => setSettings({ ...settings, platformName: e.target.value })}
-                placeholder="e.g. Nirantar CRM"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="ps-email" className={labelCls}>Support email</label>
-              <Input
-                id="ps-email"
-                type="email"
-                value={settings.supportEmail}
-                onChange={(e) => setSettings({ ...settings, supportEmail: e.target.value })}
-                placeholder="support@yourdomain.com"
-                name="support-email"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-          </div>
-        </Section>
-
-        <Section title="SMS and OTP Gateway" description="Master Twilio credentials used for one-time codes and system texts.">
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="ps-sid" className={labelCls}>Twilio account SID</label>
-                <Input
-                  id="ps-sid"
-                  type="password"
-                  value={settings.twilioAccountSid}
-                  onChange={(e) => setSettings({ ...settings, twilioAccountSid: e.target.value })}
-                  className="font-mono"
-                  placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                  name="twilio-account-sid"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="ps-token" className={labelCls}>Twilio auth token</label>
-                <Input
-                  id="ps-token"
-                  type="password"
-                  value={settings.twilioAuthToken}
-                  onChange={(e) => setSettings({ ...settings, twilioAuthToken: e.target.value })}
-                  className="font-mono"
-                  placeholder="••••••••••••••••••••••••••••••••"
-                  name="twilio-auth-token"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="ps-sender" className={labelCls}>Default SMS sender ID</label>
-              <Input
-                id="ps-sender"
-                value={settings.defaultSmsSender}
-                onChange={(e) => setSettings({ ...settings, defaultSmsSender: e.target.value })}
-                placeholder="e.g. NIRANTAR"
-              />
-            </div>
-          </div>
-        </Section>
-
         <Section title="Policies" flush>
           <div className="divide-y divide-line border-t border-line">
-            <label className="flex cursor-pointer items-center justify-between gap-6 px-5 py-4">
-              <span>
+            <div className="flex items-center justify-between gap-6 px-5 py-4">
+              <label htmlFor="ps-signup">
                 <span className="block text-[13.5px] font-medium text-ink">Allow agency sign-ups</span>
-                <span className="mt-0.5 block text-[12.5px] text-ink-3">New visitors can register their own agency from the sign-in page.</span>
-              </span>
+                <span className="mt-0.5 block text-[12.5px] text-ink-3">
+                  When off, the server refuses to create a new agency from the sign-up page. People invited to an existing agency or sub-account can still join.
+                </span>
+              </label>
               <Switch
+                id="ps-signup"
+                disabled={loading}
                 checked={Boolean(settings.allowSelfRegistration)}
                 onCheckedChange={(v) => setSettings({ ...settings, allowSelfRegistration: v })}
               />
-            </label>
-            <label className="flex cursor-pointer items-center justify-between gap-6 px-5 py-4">
-              <span>
+            </div>
+            <div className="flex items-center justify-between gap-6 px-5 py-4">
+              <label htmlFor="ps-maint">
                 <span className="block text-[13.5px] font-medium text-ink">Maintenance mode</span>
-                <span className="mt-0.5 block text-[12.5px] text-ink-3">Shows a maintenance banner and blocks sign-in for everyone except platform admins.</span>
-              </span>
+                <span className="mt-0.5 block text-[12.5px] text-ink-3">
+                  Shows a banner in every workspace and refuses sign-in for everyone except platform admins. People already signed in see the banner; their next sign-in is refused.
+                </span>
+              </label>
               <Switch
+                id="ps-maint"
+                disabled={loading}
                 checked={Boolean(settings.maintenanceMode)}
                 onCheckedChange={(v) => setSettings({ ...settings, maintenanceMode: v })}
               />
-            </label>
+            </div>
+            <div className="px-5 py-4">
+              <Field label="Maintenance message" hint="Shown in the banner and on refused sign-ins. Leave empty for the default message.">
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  disabled={loading}
+                  value={settings.maintenanceMessage}
+                  onChange={(e) => setSettings({ ...settings, maintenanceMessage: e.target.value })}
+                  placeholder="The platform is down for scheduled maintenance. Please try again shortly."
+                  className={`${fieldClass} py-2`}
+                />
+              </Field>
+            </div>
           </div>
         </Section>
 
-        <div className="flex justify-end">
-          <Button type="submit" disabled={saving}>
+        <Section title="SMS for sign-in codes">
+          <p className="text-[13px] text-ink-2">
+            One-time sign-in codes use the platform default Twilio account. Set it in{" "}
+            <Link to="/settings?tab=phone" className="text-blue-300 underline-offset-2 hover:underline">Settings → Phone Integration</Link>{" "}
+            (stored encrypted and only read by Cloud Functions).
+          </p>
+          {hasLegacySecrets && (
+            <p className="mt-2 text-[12.5px] text-amber-300">
+              Old Twilio credentials are stored in plain text in this settings document. Saving this page removes them.
+            </p>
+          )}
+        </Section>
+
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" disabled={!dirty || saving} onClick={() => setSettings(saved)}>Discard</Button>
+          <Button type="submit" disabled={saving || loading}>
             <Save aria-hidden="true" />
             {saving ? "Saving…" : "Save Settings"}
           </Button>

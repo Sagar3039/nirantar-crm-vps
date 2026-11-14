@@ -316,7 +316,7 @@ export default function InboxList({
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <ChannelIcon aria-label={channelLabel} className="h-3 w-3 shrink-0 text-ink-4" />
                       <p className={cn("min-w-0 flex-1 truncate text-[12.5px]", isUnread ? "text-ink-2" : "text-ink-3")}>
-                        {last?.text || c.phone || "No messages yet"}
+                        {last?.text || (last?.attachments?.length ? `Attachment: ${last.attachments[0].name || "file"}` : "") || c.phone || "No messages yet"}
                       </p>
 
                       {badge?.kind === "count" && (

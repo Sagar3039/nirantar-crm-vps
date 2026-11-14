@@ -19,7 +19,12 @@ import { confirmAction } from "@/components/app/confirm";
 
 export default function SnippetsView({ accountId }) {
   const [snippets, setSnippets] = useState([]);
-  const [folders, setFolders] = useState([]);
+  const [derivedFolders, setDerivedFolders] = useState([]); // folder names used by snippets
+  const [savedFolders, setSavedFolders] = useState([]); // SnippetFolder docs (folders can exist before they hold snippets)
+  const folders = useMemo(
+    () => Array.from(new Set([...derivedFolders, ...savedFolders.map((f) => f.name)].filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [derivedFolders, savedFolders]
+  );
   const [loading, setLoading] = useState(true);
 
   // Subaccount info for live mobile preview
@@ -82,6 +87,18 @@ export default function SnippetsView({ accountId }) {
       .catch(() => {});
   }, [accountId]);
 
+  // Saved folders (SnippetFolder collection), so an empty folder survives a reload and is shared with the team.
+  useEffect(() => {
+    setSavedFolders([]);
+    if (!accountId) return undefined;
+    const unsub = onSnapshot(
+      query(collection(db, "SnippetFolder"), where("sub_account_id", "==", accountId)),
+      (snap) => setSavedFolders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (err) => console.warn("SnippetFolder listener error:", err?.message || err)
+    );
+    return () => unsub();
+  }, [accountId]);
+
   // Real-time synchronization of Snippets for this subaccount
   useEffect(() => {
     if (!accountId) return;
@@ -101,10 +118,7 @@ export default function SnippetsView({ accountId }) {
         setSnippets(list);
 
         // Derive folders from snippets & explicit folders
-        const derivedFolders = Array.from(
-          new Set(list.map((s) => s.folder?.trim()).filter(Boolean))
-        ).sort();
-        setFolders(derivedFolders);
+        setDerivedFolders(Array.from(new Set(list.map((s) => s.folder?.trim()).filter(Boolean))));
         setLoading(false);
 
         // One-time import of legacy SMS templates. Runs once per page visit (not on every snapshot), uses the
@@ -311,8 +325,14 @@ export default function SnippetsView({ accountId }) {
   };
 
   const handleCreateFolder = async (folderName) => {
-    setFolders((prev) => Array.from(new Set([...prev, folderName])).sort());
-    toast.success(`Folder '${folderName}' created`);
+    const name = folderName.trim().slice(0, 80);
+    if (folders.some((f) => f.toLowerCase() === name.toLowerCase())) {
+      toast.error(`A folder named "${name}" already exists.`);
+      return;
+    }
+    const now = new Date().toISOString();
+    await addDoc(collection(db, "SnippetFolder"), { sub_account_id: accountId, name, created_date: now, updated_date: now });
+    toast.success(`Folder "${name}" created`);
   };
 
   // Date formatter matching screenshot: "Oct 20, 2025 10:08 AM"

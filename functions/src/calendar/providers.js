@@ -184,12 +184,22 @@ const google = {
   },
 
   async create({ token, appointment, fetchImpl = fetch, calendarId = "primary" }) {
-    const ev = await request(fetchImpl, `${GOOGLE_API}/calendars/${encodeURIComponent(calendarId)}/events`, {
+    const body = appointmentToGoogleEvent(appointment);
+    // Booking calendars with Google Meet as their video provider get a Meet link generated with the event.
+    const wantsMeet = appointment.conference_provider === "google_meet" && !appointment.meeting_url;
+    if (wantsMeet) {
+      body.conferenceData = {
+        createRequest: { requestId: `nirantar-${String(appointment.id || Date.now())}`.slice(0, 60), conferenceSolutionKey: { type: "hangoutsMeet" } },
+      };
+    }
+    const qs = wantsMeet ? "?conferenceDataVersion=1&sendUpdates=none" : "";
+    const ev = await request(fetchImpl, `${GOOGLE_API}/calendars/${encodeURIComponent(calendarId)}/events${qs}`, {
       method: "POST",
       token,
-      body: appointmentToGoogleEvent(appointment),
+      body,
     });
-    return { external_id: ev.id, external_updated: ev.updated, external_url: ev.htmlLink || null };
+    const meetingUrl = ev.hangoutLink || ev.conferenceData?.entryPoints?.find((p) => p.entryPointType === "video")?.uri || null;
+    return { external_id: ev.id, external_updated: ev.updated, external_url: ev.htmlLink || null, meeting_url: meetingUrl };
   },
 
   async update({ token, externalId, appointment, fetchImpl = fetch, calendarId = "primary" }) {
@@ -310,8 +320,15 @@ const outlook = {
 
   async create({ token, appointment, fetchImpl = fetch, calendarId }) {
     const cal = calendarId && calendarId !== "primary" ? `/me/calendars/${encodeURIComponent(calendarId)}` : "/me/calendar";
-    const ev = await request(fetchImpl, `${GRAPH}${cal}/events`, { method: "POST", token, headers: GRAPH_UTC, body: appointmentToOutlookEvent(appointment) });
-    return { external_id: ev.id, external_updated: ev.lastModifiedDateTime, external_url: ev.webLink || null };
+    const body = appointmentToOutlookEvent(appointment);
+    // Booking calendars with Microsoft Teams as their video provider: Graph creates the Teams meeting with the event
+    // (work / school Microsoft 365 accounts; personal Outlook.com accounts simply get no join link).
+    if (appointment.conference_provider === "teams" && !appointment.meeting_url) {
+      body.isOnlineMeeting = true;
+      body.onlineMeetingProvider = "teamsForBusiness";
+    }
+    const ev = await request(fetchImpl, `${GRAPH}${cal}/events`, { method: "POST", token, headers: GRAPH_UTC, body });
+    return { external_id: ev.id, external_updated: ev.lastModifiedDateTime, external_url: ev.webLink || null, meeting_url: ev.onlineMeeting?.joinUrl || null };
   },
 
   async update({ token, externalId, appointment, fetchImpl = fetch }) {

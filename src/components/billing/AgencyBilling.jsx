@@ -553,7 +553,7 @@ export default function AgencyBilling({ initialTab = "plan" }) {
 
   const { overview, cat } = data;
   const account = overview.account;
-  const visibleTabs = TABS.filter((t) => t.id !== "rebilling" || account.entitlements.features.rebilling);
+  const visibleTabs = TABS.filter((t) => (t.id !== "rebilling" || account.entitlements.features.rebilling) && (t.id !== "sandbox" || user?.isPlatformAdmin));
   const common = { target, account, methods: overview.payment_methods, catalog: cat, testCards: cat.test_cards, rateCard: cat.rate_card, reload };
   const activeTab = tab === "rebilling" && !account.entitlements.features.rebilling ? "plan" : tab;
 

@@ -1,180 +1,160 @@
-import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
-import { Store, Search } from "lucide-react";
-import { toast } from "sonner";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Page, PageHeader, Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowUpRight, Store } from "lucide-react";
+import { getTwilioStatus } from "@/lib/twilioCredentialsService";
+import { getEmailStatus } from "@/lib/emailService";
+import { listMailboxConnections } from "@/lib/mailboxService";
+import { listCalendarConnections } from "@/lib/calendarSyncApi";
+import { pay } from "@/lib/billingApi";
+import { Page, PageHeader, Section, EmptyState, StatusPill, Toolbar, SearchInput } from "@/components/app/kit";
 
+/**
+ * Integrations that really exist in this app, each with its live connection status and a link to the
+ * page where it is set up. Nothing here connects anything by itself: connecting happens on the linked page.
+ */
+const UNKNOWN = { tone: "neutral", label: "Status unavailable" };
+const ok = (label = "Connected") => ({ tone: "green", label });
+const off = (label = "Not connected") => ({ tone: "neutral", label });
+const warn = (label) => ({ tone: "amber", label });
 
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
-
-const apps = [
-  { id: "gbp", name: "Google Business Profile", mark: "G", category: "Reviews", desc: "Reply to reviews and update your Google listing without leaving the CRM." },
-  { id: "fb_messenger", name: "Facebook Messenger", mark: "Fm", category: "Messaging", desc: "Answer Messenger chats in Conversations and save new leads as contacts." },
-  { id: "whatsapp", name: "WhatsApp Business", mark: "Wa", category: "Messaging", desc: "Send and receive WhatsApp messages from the shared inbox." },
-  { id: "stripe", name: "Stripe", mark: "S", category: "Payments", desc: "Take card payments on invoices, order forms and memberships." },
-  { id: "wordpress", name: "WordPress", mark: "W", category: "Sites", desc: "Host your WordPress site alongside your funnels and forms." },
-  { id: "listings_ai", name: "Listings AI", mark: "La", category: "Marketing", desc: "Keep your business details consistent across online directories." },
-];
+function calendarStatus(cal, provider) {
+  if (!cal) return UNKNOWN;
+  const c = (cal.connections || []).find((x) => x.provider === provider);
+  if (!c) return off();
+  return c.status === "connected" ? ok(c.account_email || c.email ? `Connected · ${c.account_email || c.email}` : "Connected") : warn("Needs attention");
+}
 
 export default function AccountAppMarketplace() {
   const { accountId } = useParams();
-  const [subAccount, setSubAccount] = useState(null);
+  const [status, setStatus] = useState({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
-
   useEffect(() => {
-    fetchSubAccount();
+    let alive = true;
+    setLoading(true);
+    const settle = (p) => p.then((v) => v).catch((err) => { console.warn("Marketplace status failed:", err?.message); return null; });
+    Promise.all([
+      settle(getTwilioStatus(accountId)),
+      settle(getEmailStatus(accountId)),
+      settle(listMailboxConnections()),
+      settle(listCalendarConnections(accountId)),
+      settle(pay(accountId, "status")),
+    ]).then(([twilio, email, mailbox, calendar, payments]) => {
+      if (!alive) return;
+      setStatus({ twilio, email, mailbox, calendar, payments });
+      setLoading(false);
+    });
+    return () => { alive = false; };
   }, [accountId]);
 
-  const fetchSubAccount = async () => {
-    try {
-      const res = await _getDoc("SubAccount", accountId);
-      setSubAccount(res);
-    } catch (err) {
-      toast.error("Failed to fetch sub-account details");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const base = `/account/${accountId}`;
+  const { twilio, email, mailbox, calendar, payments } = status;
+  const mailboxes = mailbox?.connections || [];
+  const mailboxFor = (p) => mailboxes.find((c) => c.provider === p);
 
-  const toggleConnection = async (appId) => {
-    if (!subAccount) return;
-    const connected = subAccount.connected_apps || [];
-    const isConnected = connected.includes(appId);
+  const apps = [
+    {
+      id: "twilio", name: "Twilio", category: "Phone & SMS", mark: "Tw",
+      desc: "Calls, SMS and phone numbers for this account.",
+      status: !twilio ? UNKNOWN : twilio.connected ? ok(twilio.voice_configured ? "Connected · voice ready" : "Connected") : off(),
+      to: `${base}/phone-system`, action: "Phone System",
+    },
+    {
+      id: "whatsapp", name: "WhatsApp (via Twilio)", category: "Messaging", mark: "Wa",
+      desc: "Send and receive WhatsApp messages through your Twilio WhatsApp sender.",
+      status: !twilio ? UNKNOWN : twilio.whatsapp_configured ? ok() : twilio.connected ? off("No WhatsApp sender") : off(),
+      to: `${base}/phone-system`, action: "Phone System",
+    },
+    {
+      id: "sendgrid", name: "SendGrid", category: "Email", mark: "Sg",
+      desc: "Sends campaigns and bulk email when no personal mailbox is used.",
+      status: !email ? UNKNOWN : email.connected ? ok(email.from_email ? `Connected · ${email.from_email}` : "Connected") : off(),
+      to: `${base}/settings-account?tab=email-services`, action: "Email Services",
+    },
+    {
+      id: "gmail", name: "Gmail", category: "Email", mark: "Gm",
+      desc: "Send and sync email from your own Google mailbox. Connected per team member.",
+      status: !mailbox ? UNKNOWN : mailboxFor("google") ? ok(mailboxFor("google").email ? `Connected · ${mailboxFor("google").email}` : "Connected") : mailbox.configured?.google === false ? warn("Not set up by your admin") : off(),
+      to: `${base}/settings-account?tab=email-sync`, action: "Email Sync",
+    },
+    {
+      id: "outlook", name: "Outlook / Microsoft 365", category: "Email", mark: "Ol",
+      desc: "Send and sync email from your Microsoft mailbox. Connected per team member.",
+      status: !mailbox ? UNKNOWN : mailboxFor("microsoft") ? ok(mailboxFor("microsoft").email ? `Connected · ${mailboxFor("microsoft").email}` : "Connected") : mailbox.configured?.microsoft === false ? warn("Not set up by your admin") : off(),
+      to: `${base}/settings-account?tab=email-sync`, action: "Email Sync",
+    },
+    {
+      id: "gcal", name: "Google Calendar", category: "Calendars", mark: "Gc",
+      desc: "Two-way sync between your Google Calendar and CRM appointments.",
+      status: calendar && calendar.configured?.google === false ? warn("Not set up by your admin") : calendarStatus(calendar, "google"),
+      to: `${base}/calendars`, action: "Calendars",
+    },
+    {
+      id: "outlook_cal", name: "Outlook Calendar", category: "Calendars", mark: "Oc",
+      desc: "Two-way sync between your Microsoft calendar and CRM appointments.",
+      status: calendar && calendar.configured?.outlook === false ? warn("Not set up by your admin") : calendarStatus(calendar, "outlook"),
+      to: `${base}/calendars`, action: "Calendars",
+    },
+    {
+      id: "calcom", name: "Cal.com", category: "Calendars", mark: "Cc",
+      desc: "Import Cal.com bookings as appointments.",
+      status: calendarStatus(calendar, "calcom"), to: `${base}/calendars`, action: "Calendars",
+    },
+    {
+      id: "calendly", name: "Calendly", category: "Calendars", mark: "Cy",
+      desc: "Import Calendly bookings as appointments.",
+      status: calendarStatus(calendar, "calendly"), to: `${base}/calendars`, action: "Calendars",
+    },
+    {
+      id: "stripe", name: "Stripe", category: "Payments", mark: "S",
+      desc: "Take card payments on invoices and payment links.",
+      status: !payments ? UNKNOWN : payments.stripe_connect?.connected ? ok() : off(),
+      to: `${base}/payments`, action: "Payments",
+    },
+  ];
 
-    let newConnected;
-    if (isConnected) {
-      newConnected = connected.filter(id => id !== appId);
-    } else {
-      newConnected = [...connected, appId];
-    }
-
-    try {
-      const updated = await _updateDoc("SubAccount", accountId, { connected_apps: newConnected });
-      setSubAccount(updated);
-      toast.success(`App ${isConnected ? "disconnected" : "connected"} successfully`);
-    } catch (err) {
-      toast.error("Failed to update app connection");
-    }
-  };
-
-  if (loading) {
-    return (
-      <Page>
-        <PageHeader title="App Marketplace" description="Loading…" />
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="panel h-[168px] animate-pulse" />)}
-        </div>
-      </Page>
-    );
-  }
-
-  const connectedApps = subAccount?.connected_apps || [];
   const q = search.trim().toLowerCase();
-  const visibleApps = apps.filter(
-    (a) => !q || a.name.toLowerCase().includes(q) || a.category.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q)
-  );
+  const visible = apps.filter((a) => !q || `${a.name} ${a.category} ${a.desc}`.toLowerCase().includes(q));
+  const connected = apps.filter((a) => a.status.tone === "green").length;
 
   return (
     <Page>
       <PageHeader
         title="App Marketplace"
-        description="Connect the tools this account already uses."
-        actions={<span className="text-[13px] text-ink-3 tabular-nums">{connectedApps.length} of {apps.length} connected</span>}
+        description={loading ? "Checking connections…" : `${connected} of ${apps.length} integrations connected. Set each one up on its own settings page.`}
       />
-
-      <Toolbar>
-        <div className="relative w-full max-w-xs">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-4" />
-          <Input
-            type="search"
-            aria-label="Search apps"
-            autoComplete="off"
-            placeholder="Search apps…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-      </Toolbar>
-
-      {visibleApps.length === 0 ? (
-        <Section>
-          <EmptyState
-            compact
-            icon={Store}
-            title={`No apps match "${search}"`}
-            body="Try a different name or category."
-            action={<Button variant="outline" size="sm" onClick={() => setSearch("")}>Clear Search</Button>}
-          />
-        </Section>
-      ) : (
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {visibleApps.map((app) => {
-            const isConnected = connectedApps.includes(app.id);
-            return (
-              <li key={app.id} className="panel flex flex-col p-5 transition-colors hover:border-line-2">
-                <div className="flex items-start gap-3">
-                  <div
-                    aria-hidden="true"
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-line-2 bg-surface-3 text-[13px] font-semibold tracking-[-0.01em] text-ink"
-                  >
-                    {app.mark}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="truncate text-[14px] font-semibold text-ink">{app.name}</h3>
-                      {isConnected && <StatusPill tone="green">Connected</StatusPill>}
-                    </div>
-                    <p className="mt-0.5 text-[12px] text-ink-3">{app.category}</p>
+      <Section flush>
+        <Toolbar className="border-b border-line px-5 py-3">
+          <SearchInput value={search} onChange={setSearch} placeholder="Search integrations…" aria-label="Search integrations" className="w-full sm:w-72" />
+        </Toolbar>
+        {visible.length === 0 ? (
+          <EmptyState icon={Store} title="No integrations match" body="Try a different search term." />
+        ) : (
+          <ul className="divide-y divide-line">
+            {visible.map((a) => (
+              <li key={a.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-surface-2 text-[12px] font-semibold text-ink-3">{a.mark}</span>
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-ink">
+                      {a.name}
+                      <span className="text-[12px] font-normal text-ink-3">{a.category}</span>
+                    </p>
+                    <p className="mt-0.5 text-[12.5px] text-ink-3">{a.desc}</p>
                   </div>
                 </div>
-                <p className="mt-3 flex-1 text-[13px] leading-5 text-ink-2">{app.desc}</p>
-                <div className="mt-4 flex justify-end border-t border-line pt-4">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => toggleConnection(app.id)}
-                    aria-label={`${isConnected ? "Disconnect" : "Connect"} ${app.name}`}
-                  >
-                    {isConnected ? "Disconnect" : "Connect"}
-                  </Button>
+                <div className="flex shrink-0 items-center gap-3">
+                  {loading ? <StatusPill tone="neutral">Checking…</StatusPill> : <StatusPill tone={a.status.tone}>{a.status.label}</StatusPill>}
+                  <Link to={a.to} className="inline-flex h-8 items-center gap-1 rounded-lg border border-line-2 px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink">
+                    Open {a.action} <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
               </li>
-            );
-          })}
-        </ul>
-      )}
+            ))}
+          </ul>
+        )}
+      </Section>
     </Page>
   );
 }

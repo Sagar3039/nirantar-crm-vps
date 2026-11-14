@@ -1,32 +1,24 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import BasicDetailsTab from "@/components/settings/BasicDetailsTab";
 import TasksNotesPanel from "@/components/settings/TasksNotesPanel";
-import { ArrowLeft, Loader2, Settings2 } from "lucide-react";
+import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
+import PipelinesSettings from "@/components/settings/subaccount/PipelinesSettings";
+import ComplianceSettings from "@/components/settings/subaccount/ComplianceSettings";
+import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsage";
+import { ArrowLeft, Loader2, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Page, PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
+import { Page, PageHeader, PageTabs } from "@/components/app/kit";
 import { _getDoc } from "@/lib/firestoreCrud";
 
+// Every tab is a real editor; the full list of sub-account settings lives in the sub-account's own Settings page.
 const TABS = [
   { id: "basic", label: "Basic Details" },
-  { id: "features", label: "Features and Limits" },
-  { id: "reselling", label: "Reselling" },
-  { id: "marketplace", label: "Marketplace" },
-  { id: "advanced", label: "Advanced Settings" },
-  { id: "calendar", label: "Calendar Settings" }
+  { id: "pipelines", label: "Pipelines" },
+  { id: "calendar", label: "Calendar Settings" },
+  { id: "compliance", label: "Compliance" },
+  { id: "storage", label: "Storage" },
 ];
-
-function PlaceholderTab({ label }) {
-  return (
-    <Section>
-      <EmptyState
-        icon={Settings2}
-        title={`${label} are not configurable yet`}
-        body="These options will appear here once they are available for this sub-account."
-      />
-    </Section>
-  );
-}
 
 export default function SubAccountConfig() {
   const { accountId } = useParams();
@@ -65,15 +57,22 @@ export default function SubAccountConfig() {
         title={account?.name || "Sub-account"}
         description="Configure details, limits and defaults for this sub-account."
         actions={
-          <Button type="button" variant="outline" size="sm" onClick={() => navigate(-1)}>
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back
-          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => navigate(-1)}>
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back
+            </Button>
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/account/${accountId}/settings-account?tab=business-profile`}>
+                All Settings <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
         }
       >
         <PageTabs items={TABS.map((t) => ({ key: t.id, label: t.label }))} value={tab} onChange={setTab} />
       </PageHeader>
 
-      {tab === "basic" ? (
+      {tab === "basic" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           <div className="lg:col-span-2 min-w-0">
             <BasicDetailsTab accountId={accountId} showHeader={false} />
@@ -82,9 +81,11 @@ export default function SubAccountConfig() {
             <TasksNotesPanel accountId={accountId} />
           </div>
         </div>
-      ) : (
-        <PlaceholderTab label={TABS.find((t) => t.id === tab)?.label} />
       )}
+      {tab === "pipelines" && <PipelinesSettings accountId={accountId} canEdit />}
+      {tab === "calendar" && <CalendarSettingsTab accountId={accountId} />}
+      {tab === "compliance" && <ComplianceSettings accountId={accountId} canEdit />}
+      {tab === "storage" && <MediaStorageUsage accountId={accountId} />}
     </Page>
   );
 }

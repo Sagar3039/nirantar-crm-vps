@@ -1,0 +1,39 @@
+/**
+ * Conversations composer -> Cloud Functions. The server writes every outbound Activity (sendSms / sendEmail) and owns
+ * scheduled messages (scheduleMessage), so the browser never writes a message record itself.
+ *
+ *   sendConversationSms({ accountId, to, from, message, contactId, attachments })   -> { activityId, sid, ... }
+ *   sendConversationEmail({ subAccountId, to, subject, text, contactId, mailboxProvider, attachments }) -> { activityId, from, provider }
+ *   scheduleConversationMessage({ accountId, op, ... })                            -> { id, status, send_at }
+ *   uploadConversationAttachment(accountId, contactId, file)                      -> { path, url, name, content_type, size }
+ */
+import { httpsCallable } from "firebase/functions";
+import { functions, getStorageInstance } from "@/lib/firebase";
+
+const call = async (name, payload) => (await httpsCallable(functions, name)(payload)).data;
+
+export const sendConversationSms = (payload) => call("sendSms", payload);
+export const sendConversationEmail = (payload) => call("sendEmail", payload);
+export const scheduleConversationMessage = (payload) => call("scheduleMessage", payload);
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+/** Uploads one file to accounts/{accountId}/conversations/{contactId}/... and returns the attachment descriptor. */
+export async function uploadConversationAttachment(accountId, contactId, file) {
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error("File too large (max 10 MB).");
+  const safe = String(file.name || "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
+  const path = `accounts/${accountId}/conversations/${contactId || "unknown"}/${Date.now()}_${safe}`;
+  const [{ ref, uploadBytes, getDownloadURL }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
+  const storageRef = ref(storage, path);
+  await uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
+  const url = await getDownloadURL(storageRef);
+  return { path, url, name: file.name || safe, content_type: file.type || "application/octet-stream", size: file.size || 0 };
+}
+
+/** Human file size: 1.2 MB / 340 KB. */
+export function formatBytes(n) {
+  const b = Number(n) || 0;
+  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+  return b ? `${b} B` : "";
+}

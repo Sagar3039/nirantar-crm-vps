@@ -8,19 +8,20 @@ import { buildCampaignStats } from "@/lib/campaignStatsModel";
 
 /** Per-campaign results (the data comes from the getCampaignStats Cloud Function, which checks the caller's access). */
 export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
-  const [state, setState] = useState({ loading: true, error: null, view: null });
+  const [state, setState] = useState({ loading: true, error: null, view: null, raw: null });
 
   useEffect(() => {
     if (!campaign) return undefined;
     let alive = true;
-    setState({ loading: true, error: null, view: null });
+    setState({ loading: true, error: null, view: null, raw: null });
     httpsCallable(functions, "getCampaignStats")({ accountId, campaignId: campaign.id })
-      .then((res) => { if (alive) setState({ loading: false, error: null, view: buildCampaignStats(res.data) }); })
-      .catch((err) => { if (alive) setState({ loading: false, error: err?.message || "Could not load statistics.", view: null }); });
+      .then((res) => { if (alive) setState({ loading: false, error: null, view: buildCampaignStats(res.data), raw: res.data }); })
+      .catch((err) => { if (alive) setState({ loading: false, error: err?.message || "Could not load statistics.", view: null, raw: null }); });
     return () => { alive = false; };
   }, [campaign, accountId]);
 
-  const { loading, error, view } = state;
+  const { loading, error, view, raw } = state;
+  const ab = raw?.ab_test?.enabled ? raw.ab_test : null;
   return (
     <Dialog open={Boolean(campaign)} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="flex max-h-[88vh] max-w-lg flex-col gap-0 p-0">
@@ -75,6 +76,27 @@ export default function CampaignStatsDialog({ campaign, accountId, onClose }) {
                   </ul>
                 </div>
               )}
+              {ab && (
+                <div className="rounded-xl border border-line">
+                  <p className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-2">
+                    A/B Subject Test{ab.winner ? ` - Subject ${ab.winner} won` : ab.status === "testing" ? ` - winner picked ${ab.decide_at ? new Date(ab.decide_at).toLocaleString() : "soon"}` : ""}
+                  </p>
+                  <ul className="divide-y divide-line">
+                    {["A", "B"].map((v) => {
+                      const st = ab.stats?.[v];
+                      const rate = st && st.sent ? Math.round((st.opened / st.sent) * 1000) / 10 : null;
+                      return (
+                        <li key={v} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+                          <span className="min-w-0 truncate text-ink-2"><span className="font-medium text-ink">{v}:</span> {v === "A" ? campaign?.subject || campaign?.name : ab.subject_b}</span>
+                          <span className="shrink-0 tabular-nums text-ink-3">{rate === null ? `${(v === "A" ? ab.sent_a : ab.sent_b) || 0} in test` : `${rate}% opened`}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {raw.held > 0 && <p className="border-t border-line px-4 py-2.5 text-[12px] text-ink-3">{raw.held.toLocaleString()} recipients are waiting for the winning subject.</p>}
+                </div>
+              )}
+              {raw?.spam > 0 && <p className="text-[12px] text-amber-300">{raw.spam.toLocaleString()} recipient{raw.spam === 1 ? "" : "s"} marked this email as spam (they will not get marketing email again).</p>}
               {view.notes.map((n) => <p key={n} className="text-[12px] leading-5 text-ink-3">{n}</p>)}
             </div>
           )}

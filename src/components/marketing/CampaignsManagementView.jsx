@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import AsyncContactPicker from "./AsyncContactPicker";
+import CampaignEditorDialog, { EDITABLE_STATUSES } from "./CampaignEditorDialog";
 import {
   Send,
   Plus,
@@ -10,7 +10,9 @@ import {
   Play,
   Pause,
   X,
-  Users,
+  Pencil,
+  Copy,
+  Eye,
   CheckCircle,
   XCircle,
   AlertCircle,
@@ -64,27 +66,11 @@ export default function CampaignsManagementView({
   const [dispatchProgress, setDispatchProgress] = useState(null);
   const [selectedCampaign, setSelectedCampaign] = useState(null);
 
-  // Form State
-  const [formName, setFormName] = useState("");
-  const [formType, setFormType] = useState("email");
-  const [formSubject, setFormSubject] = useState("");
-  const [formFromName, setFormFromName] = useState("");
-  const [formFromEmail, setFormFromEmail] = useState("");
-  const [formContent, setFormContent] = useState("");
-  const [formScheduledAt, setFormScheduledAt] = useState("");
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  // Recipient targeting
-  const [targetMode, setTargetMode] = useState("all"); // all | tagged | ids
-  const [targetTag, setTargetTag] = useState("");
-  const [targetContacts, setTargetContacts] = useState([]);
-  const [contactSearch, setContactSearch] = useState("");
-  const [showContactPicker, setShowContactPicker] = useState(false);
-  const [contactMatches, setContactMatches] = useState([]);
+  const [editorCampaign, setEditorCampaign] = useState(null); // null = new campaign
 
   useEffect(() => {
     if (initialOpenCreate) {
+      setEditorCampaign(null);
       setShowCreateModal(true);
     }
   }, [initialOpenCreate]);
@@ -125,94 +111,45 @@ export default function CampaignsManagementView({
     }
   };
 
-  const handleSelectTemplate = (tmplId) => {
-    setSelectedTemplateId(tmplId);
-    const tmpl = templates.find((t) => t.id === tmplId);
-    if (tmpl) {
-      if (tmpl.subject) setFormSubject(tmpl.subject);
-      if (tmpl.body || tmpl.content) setFormContent(tmpl.body || tmpl.content);
-      toast.info(`Loaded template: ${tmpl.name}`);
-    }
+  const openEditor = (camp) => {
+    setEditorCampaign(camp || null);
+    setShowCreateModal(true);
   };
 
-  const handleCreateCampaign = async (e) => {
-    e.preventDefault();
-    if (!formName.trim()) {
-      toast.error("Please enter a campaign name");
-      return;
-    }
-    setSubmitting(true);
+  const handleSaved = (saved, isNew) => {
+    setCampaigns((prev) => (isNew ? [saved, ...prev] : prev.map((c) => (c.id === saved.id ? { ...c, ...saved } : c))));
+  };
+
+  const handleDuplicate = async (camp) => {
+    const copy = {
+      sub_account_id: accountId,
+      name: `${camp.name || "Campaign"} (Copy)`,
+      type: camp.type || "email",
+      subject: camp.subject || "",
+      preview_text: camp.preview_text || "",
+      from_name: camp.from_name || "",
+      from_email: camp.from_email || "",
+      editor: camp.editor || "html",
+      content: camp.content || "",
+      content_blocks: camp.content_blocks || [],
+      design: camp.design || null,
+      target: camp.target || { mode: "all" },
+      ab_test: camp.ab_test?.enabled ? { enabled: true, subject_b: camp.ab_test.subject_b || "", split_percent: camp.ab_test.split_percent || 20, winner_after_hours: camp.ab_test.winner_after_hours || 4, metric: "opens", status: "pending" } : { enabled: false },
+      status: "draft",
+      scheduled_at: null,
+      owner_uid: auth.currentUser?.uid || null,
+      sent_count: 0, delivered_count: 0, open_count: 0, click_count: 0, unsubscribe_count: 0, bounce_count: 0, spam_count: 0, failed_count: 0, total_recipients: 0,
+      created_at: new Date().toISOString(),
+      created_date: new Date().toISOString(),
+    };
     try {
-      const isScheduled = !!formScheduledAt;
-      let scheduledIso = null;
-      if (isScheduled) {
-        const when = new Date(formScheduledAt); // datetime-local is in the browser's time zone
-        if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 60000) {
-          toast.error("Pick a send time at least a minute in the future, or clear it to save a draft.");
-          setSubmitting(false);
-          return;
-        }
-        scheduledIso = when.toISOString();
-      }
-      const target = buildTarget();
-      const newCamp = {
-        sub_account_id: accountId,
-        name: formName.trim(),
-        type: formType,
-        subject: formSubject.trim() || formName.trim(),
-        from_name: formFromName.trim(),
-        from_email: formFromEmail.trim(),
-        content: formContent.trim(),
-        status: isScheduled ? "scheduled" : "draft",
-        scheduled_at: scheduledIso,
-        owner_uid: auth.currentUser?.uid || null,
-        sent_count: 0,
-        delivered_count: 0,
-        open_count: 0,
-        click_count: 0,
-        unsubscribe_count: 0,
-        failed_count: 0,
-        total_recipients: 0,
-        target,
-        created_at: new Date().toISOString(),
-        created_date: new Date().toISOString(),
-      };
-      const docRef = await addDoc(collection(db, "Campaign"), newCamp);
-      toast.success("Campaign created successfully");
-      setCampaigns((prev) => [{ id: docRef.id, ...newCamp }, ...prev]);
-      resetForm();
-      setShowCreateModal(false);
+      const ref = await addDoc(collection(db, "Campaign"), copy);
+      setCampaigns((prev) => [{ id: ref.id, ...copy }, ...prev]);
+      toast.success(`Duplicated as "${copy.name}"`);
     } catch (err) {
-      console.error("Failed to create campaign:", err);
-      toast.error("Could not create campaign");
-    } finally {
-      setSubmitting(false);
+      console.error(err);
+      toast.error("Could not duplicate the campaign.");
     }
-  };
-
-  const buildTarget = () => {
-    if (targetMode === "tagged") {
-      return { mode: "tagged", tag: targetTag };
-    }
-    if (targetMode === "ids") {
-      return { mode: "ids", contactIds: targetContacts.map((c) => c.id) };
-    }
-    return { mode: "all" };
-  };
-
-  const resetForm = () => {
-    setFormName("");
-    setFormType("email");
-    setFormSubject("");
-    setFormFromName("");
-    setFormFromEmail("");
-    setFormContent("");
-    setFormScheduledAt("");
-    setSelectedTemplateId("");
-    setTargetMode("all");
-    setTargetTag("");
-    setTargetContacts([]);
-    setContactSearch("");
   };
 
   const openDispatch = (camp) => {
@@ -287,21 +224,6 @@ export default function CampaignsManagementView({
     }
   };
 
-  const toggleContactSelection = (contact) => {
-    setTargetContacts((prev) =>
-      prev.find((c) => c.id === contact.id)
-        ? prev.filter((c) => c.id !== contact.id)
-        : [...prev, contact]
-    );
-  };
-
-  const filteredContactResults = useMemo(() => {
-    if (!contactSearch.trim()) return [];
-    const q = contactSearch.toLowerCase();
-    // Lazy-load contacts from Firestore when searching
-    return []; // populated via on-demand fetch below
-  }, [contactSearch, accountId]);
-
   // social posts share the Campaign collection but are not email / SMS campaigns
   const displayCampaigns = campaigns.filter((c) => c.type !== "social");
 
@@ -318,21 +240,15 @@ export default function CampaignsManagementView({
 
   // Summary Metrics
   const totalSent = displayCampaigns.reduce((s, c) => s + (c.sent_count || 0), 0);
+  // delivered_count is real (SendGrid event webhook / mailbox acceptance); older campaigns fall back to sent
   const totalDelivered = displayCampaigns.reduce(
-    (s, c) => s + (c.delivered_count || c.sent_count || 0),
+    (s, c) => s + (c.delivered_count ?? c.sent_count ?? 0),
     0
   );
   const totalOpened = displayCampaigns.reduce((s, c) => s + (c.open_count || 0), 0);
   const totalClicked = displayCampaigns.reduce((s, c) => s + (c.click_count || 0), 0);
   const avgOpenRate = totalDelivered > 0 ? ((totalOpened / totalDelivered) * 100).toFixed(1) : "0.0";
   const avgClickRate = totalDelivered > 0 ? ((totalClicked / totalDelivered) * 100).toFixed(1) : "0.0";
-
-  // Estimate recipient count for preview
-  const estimatedRecipients = useMemo(() => {
-    if (targetMode === "all") return null; // unknown until dispatched
-    if (targetMode === "tagged") return null;
-    return targetContacts.length;
-  }, [targetMode, targetContacts]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -367,7 +283,7 @@ export default function CampaignsManagementView({
             />
           </div>
           <div className="ml-auto">
-            <Button size="sm" onClick={() => setShowCreateModal(true)}>
+            <Button size="sm" onClick={() => openEditor(null)}>
               <Plus aria-hidden="true" /> Create Campaign
             </Button>
           </div>
@@ -388,7 +304,7 @@ export default function CampaignsManagementView({
               }
               action={
                 !(searchQuery || statusFilter !== "all") && (
-                  <Button size="sm" variant="outline" onClick={() => setShowCreateModal(true)}>
+                  <Button size="sm" variant="outline" onClick={() => openEditor(null)}>
                     <Plus aria-hidden="true" /> Create Campaign
                   </Button>
                 )
@@ -428,6 +344,12 @@ export default function CampaignsManagementView({
                         {camp.last_error && (camp.status === "failed" || camp.status === "draft" || camp.status === "scheduled") && (
                           <p className="text-[12px] text-red-400 line-clamp-2" title={camp.last_error}>{camp.last_error}</p>
                         )}
+                        {camp.ab_test?.enabled && (
+                          <p className="text-[12px] text-ink-3">
+                            A/B subject test
+                            {camp.ab_test.winner ? ` - subject ${camp.ab_test.winner} won` : camp.ab_status === "testing" ? ` - winner picked ${camp.ab_decide_at ? new Date(camp.ab_decide_at).toLocaleString() : "soon"}` : ""}
+                          </p>
+                        )}
                         {camp.skipped_count > 0 && (
                           <p className="text-[12px] text-ink-3">{camp.skipped_count} skipped (no address / unsubscribed / DND)</p>
                         )}
@@ -463,6 +385,18 @@ export default function CampaignsManagementView({
                               <BarChart3 aria-hidden="true" className="!size-3" /> Results
                             </Button>
                           )}
+                          {EDITABLE_STATUSES.includes(camp.status || "draft") ? (
+                            <Button variant="outline" size="sm" onClick={() => openEditor(camp)} className="h-7 px-2 text-[12px] gap-1" title="Edit campaign">
+                              <Pencil aria-hidden="true" className="!size-3" /> Edit
+                            </Button>
+                          ) : camp.status !== "sending" ? (
+                            <button type="button" onClick={() => openEditor(camp)} aria-label="View campaign" title="View campaign" className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
+                              <Eye aria-hidden="true" className="w-3.5 h-3.5" />
+                            </button>
+                          ) : null}
+                          <button type="button" onClick={() => handleDuplicate(camp)} aria-label="Duplicate campaign" title="Duplicate campaign" className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-md transition-colors">
+                            <Copy aria-hidden="true" className="w-3.5 h-3.5" />
+                          </button>
                           {camp.type !== "sms" && ["draft", "scheduled", "paused", "failed"].includes(camp.status || "draft") && (
                             <Button variant="outline" size="sm" onClick={() => handleSendTest(camp)} className="h-7 px-2 text-[12px] gap-1" title="Send a test email to yourself">
                               <Mail aria-hidden="true" className="!size-3" /> Test
@@ -497,179 +431,15 @@ export default function CampaignsManagementView({
         </div>
       </Section>
 
-      {/* Create Campaign Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface-1 w-full max-w-lg rounded-xl p-6 border border-line animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-[15px] font-semibold text-ink flex items-center gap-2">
-                <Send aria-hidden="true" className="w-4 h-4 text-primary" /> Create New Campaign
-              </h3>
-              <button aria-label="Close"
-                onClick={() => { setShowCreateModal(false); resetForm(); }}
-                className="text-ink-3 hover:text-ink p-1 rounded-lg"
-              >
-                <X aria-hidden="true" className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateCampaign} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-ink mb-1">Campaign Name</label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                  placeholder="e.g. Autumn Feature Release Announcement"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-ink mb-1">Channel Type</label>
-                  <select
-                    value={formType}
-                    onChange={(e) => setFormType(e.target.value)}
-                    className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                  >
-                    <option value="email">Email</option>
-                    <option value="sms">SMS Text</option>
-                  </select>
-                </div>
-                {templates.length > 0 && formType === "email" && (
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-medium text-ink">Import Template</label>
-                      {onNavigateToTemplates && (
-                        <button
-                          type="button"
-                          onClick={onNavigateToTemplates}
-                          className="text-[10px] text-primary hover:underline"
-                        >
-                          View all
-                        </button>
-                      )}
-                    </div>
-                    <select
-                      value={selectedTemplateId}
-                      onChange={(e) => handleSelectTemplate(e.target.value)}
-                      className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                    >
-                      <option value="">-- Choose template --</option>
-                      {templates.map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {formType === "email" && (
-                <>
-                  <div>
-                    <label className="block text-xs font-medium text-ink mb-1">Subject Line</label>
-                    <input
-                      type="text"
-                      value={formSubject}
-                      onChange={(e) => setFormSubject(e.target.value)}
-                      className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                      placeholder="e.g. Exclusive Product Update Inside"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-ink mb-1">Sender Name</label>
-                      <input
-                        type="text"
-                        value={formFromName}
-                        onChange={(e) => setFormFromName(e.target.value)}
-                        className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                        placeholder="Nirantar Team"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-ink mb-1">Sender Email</label>
-                      <input spellCheck={false}
-                        type="email"
-                        value={formFromEmail}
-                        onChange={(e) => setFormFromEmail(e.target.value)}
-                        className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                        placeholder="updates@yourdomain.com"
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-ink mb-1">
-                  {formType === "sms" ? "Message Body" : "Campaign Message Content"}
-                </label>
-                <textarea
-                  rows={4}
-                  value={formContent}
-                  onChange={(e) => setFormContent(e.target.value)}
-                  className="w-full border border-line rounded-xl px-3 py-2 text-sm bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                  placeholder={formType === "sms"
-                    ? "Enter SMS message (max 1600 chars). Use {{first_name}}, {{full_name}}…"
-                    : "Enter message body or HTML content. Merge tags like {{first_name}} and {{company}} are supported…"
-                  }
-                />
-              </div>
-
-              {/* Recipient Targeting */}
-              <div className="border border-line rounded-xl p-3 space-y-2">
-                <label className="block text-xs font-semibold text-ink flex items-center gap-1.5">
-                  <Users aria-hidden="true" className="w-3.5 h-3.5" /> Recipients
-                </label>
-                <select
-                  value={targetMode}
-                  onChange={(e) => setTargetMode(e.target.value)}
-                  className="w-full border border-line rounded-lg px-3 py-1.5 text-xs bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                >
-                  <option value="all">All Contacts</option>
-                  <option value="tagged">By Tag</option>
-                  <option value="ids">Select Specific Contacts</option>
-                </select>
-                {targetMode === "tagged" && (
-                  <input
-                    type="text"
-                    value={targetTag}
-                    onChange={(e) => setTargetTag(e.target.value)}
-                    placeholder="Enter tag name (e.g. lead, customer)"
-                    className="w-full border border-line rounded-lg px-3 py-1.5 text-xs bg-canvas focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 text-ink"
-                  />
-                )}
-                {targetMode === "ids" && (
-                  <AsyncContactPicker
-                    accountId={accountId}
-                    selected={targetContacts}
-                    onChange={setTargetContacts}
-                  />
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => { setShowCreateModal(false); resetForm(); }}
-                  className="px-3.5 py-1.5 text-sm font-medium border border-line rounded-lg hover:bg-surface-3"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {submitting ? "Creating…" : "Create Campaign"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CampaignEditorDialog
+        open={showCreateModal}
+        onOpenChange={setShowCreateModal}
+        accountId={accountId}
+        campaign={editorCampaign}
+        templates={templates}
+        onSaved={handleSaved}
+        onNavigateToTemplates={onNavigateToTemplates}
+      />
 
       {/* Dispatch Confirmation Modal */}
       {showDispatchModal && selectedCampaign && (
@@ -714,6 +484,7 @@ export default function CampaignsManagementView({
                   <p className="text-[11px] text-amber-300 mt-0.5">
                     Sends to every matching contact except people with no address, anyone who unsubscribed or has Do Not Disturb on,
                     and duplicate addresses. Emails include an unsubscribe link and track opens and clicks. A campaign can only be sent once.
+                    {selectedCampaign.ab_test?.enabled ? ` A/B test: ${selectedCampaign.ab_test.split_percent}% get each subject now; the rest get the winner after ${selectedCampaign.ab_test.winner_after_hours} hours.` : ""}
                   </p>
                 </div>
               </div>

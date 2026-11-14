@@ -11,6 +11,22 @@ const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transiti
 import { toast } from "sonner";
 import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
+import { buildFieldCatalog, fieldDef, filtersOf, matchesSmartList, operatorsFor } from "@/lib/smartListFilter";
+
+/** Short human summary of each condition ("Tags has any of vip"). */
+function describeConditions(list, catalog) {
+  const out = [];
+  for (const g of filtersOf(list).groups || []) {
+    for (const c of g.conditions || []) {
+      if (!c?.field) continue;
+      const def = fieldDef(catalog, c.field);
+      const op = operatorsFor(def.type).find((o) => o.key === c.operator);
+      const val = op?.noValue ? "" : ` ${Array.isArray(c.value) ? c.value.join(", ") : c.value ?? ""}`;
+      out.push(`${def.label} ${op?.label || c.operator}${val}`.trim());
+    }
+  }
+  return out;
+}
 
 export default function SmartListsView({
   accountId,
@@ -19,8 +35,10 @@ export default function SmartListsView({
   loadingLists = false,
   onDeleteList,
   onOpenList,
-  onCreate
+  onCreate,
+  customFields = []
 }) {
+  const catalog = useMemo(() => buildFieldCatalog(customFields), [customFields]);
   const [internalLists, setInternalLists] = useState([]);
   const [internalLoading, setInternalLoading] = useState(false);
   const [search, setSearch] = useState("");
@@ -47,17 +65,7 @@ export default function SmartListsView({
 
   const countForList = (l) => {
     if (!l) return 0;
-    if (Array.isArray(l.contact_ids) && l.contact_ids.length > 0) {
-      return contacts.filter(c => l.contact_ids.includes(c.id)).length;
-    }
-    return contacts.filter(c => {
-      if (l.status && l.status !== "all" && c.status !== l.status) return false;
-      if (l.tag && !(c.tags || []).some(t => t.toLowerCase() === l.tag.toLowerCase())) return false;
-      if (l.source && l.source !== "all" && c.source !== l.source) return false;
-      if (l.hasPhone && !c.phone) return false;
-      if (l.hasEmail && !c.email) return false;
-      return true;
-    }).length;
+    return contacts.filter((c) => matchesSmartList(c, l, catalog)).length;
   };
 
   const handleOpenCreate = () => {
@@ -218,14 +226,16 @@ export default function SmartListsView({
                     <td className="h-11 border-b border-line px-4">
                       <div className="flex flex-wrap items-center gap-1">
                         {l.import_file ? <span className={criteriaChip}>Import: {l.import_file}</span> : null}
-                        {l.status && l.status !== "all" ? <span className={cn(criteriaChip, "capitalize")}>Status: {l.status}</span> : null}
-                        {l.tag ? <span className={criteriaChip}>Tag: {l.tag}</span> : null}
-                        {l.source && l.source !== "all" ? <span className={cn(criteriaChip, "capitalize")}>Source: {String(l.source).replace(/_/g, " ")}</span> : null}
-                        {l.hasPhone ? <span className={criteriaChip}>Has Phone</span> : null}
-                        {l.hasEmail ? <span className={criteriaChip}>Has Email</span> : null}
-                        {!l.status && !l.tag && !l.source && !l.import_file && !l.hasPhone && !l.hasEmail && (
-                          <span className="text-[12.5px] text-ink-3">All contacts</span>
-                        )}
+                        {(() => {
+                          const parts = describeConditions(l, catalog);
+                          if (!parts.length) return l.import_file ? null : <span className="text-[12.5px] text-ink-3">All contacts</span>;
+                          return (
+                            <>
+                              {parts.slice(0, 3).map((t) => <span key={t} className={criteriaChip}>{t}</span>)}
+                              {parts.length > 3 && <span className="text-[12px] text-ink-4 tabular-nums">+{parts.length - 3}</span>}
+                            </>
+                          );
+                        })()}
                       </div>
                     </td>
 
@@ -268,6 +278,7 @@ export default function SmartListsView({
         <AddSmartListPanel
           initialData={editingList}
           contacts={contacts}
+          customFields={customFields}
           onSave={handleSavePanel}
           onClose={() => { setPanelOpen(false); setEditingList(null); }}
           onDelete={editingList ? () => remove(editingList.id, editingList.name) : undefined}

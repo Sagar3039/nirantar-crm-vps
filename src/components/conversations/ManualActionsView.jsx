@@ -1,9 +1,112 @@
 import { useState, useEffect, useMemo } from "react";
-import { Check, Trash2, Play, CheckCircle2, Loader2 } from "lucide-react";
+import { Check, Trash2, Plus, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { _getDocs, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { _getDocs, _updateDoc, _deleteDoc, _addDoc } from "@/lib/firestoreCrud";
+import { auth } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
-import { Page, PageHeader, Section, Toolbar, NativeSelect, EmptyState, StatusPill, Pagination } from "@/components/app/kit";
+import { Page, PageHeader, Section, Toolbar, NativeSelect, EmptyState, StatusPill, Pagination, FormDialog, Field, SearchInput, fieldClass } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
+
+const contactLabel = (c) => `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.phone || c.email || "Unnamed contact";
+
+/** "New Manual Action": a pending task Activity (type "task") for a person to call or text a contact. */
+function NewManualActionDialog({ open, onOpenChange, accountId, assignees, onCreated }) {
+  const [contacts, setContacts] = useState([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [search, setSearch] = useState("");
+  const [contactId, setContactId] = useState("");
+  const [kind, setKind] = useState("call");
+  const [assignee, setAssignee] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [notes, setNotes] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const me = auth.currentUser;
+
+  useEffect(() => {
+    if (!open) return;
+    setSearch(""); setContactId(""); setKind("call"); setAssignee(me?.email || ""); setDueDate(""); setNotes(""); setError("");
+    setLoadingContacts(true);
+    _getDocs("Contact", { sub_account_id: accountId })
+      .then((list) => setContacts((list || []).sort((a, b) => contactLabel(a).localeCompare(contactLabel(b)))))
+      .catch(() => setContacts([]))
+      .finally(() => setLoadingContacts(false));
+  }, [open, accountId, me?.email]);
+
+  const matches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q ? contacts.filter((c) => `${contactLabel(c)} ${c.phone || ""} ${c.email || ""}`.toLowerCase().includes(q)) : contacts;
+    return list.slice(0, 200);
+  }, [contacts, search]);
+
+  const assigneeOptions = useMemo(() => Array.from(new Set([me?.email, ...assignees].filter(Boolean))), [assignees, me?.email]);
+
+  const submit = async () => {
+    const contact = contacts.find((c) => c.id === contactId);
+    if (!contact) return setError("Choose the contact to follow up with.");
+    if (kind === "call" && !contact.phone) return setError("This contact has no phone number to call.");
+    if (kind === "sms" && !contact.phone) return setError("This contact has no phone number to text.");
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      const name = contactLabel(contact);
+      const created = await _addDoc("Activity", {
+        type: "task",
+        task_type: kind,
+        title: `Manual: ${kind === "call" ? "Call" : "SMS"} ${name}`,
+        description: notes.trim(),
+        contact_id: contact.id,
+        contact_name: name,
+        sub_account_id: accountId,
+        owner_email: assignee || me?.email || "",
+        created_by: me?.uid || "",
+        created_by_email: me?.email || "",
+        status: "pending",
+        direction: "internal",
+        ...(dueDate ? { due_date: new Date(`${dueDate}T09:00:00`).toISOString() } : {}),
+        created_date: now,
+      });
+      toast.success(`${kind === "call" ? "Call" : "SMS"} action added for ${name}`);
+      onCreated?.(created);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || "Could not create the action.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <FormDialog open={open} onOpenChange={onOpenChange} title="New Manual Action" description="Queue a call or text for someone on your team to do by hand." onSubmit={submit} submitText={saving ? "Adding…" : "Add Action"} submitting={saving}>
+      <div className="space-y-4">
+        <SearchInput size="sm" value={search} onChange={setSearch} placeholder="Search contacts…" aria-label="Search contacts" />
+        <Field label="Contact" required error={error}>
+          <NativeSelect value={contactId} onChange={(e) => { setContactId(e.target.value); setError(""); }}>
+            <option value="">{loadingContacts ? "Loading contacts…" : matches.length ? "Choose a contact…" : "No contacts match"}</option>
+            {matches.map((c) => <option key={c.id} value={c.id}>{contactLabel(c)}{c.phone ? ` · ${c.phone}` : ""}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label="Action">
+          <NativeSelect value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="call">Call</option>
+            <option value="sms">SMS</option>
+          </NativeSelect>
+        </Field>
+        <Field label="Assigned To">
+          <NativeSelect value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+            {assigneeOptions.map((a) => <option key={a} value={a}>{a === me?.email ? `${a} (Me)` : a}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label="Due Date" hint="Optional">
+          <input type="date" className={fieldClass} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        </Field>
+        <Field label="Notes" hint="Optional - what to say or ask">
+          <textarea className={`${fieldClass} h-auto min-h-[72px] py-2`} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
+        </Field>
+      </div>
+    </FormDialog>
+  );
+}
 
 const PAGE_SIZE = 10;
 
@@ -15,6 +118,7 @@ export default function ManualActionsView({ accountId }) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [showNew, setShowNew] = useState(false);
 
   // Filters
   const [workflowFilter, setWorkflowFilter] = useState("all");
@@ -50,6 +154,7 @@ export default function ManualActionsView({ accountId }) {
   };
 
   const remove = async (t) => {
+    if (!(await confirmAction({ title: "Delete this manual action?", description: `The ${t.task_type === "sms" || /sms/i.test(t.title || "") ? "SMS" : "call"} task for ${t.contact_name || "this contact"} is removed. This cannot be undone.`, confirmText: "Delete Action", tone: "danger" }))) return;
     await _deleteDoc("Activity", t.id);
     setTasks(p => p.filter(x => x.id !== t.id));
   };
@@ -61,12 +166,8 @@ export default function ManualActionsView({ accountId }) {
         title="Manual Actions"
         description="Tasks that need you to place a call or send an SMS to a contact yourself."
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => toast.message("Start a new manual action from a contact or workflow.")}
-          >
-            <Play aria-hidden="true" /> Start Manual Actions
+          <Button type="button" onClick={() => setShowNew(true)}>
+            <Plus aria-hidden="true" /> New Manual Action
           </Button>
         }
       />
@@ -131,7 +232,7 @@ export default function ManualActionsView({ accountId }) {
                     <td className={`${td} text-ink-2`}>{t.title?.includes(":") ? t.title.split(":")[0] : "Manual"}</td>
                     <td className={`${td} text-ink-2`}>{t.owner_email || "Unassigned"}</td>
                     <td className={td}>
-                      <StatusPill tone="neutral" dot={false}>{t.title?.toLowerCase().includes("call") ? "Call" : "SMS"}</StatusPill>
+                      <StatusPill tone="neutral" dot={false}>{t.task_type === "sms" ? "SMS" : t.task_type === "call" || t.title?.toLowerCase().includes("call") ? "Call" : "SMS"}</StatusPill>
                     </td>
                     <td className={td}>
                       <StatusPill tone="amber" className="capitalize">{t.status || "pending"}</StatusPill>
@@ -158,6 +259,14 @@ export default function ManualActionsView({ accountId }) {
 
         <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
       </Section>
+
+      <NewManualActionDialog
+        open={showNew}
+        onOpenChange={setShowNew}
+        accountId={accountId}
+        assignees={assignees}
+        onCreated={() => load()}
+      />
     </Page>
   );
 }

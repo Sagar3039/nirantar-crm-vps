@@ -39,6 +39,13 @@ import { captureContactsSnapshot } from "@/utils/versionHistory";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
+import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
+import { startBulkMessage } from "@/lib/bulkMessagingApi";
+import { sendReviewRequest } from "@/lib/crmApi";
+import { buildFieldCatalog, matchesSmartList } from "@/lib/smartListFilter";
+import { findDuplicateGroups } from "@/lib/crmModel";
+import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
+import DuplicatesView from "@/components/contacts/tabs/DuplicatesView";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -313,16 +320,19 @@ export default function AccountContacts() {
   const [newCompanyName, setNewCompanyName] = useState("");
 
   const [showManageOpportunitiesModal, setShowManageOpportunitiesModal] = useState(false);
-  const [oppPipeline, setOppPipeline] = useState("Default Sales Pipeline");
-  const [oppStage, setOppStage] = useState("Lead In");
+  const [oppPipelines, setOppPipelines] = useState([]);
+  const [oppPipelineId, setOppPipelineId] = useState("");
+  const [oppStage, setOppStage] = useState("");
   const [oppValue, setOppValue] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const [showReviewsModal, setShowReviewsModal] = useState(false);
+  const [reviewChannel, setReviewChannel] = useState("sms");
   const [showRemoveTagsModal, setShowRemoveTagsModal] = useState(false);
   const [tagToRemove, setTagToRemove] = useState("");
 
-  const [showMergeModal, setShowMergeModal] = useState(false);
-  const [mergePrimaryId, setMergePrimaryId] = useState("");
+  // Contacts being merged (2+); null when the merge dialog is closed
+  const [mergeGroup, setMergeGroup] = useState(null);
 
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [whatsAppText, setWhatsAppText] = useState("");
@@ -422,8 +432,11 @@ export default function AccountContacts() {
     setLoadingWorkflows(true);
     _getDocs("Automation", { sub_account_id: accountId })
       .then(res => {
-        setWorkflows(res || []);
-        if (res && res.length > 0) setSelectedWorkflowId(res[0].id);
+        const live = (res || [])
+          .filter(w => w.status === "active" && !w.deleted_at)
+          .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+        setWorkflows(live);
+        if (live.length > 0) setSelectedWorkflowId(live[0].id);
       })
       .catch(err => console.warn("Failed to load workflows:", err))
       .finally(() => setLoadingWorkflows(false));
@@ -480,6 +493,10 @@ export default function AccountContacts() {
     return () => window.removeEventListener("crm-contacts-updated", handleUpdate);
   }, [accountId, loadData, loadSmartLists]);
 
+  const contactFieldDefs = useMemo(() => customFields.filter(cf => !cf.object_type || cf.object_type === "Contact"), [customFields]);
+  const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs), [contactFieldDefs]);
+  const duplicateCount = useMemo(() => findDuplicateGroups(contacts).length, [contacts]);
+
   // Reset page when filter / search / smart list changes
   useEffect(() => {
     setPage(1);
@@ -496,20 +513,11 @@ export default function AccountContacts() {
       if (activeSmartList === "Prospects" && c.status !== "prospect") return false;
       if (activeSmartList === "Churned" && c.status !== "churned") return false;
 
-      // Custom Smart List Match
+      // Custom Smart List Match (condition groups; older flat lists are converted)
       if (activeSmartList !== "All" && !DEFAULT_SMART_LISTS.includes(activeSmartList)) {
         const customSL = customSmartLists.find(sl => sl.name === activeSmartList);
         if (customSL) {
-          if (customSL.status && customSL.status !== "all" && c.status !== customSL.status) return false;
-          if (customSL.tag && !(c.tags || []).some(t => t.toLowerCase() === customSL.tag.toLowerCase())) return false;
-          if (customSL.source && customSL.source !== "all" && c.source !== customSL.source) return false;
-          if (customSL.hasPhone && !c.phone) return false;
-          if (customSL.hasEmail && !c.email) return false;
-          if (Array.isArray(customSL.contact_ids) && customSL.contact_ids.length > 0) {
-            const hasId = customSL.contact_ids.includes(c.id);
-            const hasTag = customSL.tag && (c.tags || []).some(t => t.toLowerCase() === customSL.tag.toLowerCase());
-            if (!hasId && !hasTag) return false;
-          }
+          if (!matchesSmartList(c, customSL, fieldCatalog)) return false;
         } else {
           const fallbackTag = `import_${activeSmartList.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`;
           const hasFallbackTag = (c.tags || []).some(t => t.toLowerCase() === fallbackTag);
@@ -543,7 +551,7 @@ export default function AccountContacts() {
 
       return true;
     });
-  }, [contacts, activeSmartList, customSmartLists, filters, search]);
+  }, [contacts, activeSmartList, customSmartLists, filters, search, fieldCatalog]);
 
   // Sorted list
   const sortedContacts = useMemo(() => {
@@ -835,6 +843,7 @@ export default function AccountContacts() {
       if (listData?.id) {
         await _updateDoc("SmartList", listData.id, {
           name: listName,
+          filters: listData.filters || null,
           status: listData.status || "all",
           tag: listData.tag || null,
           source: listData.source || null,
@@ -858,6 +867,7 @@ export default function AccountContacts() {
 
       const payload = {
         name: listName,
+        filters: listData?.filters || null,
         status: listData?.status || newSmartListStatus || "all",
         tag: listData?.tag || null,
         source: listData?.source || null,
@@ -867,6 +877,7 @@ export default function AccountContacts() {
         sortDirection: listData?.sortDirection || "desc",
         visibleColumns: listData?.visibleColumns || null,
         sub_account_id: accountId,
+        agency_id: subAccountData?.agency_id || null,
         created_at: new Date().toISOString()
       };
 
@@ -919,24 +930,34 @@ export default function AccountContacts() {
     }
   };
 
-  // Bulk Trigger Automation
+  // Bulk "Add to Workflow": the server enrolls each contact (skips ones already in it)
   const handleTriggerAutomation = async () => {
     if (!selected.length) return;
-    const wf = workflows.find(w => w.id === selectedWorkflowId) || { name: "Lead Welcome Automation" };
-    toast.loading(`Triggering automation for ${selected.length} contacts…`, { id: "trigger-automation" });
+    const wf = workflows.find(w => w.id === selectedWorkflowId);
+    if (!wf) {
+      toast.error("Pick a published workflow first.");
+      return;
+    }
+    if (selected.length > 500) {
+      toast.error("Add at most 500 contacts to a workflow at once.");
+      return;
+    }
+    setBulkBusy(true);
+    toast.loading(`Adding ${selected.length} contacts to "${wf.name || "workflow"}"…`, { id: "trigger-automation" });
     try {
-      await Promise.all(selected.map(id => _updateDoc("Contact", id, {
-        active_workflow_id: selectedWorkflowId || "workflow_default",
-        active_workflow_name: wf.name || "Default Workflow",
-        last_contacted: new Date().toISOString()
-      })));
-      await loadData();
+      const res = await enrollContactsInWorkflow({ accountId, automationId: wf.id, contactIds: selected });
+      const parts = [`${res.enrolled} added to "${res.workflowName || wf.name}"`];
+      if (res.skipped) parts.push(`${res.skipped} already in it`);
+      if (res.failed) parts.push(`${res.failed} failed`);
+      if (res.notFound) parts.push(`${res.notFound} not found`);
+      (res.failed ? toast.warning : toast.success)(parts.join(" · "), { id: "trigger-automation" });
       setShowAutomationModal(false);
       setSelected([]);
-      toast.success(`Successfully enrolled ${selected.length} contacts into "${wf.name}"`, { id: "trigger-automation" });
     } catch (e) {
       console.error(e);
-      toast.error("Failed to trigger automation", { id: "trigger-automation" });
+      toast.error(e?.message || "Could not add the contacts to the workflow.", { id: "trigger-automation" });
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -963,52 +984,92 @@ export default function AccountContacts() {
     }
   };
 
-  // Bulk Manage Opportunities
+  // Bulk "Create Opportunities": one Deal per contact in the chosen pipeline / stage
+  const oppPipeline = oppPipelines.find(p => p.id === oppPipelineId) || null;
+  const oppStages = (oppPipeline?.stages || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  useEffect(() => {
+    if (!showManageOpportunitiesModal || !accountId) return;
+    _getDocs("Pipeline", { sub_account_id: accountId })
+      .then(list => {
+        const sorted = (list || []).sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0));
+        setOppPipelines(sorted);
+        const first = sorted[0];
+        setOppPipelineId(prev => (sorted.some(p => p.id === prev) ? prev : first?.id || ""));
+        setOppStage(prev => prev || first?.stages?.[0]?.name || "");
+      })
+      .catch(() => setOppPipelines([]));
+  }, [showManageOpportunitiesModal, accountId]);
+
   const handleSaveOpportunities = async () => {
     if (!selected.length) return;
+    if (!oppPipeline || !oppStage) {
+      toast.error("Pick a pipeline and a stage.");
+      return;
+    }
+    setBulkBusy(true);
     toast.loading(`Creating opportunities for ${selected.length} contacts…`, { id: "manage-opps" });
     try {
+      const nowIso = new Date().toISOString();
+      const value = Number(oppValue) || 0;
       const selectedContactsList = contacts.filter(c => selected.includes(c.id));
       await Promise.all(selectedContactsList.map(c => {
-        const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.company || "New Opportunity";
-        return _addDoc("Opportunity", {
-          name: `${fullName} Deal`,
+        const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.company || c.email || "Contact";
+        return _addDoc("Deal", {
+          title: `${fullName} Opportunity`,
+          stage: oppStage,
+          value,
+          currency: "USD",
+          pipeline_id: oppPipeline.id,
+          status: "open",
+          probability: 50,
+          tags: [],
           contact_id: c.id,
           contact_name: fullName,
-          pipeline_name: oppPipeline,
-          stage_name: oppStage,
-          monetary_value: parseFloat(oppValue) || 0,
-          status: "open",
+          contact_email: c.email || null,
+          contact_phone: c.phone || null,
+          contact_company: c.company || null,
           sub_account_id: accountId,
-          created_at: new Date().toISOString()
+          agency_id: subAccountData?.agency_id || null,
+          created_by: auth.currentUser?.uid || null,
+          created_at: nowIso,
+          updated_at: nowIso,
+          last_stage_change: nowIso
         });
       }));
       setShowManageOpportunitiesModal(false);
       setSelected([]);
-      toast.success(`Created ${selected.length} opportunities in ${oppPipeline}`, { id: "manage-opps" });
+      toast.success(`Created ${selectedContactsList.length} opportunities in ${oppPipeline.name}`, { id: "manage-opps" });
     } catch (e) {
       console.error(e);
-      toast.error("Failed to create opportunities", { id: "manage-opps" });
+      toast.error(e?.code === "permission-denied" ? "You do not have permission to create opportunities." : "Could not create the opportunities.", { id: "manage-opps" });
+    } finally {
+      setBulkBusy(false);
     }
   };
 
-  // Request Reviews
+  // Request Reviews (callable `sendReviewRequest`, owned by the reputation module)
   const handleSendReviews = async () => {
     if (!selected.length) return;
+    setBulkBusy(true);
     toast.loading(`Sending review requests to ${selected.length} contacts…`, { id: "request-reviews" });
     try {
-      const nowIso = new Date().toISOString();
-      await Promise.all(selected.map(id => _updateDoc("Contact", id, {
-        review_requested_at: nowIso,
-        last_contacted: nowIso
-      })));
-      await loadData();
+      const res = await sendReviewRequest({ accountId, contactIds: selected, channel: reviewChannel });
+      if (!res.ok && res.unavailable) {
+        toast.error("Review requests are not available yet. Set up Reputation > Review Requests first.", { id: "request-reviews" });
+        return;
+      }
+      const sent = res.sent ?? res.queued ?? res.count ?? selected.length;
+      const skipped = res.skipped ? ` (${res.skipped} skipped)` : "";
+      toast.success(`Review request sent to ${sent} contact${sent === 1 ? "" : "s"}${skipped}`, { id: "request-reviews" });
       setShowReviewsModal(false);
       setSelected([]);
-      toast.success(`Review requests sent to ${selected.length} contacts`, { id: "request-reviews" });
+      loadData();
     } catch (e) {
       console.error(e);
-      toast.error("Failed to send review requests", { id: "request-reviews" });
+      toast.error(e?.message || "Could not send the review requests.", { id: "request-reviews" });
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -1033,61 +1094,55 @@ export default function AccountContacts() {
     }
   };
 
-  // Merge Contacts
+  // Merge Contacts: side-by-side dialog (mergeContacts callable)
   const handleMerge = () => {
-    if (selected.length !== 2) {
-      toast.error("Please select exactly 2 contacts to merge");
+    if (selected.length < 2) {
+      toast.error("Select at least 2 contacts to merge");
       return;
     }
-    setMergePrimaryId(selected[0]);
-    setShowMergeModal(true);
-  };
-
-  const confirmMerge = async () => {
-    if (selected.length !== 2 || !mergePrimaryId) return;
-    const secondaryId = selected.find(id => id !== mergePrimaryId);
-    const primaryContact = contacts.find(c => c.id === mergePrimaryId);
-    const secondaryContact = contacts.find(c => c.id === secondaryId);
-
-    if (!primaryContact || !secondaryContact) return;
-
-    toast.loading("Merging contacts…", { id: "merge-contacts" });
-    try {
-      const mergedTags = Array.from(new Set([...(primaryContact.tags || []), ...(secondaryContact.tags || [])]));
-      const mergedPayload = {
-        first_name: primaryContact.first_name || secondaryContact.first_name || "",
-        last_name: primaryContact.last_name || secondaryContact.last_name || "",
-        email: primaryContact.email || secondaryContact.email || "",
-        phone: primaryContact.phone || secondaryContact.phone || "",
-        company: primaryContact.company || secondaryContact.company || "",
-        job_title: primaryContact.job_title || secondaryContact.job_title || "",
-        tags: mergedTags,
-        last_contacted: new Date().toISOString()
-      };
-
-      await _updateDoc("Contact", primaryContact.id, mergedPayload);
-      await _deleteDoc("Contact", secondaryContact.id);
-      await loadData();
-      setShowMergeModal(false);
-      setSelected([]);
-      toast.success("Contacts merged successfully", { id: "merge-contacts" });
-    } catch (e) {
-      console.error(e);
-      toast.error("Failed to merge contacts", { id: "merge-contacts" });
+    if (selected.length > 11) {
+      toast.error("Merge at most 11 contacts at a time");
+      return;
     }
+    const group = contacts
+      .filter(c => selected.includes(c.id))
+      .sort((a, b) => String(a.created_date || "").localeCompare(String(b.created_date || "")));
+    setMergeGroup(group);
   };
 
-  // Send WhatsApp Broadcast
-  const handleSendWhatsApp = () => {
+  // Send WhatsApp Broadcast (runs as a bulk job on the server)
+  const handleSendWhatsApp = async () => {
     if (!selected.length) return;
     if (!whatsAppText.trim()) {
       toast.error("Please enter a message to send");
       return;
     }
-    toast.success(`WhatsApp message queued for ${selected.length} contacts`, { id: "send-wa" });
-    setShowWhatsAppModal(false);
-    setWhatsAppText("");
-    setSelected([]);
+    setBulkBusy(true);
+    try {
+      const res = await startBulkMessage({
+        accountId,
+        channel: "whatsapp",
+        action_name: `WhatsApp - ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
+        message: whatsAppText.trim(),
+        contactIds: selected,
+        delivery: { mode: "now" }
+      });
+      toast.success(`Sending WhatsApp to ${res.eligible ?? selected.length} contact${(res.eligible ?? selected.length) === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}. Follow progress under Bulk Actions.`, {
+        duration: 8000,
+        action: { label: "View", onClick: () => setActiveTab("Bulk Actions") }
+      });
+      setShowWhatsAppModal(false);
+      setWhatsAppText("");
+      setSelected([]);
+    } catch (e) {
+      console.error("WhatsApp broadcast failed:", e);
+      const msg = String(e?.message || "");
+      toast.error(/channel must be/i.test(msg)
+        ? "Bulk WhatsApp is not enabled on the server yet. Send it from Conversations for now."
+        : msg || "Could not start the WhatsApp broadcast.");
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   // Active filters count
@@ -1181,6 +1236,7 @@ export default function AccountContacts() {
   const CONTACT_TABS = [
     { key: "Contacts", label: "Contacts", count: contacts.length },
     { key: "Smart Lists", label: "Smart Lists" },
+    { key: "Duplicates", label: "Duplicates", count: duplicateCount || null },
     { key: "Bulk Actions", label: "Bulk Actions" },
     { key: "Custom Fields", label: "Custom Fields" },
     { key: "Tasks", label: "Tasks" },
@@ -1266,6 +1322,7 @@ export default function AccountContacts() {
         <SmartListsView
           accountId={accountId}
           contacts={contacts}
+          customFields={contactFieldDefs}
           lists={customSmartLists}
           onOpenList={(name) => {
             setActiveSmartList(name);
@@ -1286,6 +1343,15 @@ export default function AccountContacts() {
             setEditingSmartList(null);
             setShowAddSmartListModal(true);
           }}
+        />
+      )}
+
+      {activeTab === "Duplicates" && (
+        <DuplicatesView
+          accountId={accountId}
+          contacts={contacts}
+          onReview={(group) => setMergeGroup(group)}
+          onMerged={loadData}
         />
       )}
 
@@ -2208,12 +2274,12 @@ export default function AccountContacts() {
       {showAutomationModal && (
         <ContactsDialog
           title="Add to Workflow"
-          description={`Enroll ${selected.length} selected contact${selected.length === 1 ? "" : "s"} in an automation workflow.`}
-          onClose={() => setShowAutomationModal(false)}
+          description={`Enroll ${selected.length} selected contact${selected.length === 1 ? "" : "s"} in a published workflow. Contacts already in it are skipped.`}
+          onClose={() => { if (!bulkBusy) setShowAutomationModal(false); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowAutomationModal(false)}>Cancel</Button>
-              <Button size="sm" onClick={handleTriggerAutomation}>Enroll Contacts</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowAutomationModal(false)} disabled={bulkBusy}>Cancel</Button>
+              <Button size="sm" onClick={handleTriggerAutomation} disabled={bulkBusy || !workflows.length}>{bulkBusy ? "Adding…" : "Enroll Contacts"}</Button>
             </>
           }
         >
@@ -2227,11 +2293,9 @@ export default function AccountContacts() {
               ))}
             </select>
           ) : (
-            <select id="bulk-workflow" value={selectedWorkflowId} onChange={e => setSelectedWorkflowId(e.target.value)} className={FIELD}>
-              <option value="welcome_flow">Lead Nurture & Welcome Sequence</option>
-              <option value="review_flow">Customer Review Follow-up Flow</option>
-              <option value="reengage_flow">Re-engagement Drip Campaign</option>
-            </select>
+            <p className="text-[13px] text-ink-3">
+              No published workflows yet. <Link to={`/account/${accountId}/automation`} className="text-blue-400 hover:text-blue-300">Create and publish one</Link>, then come back.
+            </p>
           )}
         </ContactsDialog>
       )}
@@ -2265,66 +2329,88 @@ export default function AccountContacts() {
         <ContactsDialog
           title="Create Opportunities"
           description={`Open a pipeline deal for each of the ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
-          onClose={() => setShowManageOpportunitiesModal(false)}
+          onClose={() => { if (!bulkBusy) setShowManageOpportunitiesModal(false); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowManageOpportunitiesModal(false)}>Cancel</Button>
-              <Button size="sm" onClick={handleSaveOpportunities}>Create Deals</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowManageOpportunitiesModal(false)} disabled={bulkBusy}>Cancel</Button>
+              <Button size="sm" onClick={handleSaveOpportunities} disabled={bulkBusy || !oppPipeline || !oppStage}>{bulkBusy ? "Creating…" : "Create Deals"}</Button>
             </>
           }
         >
-          <div className="space-y-3">
-            <div>
-              <label htmlFor="bulk-pipeline" className={LABEL}>Pipeline</label>
-              <select id="bulk-pipeline" value={oppPipeline} onChange={e => setOppPipeline(e.target.value)} className={FIELD}>
-                <option value="Default Sales Pipeline">Default Sales Pipeline</option>
-                <option value="Franchise Sales Pipeline">Franchise Sales Pipeline</option>
-                <option value="Customer Retention Pipeline">Customer Retention Pipeline</option>
-              </select>
+          {oppPipelines.length === 0 ? (
+            <p className="text-[13px] text-ink-3">
+              This sub-account has no pipelines yet. <Link to={`/account/${accountId}/opportunities`} className="text-blue-400 hover:text-blue-300">Open Opportunities</Link> to set one up.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="bulk-pipeline" className={LABEL}>Pipeline</label>
+                <select
+                  id="bulk-pipeline"
+                  value={oppPipelineId}
+                  onChange={e => {
+                    setOppPipelineId(e.target.value);
+                    const p = oppPipelines.find(x => x.id === e.target.value);
+                    setOppStage(p?.stages?.[0]?.name || "");
+                  }}
+                  className={FIELD}
+                >
+                  {oppPipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="bulk-stage" className={LABEL}>Stage</label>
+                <select id="bulk-stage" value={oppStage} onChange={e => setOppStage(e.target.value)} className={FIELD}>
+                  {oppStages.map(st => <option key={st.name} value={st.name}>{st.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="bulk-value" className={LABEL}>Value (USD)</label>
+                <input
+                  id="bulk-value"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  placeholder="1500"
+                  value={oppValue}
+                  onChange={e => setOppValue(e.target.value)}
+                  className={cn(FIELD, "tabular-nums")}
+                />
+              </div>
             </div>
-            <div>
-              <label htmlFor="bulk-stage" className={LABEL}>Stage</label>
-              <select id="bulk-stage" value={oppStage} onChange={e => setOppStage(e.target.value)} className={FIELD}>
-                <option value="Lead In">Lead In</option>
-                <option value="Contact Made">Contact Made</option>
-                <option value="Demo Scheduled">Demo Scheduled</option>
-                <option value="Proposal Sent">Proposal Sent</option>
-                <option value="Won">Won</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="bulk-value" className={LABEL}>Value (USD)</label>
-              <input
-                id="bulk-value"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                placeholder="1500"
-                value={oppValue}
-                onChange={e => setOppValue(e.target.value)}
-                className={cn(FIELD, "tabular-nums")}
-              />
-            </div>
-          </div>
+          )}
         </ContactsDialog>
       )}
 
       {showReviewsModal && (
         <ContactsDialog
           title="Request Reviews"
-          description={`Send a review request by SMS and email to ${selected.length} contact${selected.length === 1 ? "" : "s"}.`}
-          onClose={() => setShowReviewsModal(false)}
+          description={`Send a review request to ${selected.length} contact${selected.length === 1 ? "" : "s"}. The message and review link come from your Reputation settings.`}
+          onClose={() => { if (!bulkBusy) setShowReviewsModal(false); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowReviewsModal(false)}>Cancel</Button>
-              <Button size="sm" onClick={handleSendReviews}>Send Request</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowReviewsModal(false)} disabled={bulkBusy}>Cancel</Button>
+              <Button size="sm" onClick={handleSendReviews} disabled={bulkBusy}>{bulkBusy ? "Sending…" : "Send Request"}</Button>
             </>
           }
         >
-          <p className="eyebrow mb-2">Message Preview</p>
-          <p className="rounded-lg border border-line bg-surface-2 p-3 text-[13px] leading-5 text-ink-2">
-            Hi there! Thank you for choosing us. Could you take 30 seconds to share your experience with a quick review? [Link]
-          </p>
+          <fieldset>
+            <legend className={LABEL}>Send By</legend>
+            <div role="radiogroup" className="flex gap-2">
+              {[["sms", "SMS"], ["email", "Email"]].map(([key, label]) => (
+                <label
+                  key={key}
+                  className={cn(
+                    "flex h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13px] transition-colors",
+                    reviewChannel === key ? "border-primary/40 bg-primary/10 text-ink" : "border-line text-ink-2 hover:bg-surface-2"
+                  )}
+                >
+                  <input type="radio" name="review-channel" value={key} checked={reviewChannel === key} onChange={() => setReviewChannel(key)} className="h-3.5 w-3.5 accent-[#2563eb]" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </ContactsDialog>
       )}
 
@@ -2367,66 +2453,29 @@ export default function AccountContacts() {
         </ContactsDialog>
       )}
 
-      {showMergeModal && (
-        <ContactsDialog
-          width="max-w-xl"
-          title="Merge Contacts"
-          description="Pick the record to keep. Tags and details from the other record are merged into it."
-          onClose={() => setShowMergeModal(false)}
-          footer={
-            <>
-              <Button variant="outline" size="sm" onClick={() => setShowMergeModal(false)}>Cancel</Button>
-              <Button size="sm" onClick={confirmMerge}>Merge into Primary</Button>
-            </>
-          }
-        >
-          <div role="radiogroup" aria-label="Primary contact" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {contacts.filter(c => selected.includes(c.id)).map(c => {
-              const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || "Unnamed Contact";
-              const isPrimary = mergePrimaryId === c.id;
-              return (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={isPrimary}
-                  key={c.id}
-                  onClick={() => setMergePrimaryId(c.id)}
-                  className={cn(
-                    "rounded-xl border p-3 text-left text-[12.5px] transition-colors",
-                    isPrimary ? "border-primary/50 bg-primary/[0.07]" : "border-line hover:border-line-2 hover:bg-surface-2"
-                  )}
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className={cn("text-[11px] font-medium", isPrimary ? "text-blue-300" : "text-ink-3")}>
-                      {isPrimary ? "Primary" : "Merge into primary"}
-                    </span>
-                    {isPrimary && <Check aria-hidden="true" className="h-3.5 w-3.5 text-blue-400" />}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <ContactAvatar name={fullName} />
-                    <p className="truncate text-[13.5px] font-medium text-ink">{fullName}</p>
-                  </div>
-                  <div className="mt-2 space-y-0.5 text-ink-3">
-                    <p className="truncate">{c.email || "No email"}</p>
-                    <p className="truncate tabular-nums">{c.phone || "No phone"}</p>
-                    <p className="truncate">{c.company || "No company"}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </ContactsDialog>
-      )}
+      <MergeContactsDialog
+        open={Boolean(mergeGroup)}
+        onOpenChange={(v) => { if (!v) setMergeGroup(null); }}
+        accountId={accountId}
+        contacts={mergeGroup || []}
+        customFields={contactFieldDefs}
+        onMerged={() => {
+          setMergeGroup(null);
+          setSelected([]);
+          setSelectAllAcrossPages(false);
+          loadData();
+        }}
+      />
 
       {showWhatsAppModal && (
         <ContactsDialog
           title="Send WhatsApp Message"
-          description={`Send one message to ${selected.length} selected contact${selected.length === 1 ? "" : "s"}.`}
-          onClose={() => setShowWhatsAppModal(false)}
+          description={`Send one WhatsApp message to ${selected.length} selected contact${selected.length === 1 ? "" : "s"}. Contacts with WhatsApp DND or no number are skipped.`}
+          onClose={() => { if (!bulkBusy) setShowWhatsAppModal(false); }}
           footer={
             <>
-              <Button variant="outline" size="sm" onClick={() => setShowWhatsAppModal(false)}>Cancel</Button>
-              <Button size="sm" onClick={handleSendWhatsApp}>Send Message</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowWhatsAppModal(false)} disabled={bulkBusy}>Cancel</Button>
+              <Button size="sm" onClick={handleSendWhatsApp} disabled={bulkBusy || !whatsAppText.trim()}>{bulkBusy ? "Sending…" : "Send Message"}</Button>
             </>
           }
         >
@@ -2447,6 +2496,7 @@ export default function AccountContacts() {
         <AddSmartListPanel
           initialData={editingSmartList}
           contacts={contacts}
+          customFields={contactFieldDefs}
           name={newSmartListName}
           setName={setNewSmartListName}
           status={newSmartListStatus}

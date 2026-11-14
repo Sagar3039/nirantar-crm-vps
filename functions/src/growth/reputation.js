@@ -1,0 +1,289 @@
+/**
+ * Reputation: review requests (SMS / email with the sub-account's review link) and a public
+ * review widget (approved reviews only).
+ *
+ *   sendReviewRequest   callable  { accountId, contactIds[], channel: "sms"|"email" }
+ *   saveReputationSettings callable { accountId, settings }   (the widget token is server-generated)
+ *   reviewWidget        GET /reviewWidget/<accountId>/<token>.json | .js
+ *
+ * Settings live in ReputationSettings/{accountId}. Every request is logged as a ReviewRequest doc
+ * plus an outbound Activity on the contact. Google Business Profile import / reply needs Google
+ * OAuth, which this app does not have - reviews from other platforms are recorded manually.
+ */
+
+const crypto = require("node:crypto");
+const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
+const sgMail = require("@sendgrid/mail");
+const { db } = require("../lib/admin");
+const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
+const { renderTemplate } = require("../lib/templateRender");
+const { enforceRateLimit } = require("../lib/rateLimit");
+const { getEmailSettingsDoc } = require("../lib/credentialsStore");
+const { deliverSms } = require("../twilioMessaging");
+const { resolveSendingMailbox, sendFromMailbox, MAILBOX_SECRETS } = require("../mailbox");
+
+const MAX_CONTACTS = 200;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEFAULT_SMS = "Hi {{first_name}}, thanks for choosing {{location.name}}! Would you leave us a quick review? {{review_link}}";
+const DEFAULT_SUBJECT = "How did we do, {{first_name}}?";
+const DEFAULT_EMAIL = "Hi {{first_name}},\n\nThank you for choosing {{location.name}}. Your feedback helps us and others - would you take a minute to leave a review?\n\n{{review_link}}\n\nThank you!";
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function isHttpUrl(value) {
+  try {
+    const u = new URL(String(value));
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function contactName(c) {
+  return `${c?.first_name || ""} ${c?.last_name || ""}`.trim() || c?.email || c?.phone || "Contact";
+}
+
+const isDnd = (contact, channel) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[channel]);
+
+async function loadSettings(subAccountId) {
+  const snap = await db.collection("ReputationSettings").doc(subAccountId).get();
+  return snap.exists ? snap.data() : {};
+}
+
+/** The link customers are sent to: a custom review link wins over the Google review URL. */
+function reviewLinkOf(settings) {
+  const custom = String(settings?.review_link || "").trim();
+  if (isHttpUrl(custom)) return custom;
+  const google = String(settings?.google_review_url || "").trim();
+  return isHttpUrl(google) ? google : "";
+}
+
+function render(template, contact, subAccount, link, sentBy) {
+  const withLink = String(template || "").replace(/\{\{\s*review_link\s*\}\}/gi, link);
+  const location = { name: subAccount?.name || subAccount?.business_name || "", email: subAccount?.email || "", phone: subAccount?.phone || "", website: subAccount?.website || "" };
+  return renderTemplate(withLink, { contact, location, user: sentBy ? { name: sentBy.name, email: sentBy.email } : {} });
+}
+
+function textToHtml(text) {
+  const linked = esc(text).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1">$1</a>');
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${linked}</div>`;
+}
+
+async function sendEmail({ subAccountId, sentBy, to, subject, text }) {
+  const html = textToHtml(text);
+  const mailbox = sentBy?.uid ? await resolveSendingMailbox(sentBy.uid, null) : null;
+  if (mailbox) {
+    const r = await sendFromMailbox(mailbox, { to, subject, html, text, fromName: sentBy?.name || "" });
+    return { provider: r.provider || "mailbox", from: r.from || null };
+  }
+  const settings = await getEmailSettingsDoc(subAccountId);
+  if (!settings?.api_key || !settings?.from_email) {
+    throw new Error("No sending mailbox: connect Gmail or Outlook in Settings → Email Synchronization, or configure SendGrid with a from address.");
+  }
+  sgMail.setApiKey(settings.api_key);
+  await sgMail.send({ to, from: { email: settings.from_email, name: settings.sender_name || sentBy?.name || "" }, subject, html, text });
+  return { provider: "sendgrid", from: settings.from_email };
+}
+
+/**
+ * Send one review request. Never throws for per-contact problems (DND, no address, no link, provider error):
+ * it logs a ReviewRequest with status skipped / failed and returns { ok: false, reason }.
+ */
+async function sendReviewRequestToContact({ subAccountId, subAccount, contact, channel, sentBy = null, source = "manual", automationId = null, settings: preloaded = null }) {
+  const now = new Date().toISOString();
+  const ch = channel === "email" ? "email" : "sms";
+  const log = async (status, reason, extra = {}) => {
+    const ref = await db.collection("ReviewRequest").add({
+      sub_account_id: subAccountId, agency_id: subAccount?.agency_id || null,
+      contact_id: contact?.id || null, contact_name: contactName(contact), channel: ch, status, reason: reason || null,
+      source, automation_id: automationId || null, sent_by: sentBy?.uid || null, sent_by_name: sentBy?.name || null,
+      created_at: now, ...extra,
+    });
+    return ref.id;
+  };
+
+  if (!contact || contact.sub_account_id !== subAccountId) return { ok: false, reason: "Contact not found in this sub-account." };
+  const settings = preloaded || (await loadSettings(subAccountId));
+  const link = reviewLinkOf(settings);
+  if (!link) {
+    const reason = "No review link set. Add your Google review URL in Reputation → Settings.";
+    return { ok: false, reason, requestId: await log("failed", reason) };
+  }
+  if (isDnd(contact, ch)) {
+    const reason = `Contact has Do Not Disturb on for ${ch === "sms" ? "SMS" : "email"}.`;
+    return { ok: false, reason, requestId: await log("skipped", reason) };
+  }
+
+  try {
+    let activity;
+    if (ch === "sms") {
+      const phone = String(contact.phone || "").trim();
+      if (phone.replace(/\D/g, "").length < 7) {
+        const reason = "Contact has no valid phone number.";
+        return { ok: false, reason, requestId: await log("skipped", reason) };
+      }
+      const message = render(settings.sms_template || DEFAULT_SMS, contact, subAccount, link, sentBy).trim();
+      await enforceRateLimit("sms", subAccountId, 60);
+      const { sid, formattedTo, isWhatsApp } = await deliverSms(subAccountId, { to: phone, message });
+      activity = {
+        type: isWhatsApp ? "whatsapp" : "sms", title: `Review request sent to ${String(formattedTo || phone).replace("whatsapp:", "")}`,
+        description: message, status: "sent", provider_sid: sid || null,
+      };
+    } else {
+      const to = String(contact.email || "").trim();
+      if (!EMAIL_REGEX.test(to)) {
+        const reason = "Contact has no valid email address.";
+        return { ok: false, reason, requestId: await log("skipped", reason) };
+      }
+      const subject = render(settings.email_subject || DEFAULT_SUBJECT, contact, subAccount, link, sentBy).trim() || "Leave us a review";
+      const text = render(settings.email_template || DEFAULT_EMAIL, contact, subAccount, link, sentBy);
+      await enforceRateLimit("email", subAccountId, 60);
+      const r = await sendEmail({ subAccountId, sentBy, to, subject, text });
+      activity = { type: "email", title: subject, description: text, status: "sent", email_provider: r.provider, from_email: r.from };
+    }
+    await db.collection("Activity").add({
+      ...activity, contact_id: contact.id, contact_name: contactName(contact), sub_account_id: subAccountId,
+      owner_email: sentBy?.email || "", owner_name: sentBy?.name || "Review request", sender_id: sentBy?.uid || null,
+      sender_name: sentBy?.name || "Review request", sender_email: sentBy?.email || "", direction: "outbound",
+      automated: source !== "manual", review_request: true, ...(automationId ? { automation_id: automationId } : {}),
+      created_date: now,
+    });
+    const requestId = await log("sent", null, { review_link: link });
+    await db.collection("Contact").doc(contact.id).update({ last_review_request_at: now }).catch(() => null);
+    return { ok: true, requestId };
+  } catch (err) {
+    const reason = err?.message || "Send failed.";
+    return { ok: false, reason, requestId: await log("failed", reason) };
+  }
+}
+
+const sendReviewRequest = onCall({ secrets: MAILBOX_SECRETS, timeoutSeconds: 300 }, async (request) => {
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const caller = await requirePermission(request, accountId, "marketing", "edit");
+  const channel = request.data?.channel === "email" ? "email" : request.data?.channel === "sms" ? "sms" : null;
+  if (!channel) throw new HttpsError("invalid-argument", "Choose SMS or email.");
+  const ids = Array.from(new Set((Array.isArray(request.data?.contactIds) ? request.data.contactIds : []).map(String).filter(Boolean)));
+  if (!ids.length) throw new HttpsError("invalid-argument", "Select at least one contact.");
+  if (ids.length > MAX_CONTACTS) throw new HttpsError("invalid-argument", `Send to at most ${MAX_CONTACTS} contacts at once.`);
+
+  const subSnap = await db.collection("SubAccount").doc(accountId).get();
+  const subAccount = subSnap.exists ? { id: subSnap.id, ...subSnap.data() } : { id: accountId };
+  const settings = await loadSettings(accountId);
+  if (!reviewLinkOf(settings)) throw new HttpsError("failed-precondition", "Add your review link in Reputation → Settings first.");
+  const sentBy = { uid: caller.uid, email: caller.profile?.email || "", name: caller.profile?.display_name || caller.profile?.name || caller.profile?.full_name || "" };
+
+  const out = { sent: 0, failed: 0, skipped: 0, results: [] };
+  for (const id of ids) {
+    const snap = await db.collection("Contact").doc(id).get();
+    const contact = snap.exists && snap.data().sub_account_id === accountId ? { id: snap.id, ...snap.data() } : null;
+    if (!contact) { out.skipped++; out.results.push({ contactId: id, ok: false, reason: "Contact not found." }); continue; }
+    const r = await sendReviewRequestToContact({ subAccountId: accountId, subAccount, contact, channel, sentBy, source: "manual", settings });
+    if (r.ok) out.sent++;
+    else if (/do not disturb|no valid/i.test(r.reason || "")) out.skipped++;
+    else out.failed++;
+    out.results.push({ contactId: id, ...r });
+  }
+  return out;
+});
+
+const newWidgetToken = () => crypto.randomBytes(16).toString("hex");
+
+/** Saves templates / links / widget options. The widget token is generated here, never by the client. */
+const saveReputationSettings = onCall(async (request) => {
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  await requirePermission(request, accountId, "marketing", "edit");
+  const s = request.data?.settings || {};
+  const str = (v, max) => String(v ?? "").slice(0, max);
+  for (const key of ["google_review_url", "review_link"]) {
+    if (s[key] && !isHttpUrl(s[key])) throw new HttpsError("invalid-argument", "Review links must start with http:// or https://.");
+  }
+  const sub = await db.collection("SubAccount").doc(accountId).get();
+  const current = await loadSettings(accountId);
+  const minRating = Math.min(Math.max(Number(s.widget_min_rating) || 4, 1), 5);
+  const next = {
+    sub_account_id: accountId, agency_id: sub.exists ? sub.data().agency_id || null : null,
+    google_review_url: str(s.google_review_url, 500).trim(), review_link: str(s.review_link, 500).trim(),
+    sms_template: str(s.sms_template, 1000), email_subject: str(s.email_subject, 200), email_template: str(s.email_template, 5000),
+    widget_enabled: Boolean(s.widget_enabled), widget_min_rating: minRating,
+    widget_token: request.data?.rotateToken || !current.widget_token ? newWidgetToken() : current.widget_token,
+    updated_at: new Date().toISOString(),
+  };
+  await db.collection("ReputationSettings").doc(accountId).set(next);
+  return { success: true, settings: next };
+});
+
+// ---- Public review widget ----------------------------------------------------
+
+function timingSafeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+const PUBLIC_STATUSES = new Set(["approved", "published", "responded"]);
+
+async function widgetReviews(accountId, token) {
+  if (!accountId || !token || accountId.length > 128 || token.length > 128) return null;
+  const settings = await loadSettings(accountId);
+  if (!settings.widget_enabled || !settings.widget_token || !timingSafeEqual(settings.widget_token, token)) return null;
+  const min = Number(settings.widget_min_rating) || 4;
+  const snap = await db.collection("Review").where("sub_account_id", "==", accountId).get();
+  const reviews = snap.docs
+    .map((d) => d.data())
+    .filter((r) => PUBLIC_STATUSES.has(r.status) && r.hide_from_widget !== true && Number(r.rating) >= min)
+    .sort((a, b) => String(b.review_date || b.created_at || "").localeCompare(String(a.review_date || a.created_at || "")))
+    .slice(0, 50)
+    .map((r) => ({
+      reviewer_name: String(r.reviewer_name || "").slice(0, 80), rating: Math.min(Math.max(Math.round(Number(r.rating) || 0), 1), 5),
+      text: String(r.review_text || "").slice(0, 1000), platform: String(r.platform || "").slice(0, 20),
+      date: String(r.review_date || r.created_at || "").slice(0, 10), reply: r.reply ? String(r.reply).slice(0, 1000) : null,
+    }));
+  const avg = reviews.length ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10 : null;
+  return { reviews, count: reviews.length, average: avg };
+}
+
+function widgetScript(jsonUrl) {
+  return `(function(){var U=${JSON.stringify(jsonUrl).replace(/</g, "\\u003c")};
+function e(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function stars(n){var s="";for(var i=0;i<5;i++)s+=i<n?"\\u2605":"\\u2606";return s}
+fetch(U).then(function(r){return r.json()}).then(function(d){var els=document.querySelectorAll("[data-nirantar-reviews]");
+var h='<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a">';
+if(d.average)h+='<div style="font-weight:600;margin-bottom:8px">'+e(d.average)+' / 5 \\u00b7 '+e(d.count)+' reviews</div>';
+(d.reviews||[]).forEach(function(r){h+='<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin:8px 0"><div style="color:#f59e0b">'+stars(r.rating)+'</div><div style="font-weight:600;margin:4px 0">'+e(r.reviewer_name)+'</div><div style="line-height:1.5">'+e(r.text)+'</div>'+(r.reply?'<div style="margin-top:8px;padding-left:10px;border-left:2px solid #e2e8f0;color:#475569">'+e(r.reply)+'</div>':'')+'</div>'});
+h+='</div>';for(var i=0;i<els.length;i++)els[i].innerHTML=h}).catch(function(){});})();`;
+}
+
+async function reviewWidgetHandler(req, res) {
+  res.set("Access-Control-Allow-Origin", "*");
+  if (req.method === "OPTIONS") { res.set("Access-Control-Allow-Methods", "GET"); return res.status(204).send(""); }
+  if (req.method !== "GET") return res.status(405).json({ error: "Use GET." });
+  const parts = String(req.path || "").split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return ""; } });
+  const [accountId, file = ""] = parts;
+  const m = /^([A-Za-z0-9]+)(?:\.(json|js))?$/.exec(file);
+  if (!m) return res.status(404).json({ error: "Widget not found." });
+  const [, token, ext = "json"] = m;
+  try {
+    const data = await widgetReviews(accountId, token);
+    if (!data) return res.status(404).json({ error: "Widget not found." });
+    res.set("Cache-Control", "public, max-age=300");
+    if (ext === "js") {
+      const base = `${req.protocol || "https"}://${req.get ? req.get("host") : ""}`;
+      const jsonUrl = `${base}${String(req.originalUrl || req.path || "").replace(/\.js(\?.*)?$/, ".json")}`;
+      return res.status(200).set("Content-Type", "application/javascript; charset=utf-8").send(widgetScript(jsonUrl));
+    }
+    return res.status(200).json(data);
+  } catch (err) {
+    console.error("[reviewWidget] failed:", err);
+    return res.status(500).json({ error: "Widget unavailable." });
+  }
+}
+const reviewWidget = onRequest({ cors: false }, reviewWidgetHandler);
+
+module.exports = {
+  cloudFunctions: { sendReviewRequest, saveReputationSettings, reviewWidget },
+  sendReviewRequestToContact,
+  reviewLinkOf,
+  widgetReviews,
+  handlers: { reviewWidget: reviewWidgetHandler },
+  DEFAULTS: { DEFAULT_SMS, DEFAULT_SUBJECT, DEFAULT_EMAIL },
+};

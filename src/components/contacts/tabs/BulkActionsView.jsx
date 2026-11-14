@@ -122,7 +122,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
   // Current logged in user name
   const currentUserName = useMemo(() => {
-    return auth.currentUser?.displayName || (auth.currentUser?.email ? auth.currentUser.email.split("@")[0] : "Tuhin Das");
+    return auth.currentUser?.displayName || auth.currentUser?.email || "Unknown user";
   }, []);
 
   // Fetch strictly REAL data from Firestore (NO MOCK DATA)

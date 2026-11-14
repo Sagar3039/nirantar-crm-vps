@@ -51,7 +51,10 @@ import {
   PopoverTrigger,
   PopoverContent,
 } from "@/components/ui/popover";
-import { auth, db, getStorageInstance } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { uploadConversationAttachment, formatBytes, MAX_ATTACHMENT_BYTES } from "@/lib/conversationMessaging";
+import ScheduledMessages, { ScheduleDialog } from "@/components/conversations/ScheduledMessages";
+import PaymentLinkPicker from "@/components/conversations/PaymentLinkPicker";
 import { collection, query, where, onSnapshot, addDoc } from "firebase/firestore";
 import { renderTemplate } from "@/lib/templateRender";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
@@ -121,7 +124,11 @@ export default function ChatThread({
   message = "",
   setMessage,
   onSend,
+  onSchedule,
   onRetry,
+  attachments = [],
+  setAttachments,
+  focusKey = 0,
   sending,
   error,
   starred,
@@ -152,6 +159,9 @@ export default function ChatThread({
   const messagesContainerRef = useRef(null);
   const prevContactIdRef = useRef(null);
   const fileInputRef = useRef(null);
+  const textareaRef = useRef(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
   const [showSnippetModal, setShowSnippetModal] = useState(false);
   const [showCreateSnippetModal, setShowCreateSnippetModal] = useState(false);
   const [snippetSearch, setSnippetSearch] = useState("");
@@ -159,8 +169,7 @@ export default function ChatThread({
   const [isSeedingSnippets, setIsSeedingSnippets] = useState(false);
   const [internalSnippets, setInternalSnippets] = useState([]);
   const [showNoteFilter, setShowNoteFilter] = useState(true);
-  const [attachmentPreview, setAttachmentPreview] = useState(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState(0); // files still uploading
   const [isMinimized, setIsMinimized] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -171,6 +180,13 @@ export default function ChatThread({
       onMailboxProviderChange?.(mailboxHook.selectedProvider);
     }
   }, [channel, mailboxHook.selectedProvider, mailboxProvider, onMailboxProviderChange]);
+
+  // Context panel "Email" / "SMS" (and Retry) ask for the composer: open it and put the cursor in the message box.
+  useEffect(() => {
+    if (!focusKey) return;
+    setIsMinimized(false);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [focusKey]);
 
   const activeChannel = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
   const isNoteChannel = channel === "Note";
@@ -291,57 +307,37 @@ export default function ChatThread({
     toast.success("Snippet template inserted!");
   };
 
+  // Real attachments: each file is uploaded to accounts/{accountId}/conversations/{contactId}/ and sent with the
+  // message - as MMS / WhatsApp media for texts, as a real attachment for email.
   const handleFileUpload = async (e) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    const file = files[0];
-
-    // Check file size (max 10MB)
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error("File too large (max 10MB)");
-      return;
-    }
-
-    // Show preview for images
-    if (file.type.startsWith("image/")) {
-      const reader = new FileReader();
-      reader.onload = (ev) => setAttachmentPreview({ name: file.name, url: ev.target.result, type: "image" });
-      reader.readAsDataURL(file);
-    } else {
-      setAttachmentPreview({ name: file.name, url: null, type: "file" });
-    }
-
-    // Upload to Firebase Storage
-    setUploading(true);
-    try {
-      const timestamp = Date.now();
-      const storagePath = `attachments/${accountId}/${contact?.id || "unknown"}/${timestamp}_${file.name}`;
-      const [{ ref, uploadBytes, getDownloadURL }, storage] = await Promise.all([import("firebase/storage"), getStorageInstance()]);
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, file);
-      const downloadUrl = await getDownloadURL(storageRef);
-
-      // Append download URL as message attachment
-      setMessage((prev) => {
-        const attachText = `📎 [${file.name}](${downloadUrl})`;
-        return prev ? `${prev}\n${attachText}` : attachText;
-      });
-      toast.success(`Uploaded ${file.name}`);
-    } catch (err) {
-      console.error("Upload failed:", err);
-      toast.error("Failed to upload file. Attaching filename only.");
-      setMessage((prev) => (prev ? `${prev}\n[Attachment: ${file.name}]` : `[Attachment: ${file.name}]`));
-    } finally {
-      setUploading(false);
-      // Reset file input
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
-
-  const clearAttachment = () => {
-    setAttachmentPreview(null);
+    const files = Array.from(e.target.files || []);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!files.length || !accountId) return;
+    const used = attachments.reduce((n, a) => n + (Number(a.size) || 0), 0);
+    let budget = MAX_ATTACHMENT_BYTES - used;
+    for (const file of files) {
+      if (attachments.length >= 10) { toast.error("Attach at most 10 files."); break; }
+      if (file.size > budget) { toast.error(`${file.name} is too large - attachments are limited to 10 MB in total.`); continue; }
+      budget -= file.size;
+      const localPreview = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
+      const tempId = `${Date.now()}_${file.name}`;
+      setAttachments((prev) => [...prev, { tempId, name: file.name, size: file.size, content_type: file.type, preview: localPreview, uploading: true }]);
+      setUploading((n) => n + 1);
+      try {
+        const uploaded = await uploadConversationAttachment(accountId, contact?.id, file);
+        setAttachments((prev) => prev.map((a) => (a.tempId === tempId ? { ...uploaded, tempId, preview: localPreview } : a)));
+      } catch (err) {
+        console.error("Upload failed:", err);
+        toast.error(`Could not upload ${file.name}. Check your connection and try again.`);
+        setAttachments((prev) => prev.filter((a) => a.tempId !== tempId));
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
   };
+
+  const removeAttachment = (tempId) => setAttachments((prev) => prev.filter((a) => a.tempId !== tempId));
+  const clearAttachment = () => setAttachments([]);
 
   // Filter messages: optionally hide internal notes
   const displayMessages = useMemo(() => {
@@ -608,6 +604,7 @@ export default function ChatThread({
               );
             })
           )}
+          <ScheduledMessages accountId={accountId} contactId={contact?.id} />
         </div>
 
         {/* Composer */}
@@ -624,26 +621,31 @@ export default function ChatThread({
             ref={fileInputRef}
             onChange={handleFileUpload}
             className="hidden"
-            accept="image/*,.pdf,.doc,.docx,.txt,.csv,.xlsx"
+            multiple
+            accept="image/*,video/mp4,audio/*,.pdf,.doc,.docx,.txt,.csv,.xlsx,.vcf"
           />
 
-          {/* Attachment Preview */}
-          {attachmentPreview && (
-            <div className="mb-2 flex items-center gap-2 rounded-lg border border-line bg-surface-1 p-2">
-              {attachmentPreview.type === "image" && attachmentPreview.url ? (
-                <img src={attachmentPreview.url} alt="" className="h-9 w-9 rounded-md object-cover" />
-              ) : (
-                <div className="grid h-9 w-9 place-items-center rounded-md bg-surface-3">
-                  <FileText aria-hidden="true" className="h-4 w-4 text-ink-3" />
+          {/* Attachments waiting to be sent */}
+          {attachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2" data-composer-attachments>
+              {attachments.map((a) => (
+                <div key={a.tempId || a.path} className="flex max-w-[260px] items-center gap-2 rounded-lg border border-line bg-surface-1 p-1.5 pr-1">
+                  {a.preview ? (
+                    <img src={a.preview} alt="" className="h-8 w-8 rounded-md object-cover" />
+                  ) : (
+                    <div className="grid h-8 w-8 place-items-center rounded-md bg-surface-3">
+                      <FileText aria-hidden="true" className="h-4 w-4 text-ink-3" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-medium text-ink">{a.name}</p>
+                    <p className="text-[11.5px] text-ink-3 tabular-nums">{a.uploading ? "Uploading…" : formatBytes(a.size)}</p>
+                  </div>
+                  <button aria-label={`Remove ${a.name}`} type="button" onClick={() => removeAttachment(a.tempId)} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                    <X aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-medium text-ink">{attachmentPreview.name}</p>
-                {uploading && <p className="text-[11.5px] text-ink-3">Uploading…</p>}
-              </div>
-              <button aria-label="Remove attachment" type="button" onClick={clearAttachment} className="grid h-6 w-6 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
+              ))}
             </div>
           )}
 
@@ -795,13 +797,14 @@ export default function ChatThread({
             {!isMinimized && (
               <div className="px-3 py-2.5">
                 <textarea
+                  ref={textareaRef}
                   aria-label={isNoteChannel ? "Internal note" : "Message"}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      onSend();
+                      if (!uploading) onSend();
                     }
                   }}
                   rows={isExpanded ? 7 : 3}
@@ -849,7 +852,7 @@ export default function ChatThread({
                   aria-label="Attach file"
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
+                  disabled={isNoteChannel}
                   className={cn(composerIcon, "disabled:opacity-40")}
                   title="Attach file"
                 >
@@ -935,11 +938,7 @@ export default function ChatThread({
                 <button
                   aria-label="Insert payment link"
                   type="button"
-                  onClick={() => {
-                    const payText = `Hi ${contact?.first_name || "there"}, here is the link to complete your payment invoice: ${window.location.origin}/account/${accountId || ""}/payments`;
-                    setMessage((p) => (p ? `${p}\n${payText}` : payText));
-                    toast.success("Payment link inserted");
-                  }}
+                  onClick={() => setPaymentOpen(true)}
                   className={composerIcon}
                   title="Insert payment link"
                 >
@@ -952,10 +951,9 @@ export default function ChatThread({
                   aria-label="Clear message"
                   type="button"
                   onClick={() => {
-                    if (!message && !attachmentPreview) return;
+                    if (!message && !attachments.length) return;
                     setMessage("");
                     clearAttachment();
-                    toast.info("Message cleared");
                   }}
                   className={cn(composerIcon, "hover:bg-red-500/10 hover:text-red-300")}
                   title="Clear message"
@@ -974,7 +972,7 @@ export default function ChatThread({
                   <button
                     type="button"
                     onClick={onSend}
-                    disabled={missingField || sending || (!message.trim() && channel !== "Email")}
+                    disabled={missingField || sending || uploading > 0 || (!message.trim() && !(attachments.length && !isNoteChannel))}
                     className="flex items-center gap-1.5 px-3 text-[13px] font-medium transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                   >
                     {sending ? (
@@ -982,7 +980,7 @@ export default function ChatThread({
                     ) : (
                       <Send aria-hidden="true" className="h-3.5 w-3.5" />
                     )}
-                    {sending ? "Sending…" : isNoteChannel ? "Add Note" : "Send"}
+                    {sending ? "Sending…" : uploading > 0 ? "Uploading…" : isNoteChannel ? "Add Note" : "Send"}
                   </button>
 
                   <DropdownMenu>
@@ -990,7 +988,7 @@ export default function ChatThread({
                       <button
                         aria-label="More send options"
                         type="button"
-                        disabled={missingField || sending}
+                        disabled={missingField || sending || uploading > 0 || isNoteChannel}
                         className="grid w-7 place-items-center border-l border-white/20 transition-colors hover:bg-[#3b76f6] disabled:opacity-50"
                       >
                         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
@@ -999,12 +997,16 @@ export default function ChatThread({
                     <DropdownMenuContent align="end" className="w-40">
                       <DropdownMenuItem onClick={onSend}>Send Now</DropdownMenuItem>
                       <DropdownMenuItem
+                        disabled={!onSchedule}
                         onClick={() => {
-                          toast.info("Scheduled delivery queued for optimum contact timezone");
-                          onSend();
+                          if (!message.trim()) {
+                            toast.error("Write the message first, then pick when to send it.");
+                            return;
+                          }
+                          setScheduleOpen(true);
                         }}
                       >
-                        Schedule Send
+                        Schedule Send…
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -1224,6 +1226,21 @@ export default function ChatThread({
             </div>
           </div>
         )}
+
+        <ScheduleDialog
+          open={scheduleOpen}
+          onOpenChange={setScheduleOpen}
+          description={`Your ${channel === "Email" ? "email" : channel === "WhatsApp" ? "WhatsApp message" : "SMS"} to ${name} is sent automatically at this time (your local time zone). You can edit or cancel it until then.`}
+          onSubmit={({ sendAtIso }) => onSchedule?.(sendAtIso)}
+        />
+
+        <PaymentLinkPicker
+          open={paymentOpen}
+          onOpenChange={setPaymentOpen}
+          accountId={accountId}
+          contact={contact}
+          onInsert={(text) => setMessage((p) => (p ? `${p}\n${text}` : text))}
+        />
 
         {/* Sub-Modal: Create New Real Text Snippet */}
         {showCreateSnippetModal && (

@@ -17,34 +17,28 @@ export default function BulkActionsTab({
 }) {
   const [actionsList, setActionsList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const loadBulkActions = async () => {
+    if (!accountId) {
+      setActionsList([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError("");
     try {
-      let q = collection(db, "BulkAction");
-      if (accountId) {
-        q = query(q, where("sub_account_id", "==", accountId));
-      }
-      const snap = await getDocs(q);
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-      // Sort newest first
-      items.sort((a, b) => new Date(b.executed_at || 0) - new Date(a.executed_at || 0));
+      const snap = await getDocs(query(collection(db, "BulkAction"), where("sub_account_id", "==", accountId)));
+      // Only opportunity operations belong here (contact messaging jobs live under Contacts > Bulk Actions).
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((a) => String(a.channel || a.type || "").startsWith("opportunity"));
+      items.sort((a, b) => new Date(b.executed_at || b.created_at || 0) - new Date(a.executed_at || a.created_at || 0));
       setActionsList(items);
     } catch (err) {
       console.warn("Failed to query BulkAction collection:", err);
-      // Graceful fallback mock history if collection is newly created
-      setActionsList([
-        {
-          id: "mock-1",
-          action_name: "Initial Pipeline Seed",
-          status: "Completed",
-          count: deals.length,
-          executed_at: new Date().toISOString(),
-          pipeline_name: activePipeline?.name || "Pipeline",
-          user_email: "System"
-        }
-      ]);
+      setActionsList([]);
+      setLoadError(err?.code === "permission-denied" ? "You do not have access to this history." : "The history could not be loaded. Try Refresh.");
     } finally {
       setLoading(false);
     }
@@ -70,8 +64,8 @@ export default function BulkActionsTab({
         <div className="border-t border-line">
           <EmptyState
             icon={Clock}
-            title={loading ? "Loading History…" : "No Bulk Actions Yet"}
-            body={loading ? undefined : "When you import a CSV or update many opportunities at once, each run is listed here."}
+            title={loading ? "Loading History…" : loadError ? "History Unavailable" : "No Bulk Actions Yet"}
+            body={loading ? undefined : loadError || "When you import opportunities from a CSV, each run is listed here."}
           />
         </div>
       ) : (
@@ -99,13 +93,13 @@ export default function BulkActionsTab({
                     </div>
                   </td>
                   <td className="px-3 text-ink-2">{item.pipeline_name || activePipeline?.name || "All Pipelines"}</td>
-                  <td className="px-3 text-right text-ink tabular-nums">{item.count || 0}</td>
+                  <td className="px-3 text-right text-ink tabular-nums">{item.count ?? item.stats?.total ?? 0}</td>
                   <td className="px-3">
-                    <StatusPill tone="green">{item.status || "Completed"}</StatusPill>
+                    <StatusPill tone={String(item.status || "").toLowerCase() === "failed" ? "red" : "green"} className="capitalize">{item.status || "completed"}</StatusPill>
                   </td>
                   <td className="px-5 text-right text-[12.5px] text-ink-3 tabular-nums">
-                    {item.executed_at
-                      ? new Date(item.executed_at).toLocaleString([], {
+                    {item.executed_at || item.created_at
+                      ? new Date(item.executed_at || item.created_at).toLocaleString([], {
                           month: "short",
                           day: "numeric",
                           year: "numeric",

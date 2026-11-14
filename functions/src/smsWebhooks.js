@@ -4,6 +4,54 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDocForInbound } = require("./lib/credentialsStore");
 const { getPhoneSearchCandidates } = require("./lib/guard");
+const { parseOptKeyword, applyOptKeyword, optConfirmationText, twimlMessage, twilioMediaAttachments } = require("./conversations/helpers");
+
+/**
+ * STOP / UNSUBSCRIBE / CANCEL / END / QUIT -> Do Not Disturb on for the channel the keyword came in on (SMS or
+ * WhatsApp); START / UNSTOP -> off again. Logs an internal note on the conversation and returns the confirmation
+ * text to send back as the TwiML reply (null when the message is not a keyword).
+ */
+async function handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp }) {
+  const keyword = parseOptKeyword(body);
+  if (!keyword || !contactId) return null;
+  const channel = isWhatsApp ? "whatsapp" : "sms";
+  const ref = db.collection("Contact").doc(contactId);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  const current = snap.data().dnd_settings || {};
+  const next = applyOptKeyword(current, channel, keyword);
+  const now = new Date().toISOString();
+  await ref.set({ dnd_settings: next, updated_date: now, ...(keyword === "stop" ? { [`${channel}_opted_out_at`]: now } : { [`${channel}_opted_in_at`]: now }) }, { merge: true });
+
+  let businessName = "";
+  try {
+    const sa = await db.collection("SubAccount").doc(accountId).get();
+    businessName = sa.exists ? sa.data().name || "" : "";
+  } catch (err) {
+    console.warn("[smsInbound] sub-account name lookup failed:", err.message);
+  }
+  const reply = optConfirmationText(keyword, businessName);
+  const label = isWhatsApp ? "WhatsApp" : "SMS";
+  await db.collection("Activity").add({
+    type: "note",
+    title: keyword === "stop" ? `${label} opt-out` : `${label} opt-in`,
+    description: keyword === "stop"
+      ? `${contactName || "The contact"} replied "${String(body).trim()}". Do Not Disturb is now on for ${label}; manual and automated ${label} messages are blocked. Confirmation sent: "${reply}"`
+      : `${contactName || "The contact"} replied "${String(body).trim()}". Do Not Disturb for ${label} is now off. Confirmation sent: "${reply}"`,
+    contact_id: contactId,
+    contact_name: contactName || "",
+    sub_account_id: accountId,
+    owner_email: "",
+    sender_name: "System",
+    visibility: "internal",
+    direction: "internal",
+    status: "completed",
+    automated: true,
+    dnd_event: keyword,
+    created_date: now,
+  });
+  return reply;
+}
 
 async function findContactDocByPhone(accountId, rawPhone) {
   if (!accountId || !rawPhone) return null;
@@ -46,6 +94,7 @@ const smsInbound = onRequest(async (req, res) => {
 
   const accountId = cred.sub_account_id;
   console.log(`[smsInbound] Routing message to sub_account_id: ${accountId}`);
+  let replyText = null;
 
   try {
     const activityId = messageSid ? `msg_${messageSid}` : null;
@@ -110,9 +159,11 @@ const smsInbound = onRequest(async (req, res) => {
       console.log(`[smsInbound] Created new contact ${contactId} (${contactName}) for sub_account: ${accountId}`);
     }
 
+    const attachments = twilioMediaAttachments(req.body || {});
     await activityRef.set({
       type: isWhatsApp ? "whatsapp" : "sms",
-      title: `${isWhatsApp ? "WhatsApp" : "SMS"} Received from ${displayFrom}`,
+      title: `${isWhatsApp ? "WhatsApp" : attachments.length ? "MMS" : "SMS"} Received from ${displayFrom}`,
+      ...(attachments.length ? { attachments } : {}),
       description: body,
       contact_id: contactId,
       contact_name: contactName,
@@ -127,12 +178,18 @@ const smsInbound = onRequest(async (req, res) => {
       updated_date: new Date().toISOString(),
     });
     console.log(`[smsInbound] Saved inbound Activity ${activityRef.id} for contact ${contactId}`);
+
+    try {
+      replyText = await handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp });
+    } catch (err) {
+      console.error("[smsInbound] STOP/START handling failed:", err);
+    }
   } catch (err) {
     console.error("Failed to save inbound message:", err);
   }
 
   await require("./billing/hooks").recordInboundSms(accountId, { sid: messageSid, body, isWhatsApp });
-  res.type("text/xml").send("<Response></Response>");
+  res.type("text/xml").send(twimlMessage(replyText));
 });
 
 /**
@@ -204,4 +261,4 @@ const smsStatusCallback = onRequest(async (req, res) => {
   res.status(200).send("OK");
 });
 
-module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery };
+module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery, handleOptKeyword };

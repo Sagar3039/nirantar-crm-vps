@@ -10,10 +10,10 @@ import AccountLockScreen from "@/components/billing/AccountLockScreen";
 import StartTrialScreen from "@/components/billing/StartTrialScreen";
 import { AGENCY_ROUTE_FEATURE } from "@/lib/planAccess";
 import {
-  LayoutDashboard, Building2, GitBranch, Settings, Bell, ChevronDown, UserSearch, PuzzleIcon,
-  Globe, BookOpen, Handshake,
-  Camera, Smartphone, Menu, ChevronLeft,
-  LogOut, Shield, Check, X
+  LayoutDashboard, Building2, GitBranch, Settings, ChevronDown, PuzzleIcon,
+  Globe, BookOpen, Handshake, Lightbulb, Link2, ExternalLink,
+  Camera, Menu, ChevronLeft,
+  LogOut, Shield, Check
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -23,6 +23,10 @@ import SubAccountSwitcher from "./SubAccountSwitcher";
 import QuickNotesWidget from "./QuickNotesWidget";
 import Dialer from "./Dialer";
 import NavSearchBar from "./search/NavSearchBar";
+import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
+import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
+import { agencyMenuLinks, customLinkPath, isSafeUrl } from "@/components/settings/agency/customLinks";
+import { labEnabled } from "@/components/settings/agency/labs";
 import {
   Tooltip,
   TooltipContent,
@@ -45,15 +49,15 @@ import {
 const menuNavItems = [
   { label: "Agency Dashboard", icon: LayoutDashboard, path: "/dashboard" },
   { label: "Sub-Accounts", icon: Building2, path: "/sub-accounts" },
-  { label: "Prospecting", icon: UserSearch, path: "/prospecting" },
 ];
 
 const expansionNavItems = [
-  { label: "Account Snapshots", icon: Camera, path: "/snapshots", badge: "Soon" },
+  { label: "Account Snapshots", icon: Camera, path: "/snapshots" },
   { label: "Reselling", icon: GitBranch, path: "/reselling" },
   { label: "Add-Ons", icon: PuzzleIcon, path: "/add-ons" },
-  { label: "Affiliate Portal", icon: Handshake, path: "/affiliate", badge: "Soon" },
+  { label: "Affiliate Portal", icon: Handshake, path: "/affiliate" },
   { label: "Template Library", icon: BookOpen, path: "/templates" },
+  { label: "Ideas", icon: Lightbulb, path: "/ideas" },
 ];
 
 /** Renders the page, or an upgrade wall when the plan does not include it / the subscription is inactive. */
@@ -88,17 +92,15 @@ export default function Layout() {
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem("nexus_agency_sidebar_collapsed") === "true";
   });
-  const [showMobileBanner, setShowMobileBanner] = useState(() => {
-    return localStorage.getItem("nexus_dismiss_mobile_companion") !== "true";
-  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [platformAgencies, setPlatformAgencies] = useState([]);
 
-  const dismissMobileBanner = (e) => {
-    e.stopPropagation();
-    setShowMobileBanner(false);
-    localStorage.setItem("nexus_dismiss_mobile_companion", "true");
-  };
+  // White label (Agency.company_settings.white_label), custom menu links and Labs flags come from the agency doc.
+  const { agency, branding } = useAgencyBranding(user?.agency_id || null);
+  useApplyBranding(branding);
+  const appName = branding.app_name || branding.portal_title || "Nirantar";
+  const logoUrl = branding.logo_dark_url || branding.logo_light_url || "";
+  const customLinks = labEnabled(agency, "agency_custom_links") ? agencyMenuLinks(agency).filter((l) => isSafeUrl(l.url)) : [];
 
   useEffect(() => {
     if (user?.isPlatformAdmin) {
@@ -178,6 +180,34 @@ export default function Layout() {
 
   const settingsItem = { label: "Agency Settings", icon: Settings, path: "/settings" };
 
+  const renderCustomLink = (link, isMobile = false) => {
+    const iconOnly = !isMobile && collapsed;
+    const cls = cn(
+      "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors group text-ink-3 hover:bg-surface-2 hover:text-ink",
+      iconOnly && "justify-center px-0"
+    );
+    const inner = (
+      <>
+        <Link2 aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4 group-hover:text-ink-3" />
+        {!iconOnly && <span className="flex-1 truncate">{link.label}</span>}
+        {!iconOnly && link.open_mode !== "iframe" && <ExternalLink aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />}
+      </>
+    );
+    if (link.open_mode === "iframe") {
+      return (
+        <Link key={link.id} to={customLinkPath(link)} aria-label={iconOnly ? link.label : undefined} onClick={() => isMobile && setMobileMenuOpen(false)} className={cn(cls, isActive(customLinkPath(link)) && "bg-surface-3 text-ink")}>
+          {inner}
+        </Link>
+      );
+    }
+    return (
+      <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer" aria-label={iconOnly ? `${link.label} (opens in a new tab)` : undefined} className={cls}>
+        {inner}
+        {!iconOnly && <span className="sr-only">(opens in a new tab)</span>}
+      </a>
+    );
+  };
+
   const renderNavGroups = (isMobile) => (
     <>
       <div className="space-y-0.5">
@@ -189,13 +219,24 @@ export default function Layout() {
         {!isMobile && collapsed && <div aria-hidden="true" className="mx-2 mb-2 border-t border-line" />}
         {expansionNavItems.filter(showNav).map((item) => renderNavItem(item, isMobile))}
       </div>
+      {customLinks.length > 0 && (
+        <div className="space-y-0.5">
+          {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Links</p>}
+          {!isMobile && collapsed && <div aria-hidden="true" className="mx-2 mb-2 border-t border-line" />}
+          {customLinks.map((l) => renderCustomLink(l, isMobile))}
+        </div>
+      )}
     </>
   );
 
   const brand = (
     <Link to="/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-md">
-      <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">N</span>
-      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">Nirantar</span>
+      {logoUrl ? (
+        <img src={logoUrl} alt="" className="h-6 max-w-[120px] flex-shrink-0 object-contain" />
+      ) : (
+        <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">{appName.charAt(0).toUpperCase()}</span>
+      )}
+      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">{appName}</span>
     </Link>
   );
 
@@ -233,25 +274,8 @@ export default function Layout() {
           {renderNavGroups(false)}
         </nav>
 
-        {/* Footer: mobile app hint + settings */}
+        {/* Footer: settings */}
         <div className="flex-shrink-0 space-y-0.5 border-t border-line p-3">
-          {!collapsed && showMobileBanner && (
-            <div className="group/promo relative flex h-8 items-center rounded-md text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink">
-              <Link to="/mobile-app" className="flex h-full flex-1 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium">
-                <Smartphone aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
-                <span className="truncate">Get the Mobile App</span>
-              </Link>
-              <button
-                type="button"
-                onClick={dismissMobileBanner}
-                className="mr-1 grid h-6 w-6 place-items-center rounded text-ink-4 opacity-0 transition-opacity hover:bg-surface-3 hover:text-ink-2 focus-visible:opacity-100 group-hover/promo:opacity-100"
-                title="Dismiss"
-                aria-label="Dismiss mobile app link"
-              >
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
           {renderNavItem(settingsItem, false)}
         </div>
       </aside>
@@ -268,7 +292,6 @@ export default function Layout() {
             {renderNavGroups(true)}
           </nav>
           <div className="flex-shrink-0 space-y-0.5 border-t border-line p-3">
-            {renderNavItem({ label: "Get the Mobile App", icon: Smartphone, path: "/mobile-app" }, true)}
             {renderNavItem(settingsItem, true)}
           </div>
         </SheetContent>
@@ -356,18 +379,8 @@ export default function Layout() {
               </>
             )}
 
-            <Dialer />
-            <QuickNotesWidget />
-
-            <button
-              aria-label="Notifications"
-              type="button"
-              className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
-              title="Notifications"
-            >
-              <Bell aria-hidden="true" className="h-4 w-4" />
-              <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-400" />
-            </button>
+            {labEnabled(agency, "agency_header_dialer") && <Dialer />}
+            {labEnabled(agency, "agency_quick_notes") && <QuickNotesWidget />}
 
             {user && (
               <DropdownMenu>
@@ -414,6 +427,7 @@ export default function Layout() {
         </header>
 
         {/* Main Content Viewport */}
+        <PlatformStatusBanner isPlatformAdmin={Boolean(user?.isPlatformAdmin)} />
         <BillingBanner />
         <div className="relative flex min-h-0 flex-1 flex-col">
           <main className="flex-1 overflow-y-auto bg-canvas">

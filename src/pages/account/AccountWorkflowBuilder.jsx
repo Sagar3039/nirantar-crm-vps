@@ -100,6 +100,7 @@ export default function AccountWorkflowBuilder() {
       smsTemplateIds: new Set(lookups.smsTemplates.map((t) => t.id)),
       pipelines: lookups.pipelines,
       triggerLinkIds: new Set(lookups.triggerLinks.map((l) => l.id)),
+      campaignIds: new Set((lookups.campaigns || []).map((c) => c.id)),
       workflowIds: new Set(lookups.workflows.map((w) => w.id)),
       staffEmails: lookups.staff.length ? new Set(lookups.staff.map((m) => m.email)) : undefined,
     });

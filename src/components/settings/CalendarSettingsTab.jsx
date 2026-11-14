@@ -77,11 +77,12 @@ import {
   tdClass,
   SaveFooter,
   ToggleRow,
-  PrefixInput,
   StaffPicker
 } from "./calendar/parts";
 import WeeklyHoursEditor from "./calendar/WeeklyHoursEditor";
 import ResourceList, { statusCell } from "./calendar/ResourceList";
+import CalendarEditorDialog, { CALENDAR_TYPES, typeLabel } from "./calendar/CalendarEditorDialog";
+import { listCalendarConnections } from "@/lib/calendarSyncApi";
 
 /** <option>s for a native select, plus the current value if it is not one of them (so it still shows). */
 function optionsWithCurrent(options, value, labelFor = (v) => v) {
@@ -91,16 +92,6 @@ function optionsWithCurrent(options, value, labelFor = (v) => v) {
     <option key={o.value} value={o.value}>{o.label}</option>
   ));
 }
-
-const EMPTY_CAL_FORM = () => ({
-  name: "",
-  slug: "",
-  description: "",
-  duration_minutes: 30,
-  appointment_type: "video",
-  type: "Personal",
-  location: "Google Meet / Video Call"
-});
 
 const navItemClass = (active) =>
   cn(
@@ -164,16 +155,9 @@ export default function CalendarSettingsTab({ accountId }) {
   // Create / Edit calendar modal
   const [createCalModalOpen, setCreateCalModalOpen] = useState(false);
   const [editingCalendar, setEditingCalendar] = useState(null);
-  const [calForm, setCalForm] = useState({
-    name: "",
-    slug: "",
-    description: "",
-    duration_minutes: 30,
-    appointment_type: "video",
-    type: "Personal",
-    location: "Google Meet / Video Call"
-  });
-  const [savingCal, setSavingCal] = useState(false);
+  // Video conferencing: the signed-in user's calendar connections (Meet / Teams links are created through them)
+  const [videoConns, setVideoConns] = useState(null);
+  const [learnMoreOpen, setLearnMoreOpen] = useState(false);
 
   // Embed modal
   const [embedModalOpen, setEmbedModalOpen] = useState(false);
@@ -279,20 +263,22 @@ export default function CalendarSettingsTab({ accountId }) {
       const snap = await getDocs(q);
       const docs = snap.docs.map((d) => {
         const data = d.data();
+        const t = String(data.calendar_type || data.type || "personal").toLowerCase();
+        const calendarType = CALENDAR_TYPES.some((x) => x.value === t) ? t : t.includes("round") ? "round_robin" : t.includes("collective") ? "collective" : "personal";
         return {
+          ...data,
           id: d.id,
           title: data.name || data.title || "Untitled Calendar",
           slug: data.slug || d.id,
           group: data.group || "",
           duration: data.duration_minutes || 30,
-          type: data.type || "Personal",
-          appointment_type: data.appointment_type || "video",
-          location: data.location || "Google Meet / Video Call",
+          calendar_type: calendarType,
+          type_label: typeLabel(calendarType),
+          member_uids: Array.isArray(data.members) ? data.members.map((m) => m.uid || m.id) : [],
           status: data.active === false ? "Inactive" : "Active",
           date_updated: data.updated_at
             ? new Date(data.updated_at).toLocaleString([], { dateStyle: "long", timeStyle: "short" })
-            : "Recently",
-          ...data
+            : "—"
         };
       });
       setCalendars(docs);
@@ -417,8 +403,9 @@ export default function CalendarSettingsTab({ accountId }) {
       const snap = await getDocs(q);
       const logs = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((a) => (a.type || "").toLowerCase().includes("calendar") || (a.title || "").toLowerCase().includes("calendar") || (a.type || "").toLowerCase().includes("sync"))
-        .sort((a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0));
+        .filter((a) => Boolean(a.appointment_id) || (a.type || "").toLowerCase().includes("calendar") || (a.title || "").toLowerCase().includes("calendar") || (a.type || "").toLowerCase().includes("sync"))
+        .sort((a, b) => new Date(b.created_date || b.created_at || 0) - new Date(a.created_date || a.created_at || 0))
+        .slice(0, 200);
       setActivityLogs(logs);
     } catch (err) {
       console.warn("Could not load activity logs:", err);
@@ -490,8 +477,8 @@ export default function CalendarSettingsTab({ accountId }) {
       if (selectedGroupFilter !== "all" && selectedGroupFilter !== "not_grouped" && c.group !== selectedGroupFilter) return false;
       if (statusFilter === "active" && c.status !== "Active") return false;
       if (statusFilter === "inactive" && c.status !== "Inactive") return false;
-      if (typeFilter === "personal" && (c.type || "").toLowerCase() !== "personal") return false;
-      if (typeFilter === "round_robin" && !(c.type || "").toLowerCase().includes("round")) return false;
+      if (typeFilter !== "all" && c.calendar_type !== typeFilter) return false;
+      if (ownedByFilter !== "anyone" && !c.member_uids.includes(ownedByFilter) && c.owner_uid !== ownedByFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const corpus = `${c.title || ""} ${c.id || ""} ${c.slug || ""}`.toLowerCase();
@@ -499,71 +486,15 @@ export default function CalendarSettingsTab({ accountId }) {
       }
       return true;
     });
-  }, [calendars, selectedGroupFilter, statusFilter, typeFilter, searchQuery]);
+  }, [calendars, selectedGroupFilter, statusFilter, typeFilter, ownedByFilter, searchQuery]);
 
   // Client-side paging of the filtered list (back to page 1 whenever the filters change).
   useEffect(() => {
     setCalPage(1);
-  }, [selectedGroupFilter, statusFilter, typeFilter, searchQuery]);
+  }, [selectedGroupFilter, statusFilter, typeFilter, ownedByFilter, searchQuery]);
   const calPageCount = Math.max(1, Math.ceil(filteredCalendars.length / calPageSize));
   const safeCalPage = Math.min(calPage, calPageCount);
   const pagedCalendars = filteredCalendars.slice((safeCalPage - 1) * calPageSize, safeCalPage * calPageSize);
-
-  // Handle Save Calendar Modal
-  const handleSaveCalendar = async (e) => {
-    e.preventDefault();
-    if (!calForm.name.trim()) {
-      toast.error("Enter a calendar name.");
-      return;
-    }
-    const cleanSlug = (calForm.slug.trim() || calForm.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")).replace(/^-|-$/g, "");
-    setSavingCal(true);
-
-    try {
-      const payload = {
-        name: calForm.name.trim(),
-        title: calForm.name.trim(),
-        slug: cleanSlug,
-        description: calForm.description.trim(),
-        duration_minutes: Number(calForm.duration_minutes) || 30,
-        appointment_type: calForm.appointment_type,
-        type: calForm.type || "Personal",
-        location: calForm.location,
-        sub_account_id: accountId,
-        active: true,
-        updated_at: new Date().toISOString()
-      };
-
-      if (editingCalendar) {
-        await updateDoc(doc(db, "BookingCalendar", editingCalendar.id), payload);
-        toast.success("Calendar updated");
-      } else {
-        await addDoc(collection(db, "BookingCalendar"), {
-          ...payload,
-          created_at: new Date().toISOString()
-        });
-        toast.success("Calendar created");
-      }
-
-      setCreateCalModalOpen(false);
-      setEditingCalendar(null);
-      setCalForm({
-        name: "",
-        slug: "",
-        description: "",
-        duration_minutes: 30,
-        appointment_type: "video",
-        type: "Personal",
-        location: "Google Meet / Video Call"
-      });
-      fetchCalendars();
-    } catch (err) {
-      console.error("Failed to save calendar:", err);
-      toast.error("Could not save the calendar. Check that you have permission to edit calendars.");
-    } finally {
-      setSavingCal(false);
-    }
-  };
 
   const handleToggleStatus = async (cal) => {
     const newStatus = cal.status === "Active" ? "Inactive" : "Active";
@@ -599,33 +530,68 @@ export default function CalendarSettingsTab({ accountId }) {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   const groupName = (id) => groups.find((g) => g.id === id)?.name || id;
-  const filtersActive = selectedGroupFilter !== "all" || statusFilter !== "all" || typeFilter !== "all" || searchQuery.trim() !== "";
+  const filtersActive = selectedGroupFilter !== "all" || statusFilter !== "all" || typeFilter !== "all" || ownedByFilter !== "anyone" || searchQuery.trim() !== "";
   const clearCalendarFilters = () => {
     setSelectedGroupFilter("all");
     setStatusFilter("all");
     setTypeFilter("all");
+    setOwnedByFilter("anyone");
     setSearchQuery("");
   };
 
   const openNewCalendar = () => {
     setEditingCalendar(null);
-    setCalForm(EMPTY_CAL_FORM());
     setCreateCalModalOpen(true);
   };
 
   const openEditCalendar = (cal) => {
     setEditingCalendar(cal);
-    setCalForm({
-      name: cal.title || cal.name,
-      slug: cal.slug || "",
-      description: cal.description || "",
-      duration_minutes: cal.duration || 30,
-      appointment_type: cal.appointment_type || "video",
-      type: cal.type || "Personal",
-      location: cal.location || "Google Meet / Video Call"
-    });
     setCreateCalModalOpen(true);
   };
+
+  // Calendars whose hours come from the selected member's schedule.
+  const calendarsUsingSchedule = calendars.filter(
+    (c) => c.availability_source !== "custom" && c.member_uids.includes(selectedStaffId || currentStaff.id)
+  );
+
+  // Copy the selected member's hours to every other team member (writes their CalendarSchedule docs).
+  const handleCopyScheduleToTeam = async () => {
+    const others = staffList.filter((s) => s.id !== (selectedStaffId || currentStaff.id));
+    if (!others.length) {
+      toast.error("There are no other team members to copy to.");
+      return;
+    }
+    const ok = await confirmAction({
+      title: `Copy ${currentStaff.name}'s hours to ${others.length} team member${others.length === 1 ? "" : "s"}?`,
+      description: "Their weekly hours, time zone and date-specific hours are replaced with this schedule. Calendars that use member schedules change right away.",
+      confirmText: "Copy Hours"
+    });
+    if (!ok) return;
+    try {
+      const now = new Date().toISOString();
+      await Promise.all(
+        others.map((s) =>
+          setDoc(doc(db, "CalendarSchedule", `${accountId}_${s.id}`), { ...scheduleData, is_default: true, staff_id: s.id, sub_account_id: accountId, updated_at: now }, { merge: true })
+        )
+      );
+      toast.success(`Hours copied to ${others.length} team member${others.length === 1 ? "" : "s"}`);
+    } catch (err) {
+      console.error("Failed to copy schedule:", err);
+      toast.error("Could not copy the schedule. Check that you have permission to edit calendars.");
+    }
+  };
+
+  // Video conferencing state comes from the signed-in user's calendar connections.
+  useEffect(() => {
+    if (primaryTab !== "connections" || connSubTab !== "video" || !accountId) return;
+    let alive = true;
+    listCalendarConnections(accountId)
+      .then((d) => alive && setVideoConns(d))
+      .catch(() => alive && setVideoConns({ connections: [], configured: {} }));
+    return () => {
+      alive = false;
+    };
+  }, [primaryTab, connSubTab, accountId]);
 
   const handleResetSchedule = async () => {
     const ok = await confirmAction({
@@ -749,7 +715,9 @@ export default function CalendarSettingsTab({ accountId }) {
                   <NativeSelect size="sm" className="w-[132px]" aria-label="Filter by type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
                     <option value="all">All types</option>
                     <option value="personal">Personal</option>
-                    <option value="round_robin">Round robin</option>
+                    {CALENDAR_TYPES.filter((t) => t.value !== "personal").map((t) => (
+                      <option key={t.value} value={t.value}>{t.label}</option>
+                    ))}
                   </NativeSelect>
                   <NativeSelect size="sm" className="w-[172px]" aria-label="Filter by owner" value={ownedByFilter} onChange={(e) => setOwnedByFilter(e.target.value)}>
                     <option value="anyone">Owned by anyone</option>
@@ -839,7 +807,7 @@ export default function CalendarSettingsTab({ accountId }) {
                               </td>
                               <td className={cn(tdClass, "text-ink-3")}>{cal.group ? groupName(cal.group) : "—"}</td>
                               <td className={cn(tdClass, "text-right tabular-nums text-ink-2")}>{cal.duration} min</td>
-                              <td className={cn(tdClass, "text-ink-3")}>{cal.type || "Personal"}</td>
+                              <td className={cn(tdClass, "text-ink-3")}>{cal.type_label}</td>
                               <td className={tdClass}>
                                 <StatusPill tone={isActive ? "green" : "neutral"}>{cal.status}</StatusPill>
                               </td>
@@ -1084,16 +1052,27 @@ export default function CalendarSettingsTab({ accountId }) {
           {!bannerDismissed && (
             <div className="panel flex items-center gap-3 px-4 py-2.5 text-[13px] text-ink-2">
               <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
-              <p className="min-w-0 flex-1">
-                Schedules let you set availability once and apply it to several calendars.{" "}
-                <button
-                  type="button"
-                  onClick={() => toast.info("Schedules allow one-click availability assignment across multiple calendars.")}
-                  className="font-medium text-blue-400 underline-offset-4 transition-colors hover:text-blue-300 hover:underline"
-                >
-                  Learn More
-                </button>
-              </p>
+              <div className="min-w-0 flex-1">
+                <p>
+                  Each team member's schedule sets when they can be booked on every calendar that uses member schedules.{" "}
+                  <button
+                    type="button"
+                    aria-expanded={learnMoreOpen}
+                    onClick={() => setLearnMoreOpen(!learnMoreOpen)}
+                    className="font-medium text-blue-400 underline-offset-4 transition-colors hover:text-blue-300 hover:underline"
+                  >
+                    {learnMoreOpen ? "Show Less" : "Learn More"}
+                  </button>
+                </p>
+                {learnMoreOpen && (
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-[12.5px] text-ink-3">
+                    <li>Open times = this schedule (weekly hours and date-specific hours, in its time zone) minus the member's appointments and busy events from their connected Google or Outlook calendar.</li>
+                    <li>A calendar uses member schedules unless it is set to custom hours in its Availability settings.</li>
+                    <li>Round robin calendars combine members' open times; collective calendars only offer times when everyone is free.</li>
+                    <li>Buffers, minimum notice, booking window and daily limits are set per calendar.</li>
+                  </ul>
+                )}
+              </div>
               <IconAction label="Dismiss tip" icon={X} onClick={() => setBannerDismissed(true)} />
             </div>
           )}
@@ -1103,20 +1082,9 @@ export default function CalendarSettingsTab({ accountId }) {
             title="Schedule"
             description="Pick a team member, then set when they can be booked."
             actions={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={async () => {
-                  const name = await promptText({ title: "New Schedule", label: "Schedule name", placeholder: "e.g. Evening Hours", confirmText: "Create Schedule" });
-                  if (name) {
-                    setScheduleData({ ...scheduleData, schedule_name: name });
-                    setIsScheduleDirty(true);
-                    toast.success(`Schedule "${name}" created`);
-                  }
-                }}
-              >
-                <Plus aria-hidden="true" />
-                New Schedule
+              <Button size="sm" variant="outline" onClick={handleCopyScheduleToTeam} disabled={staffList.length < 2}>
+                <Copy aria-hidden="true" />
+                Copy Hours to Team
               </Button>
             }
           >
@@ -1149,37 +1117,20 @@ export default function CalendarSettingsTab({ accountId }) {
                         }
                       }}
                     />
-                    <IconAction
-                      label="Duplicate schedule"
-                      icon={Copy}
-                      onClick={() => {
-                        setScheduleData({ ...scheduleData, schedule_name: `${scheduleData.schedule_name} (Copy)` });
-                        setIsScheduleDirty(true);
-                        toast.success("Schedule duplicated");
-                      }}
-                    />
                     <IconAction label="Reset schedule to default hours" icon={RotateCcw} tone="danger" onClick={handleResetSchedule} />
                   </div>
                 </div>
               </div>
-              <Field layout="row" label="Active on" hint="Calendars that use this schedule.">
-                <NativeSelect
-                  value={String(scheduleData.active_calendars_count)}
-                  onChange={(e) => {
-                    setScheduleData({ ...scheduleData, active_calendars_count: Number(e.target.value) });
-                    setIsScheduleDirty(true);
-                  }}
-                >
-                  {optionsWithCurrent(
-                    [
-                      { value: "1", label: "1 calendar" },
-                      { value: "2", label: "2 calendars" },
-                      { value: "4", label: `All calendars (${calendars.length})` }
-                    ],
-                    String(scheduleData.active_calendars_count),
-                    (v) => `${v} calendars`
+              <Field layout="row" label="Used by" hint="Calendars that take this member's hours from this schedule.">
+                <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+                  {calendarsUsingSchedule.length === 0 ? (
+                    <span className="text-[13px] text-ink-3">No calendars yet. Add this member to a calendar to use these hours.</span>
+                  ) : (
+                    calendarsUsingSchedule.map((c) => (
+                      <StatusPill key={c.id} tone={c.status === "Active" ? "blue" : "neutral"} dot={false}>{c.title}</StatusPill>
+                    ))
                   )}
-                </NativeSelect>
+                </div>
               </Field>
               <Field layout="row" label="Time zone" hint="Hours below are in this time zone.">
                 <NativeSelect
@@ -1297,34 +1248,59 @@ export default function CalendarSettingsTab({ accountId }) {
           {connSubTab === "calendars" && <CalendarIntegrations accountId={accountId} onSynced={fetchCalendars} />}
 
           {connSubTab === "video" && (
-            <Section flush title="Video Conferencing" description="The meeting link added to video appointments when they are booked.">
-              <ul className="divide-y divide-line border-t border-line">
-                <li className="flex items-center gap-4 px-5 py-3.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium text-ink">Google Meet</p>
-                    <p className="mt-0.5 text-[12.5px] text-ink-3">Links are created through your Google Calendar connection.</p>
-                  </div>
-                  <StatusPill tone="green">Default</StatusPill>
-                </li>
-                <li className="flex items-center gap-4 px-5 py-3.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium text-ink">Zoom</p>
-                    <p className="mt-0.5 text-[12.5px] text-ink-3">Host video meetings and webinars on Zoom.</p>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast.info("Connect your Zoom account via Integrations tab.")}>
-                    Connect Zoom
-                  </Button>
-                </li>
-                <li className="flex items-center gap-4 px-5 py-3.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium text-ink">Microsoft Teams</p>
-                    <p className="mt-0.5 text-[12.5px] text-ink-3">Create Teams links through your Microsoft 365 connection.</p>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast.info("Connect Microsoft 365 Outlook to enable Teams.")}>
-                    Connect Teams
-                  </Button>
-                </li>
-              </ul>
+            <Section
+              flush
+              title="Video Conferencing"
+              description="Calendars with a video link create it on the assigned user's connected calendar when a booking is made. Pick the provider per calendar in its Details."
+            >
+              {(() => {
+                const conns = videoConns?.connections || [];
+                const google = conns.find((c) => c.provider === "google");
+                const outlook = conns.find((c) => c.provider === "outlook");
+                const stateOf = (conn) =>
+                  !videoConns ? { tone: "neutral", label: "Checking…" } : conn?.status === "connected" ? { tone: "green", label: `Connected${conn.email ? ` · ${conn.email}` : ""}` } : conn ? { tone: "amber", label: "Reconnect needed" } : { tone: "neutral", label: "Not connected" };
+                const g = stateOf(google);
+                const o = stateOf(outlook);
+                return (
+                  <ul className="divide-y divide-line border-t border-line">
+                    <li className="flex flex-wrap items-center gap-4 px-5 py-3.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-medium text-ink">Google Meet</p>
+                        <p className="mt-0.5 text-[12.5px] text-ink-3">A Meet link is generated with the Google Calendar event and sent in the confirmation.</p>
+                      </div>
+                      <StatusPill tone={g.tone}>{g.label}</StatusPill>
+                      {videoConns && google?.status !== "connected" && (
+                        <Button size="sm" variant="outline" onClick={() => setConnSubTab("calendars")}>
+                          Connect Google Calendar
+                        </Button>
+                      )}
+                    </li>
+                    <li className="flex flex-wrap items-center gap-4 px-5 py-3.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-medium text-ink">Microsoft Teams</p>
+                        <p className="mt-0.5 text-[12.5px] text-ink-3">A Teams meeting is created with the Outlook event. Needs a work or school Microsoft 365 account; personal Outlook.com accounts get no Teams link.</p>
+                      </div>
+                      <StatusPill tone={o.tone}>{o.label}</StatusPill>
+                      {videoConns && outlook?.status !== "connected" && (
+                        <Button size="sm" variant="outline" onClick={() => setConnSubTab("calendars")}>
+                          Connect Outlook
+                        </Button>
+                      )}
+                    </li>
+                    <li className="flex flex-wrap items-center gap-4 px-5 py-3.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-medium text-ink">Zoom</p>
+                        <p className="mt-0.5 text-[12.5px] text-ink-3">
+                          Not set up on this workspace. Zoom needs a Zoom OAuth app: your administrator adds ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET to the server, then Zoom can be connected here. Until then use Google Meet, Teams, or paste a fixed Zoom link as the calendar's location.
+                        </p>
+                      </div>
+                      <Button size="sm" variant="outline" disabled title="Needs a Zoom OAuth app on the server">
+                        Connect Zoom
+                      </Button>
+                    </li>
+                  </ul>
+                );
+              })()}
             </Section>
           )}
 
@@ -1348,93 +1324,19 @@ export default function CalendarSettingsTab({ accountId }) {
       )}
 
       {/* ================= DIALOG: CREATE / EDIT CALENDAR ================= */}
-      <FormDialog
+      <CalendarEditorDialog
         open={createCalModalOpen}
-        onOpenChange={setCreateCalModalOpen}
-        title={editingCalendar ? `Edit ${editingCalendar.title || "Calendar"}` : "New Calendar"}
-        description="Name, booking link and meeting details."
-        onSubmit={handleSaveCalendar}
-        submitting={savingCal}
-        submitText={savingCal ? "Saving…" : editingCalendar ? "Save Changes" : "Create Calendar"}
-      >
-        <div className="flex flex-col gap-6">
-          <fieldset className="flex flex-col gap-4">
-            <legend className="eyebrow mb-3">Details</legend>
-            <Field label="Calendar name" required>
-              <Input
-                required
-                autoComplete="off"
-                placeholder="e.g. Discovery Call"
-                value={calForm.name}
-                onChange={(e) => {
-                  const name = e.target.value;
-                  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                  setCalForm({ ...calForm, name, slug: calForm.slug ? calForm.slug : slug });
-                }}
-              />
-            </Field>
-            <Field label="URL slug" required hint="Lowercase letters, numbers and dashes.">
-              <PrefixInput
-                prefix={`/book/${accountId}/`}
-                required
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="discovery-call"
-                value={calForm.slug}
-                onChange={(e) => setCalForm({ ...calForm, slug: e.target.value })}
-              />
-            </Field>
-            <Field label="Description">
-              <Textarea
-                rows={2}
-                placeholder="What is this calendar for?"
-                value={calForm.description}
-                onChange={(e) => setCalForm({ ...calForm, description: e.target.value })}
-                className="resize-none"
-              />
-            </Field>
-          </fieldset>
-
-          <fieldset className="flex flex-col gap-4">
-            <legend className="eyebrow mb-3">Meeting</legend>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Duration">
-                <NativeSelect value={String(calForm.duration_minutes)} onChange={(e) => setCalForm({ ...calForm, duration_minutes: Number(e.target.value) })}>
-                  {optionsWithCurrent(
-                    [
-                      { value: "15", label: "15 minutes" },
-                      { value: "30", label: "30 minutes" },
-                      { value: "45", label: "45 minutes" },
-                      { value: "60", label: "60 minutes" }
-                    ],
-                    String(calForm.duration_minutes),
-                    (v) => `${v} minutes`
-                  )}
-                </NativeSelect>
-              </Field>
-              <Field label="Calendar type">
-                <NativeSelect value={calForm.type} onChange={(e) => setCalForm({ ...calForm, type: e.target.value })}>
-                  {optionsWithCurrent(["Personal", "Round robin", "Collective"], calForm.type)}
-                </NativeSelect>
-              </Field>
-            </div>
-            <Field label="Meeting format" hint="Sets where the meeting happens.">
-              <NativeSelect
-                value={calForm.appointment_type}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  const loc = v === "phone" ? "Phone Call" : v === "in_person" ? "Office / In-Person" : "Google Meet / Video Call";
-                  setCalForm({ ...calForm, appointment_type: v, location: loc });
-                }}
-              >
-                <option value="video">Video call (Google Meet)</option>
-                <option value="phone">Phone call</option>
-                <option value="in_person">In person</option>
-              </NativeSelect>
-            </Field>
-          </fieldset>
-        </div>
-      </FormDialog>
+        onOpenChange={(o) => {
+          setCreateCalModalOpen(o);
+          if (!o) setEditingCalendar(null);
+        }}
+        accountId={accountId}
+        calendar={editingCalendar}
+        staffList={staffList}
+        groups={groups}
+        currentUid={user?.uid || user?.id || ""}
+        onSaved={fetchCalendars}
+      />
 
       {/* ================= DIALOG: NEW GROUP ================= */}
       <FormDialog

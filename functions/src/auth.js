@@ -3,6 +3,9 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { admin, db } = require("./lib/admin");
 const { sendEmailInternal } = require("./email");
 const { escapeHtml, maskEmail, passwordSetupLink } = require("./lib/emailSafety");
+const { writeAudit } = require("./lib/audit");
+const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
+const { buildSystemEmail } = require("./agency/systemEmails");
 const {
   requireAuth,
   requireActiveUser,
@@ -166,6 +169,14 @@ const ensureUserProfile = onCall(async (request) => {
   const now = new Date().toISOString();
   let existing = await getUserDoc(auth.uid);
 
+  // Platform Settings: maintenance mode keeps everyone except platform admins out.
+  const platformConfig = await getPlatformConfig(db);
+  const enforcePlatform = (opts) => {
+    const decision = platformAccessDecision(platformConfig, opts);
+    if (!decision.allowed) throw new HttpsError(decision.code, decision.message);
+  };
+  enforcePlatform({ profile: existing });
+
   // If no user doc exists by auth.uid, check if they were pre-invited by email or phone.
   // CRITICAL SECURITY: Only match invited user docs or sub-accounts by email if the
   // sign-in provider or Firebase Auth has verified email ownership. Otherwise, an
@@ -328,8 +339,12 @@ const ensureUserProfile = onCall(async (request) => {
 
     // Brand-new user: create an isolated agency and assign ownership. The
     // transaction prevents two concurrent first sign-ins from sharing state.
+    // Platform Settings can close self sign-up (invited people above are still let in).
+    enforcePlatform({ profile: null, creatingAgency: true });
     const displayName = auth.token.name || auth.token.email || "New Agency";
     const agencyRef = db.collection("Agency").doc();
+    // Affiliate attribution: /signup?ref=<code> -> the referring agency.
+    const referral = await resolveReferralCode(db, request.data?.ref, { excludeAgencyId: agencyRef.id });
     const data = {
       email: auth.token.email || null,
       display_name: auth.token.name || null,
@@ -351,6 +366,7 @@ const ensureUserProfile = onCall(async (request) => {
         name: `${displayName}'s Agency`,
         owner_email: data.email,
         status: "active",
+        ...(referral ? { referred_by_agency_id: referral.agencyId, referred_by_code: referral.code } : {}),
         created_at: now,
         updated_at: now,
       });
@@ -366,11 +382,14 @@ const ensureUserProfile = onCall(async (request) => {
   const hasAssignedSubaccounts = Array.isArray(existing.assigned_subaccounts) && existing.assigned_subaccounts.length > 0;
 
   if (!existing.agency_id && existing.role !== ROLES.PLATFORM_ADMIN && !isStaffRole && !hasAssignedSubaccounts) {
+    enforcePlatform({ profile: existing, creatingAgency: true });
     const displayName = auth.token.name || existing.display_name || auth.token.email || existing.email || "New Agency";
+    const referral = await resolveReferralCode(db, request.data?.ref);
     const agencyRef = await db.collection("Agency").add({
       name: `${displayName}'s Agency`,
       owner_email: auth.token.email || existing.email || null,
       status: "active",
+      ...(referral ? { referred_by_agency_id: referral.agencyId, referred_by_code: referral.code } : {}),
       created_at: now,
       updated_at: now,
     });
@@ -680,6 +699,21 @@ const setUserStatus = onCall(async (request) => {
 
   await db.collection("Users").doc(uid).set(patch, { merge: true });
 
+  const changes = [];
+  if (status !== undefined && status !== target.status) changes.push(`status ${target.status || "none"} -> ${status}`);
+  if (role !== undefined && role !== target.role) changes.push(`role ${target.role || "none"} -> ${role}`);
+  if (assigned_subaccounts !== undefined) changes.push("sub-account assignments");
+  if (permissions !== undefined) changes.push("permissions");
+  await writeAudit({
+    agencyId: patch.agency_id !== undefined ? patch.agency_id || target.agency_id : target.agency_id,
+    actor: caller,
+    action: role !== undefined && role !== target.role ? "team.role_changed" : "team.user_updated",
+    targetType: "user",
+    targetId: uid,
+    summary: `Updated ${target.email || target.display_name || uid}: ${changes.join(", ") || "no changes"}`,
+    metadata: { status: patch.status, role: patch.role, previous_role: target.role, previous_status: target.status },
+  });
+
   return { success: true, uid, ...patch };
 });
 
@@ -880,6 +914,10 @@ const inviteSubAccountStaff = onCall(async (request) => {
     }
 
     await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+    await writeAudit({
+      agencyId, subAccountId: accId, actor: caller, action: "team.staff_assigned", targetType: "user", targetId: targetUid,
+      summary: `Added ${targetDoc.email || cleanEmail || cleanPhone} to the sub-account as ${role}`, metadata: { role },
+    });
 
     return {
       success: true,
@@ -975,17 +1013,28 @@ const inviteSubAccountStaff = onCall(async (request) => {
     const passwordHtml = setupLink ? `<a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link)` : `<code>${escapeHtml(tempPassword)}</code>`;
     const passwordText = setupLink ? `Set your password (one-time link): ${setupLink}` : `Temporary password: ${tempPassword}`;
     try {
-      await sendEmailInternal({
-        to: cleanEmail,
+      const mail = await buildSystemEmail(db, agencyId, "invite", {
+        invitee_name: fullName,
+        sub_account_name: subAccountName,
+        role: roleDisplay,
+        link: setupLink || loginUrl,
+        login_details: `<p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
+      }, {
         subject: `You've been added to ${subAccountName}`,
         html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
-          <p>Hello ${escapeHtml(fullName)},</p>
-          <p>You've been added to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.</p>
-          <p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/>
-          <strong>Password:</strong> ${passwordHtml}</p>
-          <p><a href="${loginUrl}">Log in to your account</a> and change your password from Settings once you're in.</p>
-        </div>`,
-        text: `Hello ${fullName},\n\nYou've been added to ${subAccountName} as a ${roleDisplay}.\n\nEmail: ${cleanEmail}\n${passwordText}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
+            <p>Hello ${escapeHtml(fullName)},</p>
+            <p>You've been added to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.</p>
+            <p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/>
+            <strong>Password:</strong> ${passwordHtml}</p>
+            <p><a href="${loginUrl}">Log in to your account</a> and change your password from Settings once you're in.</p>
+          </div>`,
+          text: `Hello ${fullName},\n\nYou've been added to ${subAccountName} as a ${roleDisplay}.\n\nEmail: ${cleanEmail}\n${passwordText}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
+      });
+      await sendEmailInternal({
+        to: cleanEmail,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
         subAccountId: accId,
         senderName: subAccountName,
       });
@@ -995,6 +1044,11 @@ const inviteSubAccountStaff = onCall(async (request) => {
       emailError = err.message;
     }
   }
+
+  await writeAudit({
+    agencyId, subAccountId: accId, actor: caller, action: "team.invite", targetType: "user", targetId: targetUid,
+    summary: `Invited ${cleanEmail || cleanPhone} as ${role}`, metadata: { role, email_sent: emailSent },
+  });
 
   return {
     success: true,
@@ -1243,8 +1297,13 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
   let emailSent = false;
   let emailError = null;
   try {
-    await sendEmailInternal({
-      to: rawEmail,
+    const mail = await buildSystemEmail(db, agencyId, "invite", {
+      invitee_name: fullName,
+      sub_account_name: subAccountName,
+      role: "Sub-Account Owner",
+      link: setupLink || loginUrl,
+      login_details: `<p><strong>Email:</strong> ${escapeHtml(rawEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
+    }, {
       subject: `Your ${subAccountName} owner login details`,
       html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6; max-width:600px; margin:0 auto; padding:20px; border:1px solid #e2e8f0; border-radius:12px;">
         <h2 style="color:#2563eb; margin-top:0;">Welcome to ${escapeHtml(subAccountName)}</h2>
@@ -1260,6 +1319,12 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
         <p style="margin-top:25px;"><a href="${loginUrl}" style="background:#2563eb; color:#ffffff; padding:10px 20px; text-decoration:none; border-radius:6px; font-weight:bold; display:inline-block;">Sign In Now</a></p>
       </div>`,
       text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready! Sign in as the sub-account owner:\n\nWorkspace: ${subAccountName}\nLogin: ${loginUrl}\nEmail: ${rawEmail}\n${passwordText}\n\nYou can change your password upon first login or later from Settings.`,
+    });
+    await sendEmailInternal({
+      to: rawEmail,
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
       subAccountId: accId,
       senderName: subAccountName,
     });
@@ -1319,12 +1384,19 @@ const assignSubAccountOwner = onCall(async (request) => {
   const accId = requireString(accountId, "accountId");
   const caller = await requireSubAccountAdmin(request, accId);
 
-  return provisionSubAccountOwnerInternal(accId, email, {
+  const result = await provisionSubAccountOwnerInternal(accId, email, {
     firstName,
     lastName,
     phoneNumber: phoneNumber || phone,
     callerProfile: caller.profile,
   });
+  await writeAudit({
+    agencyId: caller.subAccount?.agency_id || caller.profile?.agency_id, subAccountId: accId, actor: caller,
+    action: "team.owner_assigned", targetType: "user", targetId: result?.uid || null,
+    summary: `Assigned ${String(email || "").toLowerCase()} as sub-account owner`,
+    metadata: { is_new: Boolean(result?.isNew) },
+  });
+  return result;
 });
 
 /**
@@ -1388,6 +1460,14 @@ const updateSubAccountStaff = onCall(async (request) => {
   }
 
   await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+  const prevRole = currentAccAccess.role || targetDoc.role;
+  await writeAudit({
+    agencyId: caller.subAccount?.agency_id || targetDoc.agency_id, subAccountId: accId, actor: caller,
+    action: role !== undefined && role !== prevRole ? "team.role_changed" : "team.staff_updated",
+    targetType: "user", targetId: targetUid,
+    summary: `Updated ${targetDoc.email || targetDoc.display_name || targetUid}${role !== undefined ? ` (role ${prevRole || "none"} -> ${role})` : ""}${status !== undefined ? ` (status ${status})` : ""}${permissions !== undefined ? " (permissions)" : ""}`,
+    metadata: { role, previous_role: prevRole, status },
+  });
   return { success: true, uid: targetUid, ...patch };
 });
 
@@ -1413,6 +1493,10 @@ const assignSubAccountStaff = onCall(async (request) => {
     { assigned_subaccounts: next, updated_at: new Date().toISOString() },
     { merge: true }
   );
+  await writeAudit({
+    agencyId: sub?.agency_id || target.agency_id, subAccountId: accId, actor: caller, action: "team.staff_assigned",
+    targetType: "user", targetId: targetUid, summary: `Gave ${target.email || targetUid} access to the sub-account`,
+  });
   return { success: true, uid: targetUid, assigned_subaccounts: next };
 });
 
@@ -1443,6 +1527,10 @@ const removeSubAccountStaff = onCall(async (request) => {
     { merge: true }
   );
 
+  await writeAudit({
+    agencyId: caller.subAccount?.agency_id || targetDoc.agency_id, subAccountId: accId, actor: caller, action: "team.staff_removed",
+    targetType: "user", targetId: targetUid, summary: `Removed ${targetDoc.email || targetDoc.display_name || targetUid} from the sub-account`,
+  });
   return { success: true, uid: targetUid, removedFrom: accId, remaining: nextAssigned };
 });
 
@@ -1739,11 +1827,22 @@ const addTeamMember = onCall(async (request) => {
   `;
 
   try {
-    await sendEmailInternal({
-      to: cleanEmail,
+    const mail = await buildSystemEmail(db, targetAgencyId, "invite", {
+      invitee_name: fullName,
+      sub_account_name: agencyName,
+      role: roleDisplay,
+      link: setupLink || loginUrl,
+      login_details: `<p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
+    }, {
       subject: `Welcome to ${agencyName} - Your Login Credentials`,
       html: emailHtml,
       text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\n${passwordText}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
+    });
+    await sendEmailInternal({
+      to: cleanEmail,
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
       subAccountId: subAccountsList[0] || null,
       senderName: agencyName,
     });
@@ -1752,6 +1851,12 @@ const addTeamMember = onCall(async (request) => {
     console.warn("Could not dispatch joining email:", err.message);
     emailError = err.message;
   }
+
+  await writeAudit({
+    agencyId: targetAgencyId, actor: caller, action: isExisting ? "team.member_updated" : "team.member_added",
+    targetType: "user", targetId: authUser.uid, summary: `${isExisting ? "Updated" : "Added"} team member ${cleanEmail} as ${role}`,
+    metadata: { role, sub_accounts: subAccountsList.length, email_sent: emailSent },
+  });
 
   return {
     success: true,
@@ -1883,6 +1988,12 @@ const createSubAccountInvite = onCall(async (request) => {
   };
 
   const ref = await db.collection("SubAccountInvitations").add(inviteDoc);
+  await writeAudit({
+    agencyId: inviteDoc.agency_id, subAccountId: accId, actor: caller, action: "team.invite_link_created",
+    targetType: "invite", targetId: ref.id,
+    summary: `Created a ${role} invite link (${inviteDoc.max_uses || "unlimited"} use${inviteDoc.max_uses === 1 ? "" : "s"})`,
+    metadata: { role, max_uses: inviteDoc.max_uses, expires_at: expiresAt, email_restricted: Boolean(inviteDoc.restrict_email) },
+  });
 
   return {
     success: true,
@@ -2092,7 +2203,9 @@ const acceptSubAccountInvite = onCall(async (request) => {
     return {
       subAccountId: accId,
       subAccountName: inviteData.sub_account_name,
-      role: inviteData.role
+      role: inviteData.role,
+      agencyId: inviteAgencyId,
+      inviteId: inviteDocRef.id
     };
   });
 
@@ -2110,7 +2223,13 @@ const acceptSubAccountInvite = onCall(async (request) => {
     console.warn("Could not write Activity record:", e);
   }
 
-  return { success: true, ...result };
+  await writeAudit({
+    agencyId: result.agencyId, subAccountId: result.subAccountId, actor: caller, action: "team.invite_accepted",
+    targetType: "invite", targetId: result.inviteId, summary: `${caller.token?.email || uid} joined as ${result.role} via invite link`,
+    metadata: { role: result.role },
+  });
+  const { agencyId: _agencyId, inviteId: _inviteId, ...publicResult } = result;
+  return { success: true, ...publicResult };
 });
 
 /**
@@ -2138,7 +2257,7 @@ const listSubAccountInvites = onCall(async (request) => {
 const revokeSubAccountInvite = onCall(async (request) => {
   const accountId = requireString(request.data?.accountId, "accountId");
   const inviteId = requireString(request.data?.inviteId, "inviteId");
-  await requireSubAccountAdmin(request, accountId);
+  const revoker = await requireSubAccountAdmin(request, accountId);
 
   const docRef = db.collection("SubAccountInvitations").doc(inviteId);
   const snap = await docRef.get();
@@ -2155,6 +2274,10 @@ const revokeSubAccountInvite = onCall(async (request) => {
     revoked_at: new Date().toISOString()
   });
 
+  await writeAudit({
+    agencyId: data.agency_id || revoker.subAccount?.agency_id, subAccountId: accountId, actor: revoker,
+    action: "team.invite_revoked", targetType: "invite", targetId: inviteId, summary: `Revoked invite link "${data.label || inviteId}"`,
+  });
   return { success: true, inviteId };
 });
 

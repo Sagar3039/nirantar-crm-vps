@@ -265,7 +265,8 @@ export default function ConversationContextPanel({
       contact_type: contact.contact_type || contact.type || contact.status || "",
     });
     setTags(Array.isArray(contact.tags) ? [...contact.tags] : []);
-    setDnd(contact.dnd || contact.dnd_settings || { all: false, email: false, sms: false, calls: false, whatsapp: false });
+    // dnd_settings is what sending, workflows and bulk messaging enforce; `dnd` is a legacy copy this panel used to write.
+    setDnd({ all: false, email: false, sms: false, calls: false, whatsapp: false, ...(contact.dnd || {}), ...(contact.dnd_settings || {}) });
     setShowBusinessDialog(false);
   }, [
     contact?.id,
@@ -567,11 +568,11 @@ export default function ConversationContextPanel({
   const toggleDnd = async (channel, checked) => {
     const next = channel === "all"
       ? { all: checked, email: checked, sms: checked, calls: checked, whatsapp: checked }
-      : { ...dnd, [channel]: checked };
+      : { ...dnd, [channel]: checked, ...(checked ? {} : { all: false }) };
     setDnd(next);
     try {
-      await updateDoc(doc(db, "Contact", contact.id), { dnd: next, updated_at: new Date().toISOString() });
-      onContactUpdated?.({ ...contact, dnd: next });
+      await updateDoc(doc(db, "Contact", contact.id), { dnd_settings: next, dnd: next, updated_at: new Date().toISOString() });
+      onContactUpdated?.({ ...contact, dnd_settings: next, dnd: next });
     } catch (err) {
       toast.error("Failed to update DND settings");
     }
@@ -628,9 +629,10 @@ export default function ConversationContextPanel({
         ...form,
         tags,
         dnd,
+        dnd_settings: dnd,
         updated_at: new Date().toISOString(),
       });
-      onContactUpdated?.({ ...contact, ...form, tags, dnd });
+      onContactUpdated?.({ ...contact, ...form, tags, dnd, dnd_settings: dnd });
       toast.success("Contact and Business details updated");
     } catch (err) {
       toast.error("Failed to save contact");

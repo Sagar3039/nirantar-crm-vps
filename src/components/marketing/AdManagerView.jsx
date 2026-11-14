@@ -138,7 +138,7 @@ export default function AdManagerView({ accountId }) {
       setCampaigns((prev) =>
         prev.map((c) => (c.id === camp.id ? { ...c, status: nextStatus } : c))
       );
-      toast.success(`Campaign ${nextStatus}`);
+      toast.success(nextStatus === "paused" ? `Marked as paused here - pause it in ${camp.platform || "the ad platform"} too` : `Marked as active here - make sure it is running in ${camp.platform || "the ad platform"}`);
     } catch (err) {
       console.error(err);
       toast.error("Could not update campaign status");
@@ -180,7 +180,10 @@ export default function AdManagerView({ accountId }) {
     <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-[72ch] text-[13px] text-ink-3">Record paid campaigns on Google, Meta and LinkedIn and compare spend against results.</p>
+        <div className="max-w-[72ch] space-y-1">
+          <p className="text-[13px] text-ink-3">Record paid campaigns on Google, Meta and LinkedIn and compare spend against results.</p>
+          <p className="text-[12.5px] text-ink-4">Google Ads, Meta Ads and LinkedIn Ads: not connected. Importing results or pausing ads from here needs each network's API access, which is not set up, so numbers are entered by hand and status changes only update this tracker.</p>
+        </div>
         <Button
           onClick={() => setShowAddModal(true)}
           size="sm"

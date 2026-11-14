@@ -1,0 +1,511 @@
+/**
+ * Sites: public endpoints (no sign-in) and the publish callables.
+ *
+ *  sitesPublic   HTTP  GET  /form?accountId&formId          public form definition (no staff emails/tags)
+ *                      GET  /page?accountId&site&page        published funnel/website page
+ *                      GET  /page?host&page                  same, resolved from a VERIFIED custom domain
+ *                      POST /track {accountId,siteId,pageId,sessionId,event:"view"|"conversion"}
+ *  submitForm    HTTP  POST {accountId, formId, answers, utm, page, sessionId, _hp, _t}
+ *  publishSite   callable {accountId, siteId} -> { url, pages }
+ *  unpublishSite callable {accountId, siteId}
+ *
+ * Collections written here (all client-locked): FormSubmission, SitePage, SiteSlug, SiteDomain, SiteVisit.
+ * Contact + Activity + Form.submission_count are also written by submitForm.
+ */
+const crypto = require("node:crypto");
+const { onRequest, onCall, HttpsError } = require("firebase-functions/v2/https");
+const { FieldValue } = require("firebase-admin/firestore");
+const { db } = require("../lib/admin");
+const { requirePermission, normalizePhoneNumber } = require("../lib/guard");
+const { enforceRateLimit } = require("../lib/rateLimit");
+const F = require("./forms");
+const B = require("./blocks");
+
+const LIMITS = {
+  submitPerIpPerMinute: 6,
+  submitPerFormPerMinute: 120,
+  trackPerIpPerMinute: 60,
+  bodyBytes: 64 * 1024,
+};
+
+const nowIso = () => new Date().toISOString();
+const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
+
+function clientIp(req) {
+  const fwd = String(req.get?.("x-forwarded-for") || req.headers?.["x-forwarded-for"] || "").split(",")[0].trim();
+  return fwd || req.ip || req.socket?.remoteAddress || "unknown";
+}
+
+function ipHash(ip) {
+  return sha(`${process.env.SITES_IP_SALT || "nirantar-sites"}|${ip}`).slice(0, 32);
+}
+
+function parseBody(req) {
+  let b = req.body;
+  if (Buffer.isBuffer(b)) b = b.toString("utf8");
+  if (typeof b === "string") {
+    if (b.length > LIMITS.bodyBytes) return null;
+    try { b = JSON.parse(b); } catch { return null; }
+  }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return null;
+  if (JSON.stringify(b).length > LIMITS.bodyBytes) return null;
+  return b;
+}
+
+/** Rate limit that reports instead of throwing, so HTTP handlers can answer 429. */
+async function limited(bucket, key, perMinute) {
+  try {
+    await enforceRateLimit(bucket, key, perMinute);
+    return false;
+  } catch (err) {
+    if (err instanceof HttpsError || err?.code === "resource-exhausted") return true;
+    console.warn(`[sites] rate limit ${bucket} notice:`, err.message);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- forms
+
+async function getPublicForm({ accountId, formId }) {
+  if (!F.isId(accountId) || !F.isId(formId)) return { status: 400, body: { error: "accountId and formId are required." } };
+  const snap = await db.collection("Form").doc(formId).get();
+  const form = snap.exists ? snap.data() : null;
+  if (!form || form.sub_account_id !== accountId) return { status: 404, body: { error: "This form does not exist." } };
+  if (form.status === "draft" || form.archived) return { status: 404, body: { error: "This form is not accepting submissions." } };
+  return { status: 200, body: { form: F.publicFormView(form, formId) }, cache: "public, max-age=30, s-maxage=60" };
+}
+
+async function findContact(accountId, email, phone) {
+  if (email) {
+    for (const candidate of new Set([email, email.toLowerCase()])) {
+      const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).where("email", "==", candidate).limit(1).get();
+      if (!snap.empty) return { id: snap.docs[0].id, ...snap.docs[0].data() };
+    }
+  }
+  if (phone) {
+    const norm = normalizePhoneNumber(phone);
+    for (const candidate of new Set([phone.trim(), norm].filter(Boolean))) {
+      const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).where("phone", "==", candidate).limit(1).get();
+      if (!snap.empty) return { id: snap.docs[0].id, ...snap.docs[0].data() };
+    }
+  }
+  return null;
+}
+
+async function customFieldIds(accountId, form) {
+  const wanted = F.allFields(form).map((f) => String(f.map_to || "")).filter((m) => m.startsWith("cf:")).map((m) => m.slice(3)).filter(F.isId);
+  const ids = new Set();
+  for (const id of new Set(wanted)) {
+    const snap = await db.collection("CustomField").doc(id).get();
+    const cf = snap.exists ? snap.data() : null;
+    if (cf && (!cf.sub_account_id || cf.sub_account_id === accountId)) ids.add(id);
+  }
+  return ids;
+}
+
+/** Dedupes one event per page + browser session; bumps the published page's counter the first time. */
+async function recordSiteEvent(accountId, siteId, pageId, sessionId, event) {
+  if (!F.isId(siteId) || !F.isId(pageId) || !F.isId(sessionId) || !["view", "conversion"].includes(event)) return false;
+  const pageRef = db.collection("SitePage").doc(`${siteId}_${pageId}`);
+  const pageSnap = await pageRef.get();
+  const page = pageSnap.exists ? pageSnap.data() : null;
+  if (!page || page.sub_account_id !== accountId || page.published !== true) return false;
+  const visitId = sha(`${siteId}|${pageId}|${sessionId}|${event}`).slice(0, 40);
+  try {
+    await db.collection("SiteVisit").doc(visitId).create({
+      sub_account_id: accountId,
+      site_id: siteId,
+      page_id: pageId,
+      event,
+      created_at: nowIso(),
+      // Lets a Firestore TTL policy on SiteVisit.expires_at clean these up (see integration-proposals/sites.md).
+      expires_at: new Date(Date.now() + 30 * 86400000),
+    });
+  } catch {
+    return false; // already counted for this session
+  }
+  const field = event === "view" ? "views" : "conversions";
+  const day = nowIso().slice(0, 10);
+  await pageRef.update({ [field]: FieldValue.increment(1), [`daily.${day}.${field}`]: FieldValue.increment(1), [`last_${event}_at`]: nowIso() }).catch(() => {});
+  return true;
+}
+
+async function submitFormHandler(rawBody, { ip } = {}) {
+  const body = rawBody || {};
+  const accountId = String(body.accountId || "");
+  const formId = String(body.formId || "");
+  if (!F.isId(accountId) || !F.isId(formId)) return { status: 400, body: { error: "accountId and formId are required." } };
+
+  const ipKey = ipHash(ip || "unknown");
+  if (await limited("form_ip", ipKey, LIMITS.submitPerIpPerMinute)) {
+    return { status: 429, body: { error: "Too many submissions from your network. Wait a minute and try again." } };
+  }
+
+  const snap = await db.collection("Form").doc(formId).get();
+  const form = snap.exists ? snap.data() : null;
+  if (!form || form.sub_account_id !== accountId) return { status: 404, body: { error: "This form does not exist." } };
+  if (form.status === "draft" || form.archived) return { status: 403, body: { error: "This form is not accepting submissions." } };
+
+  const onSubmit = F.onSubmitAction(form);
+  // Honeypot filled, or submitted faster than a person can type: accept quietly, store nothing.
+  const elapsed = Number(body._t);
+  if ((body._hp !== undefined && String(body._hp).trim() !== "") || (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 800)) {
+    return { status: 200, body: { ok: true, on_submit: onSubmit } };
+  }
+
+  if (await limited("form_submit", formId, LIMITS.submitPerFormPerMinute)) {
+    return { status: 429, body: { error: "This form is receiving a lot of submissions. Try again in a minute." } };
+  }
+
+  const { ok, errors, answers } = F.validateSubmission(form, body.answers);
+  if (!ok) return { status: 400, body: { error: "Some answers need attention.", errors } };
+
+  const subSnap = await db.collection("SubAccount").doc(accountId).get();
+  const sub = subSnap.exists ? subSnap.data() : null;
+  if (!sub) return { status: 404, body: { error: "This form does not exist." } };
+  const agencyId = sub.agency_id || null;
+
+  const now = nowIso();
+  const utm = form.settings?.capture_utm === false ? {} : F.sanitizeUtm(body.utm);
+  const page = F.sanitizePage(body.page);
+  const rows = F.labelledAnswers(form, answers);
+  const patch = F.contactPatch(form, answers, await customFieldIds(accountId, form));
+  const tags = F.formTags(form);
+  const formName = F.cleanStr(form.name, 200) || "Form";
+
+  // ---- upsert the contact (only when the visitor gave an email or phone)
+  let contactId = null;
+  let contactName = "";
+  let created = false;
+  if (patch.email || patch.phone) {
+    const existing = await findContact(accountId, patch.email, patch.phone);
+    if (existing) {
+      contactId = existing.id;
+      const upd = { updated_date: now, last_activity: now, tags: F.mergeTags(existing.tags, tags) };
+      for (const [k, v] of Object.entries(patch.fields)) {
+        if (v === "") continue;
+        if ((k === "email" || k === "phone") && existing[k]) continue; // identity fields are never overwritten
+        upd[k] = v;
+      }
+      for (const [k, v] of Object.entries(patch.custom)) upd[`custom_fields.${k}`] = v;
+      if (Object.keys(utm).length && !existing.attribution) upd.attribution = { ...utm, form_id: formId, captured_at: now };
+      await db.collection("Contact").doc(contactId).update(upd);
+      contactName = [upd.first_name ?? existing.first_name, upd.last_name ?? existing.last_name].filter(Boolean).join(" ");
+    } else {
+      const phone = patch.phone ? normalizePhoneNumber(patch.phone) || patch.phone : "";
+      const doc = {
+        first_name: patch.fields.first_name || (patch.email ? patch.email.split("@")[0] : ""),
+        last_name: patch.fields.last_name || "",
+        ...patch.fields,
+        email: patch.email || "",
+        phone,
+        custom_fields: patch.custom,
+        tags,
+        status: "lead",
+        source: `Form: ${formName}`,
+        created_source: "form",
+        sub_account_id: accountId,
+        ...(agencyId ? { agency_id: agencyId } : {}),
+        ...(Object.keys(utm).length ? { attribution: { ...utm, form_id: formId, captured_at: now } } : {}),
+        created_date: now,
+        updated_date: now,
+        last_activity: now,
+      };
+      const ref = await db.collection("Contact").add(doc);
+      contactId = ref.id;
+      created = true;
+      contactName = [doc.first_name, doc.last_name].filter(Boolean).join(" ");
+    }
+  }
+
+  // ---- the submission itself. Its creation is what fires the growth agent's `form_submitted` trigger.
+  const submission = {
+    sub_account_id: accountId,
+    ...(agencyId ? { agency_id: agencyId } : {}),
+    form_id: formId,
+    form_name: formName,
+    contact_id: contactId,
+    contact_created: created,
+    answers,
+    answers_labelled: rows.map((r) => ({ field_id: r.field_id, label: r.label, value: r.value })),
+    contact_fields: patch.fields,
+    email: patch.email || "",
+    phone: patch.phone || "",
+    tags_applied: tags,
+    utm,
+    page,
+    ip_hash: ipKey,
+    user_agent: F.cleanStr(body.userAgent, 300),
+    created_at: now,
+  };
+  const subRef = await db.collection("FormSubmission").add(submission);
+
+  await db.collection("Form").doc(formId).update({ submission_count: FieldValue.increment(1), last_submission_at: now }).catch(() => {});
+
+  if (contactId) {
+    await db.collection("Activity").add({
+      type: "form_submission",
+      title: `Submitted ${formName}`,
+      description: rows.map((r) => `${r.label}: ${F.formatValue(r.value)}`).join("\n").slice(0, 4000),
+      contact_id: contactId,
+      contact_name: contactName,
+      sub_account_id: accountId,
+      form_id: formId,
+      submission_id: subRef.id,
+      direction: "inbound",
+      created_date: now,
+      created_at: now,
+    }).catch((e) => console.warn("[submitForm] activity notice:", e.message));
+  }
+
+  if (page.site_id && page.page_id && F.isId(body.sessionId)) {
+    await recordSiteEvent(accountId, page.site_id, page.page_id, body.sessionId, "conversion").catch(() => {});
+  }
+
+  // ---- staff notification (never blocks or fails the visitor's submission)
+  const to = F.notifyEmails(form);
+  let notification = to.length ? "sent" : "none";
+  if (to.length) {
+    try {
+      const { sendEmailInternal } = require("../email");
+      const msg = F.notificationEmail(form, rows, { contactName, page });
+      await sendEmailInternal({ to, ...msg, subAccountId: accountId });
+    } catch (err) {
+      notification = "failed";
+      console.warn("[submitForm] notification email notice:", err.message);
+    }
+    await db.collection("FormSubmission").doc(subRef.id).update({ notification, notification_error: notification === "failed" ? "Email is not set up for this sub-account." : null }).catch(() => {});
+  }
+
+  return { status: 200, body: { ok: true, submission_id: subRef.id, on_submit: onSubmit } };
+}
+
+// ---------------------------------------------------------------------------------------------- pages
+
+async function getPublicPage({ accountId, site, page, host }) {
+  let acc = String(accountId || "");
+  let siteSlug = B.slugify(site, "");
+  if (host) {
+    const domain = B.normalizeDomain(host);
+    if (!domain) return { status: 400, body: { error: "Unknown domain." } };
+    const d = await db.collection("SiteDomain").doc(domain).get();
+    const rec = d.exists ? d.data() : null;
+    if (!rec || rec.verified !== true) return { status: 404, body: { error: "This domain is not connected to a site." } };
+    acc = rec.sub_account_id;
+    siteSlug = rec.site_slug;
+  }
+  if (!F.isId(acc) || !siteSlug) return { status: 400, body: { error: "accountId and site are required." } };
+  const slugSnap = await db.collection("SiteSlug").doc(`${acc}__${siteSlug}`).get();
+  const idx = slugSnap.exists ? slugSnap.data() : null;
+  if (!idx || idx.sub_account_id !== acc) return { status: 404, body: { error: "This page does not exist." } };
+  const pageSlug = B.slugify(page, "") || idx.first_page_slug;
+  const pageId = idx.pages?.[pageSlug];
+  if (!pageId) return { status: 404, body: { error: "This page does not exist." } };
+  const snap = await db.collection("SitePage").doc(`${idx.site_id}_${pageId}`).get();
+  const p = snap.exists ? snap.data() : null;
+  if (!p || p.published !== true || p.sub_account_id !== acc) return { status: 404, body: { error: "This page does not exist." } };
+  return {
+    status: 200,
+    cache: "public, max-age=30, s-maxage=120",
+    body: {
+      account_id: acc,
+      site: { id: idx.site_id, name: p.site_name, slug: siteSlug, type: p.site_type, theme: p.theme, nav: idx.nav || [] },
+      page: {
+        id: pageId,
+        name: p.name,
+        slug: p.slug,
+        seo: p.seo,
+        sections: p.sections,
+        next_page_slug: p.next_page_slug || "",
+        published_at: p.published_at,
+      },
+    },
+  };
+}
+
+async function trackHandler(body, { ip } = {}) {
+  const accountId = String(body?.accountId || "");
+  if (!F.isId(accountId)) return { status: 400, body: { error: "accountId is required." } };
+  if (await limited("site_track", ipHash(ip || "unknown"), LIMITS.trackPerIpPerMinute)) return { status: 429, body: { ok: false } };
+  const counted = await recordSiteEvent(accountId, body.siteId, body.pageId, body.sessionId, body.event);
+  return { status: 200, body: { ok: true, counted } };
+}
+
+function send(res, out) {
+  if (out.cache) res.set("Cache-Control", out.cache);
+  else res.set("Cache-Control", "no-store");
+  res.status(out.status).json(out.body);
+}
+
+async function sitesPublicHandler(req, res) {
+  const path = String(req.path || "/").replace(/\/+$/, "") || "/";
+  try {
+    if (req.method === "GET" && path === "/form") return send(res, await getPublicForm({ accountId: req.query.accountId, formId: req.query.formId }));
+    if (req.method === "GET" && path === "/page") {
+      return send(res, await getPublicPage({ accountId: req.query.accountId, site: req.query.site, page: req.query.page, host: req.query.host }));
+    }
+    if (req.method === "POST" && path === "/track") {
+      const body = parseBody(req);
+      if (!body) return send(res, { status: 400, body: { error: "Invalid request." } });
+      return send(res, await trackHandler(body, { ip: clientIp(req) }));
+    }
+    return send(res, { status: 404, body: { error: "Not found." } });
+  } catch (err) {
+    console.error("[sitesPublic]", err);
+    return send(res, { status: 500, body: { error: "Something went wrong. Try again." } });
+  }
+}
+
+async function submitFormHttp(req, res) {
+  if (req.method !== "POST") return send(res, { status: 405, body: { error: "Use POST." } });
+  const body = parseBody(req);
+  if (!body) return send(res, { status: 400, body: { error: "Invalid request." } });
+  try {
+    return send(res, await submitFormHandler(body, { ip: clientIp(req) }));
+  } catch (err) {
+    console.error("[submitForm]", err);
+    return send(res, { status: 500, body: { error: "We could not save your submission. Try again." } });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- publish
+
+async function loadOwnedSite(accountId, siteId) {
+  if (!F.isId(siteId)) throw new HttpsError("invalid-argument", "siteId is required.");
+  const ref = db.collection("Site").doc(siteId);
+  const snap = await ref.get();
+  const site = snap.exists ? snap.data() : null;
+  if (!site || site.sub_account_id !== accountId) throw new HttpsError("not-found", "Site not found.");
+  if (!["funnel", "website"].includes(site.type)) throw new HttpsError("failed-precondition", "External links cannot be published.");
+  return { ref, site };
+}
+
+async function publishSiteHandler(request) {
+  const caller = await requirePermission(request, request.data?.accountId, "sites", "edit");
+  const accountId = caller.accountId;
+  const { ref, site } = await loadOwnedSite(accountId, request.data?.siteId);
+  const siteId = ref.id;
+  const slug = B.slugify(site.slug || site.name, "");
+  if (!slug) throw new HttpsError("invalid-argument", "Give the site a URL slug before publishing.");
+  const { pages, errors } = B.buildPublishedPages(site);
+  if (errors.length) throw new HttpsError("failed-precondition", errors[0]);
+
+  const subSnap = await db.collection("SubAccount").doc(accountId).get();
+  const agencyId = subSnap.exists ? subSnap.data().agency_id || null : null;
+
+  // Reserve the slug for this site (unique per sub-account).
+  const slugRef = db.collection("SiteSlug").doc(`${accountId}__${slug}`);
+  const nav = pages.map((p) => ({ name: p.name, slug: p.slug }));
+  const index = {
+    sub_account_id: accountId,
+    ...(agencyId ? { agency_id: agencyId } : {}),
+    site_id: siteId,
+    slug,
+    first_page_slug: pages[0].slug,
+    pages: Object.fromEntries(pages.map((p) => [p.slug, p.page_id])),
+    nav,
+    updated_at: nowIso(),
+  };
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(slugRef);
+    if (cur.exists && cur.data().site_id !== siteId) {
+      throw new HttpsError("already-exists", `Another site already uses the URL "${slug}". Choose a different slug.`);
+    }
+    tx.set(slugRef, index);
+  });
+  if (site.published_slug && site.published_slug !== slug) {
+    const old = db.collection("SiteSlug").doc(`${accountId}__${site.published_slug}`);
+    const o = await old.get();
+    if (o.exists && o.data().site_id === siteId) await old.delete();
+  }
+
+  const now = nowIso();
+  const theme = B.sanitizeTheme(site.theme);
+  const keep = new Set();
+  for (const p of pages) {
+    keep.add(p.page_id);
+    await db.collection("SitePage").doc(`${siteId}_${p.page_id}`).set(
+      {
+        sub_account_id: accountId,
+        ...(agencyId ? { agency_id: agencyId } : {}),
+        site_id: siteId,
+        site_slug: slug,
+        site_name: F.cleanStr(site.name, 120),
+        site_type: site.type,
+        theme,
+        page_id: p.page_id,
+        name: p.name,
+        slug: p.slug,
+        order: p.order,
+        seo: p.seo,
+        sections: p.sections,
+        next_page_slug: p.next_page_slug,
+        published: true,
+        published_at: now,
+        published_by: caller.uid,
+      },
+      { merge: true }
+    );
+  }
+  // Pages removed from the site stop being served (their stats stay).
+  const existing = await db.collection("SitePage").where("sub_account_id", "==", accountId).where("site_id", "==", siteId).get();
+  for (const d of existing.docs) {
+    if (!keep.has(d.data().page_id)) await d.ref.update({ published: false, unpublished_at: now });
+  }
+
+  // Custom domain: reserve the hostname for this site. It is served only once the lead marks it verified
+  // after connecting it in Firebase Hosting (see integration-proposals/sites.md) - never faked here.
+  let domainWarning = null;
+  const domain = B.normalizeDomain(site.domain?.name);
+  if (domain) {
+    const dRef = db.collection("SiteDomain").doc(domain);
+    const d = await dRef.get();
+    if (d.exists && d.data().site_id !== siteId) {
+      domainWarning = `${domain} is already claimed by another site.`;
+    } else {
+      await dRef.set({
+        sub_account_id: accountId,
+        ...(agencyId ? { agency_id: agencyId } : {}),
+        site_id: siteId,
+        site_slug: slug,
+        domain,
+        verified: d.exists ? d.data().verified === true : false,
+        requested_at: d.exists ? d.data().requested_at : now,
+        updated_at: now,
+      });
+    }
+  }
+
+  await ref.update({ status: "published", published_at: now, published_slug: slug, published_pages: pages.length, updated_at: now });
+  return { ok: true, slug, pages: nav, path: `/s/${accountId}/${slug}`, domain_warning: domainWarning };
+}
+
+async function unpublishSiteHandler(request) {
+  const caller = await requirePermission(request, request.data?.accountId, "sites", "edit");
+  const accountId = caller.accountId;
+  const { ref, site } = await loadOwnedSite(accountId, request.data?.siteId);
+  const now = nowIso();
+  const existing = await db.collection("SitePage").where("sub_account_id", "==", accountId).where("site_id", "==", ref.id).get();
+  for (const d of existing.docs) await d.ref.update({ published: false, unpublished_at: now });
+  if (site.published_slug) {
+    const s = db.collection("SiteSlug").doc(`${accountId}__${site.published_slug}`);
+    const snap = await s.get();
+    if (snap.exists && snap.data().site_id === ref.id) await s.delete();
+  }
+  await ref.update({ status: "draft", unpublished_at: now, updated_at: now });
+  return { ok: true };
+}
+
+const sitesPublic = onRequest({ cors: true, timeoutSeconds: 30 }, sitesPublicHandler);
+const submitForm = onRequest({ cors: true, timeoutSeconds: 60 }, submitFormHttp);
+const publishSite = onCall({ timeoutSeconds: 120 }, publishSiteHandler);
+const unpublishSite = onCall({ timeoutSeconds: 60 }, unpublishSiteHandler);
+
+module.exports = {
+  sitesPublic,
+  submitForm,
+  publishSite,
+  unpublishSite,
+  // exported for tests
+  _internal: { getPublicForm, submitFormHandler, getPublicPage, trackHandler, recordSiteEvent, publishSiteHandler, unpublishSiteHandler, parseBody, ipHash },
+};

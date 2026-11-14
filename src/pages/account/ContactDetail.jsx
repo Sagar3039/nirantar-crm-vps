@@ -1,4 +1,4 @@
-import { db, auth } from "@/lib/firebase";
+import { db, auth, getStorageInstance } from "@/lib/firebase";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "@/lib/AuthContext";
@@ -25,6 +25,8 @@ import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/componen
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction, promptText } from "@/components/app/confirm";
+import { listAssignees, listContactPayments } from "@/lib/crmApi";
+import { combineDeals } from "@/lib/crmModel";
 
 
 const _getDocs = async (coll, filters) => {
@@ -192,14 +194,18 @@ export default function ContactDetail() {
   const [docCategory, setDocCategory] = useState("Contract");
   const [docUrl, setDocUrl] = useState("");
   const [docNotes, setDocNotes] = useState("");
+  const [docMode, setDocMode] = useState("file"); // "file" | "link"
+  const [docFile, setDocFile] = useState(null);
+  const [docUploading, setDocUploading] = useState(false);
+  const [docProgress, setDocProgress] = useState(0);
 
-  // Payments
+  // Payments: invoices / transactions from the Payments module (read through a callable),
+  // plus read-only records from the old `Payment` collection.
   const [payments, setPayments] = useState([]);
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [payAmount, setPayAmount] = useState("");
-  const [payDescription, setPayDescription] = useState("");
-  const [payStatus, setPayStatus] = useState("paid");
-  const [payMethod, setPayMethod] = useState("Credit Card");
+  const [payData, setPayData] = useState({ loading: false, loaded: false, error: "", invoices: [], transactions: [] });
+
+  // Tasks created on the Tasks page (Task collection) for this contact
+  const [directTasks, setDirectTasks] = useState([]);
 
   // Tasks & Notes
   const [taskTitle, setTaskTitle] = useState("");
@@ -276,52 +282,17 @@ export default function ContactDetail() {
       const currentUser = auth.currentUser;
       setUser(currentUser || { email: "admin@agency.com" });
 
-      // 4. Load team members safely
+      // 4. Team members of this sub-account (assignment pickers)
       try {
-        const [uSnap1, uSnap2] = await Promise.all([
-          getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
-          getDocs(collection(db, "User")).catch(() => ({ docs: [] })),
-        ]);
-        const rawUsers = [
-          ...(uSnap1.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
-          ...(uSnap2.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
-        ];
-        if (currentUser && !rawUsers.some(x => x.id === currentUser.uid || x.email === currentUser.email)) {
-          rawUsers.push({
-            id: currentUser.uid,
-            uid: currentUser.uid,
-            email: currentUser.email,
-            name: currentUser.displayName || currentUser.email?.split("@")[0] || "Myself",
-            full_name: currentUser.displayName || currentUser.email?.split("@")[0] || "Myself",
-            display_name: currentUser.displayName || currentUser.email?.split("@")[0] || "Myself",
-            role: "Admin"
-          });
+        const staff = await listAssignees(accountId);
+        const members = staff.map((m) => ({ ...m, uid: m.id, full_name: m.name, display_name: m.name }));
+        if (currentUser && !members.some((m) => m.id === currentUser.uid || (m.email && m.email === currentUser.email))) {
+          const cName = currentUser.displayName || currentUser.email || "Me";
+          members.push({ id: currentUser.uid, uid: currentUser.uid, email: currentUser.email, name: cName, full_name: cName, display_name: cName });
         }
-        const seen = new Set();
-        const dedupedUsers = [];
-        rawUsers.forEach(userItem => {
-          const key = userItem.email || userItem.id;
-          if (!key || seen.has(key)) return;
-          seen.add(key);
-          const computedName = userItem.full_name || userItem.display_name || userItem.name || (userItem.first_name ? `${userItem.first_name} ${userItem.last_name || ""}`.trim() : userItem.email);
-          dedupedUsers.push({
-            ...userItem,
-            name: computedName,
-            full_name: computedName,
-          });
-        });
-        setTeamMembers(dedupedUsers);
+        setTeamMembers(members);
       } catch (uErr) {
         console.warn("Failed to load team members:", uErr);
-        if (currentUser) {
-          const cName = currentUser.displayName || currentUser.email?.split("@")[0] || "Myself";
-          setTeamMembers([{
-            id: currentUser.uid,
-            email: currentUser.email,
-            name: cName,
-            full_name: cName,
-          }]);
-        }
       }
 
       // 5. Load activities
@@ -332,13 +303,18 @@ export default function ContactDetail() {
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
       // 6. Load associated deals
-      const linkedDeals = await _getDocs("Deal", { contact_id: contactId });
-      setDeals(linkedDeals || []);
+      const [linkedDeals, legacyOpps, contactTasks] = await Promise.all([
+        _getDocs("Deal", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
+        _getDocs("Opportunity", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
+        _getDocs("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => [])
+      ]);
+      setDeals(combineDeals(linkedDeals || [], legacyOpps || []));
+      setDirectTasks(contactTasks || []);
 
       // 7. Load appointments
       try {
         const appts = await _getDocs("Appointment", { contact_id: contactId, sub_account_id: accountId });
-        setAppointments((appts || []).sort((a, b) => new Date(b.date || b.created_date) - new Date(a.date || a.created_date)));
+        setAppointments((appts || []).sort((a, b) => new Date(b.start_time || b.date || b.created_date) - new Date(a.start_time || a.date || a.created_date)));
       } catch (aErr) {
         setAppointments([]);
       }
@@ -979,8 +955,10 @@ export default function ContactDetail() {
         description: taskTitle.trim(),
         contact_id: contactId,
         sub_account_id: accountId,
+        agency_id: subAccountData?.agency_id || null,
         due_date: taskDueDate || "",
         status: "pending",
+        assigned_to: authUser?.email || null,
         created_date: new Date().toISOString()
       });
       setTaskTitle("");
@@ -996,6 +974,11 @@ export default function ContactDetail() {
   const handleToggleTaskStatus = async (taskAct) => {
     const newStatus = taskAct.status === "completed" ? "pending" : "completed";
     try {
+      if (taskAct._coll === "Task") {
+        await _updateDoc("Task", taskAct.id, { status: newStatus, completed: newStatus === "completed", updated_at: new Date().toISOString() });
+        setDirectTasks(prev => prev.map(t => t.id === taskAct.id ? { ...t, status: newStatus, completed: newStatus === "completed" } : t));
+        return;
+      }
       await _updateDoc("Activity", taskAct.id, { status: newStatus });
       const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
@@ -1004,10 +987,12 @@ export default function ContactDetail() {
     }
   };
 
-  const handleDeleteTask = async (taskId) => {
+  const handleDeleteTask = async (taskId, coll = "Activity") => {
+    if (!(await confirmAction({ title: "Delete this task?", description: "The task is permanently deleted.", confirmText: "Delete Task" }))) return;
     try {
-      await _deleteDoc("Activity", taskId);
-      setActivities(prev => prev.filter(a => a.id !== taskId));
+      await _deleteDoc(coll, taskId);
+      if (coll === "Task") setDirectTasks(prev => prev.filter(t => t.id !== taskId));
+      else setActivities(prev => prev.filter(a => a.id !== taskId));
       toast.success("Task deleted");
     } catch (err) {
       toast.error("Failed to delete task");
@@ -1120,6 +1105,10 @@ export default function ContactDetail() {
         duration: apptDuration || "30",
         notes: apptNotes.trim(),
         status: "scheduled",
+        start_time: new Date(`${apptDate}T${apptTime || "10:00"}`).toISOString(),
+        end_time: new Date(new Date(`${apptDate}T${apptTime || "10:00"}`).getTime() + (Number(apptDuration) || 30) * 60000).toISOString(),
+        agency_id: subAccountData?.agency_id || null,
+        source: "local",
         contact_id: contactId,
         contact_name: `${form.first_name || ""} ${form.last_name || ""}`.trim() || "Contact",
         contact_email: form.email || "",
@@ -1176,37 +1165,76 @@ export default function ContactDetail() {
     }
   };
 
-  // Document Handlers
+  // Document Handlers: upload to Firebase Storage or save a link
   const handleAddDocument = async (e) => {
     e?.preventDefault();
-    if (!docTitle.trim()) {
+    if (docMode === "file" && !docFile) {
+      toast.error("Choose a file to upload");
+      return;
+    }
+    if (docMode === "file" && docFile.size > 25 * 1024 * 1024) {
+      toast.error("Files must be 25 MB or smaller");
+      return;
+    }
+    let link = docUrl.trim();
+    if (docMode === "link") {
+      if (!link) {
+        toast.error("Paste the document link");
+        return;
+      }
+      if (!/^https?:\/\//i.test(link)) link = `https://${link}`;
+      try { new URL(link); } catch { toast.error("That link is not a valid URL"); return; }
+    }
+    const title = docTitle.trim() || (docMode === "file" ? docFile.name : "");
+    if (!title) {
       toast.error("Please enter a document title");
       return;
     }
+    setDocUploading(true);
+    setDocProgress(0);
     try {
+      let fileMeta = {};
+      if (docMode === "file") {
+        const storage = await getStorageInstance();
+        const { ref, uploadBytesResumable, getDownloadURL } = await import("firebase/storage");
+        const safeName = docFile.name.replace(/[^\w.-]+/g, "_").slice(-120);
+        const path = `accounts/${accountId}/contacts/${contactId}/${Date.now()}_${safeName}`;
+        const task = uploadBytesResumable(ref(storage, path), docFile, {
+          contentType: docFile.type || "application/octet-stream",
+          customMetadata: { sub_account_id: accountId, contact_id: contactId }
+        });
+        await new Promise((resolve, reject) => {
+          task.on("state_changed", (snap) => setDocProgress(Math.round((snap.bytesTransferred / Math.max(1, snap.totalBytes)) * 100)), reject, resolve);
+        });
+        link = await getDownloadURL(task.snapshot.ref);
+        fileMeta = { storage_path: path, file_name: docFile.name, size_bytes: docFile.size, content_type: docFile.type || null };
+      }
       const payload = {
-        title: docTitle.trim(),
+        title,
         category: docCategory,
-        url: docUrl.trim() || "#",
+        url: link,
+        source: docMode,
+        ...fileMeta,
         notes: docNotes.trim(),
         contact_id: contactId,
         contact_name: `${form.first_name || ""} ${form.last_name || ""}`.trim(),
         sub_account_id: accountId,
+        agency_id: subAccountData?.agency_id || null,
+        uploaded_by: authUser?.email || user?.email || null,
         created_date: new Date().toISOString()
       };
       const created = await _addDoc("Document", payload);
       setDocuments(prev => [created, ...prev]);
 
-      // Log in Activity
       await _addDoc("Activity", {
         type: "document",
         title: `Document Added: ${payload.title}`,
-        description: `Category: ${payload.category}. Notes: ${payload.notes || "None"}`,
+        description: `Category: ${payload.category}.${payload.notes ? ` Notes: ${payload.notes}` : ""}`,
         contact_id: contactId,
         sub_account_id: accountId,
         owner_email: user?.email || "system",
         created_date: new Date().toISOString()
-      });
+      }).catch(() => null);
       const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
@@ -1214,17 +1242,33 @@ export default function ContactDetail() {
       setDocTitle("");
       setDocUrl("");
       setDocNotes("");
-      toast.success("Document added");
+      setDocFile(null);
+      toast.success(docMode === "file" ? "File uploaded" : "Link saved");
     } catch (err) {
       console.error("Failed to add document:", err);
-      toast.error("Failed to add document");
+      const code = String(err?.code || "");
+      toast.error(code.includes("unauthorized") || code.includes("permission")
+        ? "You do not have permission to upload files here."
+        : code.includes("quota") ? "Storage quota exceeded." : "Could not save the document. Try again.");
+    } finally {
+      setDocUploading(false);
     }
   };
 
   const handleDeleteDoc = async (docId) => {
     if (!(await confirmAction({ title: "Delete this document?", description: "The document is removed from this contact.", confirmText: "Delete Document" }))) return;
     try {
+      const target = documents.find(d => d.id === docId);
       await _deleteDoc("Document", docId);
+      if (target?.storage_path) {
+        try {
+          const storage = await getStorageInstance();
+          const { ref, deleteObject } = await import("firebase/storage");
+          await deleteObject(ref(storage, target.storage_path));
+        } catch (sErr) {
+          console.warn("Stored file could not be removed:", sErr?.code || sErr);
+        }
+      }
       setDocuments(prev => prev.filter(d => d.id !== docId));
       toast.success("Document deleted");
     } catch (err) {
@@ -1232,71 +1276,23 @@ export default function ContactDetail() {
     }
   };
 
-  // Payment Handlers
-  const handleAddPayment = async (e) => {
-    e?.preventDefault();
-    if (!payAmount || isNaN(Number(payAmount))) {
-      toast.error("Please enter a valid payment amount");
-      return;
-    }
-    try {
-      const payload = {
-        amount: Number(payAmount),
-        description: payDescription.trim() || "Service Payment",
-        status: payStatus,
-        method: payMethod,
-        contact_id: contactId,
-        contact_name: `${form.first_name || ""} ${form.last_name || ""}`.trim(),
-        contact_email: form.email || "",
-        sub_account_id: accountId,
-        created_date: new Date().toISOString()
-      };
-      const created = await _addDoc("Payment", payload);
-      setPayments(prev => [created, ...prev]);
-
-      // Log in Activity
-      await _addDoc("Activity", {
-        type: "payment",
-        title: `Payment Recorded: $${payload.amount.toLocaleString()} (${payload.status})`,
-        description: `${payload.description} via ${payload.method}`,
-        contact_id: contactId,
-        sub_account_id: accountId,
-        owner_email: user?.email || "system",
-        created_date: new Date().toISOString()
+  // Payments tab: invoices and transactions for this contact (Payments module, via callable)
+  useEffect(() => {
+    if (rightPanel !== "Payments" || mainView === "Conversation" || !accountId || !contactId) return undefined;
+    let cancelled = false;
+    setPayData(p => ({ ...p, loading: true, error: "" }));
+    listContactPayments(accountId, contactId)
+      .then(res => { if (!cancelled) setPayData({ loading: false, loaded: true, error: "", invoices: res?.invoices || [], transactions: res?.transactions || [] }); })
+      .catch(err => {
+        if (cancelled) return;
+        const code = String(err?.code || "");
+        setPayData({
+          loading: false, loaded: true, invoices: [], transactions: [],
+          error: code.includes("permission-denied") ? "Only sub-account admins can see billing for a contact." : "Payments could not be loaded. Try again in a moment."
+        });
       });
-      const acts = await _getDocs("Activity", { contact_id: contactId, sub_account_id: accountId });
-      setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
-
-      setShowPaymentModal(false);
-      setPayAmount("");
-      setPayDescription("");
-      toast.success("Payment recorded");
-    } catch (err) {
-      console.error("Failed to record payment:", err);
-      toast.error("Failed to record payment");
-    }
-  };
-
-  const handleUpdatePaymentStatus = async (payId, status) => {
-    try {
-      await _updateDoc("Payment", payId, { status });
-      setPayments(prev => prev.map(p => p.id === payId ? { ...p, status } : p));
-      toast.success(`Payment marked as ${status}`);
-    } catch (err) {
-      toast.error("Failed to update payment");
-    }
-  };
-
-  const handleDeletePayment = async (payId) => {
-    if (!(await confirmAction({ title: "Delete this payment record?", description: "The payment record is removed from this contact. No money is refunded.", confirmText: "Delete Record" }))) return;
-    try {
-      await _deleteDoc("Payment", payId);
-      setPayments(prev => prev.filter(p => p.id !== payId));
-      toast.success("Payment record deleted");
-    } catch (err) {
-      toast.error("Failed to delete payment");
-    }
-  };
+    return () => { cancelled = true; };
+  }, [rightPanel, mainView, accountId, contactId]);
 
   // Filtered lists for right panel
   const filteredActivities = useMemo(() => {
@@ -1310,14 +1306,19 @@ export default function ContactDetail() {
   }, [activities, activityFilter]);
 
   const taskActivities = useMemo(() => {
-    return activities
-      .filter(a => a.type === "task")
+    const fromTasks = directTasks.map(t => ({
+      ...t,
+      _coll: "Task",
+      status: t.status === "completed" || t.completed === true ? "completed" : "pending",
+      created_date: t.created_date || t.created_at
+    }));
+    return [...activities.filter(a => a.type === "task"), ...fromTasks]
       .filter(a => {
         if (taskFilter === "open") return a.status !== "completed";
         if (taskFilter === "completed") return a.status === "completed";
         return true;
       });
-  }, [activities, taskFilter]);
+  }, [activities, directTasks, taskFilter]);
 
   const userNotes = useMemo(() => {
     return activities
@@ -1343,7 +1344,8 @@ export default function ContactDetail() {
   const createdLabel = contact.created_date && !isNaN(new Date(contact.created_date).getTime())
     ? new Date(contact.created_date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
     : null;
-  const openTaskCount = activities.filter(a => a.type === "task" && a.status !== "completed").length;
+  const openTaskCount = activities.filter(a => a.type === "task" && a.status !== "completed").length
+    + directTasks.filter(t => !(t.status === "completed" || t.completed === true)).length;
   const VIEW_TABS = [
     { key: "Activity", label: "Activity" },
     { key: "Conversation", label: "Conversation" },
@@ -1649,7 +1651,7 @@ export default function ContactDetail() {
 
                           <button aria-label="Delete task"
                             type="button"
-                            onClick={() => handleDeleteTask(t.id)}
+                            onClick={() => handleDeleteTask(t.id, t._coll || "Activity")}
                             className="p-1 text-ink-3 hover:text-red-400 rounded"
                             title="Delete Task"
                           >
@@ -1881,10 +1883,13 @@ export default function ContactDetail() {
                           ${Number(d.value || 0).toLocaleString()}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <span className="text-[11px] bg-surface-3 px-2 py-0.5 rounded font-medium text-ink-3">
-                          Stage: {d.stage}
+                          Stage: {d.stage || "—"}
                         </span>
+                        {d.status === "lost" && d.lost_reason && (
+                          <span className="text-[11px] text-ink-3">Lost reason: {d.lost_reason}</span>
+                        )}
                         <span className={cn("text-[11px] px-2 py-0.5 rounded font-semibold capitalize", d.status === "won" ? "bg-emerald-500/10 text-emerald-300" : d.status === "lost" ? "bg-red-500/10 text-red-300" : "bg-blue-500/10 text-blue-300")}>
                           {d.status}
                         </span>
@@ -2015,7 +2020,13 @@ export default function ContactDetail() {
                               <p className="font-semibold text-[13px] text-ink">{a.title}</p>
                               <p className="text-[11px] text-ink-3 flex items-center gap-1 mt-0.5">
                                 <Calendar aria-hidden="true" className="w-3 h-3 text-blue-400 flex-shrink-0" />
-                                <span>{a.date} at {a.time} ({a.duration}m)</span>
+                                <span className="tabular-nums">
+                                  {a.date
+                                    ? `${a.date} at ${a.time || ""}${a.duration ? ` (${a.duration}m)` : ""}`
+                                    : a.start_time
+                                      ? new Date(a.start_time).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+                                      : "No time set"}
+                                </span>
                               </p>
                             </div>
                             <span
@@ -2092,27 +2103,64 @@ export default function ContactDetail() {
 
                 {/* Add Document Box */}
                 {showDocModal && (
-                  <form onSubmit={handleAddDocument} className="border border-primary/30 rounded-xl p-3 bg-primary/5 space-y-2.5 animate-in fade-in duration-150">
+                  <form onSubmit={handleAddDocument} className="panel space-y-3 p-4">
                     <div className="flex items-center justify-between">
-                      <p className="text-[13px] font-semibold text-ink">Attach Document</p>
-                      <button aria-label="Close" type="button" onClick={() => setShowDocModal(false)} className="text-ink-3 hover:text-ink">
-                        <X aria-hidden="true" className="w-3.5 h-3.5" />
-                      </button>
+                      <p className="text-[13px] font-semibold text-ink">Add Document</p>
+                      <Segmented
+                        items={[{ key: "file", label: "Upload File" }, { key: "link", label: "Link" }]}
+                        value={docMode}
+                        onChange={setDocMode}
+                      />
                     </div>
-                    <input
-                      placeholder="Document title (e.g. Master Services Agreement)…"
-                      value={docTitle}
-                      onChange={e => setDocTitle(e.target.value)}
-                      required
-                      className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
-                    />
+                    {docMode === "file" ? (
+                      <div>
+                        <label htmlFor="doc-file" className="mb-1 block text-[12.5px] font-medium text-ink-2">File</label>
+                        <input
+                          id="doc-file"
+                          type="file"
+                          onChange={e => {
+                            const f = e.target.files?.[0] || null;
+                            setDocFile(f);
+                            if (f && !docTitle.trim()) setDocTitle(f.name.replace(/\.[^.]+$/, ""));
+                          }}
+                          className="block w-full text-[13px] text-ink-2 file:mr-3 file:h-8 file:rounded-lg file:border file:border-line-2 file:bg-surface-2 file:px-3 file:text-[13px] file:text-ink hover:file:bg-surface-3"
+                        />
+                        <p className="mt-1 text-[12px] text-ink-4">Up to 25 MB. Stored privately for this sub-account.</p>
+                      </div>
+                    ) : (
+                      <div>
+                        <label htmlFor="doc-url" className="mb-1 block text-[12.5px] font-medium text-ink-2">Link / URL</label>
+                        <input
+                          id="doc-url"
+                          type="url"
+                          inputMode="url"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="https://drive.google.com/…"
+                          value={docUrl}
+                          onChange={e => setDocUrl(e.target.value)}
+                          className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                        />
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Category</label>
+                        <label htmlFor="doc-title" className="mb-1 block text-[12.5px] font-medium text-ink-2">Title</label>
+                        <input
+                          id="doc-title"
+                          placeholder="e.g. Signed Agreement"
+                          value={docTitle}
+                          onChange={e => setDocTitle(e.target.value)}
+                          className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="doc-category" className="mb-1 block text-[12.5px] font-medium text-ink-2">Category</label>
                         <select
+                          id="doc-category"
                           value={docCategory}
                           onChange={e => setDocCategory(e.target.value)}
-                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
+                          className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13.5px] text-ink focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
                         >
                           <option value="Contract">Contract</option>
                           <option value="Proposal">Proposal</option>
@@ -2121,38 +2169,24 @@ export default function ContactDetail() {
                           <option value="Other">Other</option>
                         </select>
                       </div>
-                      <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Link / URL</label>
-                        <input inputMode="url" autoComplete="off" spellCheck={false}
-                          placeholder="https://..."
-                          value={docUrl}
-                          onChange={e => setDocUrl(e.target.value)}
-                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
-                        />
+                    </div>
+                    <input
+                      aria-label="Notes"
+                      placeholder="Optional notes…"
+                      value={docNotes}
+                      onChange={e => setDocNotes(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                    />
+                    {docUploading && docMode === "file" && (
+                      <div className="h-1.5 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuenow={docProgress} aria-valuemin={0} aria-valuemax={100} aria-label="Upload progress">
+                        <div className="h-full bg-primary transition-[width]" style={{ width: `${docProgress}%` }} />
                       </div>
-                    </div>
-                    <div>
-                      <input
-                        placeholder="Optional notes…"
-                        value={docNotes}
-                        onChange={e => setDocNotes(e.target.value)}
-                        className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-primary"
-                      />
-                    </div>
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setShowDocModal(false)}
-                        className="px-2.5 py-1 text-[13px] border border-line rounded-lg hover:bg-surface-3 cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-3.5 py-1 text-[13px] bg-primary text-blue-400-foreground font-semibold rounded-lg hover:bg-primary/90  cursor-pointer"
-                      >
-                        Save Document
-                      </button>
+                    )}
+                    <div className="flex items-center justify-end gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={() => setShowDocModal(false)} disabled={docUploading}>Cancel</Button>
+                      <Button type="submit" size="sm" disabled={docUploading}>
+                        {docUploading ? (docMode === "file" ? `Uploading… ${docProgress}%` : "Saving…") : docMode === "file" ? "Upload File" : "Save Link"}
+                      </Button>
                     </div>
                   </form>
                 )}
@@ -2180,6 +2214,7 @@ export default function ContactDetail() {
                               <div className="flex items-center gap-2 mt-0.5 text-[11px] text-ink-3">
                                 <span className="bg-surface-3 px-1.5 py-0.2 rounded font-medium">{d.category}</span>
                                 <span>{new Date(d.created_date).toLocaleDateString()}</span>
+                                {d.size_bytes ? <span className="tabular-nums">{d.size_bytes >= 1048576 ? `${(d.size_bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(d.size_bytes / 1024))} KB`}</span> : null}
                               </div>
                             </div>
                           </div>
@@ -2191,7 +2226,8 @@ export default function ContactDetail() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="p-1 text-blue-400 hover:bg-primary/10 rounded"
-                                title="Open Link"
+                                title={d.storage_path ? "Open File" : "Open Link"}
+                                aria-label={d.storage_path ? `Open ${d.title}` : `Open link for ${d.title}`}
                               >
                                 <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
                               </a>
@@ -2221,152 +2257,101 @@ export default function ContactDetail() {
 
             {/* 7. PAYMENTS */}
             {rightPanel === "Payments" && (
-              <div className="space-y-3.5">
+              <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-semibold text-ink">
-                    Payments & Invoices ({payments.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowPaymentModal(true)}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-[13px] font-semibold hover:bg-emerald-700 transition-colors cursor-pointer "
+                  <span className="text-[13px] font-semibold text-ink">Invoices & Payments</span>
+                  <Link
+                    to={`/account/${accountId}/payments`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Record Payment
-                  </button>
+                    <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Create Invoice
+                  </Link>
                 </div>
 
-                {/* Record Payment Form */}
-                {showPaymentModal && (
-                  <form onSubmit={handleAddPayment} className="border border-emerald-500/30 rounded-xl p-3 bg-emerald-500/5 space-y-2.5 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between">
-                      <p className="text-[13px] font-semibold text-ink">Record Payment / Invoice</p>
-                      <button aria-label="Close" type="button" onClick={() => setShowPaymentModal(false)} className="text-ink-3 hover:text-ink">
-                        <X aria-hidden="true" className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Amount ($)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          placeholder="0.00"
-                          value={payAmount}
-                          onChange={e => setPayAmount(e.target.value)}
-                          required
-                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500 font-semibold"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-ink-3 block mb-0.5">Status</label>
-                        <select
-                          value={payStatus}
-                          onChange={e => setPayStatus(e.target.value)}
-                          className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500"
-                        >
-                          <option value="paid">Paid</option>
-                          <option value="pending">Pending</option>
-                          <option value="due">Due</option>
-                        </select>
-                      </div>
-                    </div>
-                    <input
-                      placeholder="Description (e.g. Monthly Retainer)…"
-                      value={payDescription}
-                      onChange={e => setPayDescription(e.target.value)}
-                      className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2.5 py-1.5 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500"
+                {payData.loading ? (
+                  <p className="py-8 text-center text-[13px] text-ink-3" role="status">Loading payments…</p>
+                ) : payData.error ? (
+                  <div className="panel"><EmptyState icon={DollarSign} title="Payments Unavailable" body={payData.error} /></div>
+                ) : payData.invoices.length === 0 && payData.transactions.length === 0 && payments.length === 0 ? (
+                  <div className="panel">
+                    <EmptyState
+                      icon={DollarSign}
+                      title="No Invoices or Payments"
+                      body="Invoices sent to this contact and the payments they make show up here."
                     />
-                    <div>
-                      <label className="text-[11px] text-ink-3 block mb-0.5">Payment Method</label>
-                      <select
-                        value={payMethod}
-                        onChange={e => setPayMethod(e.target.value)}
-                        className="w-full border border-line-2 bg-surface-1 text-ink rounded-lg px-2 py-1 text-[13px] outline-none bg-surface-1 focus-visible:ring-1 focus-visible:ring-emerald-500"
-                      >
-                        <option value="Credit Card">Credit Card</option>
-                        <option value="Stripe">Stripe</option>
-                        <option value="Bank Wire">Bank Wire</option>
-                        <option value="Cash">Cash</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setShowPaymentModal(false)}
-                        className="px-2.5 py-1 text-[13px] border border-line rounded-lg hover:bg-surface-3 cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-3.5 py-1 text-[13px] bg-emerald-600 text-white font-semibold rounded-lg hover:bg-emerald-700  cursor-pointer"
-                      >
-                        Save Payment
-                      </button>
-                    </div>
-                  </form>
+                  </div>
+                ) : (
+                  <>
+                    {payData.invoices.length > 0 && (
+                      <section className="panel overflow-hidden" aria-label="Invoices">
+                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">Invoices</h3>
+                        <ul className="divide-y divide-line">
+                          {payData.invoices.map(inv => (
+                            <li key={inv.id} className="flex items-center gap-3 px-4 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-medium text-ink">{inv.title}{inv.number ? <span className="ml-1.5 font-mono text-[11.5px] text-ink-4">{inv.number}</span> : null}</p>
+                                <p className="text-[12px] text-ink-3 tabular-nums">
+                                  {inv.created_at ? new Date(inv.created_at).toLocaleDateString() : ""}
+                                  {inv.due_date ? ` · Due ${inv.due_date}` : ""}
+                                </p>
+                              </div>
+                              <StatusPill tone={inv.status === "paid" ? "green" : inv.status === "void" ? "neutral" : inv.status === "draft" ? "neutral" : "amber"} className="capitalize">{inv.status}</StatusPill>
+                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">${(inv.total_cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              {inv.public_token ? (
+                                <a href={`/pay/invoice/${inv.public_token}`} target="_blank" rel="noreferrer" aria-label={`Open invoice ${inv.number || inv.title}`} title="Open invoice" className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                                  <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                                </a>
+                              ) : (
+                                <Link to={`/account/${accountId}/payments`} aria-label={`Open ${inv.title} in Payments`} title="Open in Payments" className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink">
+                                  <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                                </Link>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+
+                    {payData.transactions.length > 0 && (
+                      <section className="panel overflow-hidden" aria-label="Transactions">
+                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">Transactions</h3>
+                        <ul className="divide-y divide-line">
+                          {payData.transactions.map(tx => (
+                            <li key={tx.id} className="flex items-center gap-3 px-4 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-medium text-ink">{tx.description}</p>
+                                <p className="text-[12px] text-ink-3 tabular-nums">
+                                  {tx.created_at ? new Date(tx.created_at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""}
+                                  {tx.method ? ` · ${String(tx.method).replace(/_/g, " ")}` : ""}
+                                </p>
+                              </div>
+                              <StatusPill tone={tx.status === "succeeded" ? "green" : tx.status === "failed" ? "red" : tx.status === "refunded" ? "neutral" : "amber"} className="capitalize">{tx.status}</StatusPill>
+                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">${(tx.amount_cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+
+                    {payments.length > 0 && (
+                      <section className="panel overflow-hidden" aria-label="Earlier payment records">
+                        <h3 className="border-b border-line px-4 py-2.5 text-[12.5px] font-medium text-ink-3">Earlier Records <span className="text-ink-4">(read-only)</span></h3>
+                        <ul className="divide-y divide-line">
+                          {payments.map(p => (
+                            <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-medium text-ink">{p.description || "Payment"}</p>
+                                <p className="text-[12px] text-ink-3 tabular-nums">{p.method || ""}{p.created_date ? ` · ${new Date(p.created_date).toLocaleDateString()}` : ""}</p>
+                              </div>
+                              <StatusPill tone={p.status === "paid" ? "green" : "amber"} className="capitalize">{p.status || "recorded"}</StatusPill>
+                              <span className="w-24 text-right text-[13px] font-medium text-ink tabular-nums">${Number(p.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                  </>
                 )}
-
-                {/* Payments List */}
-                <div className="space-y-2">
-                  {payments.length === 0 ? (
-                    <div className="text-center py-12 text-ink-3 text-[13px] space-y-1">
-                      <DollarSign aria-hidden="true" className="w-8 h-8 text-ink-3/40 mx-auto mb-1" />
-                      <p>No transactions or payments recorded.</p>
-                    </div>
-                  ) : (
-                    payments.map(p => {
-                      const isPaid = p.status === "paid";
-                      return (
-                        <div
-                          key={p.id}
-                          className="border border-line rounded-xl p-3 bg-surface-1 space-y-1.5 "
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-sm text-emerald-400">
-                              ${Number(p.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  "text-[11px] font-semibold px-2 py-0.5 rounded capitalize",
-                                  isPaid ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
-                                )}
-                              >
-                                {p.status}
-                              </span>
-                              <button aria-label="Delete payment"
-                                type="button"
-                                onClick={() => handleDeletePayment(p.id)}
-                                className="p-1 text-ink-3 hover:text-red-400 rounded cursor-pointer"
-                                title="Delete Record"
-                              >
-                                <Trash2 aria-hidden="true" className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between text-[13px] text-ink-3 pt-1 border-t border-line">
-                            <div>
-                              <p className="font-medium text-ink text-[13px]">{p.description}</p>
-                              <p className="text-[11px]">{p.method} • {new Date(p.created_date).toLocaleDateString()}</p>
-                            </div>
-                            {!isPaid && (
-                              <button
-                                type="button"
-                                onClick={() => handleUpdatePaymentStatus(p.id, "paid")}
-                                className="text-[11px] text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/15 font-semibold px-2 py-0.5 rounded cursor-pointer"
-                              >
-                                Mark Paid
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
               </div>
             )}
 

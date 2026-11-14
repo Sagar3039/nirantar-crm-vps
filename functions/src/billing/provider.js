@@ -79,8 +79,18 @@ const mock = {
 function getProvider() {
   const which = process.env.BILLING_PROVIDER || "mock";
   if (which === "mock") return mock;
-  // Real implementation goes here, e.g. require("./stripeProvider").
-  throw new Error(`Unsupported BILLING_PROVIDER "${which}". Implement it in billing/provider.js.`);
+  if (which === "stripe") {
+    // Real Stripe (official SDK). If the package or STRIPE_SECRET_KEY is missing we fall back to the mock
+    // with a loud log instead of crashing every billing function.
+    const { stripeStatus } = require("./stripe");
+    const st = stripeStatus();
+    if (!st.configured) {
+      console.error(`[billing] BILLING_PROVIDER=stripe but Stripe is not configured (missing: ${st.missing.join(", ")}). Using the mock provider.`);
+      return mock;
+    }
+    return require("./stripeProvider").createStripeProvider();
+  }
+  throw new Error(`Unsupported BILLING_PROVIDER "${which}". Use "mock" or "stripe".`);
 }
 
 module.exports = { getProvider, mock, rid };

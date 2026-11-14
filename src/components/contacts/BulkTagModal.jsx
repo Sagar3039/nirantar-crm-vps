@@ -9,6 +9,7 @@ import { captureContactsSnapshot } from "@/utils/versionHistory";
 import { doc, getDoc, addDoc, collection } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import TagBadge from "@/components/common/TagBadge";
+import { useAuth } from "@/lib/AuthContext";
 
 export default function BulkTagModal({
   open,
@@ -20,6 +21,7 @@ export default function BulkTagModal({
   onComplete,
   updateContactDoc,
 }) {
+  const { user: authUser } = useAuth();
   const [selectedTagsToAdd, setSelectedTagsToAdd] = useState([]);
   const [customTagInput, setCustomTagInput] = useState("");
   const [availableTags, setAvailableTags] = useState(initialTagsMeta);
@@ -138,7 +140,7 @@ export default function BulkTagModal({
 
       if (accountId) {
         try {
-          const userName = auth.currentUser?.displayName || (auth.currentUser?.email ? auth.currentUser.email.split("@")[0] : "Tuhin Das");
+          const userName = authUser?.full_name || authUser?.displayName || auth.currentUser?.displayName || authUser?.email || auth.currentUser?.email || "Unknown user";
           await addDoc(collection(db, "BulkAction"), {
             sub_account_id: accountId,
             action_name: `Add tag: ${tagString}`,

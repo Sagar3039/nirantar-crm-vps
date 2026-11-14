@@ -6,6 +6,7 @@ const { enforceRateLimit } = require("./lib/rateLimit");
 const { db } = require("./lib/admin");
 const { renderTemplate } = require("./lib/templateRender");
 const billingHooks = require("./billing/hooks");
+const { isChannelDnd, dndRefusalMessage, cleanAttachments } = require("./conversations/helpers");
 
 const SMS_RATE_LIMIT_PER_MINUTE = 60;
 
@@ -68,7 +69,7 @@ async function findContactByPhone(accountId, phoneDigits) {
   });
   if (!match) return null;
   const data = match.data();
-  return { id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || null };
+  return { ...data, id: match.id, name: `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || null };
 }
 
 /**
@@ -77,9 +78,11 @@ async function findContactByPhone(accountId, phoneDigits) {
  * engine (automation/runner.js) so both resolve credentials, sender number
  * and Twilio errors identically. Does NOT write the Activity record.
  */
-async function deliverSms(accountId, { to, from, message }) {
+async function deliverSms(accountId, { to, from, message, mediaUrls }) {
   const rawTo = requireString(to, "to");
-  const body = requireString(message, "message");
+  const media = Array.isArray(mediaUrls) ? mediaUrls.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10) : [];
+  // A picture message (MMS / WhatsApp media) may have no text.
+  const body = media.length ? String(message || "").trim() : requireString(message, "message");
 
   if (!isLikelyPhone(rawTo)) {
     throw new HttpsError("invalid-argument", `"${rawTo}" doesn't look like a valid phone number.`);
@@ -107,7 +110,16 @@ async function deliverSms(accountId, { to, from, message }) {
 
   let formattedFrom;
   if (isWhatsApp) {
-    const waSender = from || cred.whatsapp_number;
+    // The configured WhatsApp sender wins. A client-supplied `from` is only used when none is configured, and then
+    // only if it is one of this sub-account's own numbers (never another number on a shared Twilio account).
+    let waSender = cred.whatsapp_number || null;
+    if (!waSender && from) {
+      const cleanFrom = String(from).replace(/\D/g, "");
+      const assigned = Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers : [];
+      const own = assigned.some((n) => String(n).replace(/\D/g, "") === cleanFrom)
+        || (cred.default_number && String(cred.default_number).replace(/\D/g, "") === cleanFrom);
+      if (own) waSender = from;
+    }
     if (!waSender) {
       throw new HttpsError(
         "failed-precondition",
@@ -155,7 +167,8 @@ async function deliverSms(accountId, { to, from, message }) {
     result = await client.messages.create({
       to: formattedTo,
       from: formattedFrom,
-      body,
+      ...(body ? { body } : {}),
+      ...(media.length ? { mediaUrl: media } : {}),
       ...(statusCallback ? { statusCallback } : {}),
     });
   } catch (err) {
@@ -166,89 +179,83 @@ async function deliverSms(accountId, { to, from, message }) {
   return { sid: result.sid, status: result.status, formattedTo, isWhatsApp };
 }
 
+function displayNameOf(profile, token, fallbackEmail) {
+  return profile?.display_name || profile?.name || profile?.full_name || token?.name || token?.displayName ||
+    (fallbackEmail ? fallbackEmail.split("@")[0] : "Agent");
+}
+
 /**
- * Sends SMS or WhatsApp and owns the Activity record for it - this is
- * the single place that writes the "sent" Activity, storing the Twilio
- * MessageSid as provider_sid so the delivery-status webhook
- * (smsStatusCallback) can find and update this exact doc later instead
- * of the UI faking "delivered" the instant the API call returns.
+ * Sends one SMS / WhatsApp message on behalf of a team member and writes its Activity (the single place that writes
+ * the outbound "sent" Activity, storing the Twilio MessageSid as provider_sid so the delivery-status webhook can update
+ * it). Used by the sendSms callable and by the scheduled-send job (wave/conversations.js).
+ *
+ * `sender` = { uid, profile, token } of the person sending (already authorised for `accountId` by the caller).
+ * Refuses with failed-precondition when the contact has Do Not Disturb on for the channel (or globally).
  */
-const sendSms = onCall(async (request) => {
-  const caller = await requireActiveUser(request);
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+async function performSmsSend(accountId, sender, data = {}) {
+  const attachments = (() => {
+    try { return cleanAttachments(data.attachments, accountId); } catch (err) { throw new HttpsError("invalid-argument", err.message); }
+  })();
+  const rawMessage = attachments.length ? String(data.message || "") : requireString(data.message, "message");
+  const contactId = data.contactId || null;
 
-  const msgPerm = caller.profile?.permissions?.conversations;
-  if (msgPerm && msgPerm.send === false) {
-    throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account. Contact your administrator.");
-  }
-
-  const rawMessage = requireString(request.data?.message, "message");
-  const contactId = request.data?.contactId || null;
-
-  // Resolve contact data for merge tag rendering and activity linking
+  // Resolve the contact (merge tags, DND, Activity linking). Only a contact of THIS sub-account is used.
   let contact = null;
   if (contactId) {
     try {
-      const cSnap = await db.collection("Contact").doc(contactId).get();
-      if (cSnap.exists) {
+      const cSnap = await db.collection("Contact").doc(String(contactId)).get();
+      if (cSnap.exists && cSnap.data().sub_account_id === accountId) {
         const cData = cSnap.data();
         contact = {
-          id: cSnap.id,
           ...cData,
-          name: `${cData.first_name || ""} ${cData.last_name || ""}`.trim() || cData.name || null
+          id: cSnap.id,
+          name: `${cData.first_name || ""} ${cData.last_name || ""}`.trim() || cData.name || null,
         };
       }
     } catch (e) {
       console.warn("Contact lookup error in sendSms:", e);
     }
   }
-
-  if (!contact && request.data?.to) {
-    const cleanDigits = String(request.data.to).replace("whatsapp:", "").replace(/\D/g, "");
+  if (!contact && data.to) {
+    const cleanDigits = String(data.to).replace("whatsapp:", "").replace(/\D/g, "");
     contact = await findContactByPhone(accountId, cleanDigits);
   }
 
-  const senderId = request.auth?.uid || null;
-  const senderEmail = caller.profile?.email || request.auth?.token?.email || "";
-  const senderName = request.data?.senderName ||
-    caller.profile?.display_name ||
-    caller.profile?.name ||
-    caller.profile?.full_name ||
-    request.auth?.token?.name ||
-    request.auth?.token?.displayName ||
-    (senderEmail ? senderEmail.split("@")[0] : "Agent");
-  const senderPhoto = request.data?.senderPhoto || caller.profile?.photo_url || request.auth?.token?.picture || "";
+  const isWhatsAppRequest = String(data.to || "").startsWith("whatsapp:");
+  const dndChannel = isWhatsAppRequest ? "whatsapp" : "sms";
+  if (contact && isChannelDnd(contact, dndChannel)) {
+    throw new HttpsError("failed-precondition", dndRefusalMessage(contact, dndChannel));
+  }
+
+  const senderId = sender?.uid || null;
+  const senderEmail = sender?.profile?.email || sender?.token?.email || "";
+  const senderName = data.senderName || displayNameOf(sender?.profile, sender?.token, senderEmail);
+  const senderPhoto = data.senderPhoto || sender?.profile?.photo_url || sender?.token?.picture || "";
 
   // Render any merge tags ({{contact.name}}, {{contact.first_name}}, {{user.name}}, etc.)
   const effectiveContact = contact || {
-    name: "Friend",
-    first_name: "Friend",
-    last_name: "",
-    phone: request.data?.to || "",
-    email: "",
-    company_name: "",
-    company: ""
+    name: "Friend", first_name: "Friend", last_name: "", phone: data.to || "", email: "", company_name: "", company: "",
   };
   const message = renderTemplate(rawMessage, {
     contact: effectiveContact,
     user: { displayName: senderName, email: senderEmail },
-    location: { name: accountId }
+    location: { name: accountId },
   });
 
   const { sid, status, formattedTo, isWhatsApp } = await deliverSms(accountId, {
-    to: request.data?.to,
-    from: request.data?.from,
+    to: data.to,
+    from: data.from,
     message,
+    mediaUrls: attachments.map((a) => a.url),
   });
 
   const cleanDigits = formattedTo.replace("whatsapp:", "").replace(/\D/g, "");
-  if (!contact) {
-    contact = await findContactByPhone(accountId, cleanDigits);
-  }
+  if (!contact) contact = await findContactByPhone(accountId, cleanDigits);
 
+  const label = isWhatsApp ? "WhatsApp" : attachments.length ? "MMS" : "SMS";
   const activityRef = await db.collection("Activity").add({
     type: isWhatsApp ? "whatsapp" : "sms",
-    title: `${isWhatsApp ? "WhatsApp" : "SMS"} Sent to ${formattedTo.replace("whatsapp:", "")}`,
+    title: `${label} Sent to ${formattedTo.replace("whatsapp:", "")}`,
     description: message,
     contact_id: contact?.id || null,
     contact_name: contact?.name || formattedTo.replace("whatsapp:", ""),
@@ -262,7 +269,10 @@ const sendSms = onCall(async (request) => {
     status: "sent", // becomes "delivered" / "failed" / "undelivered" via smsStatusCallback
     provider_sid: sid,
     direction: "outbound",
-    ...(request.data?.templateId ? { template_id: String(request.data.templateId) } : {}),
+    to_number: formattedTo,
+    ...(attachments.length ? { attachments: attachments.map(({ path, url, name, content_type, size }) => ({ path, url, name, content_type, size })) } : {}),
+    ...(data.templateId ? { template_id: String(data.templateId) } : {}),
+    ...(data.scheduledMessageId ? { scheduled_message_id: String(data.scheduledMessageId) } : {}),
     created_date: new Date().toISOString(),
   });
 
@@ -273,6 +283,20 @@ const sendSms = onCall(async (request) => {
     channel: isWhatsApp ? "whatsapp" : "sms",
     activityId: activityRef.id,
   };
+}
+
+/** Callable: sends SMS / WhatsApp (to "whatsapp:+..."), optional `attachments` (MMS / WhatsApp media). */
+const sendSms = onCall(async (request) => {
+  const caller = await requireActiveUser(request);
+  const accountId = await requireAccountAccess(request, request.data?.accountId);
+
+  const msgPerm = caller.profile?.permissions?.conversations;
+  if (msgPerm && msgPerm.send === false) {
+    throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account. Contact your administrator.");
+  }
+
+  const { scheduledMessageId, ...data } = request.data || {}; // only the scheduler may stamp a schedule id
+  return performSmsSend(accountId, { uid: request.auth.uid, profile: caller.profile, token: request.auth.token }, data);
 });
 
-module.exports = { sendSms, deliverSms, formatE164 };
+module.exports = { sendSms, deliverSms, formatE164, performSmsSend, findContactByPhone };

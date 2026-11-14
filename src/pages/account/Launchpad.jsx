@@ -247,7 +247,7 @@ export default function Launchpad() {
 
       // 4. Fetch Opportunities
       const dealsSnap = await getDocs(
-        query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId))
+        query(collection(db, "Deal"), where("sub_account_id", "==", accountId))
       ).catch(() => ({ docs: [] }));
       const numDeals = dealsSnap.docs?.length || 0;
       setDealsCount(numDeals);

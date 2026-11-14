@@ -145,12 +145,12 @@ export default function SocialPlannerView({ accountId }) {
             return (
               <span
                 key={ch.id}
-                title={ch.connected ? "Connected" : "Plan only: publishing is not connected"}
+                title={ch.connected ? "Connected" : `${ch.name}: not connected - posts are planned here and published by hand`}
                 className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface-1 px-2.5 text-[12px] text-ink-3"
               >
                 <Icon aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
                 {ch.name}
-                {ch.connected && <CheckCircle2 aria-hidden="true" className="w-3 h-3 text-emerald-400" />}
+                {ch.connected ? <CheckCircle2 aria-hidden="true" className="w-3 h-3 text-emerald-400" /> : <span className="text-ink-4">Not connected</span>}
               </span>
             );
           })}
@@ -162,7 +162,9 @@ export default function SocialPlannerView({ accountId }) {
         </div>
       </Toolbar>
       <p className="-mt-3 text-[12.5px] text-ink-3">
-        Publishing is not connected yet. Post manually, then mark the post as posted.
+        Plan posts here; connect accounts to auto-publish. Auto-publishing needs an approved Meta / LinkedIn / X developer app with
+        an account login per network, which is not set up for this workspace, so no channel is connected: publish each post yourself,
+        then mark it as posted.
       </p>
 
       {/* Main Content Area */}

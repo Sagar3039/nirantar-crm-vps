@@ -48,3 +48,26 @@ export const createSubAccountApi = async (payload) => {
 };
 export const pay = (accountId, action, data = {}) => invoke("payments", { accountId, action, ...data });
 export const publicPay = (action, data) => invoke("publicPayments", { action, ...data });
+
+/* ---- Sub-account Payments (wave "payments" functions; see functions/src/wave/payments.js) ---- */
+/** Signed-in Payments page: status, CRUD (product/invoice/estimate/link/coupon/...), actions, settings, Stripe connect, PDFs. */
+export const payHub = (accountId, action, data = {}) => invoke("paymentsHub", { accountId, action, ...data });
+/** Public hosted page /pay/:type/:token (type = invoice | link | estimate). */
+export const payPublic = (action, data) => invoke("paymentsPublic", { action, ...data });
+/**
+ * Text-to-pay: creates a payable invoice (or a payment link for recurring products) for a contact.
+ * -> { ok, type, id, url, amount_cents, token, number?, delivery? }
+ */
+export const createPaymentLinkForContact = (payload) => invoke("createPaymentLinkForContact", payload);
+/** Saves a { filename, base64 } PDF returned by the payments functions. */
+export const saveBase64Pdf = ({ filename, base64 }) => {
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "document.pdf";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};

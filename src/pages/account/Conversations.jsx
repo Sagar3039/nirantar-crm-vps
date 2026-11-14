@@ -40,8 +40,9 @@ import ConversationSettingsView from "@/components/conversations/ConversationSet
 import ConversationsBusinessView from "@/components/conversations/ConversationsBusinessView";
 import { exportContactsToCsv, downloadCsvFile } from "@/utils/csvHelper";
 import { requestDialer } from "@/lib/dialerStore";
-import { sendEmail } from "@/lib/emailService";
-import { sendSmsMessage } from "@/lib/smsService";
+import { sendConversationEmail, sendConversationSms, scheduleConversationMessage } from "@/lib/conversationMessaging";
+import { useConversationStates, writeConversationRead, writeConversationUnread, writeConversationStar } from "@/lib/useConversationState";
+import { effectiveReceipt, starredIds } from "@/lib/conversationStateModel";
 import { renderTemplate } from "@/lib/templateRender";
 import BulkTagModal from "@/components/contacts/BulkTagModal";
 import {
@@ -158,6 +159,9 @@ function activityToMessage(a) {
     status: a.status || "delivered",
     timestamp: new Date(a.created_date || a.timestamp || Date.now()).getTime(),
     visibility: a.visibility || "public",
+    attachments: Array.isArray(a.attachments) ? a.attachments : [],
+    from_email: a.from_email || "",
+    scheduled_message_id: a.scheduled_message_id || null,
   };
 }
 
@@ -250,7 +254,8 @@ const horizontalNavItems = [
   { key: "Settings", label: "Phone & Dispatch Settings", icon: Settings },
 ];
 
-/* ── STARRED persistence helpers ───────────────── */
+/* ── STARRED: shared state lives in Firestore (ConversationState.starred_by, see useConversationState). This
+   localStorage copy is only a mirror for pages that still read it (ContactDetail) and the one-time migration source. */
 
 function loadStarred(accountId) {
   try {
@@ -368,7 +373,10 @@ export default function Conversations() {
   const [currentView, setCurrentView] = useState("Conversations");
   const [inboxTab, setInboxTab] = useState("Recent");
   const [checked, setChecked] = useState([]);
-  const [starred, setStarred] = useState(() => loadStarred(accountId));
+  const { states: convStates, uid: myUid } = useConversationStates(accountId);
+  const starred = useMemo(() => starredIds(convStates, myUid), [convStates, myUid]);
+  const [attachments, setAttachments] = useState([]); // uploaded files waiting to be sent with the next message
+  const [composerFocusKey, setComposerFocusKey] = useState(0); // bump to focus the composer (context panel buttons)
   const [readReceipts, setReadReceipts] = useState(() => loadReadReceipts(accountId));
   const [manualUnreadLocal, setManualUnreadLocal] = useState(() => loadManualUnread(accountId));
   const [manualSeen, setManualSeen] = useState(() => loadManualSeen(accountId));
@@ -598,10 +606,26 @@ export default function Conversations() {
     }
   }, [location.search, canonicalContacts, aliasToCanonicalMap]);
 
-  // Persist starred and read receipts to localStorage
+  // Mirror stars to this browser for pages that still read the old localStorage list (ContactDetail), and move a
+  // pre-Firestore starred list into ConversationState once.
+  const starMigrationDone = useRef(null);
   useEffect(() => {
-    saveStarred(accountId, starred);
-  }, [starred, accountId]);
+    if (!accountId || !myUid || starMigrationDone.current === accountId) return;
+    starMigrationDone.current = accountId;
+    const flag = `nirantar_starred_migrated_${accountId}_${myUid}`;
+    try {
+      if (localStorage.getItem(flag)) return;
+      const legacy = loadStarred(accountId);
+      legacy.forEach((cid) => { if (cid) writeConversationStar(accountId, cid, null, true); });
+      localStorage.setItem(flag, "1");
+    } catch (err) {
+      console.warn("Conversations: star migration skipped:", err);
+    }
+  }, [accountId, myUid]);
+
+  useEffect(() => {
+    if (myUid) saveStarred(accountId, starred);
+  }, [starred, accountId, myUid]);
 
   useEffect(() => {
     setReadReceipts(loadReadReceipts(accountId));
@@ -769,32 +793,51 @@ export default function Conversations() {
   }, [accountId]);
 
   /* ── Send Message ────────────────────────────── */
+  // The server (sendSms / sendEmail) writes the outbound Activity; the page only shows an optimistic "sending" bubble
+  // until the real document arrives through the Activity listener.
+
+  const senderLabel = (u) => u?.displayName || u?.email?.split("@")[0] || "Agent";
+
+  const addOptimistic = (contactId, bubble) =>
+    setMessages((prev) => ({ ...prev, [contactId]: [...(prev[contactId] || []), bubble] }));
+  const dropOptimistic = (contactId, id) =>
+    setMessages((prev) => ({ ...prev, [contactId]: (prev[contactId] || []).filter((m) => m.id !== id) }));
+  const failOptimistic = (contactId, id, error) =>
+    setMessages((prev) => ({ ...prev, [contactId]: (prev[contactId] || []).map((m) => (m.id === id ? { ...m, status: "failed", error } : m)) }));
+
+  /** Everything a send or a schedule needs, validated. Returns null (and shows the error) when something is missing. */
+  const buildOutgoing = () => {
+    const targetContact = activeSelected;
+    if (!targetContact) return null;
+    const files = attachments.filter((a) => a.path && a.url);
+    if (!message.trim() && !(files.length && channel !== "Note")) return null;
+    const u = auth.currentUser;
+    const text = renderTemplate(message.trim(), { contact: targetContact, user: u, location: { name: accountId } });
+    const subject = emailSubject.trim()
+      ? renderTemplate(emailSubject.trim(), { contact: targetContact, user: u, location: { name: accountId } })
+      : "";
+    if (channel === "Email") {
+      if (!targetContact.email) { setMsgError("This contact has no email address. Add one to send an email."); return null; }
+      if (!subject) { setMsgError("Add a subject to send an email."); return null; }
+    } else if (channel !== "Note" && !targetContact.phone) {
+      setMsgError("This contact has no phone number. Add one to send a text.");
+      return null;
+    }
+    return { targetContact, u, text, subject, files };
+  };
 
   const sendMessage = async () => {
-    const targetContact = activeSelected;
-    if (!message.trim() || !targetContact || msgSending) return;
-
-    const u = auth.currentUser;
-    // Resolve merge tags so recipient gets actual personalized data instead of {{contact.name}}, etc.
-    const text = renderTemplate(message.trim(), {
-      contact: targetContact,
-      user: u,
-      location: { name: accountId }
-    });
-    const renderedSubject = emailSubject.trim()
-      ? renderTemplate(emailSubject.trim(), {
-          contact: targetContact,
-          user: u,
-          location: { name: accountId }
-        })
-      : "";
-    const msgId = Date.now();
+    if (msgSending) return;
+    const out = buildOutgoing();
+    if (!out) return;
+    const { targetContact, u, text, subject, files } = out;
     const fromNumber = selectedNumber || defaultNumber || phoneNumbers[0];
+    const optimisticId = Date.now(); // a number: optimistic bubbles have no Firestore doc (read-model writes skip them)
 
     setMsgError("");
     setMsgSending(true);
 
-    // INTERNAL NOTE channel
+    // INTERNAL COMMENT (team-only note, never sent to the customer)
     if (channel === "Note") {
       try {
         await _addDoc("Activity", {
@@ -805,9 +848,9 @@ export default function Conversations() {
           contact_name: `${targetContact.first_name || ""} ${targetContact.last_name || ""}`.trim() || targetContact.phone || "",
           sub_account_id: accountId,
           owner_email: u?.email || "",
-          owner_name: u?.displayName || u?.email?.split("@")[0] || "Agent",
+          owner_name: senderLabel(u),
           sender_id: u?.uid || "",
-          sender_name: u?.displayName || u?.email?.split("@")[0] || "Agent",
+          sender_name: senderLabel(u),
           sender_email: u?.email || "",
           sender_photo: u?.photoURL || "",
           visibility: "internal",
@@ -826,130 +869,117 @@ export default function Conversations() {
       return;
     }
 
-    // EMAIL channel
-    if (channel === "Email") {
-      if (!targetContact.email) {
-        setMsgError("Contact has no email address");
-        setMsgSending(false);
-        return;
-      }
-      if (!emailSubject.trim()) {
-        setMsgError("Email subject is required");
-        setMsgSending(false);
-        return;
-      }
-      try {
-        const sendRes = await sendEmail({
-          to: targetContact.email,
-          subject: renderedSubject || emailSubject.trim(),
-          text: text,
-          subAccountId: accountId,
-          contactId: targetContact.id,
-          senderName: u?.displayName || u?.email?.split("@")[0] || "Agent",
-          senderPhoto: u?.photoURL || "",
-          mailboxProvider: mailboxProvider || undefined,
-        });
-
-        const actualFrom = sendRes?.from || u?.email || "";
-        // Record Activity
-        await _addDoc("Activity", {
-          type: "email",
-          title: `Email: ${renderedSubject || emailSubject.trim()}`,
-          description: text,
-          contact_id: targetContact.id,
-          contact_name: `${targetContact.first_name || ""} ${targetContact.last_name || ""}`.trim() || targetContact.email,
-          sub_account_id: accountId,
-          owner_email: actualFrom,
-          owner_name: u?.displayName || u?.email?.split("@")[0] || "Agent",
-          sender_id: u?.uid || "",
-          sender_name: u?.displayName || u?.email?.split("@")[0] || "Agent",
-          sender_email: actualFrom,
-          sender_photo: u?.photoURL || "",
-          email_provider: sendRes?.provider || null,
-          status: "completed",
-          direction: "outbound",
-          created_date: new Date().toISOString()
-        });
-
-        setEmailSubject("");
-        setMessage("");
-        toast.success(`Email sent successfully to ${targetContact.email}!`);
-      } catch (err) {
-        setMsgError(err.message || "Failed to send email");
-        toast.error(err.message || "Failed to send email");
-      } finally {
-        setMsgSending(false);
-      }
-      return;
-    }
-
-    // SMS / WhatsApp channels
-    if (!targetContact.phone) {
-      setMsgError("Contact has no phone number");
-      setMsgSending(false);
-      return;
-    }
-
-    // Optimistic UI: add sending bubble immediately
-    setMessages((prev) => ({
-      ...prev,
-      [targetContact.id]: [
-        ...(prev[targetContact.id] || []),
-        {
-          id: msgId,
-          text: text,
-          content: text,
-          from: "me",
-          direction: "outbound",
-          owner_email: u?.email || "",
-          sender_id: u?.uid || "",
-          sender_name: u?.displayName || u?.email?.split("@")[0] || "You",
-          sender_email: u?.email || "",
-          sender_photo: u?.photoURL || "",
-          type: channel === "WhatsApp" ? "whatsapp" : "sms",
-          time: new Date().toLocaleString(),
-          status: "sending",
-          timestamp: Date.now()
-        }
-      ]
-    }));
+    const isEmail = channel === "Email";
+    const isWhatsApp = channel === "WhatsApp";
+    addOptimistic(targetContact.id, {
+      id: optimisticId,
+      text,
+      content: text,
+      title: isEmail ? subject : undefined,
+      from: "me",
+      direction: "outbound",
+      owner_email: u?.email || "",
+      sender_id: u?.uid || "",
+      sender_name: u?.displayName || u?.email?.split("@")[0] || "You",
+      sender_email: u?.email || "",
+      sender_photo: u?.photoURL || "",
+      type: isEmail ? "email" : isWhatsApp ? "whatsapp" : "sms",
+      attachments: files,
+      time: new Date().toLocaleString(),
+      status: "sending",
+      timestamp: Date.now(),
+      retry: { channel, text: message, subject: emailSubject, attachments: files },
+    });
     setMessage("");
+    setAttachments([]);
+    if (isEmail) setEmailSubject("");
 
     try {
-      const isWhatsApp = channel === "WhatsApp";
-      // sendSms Cloud Function creates the Activity doc — no client-side duplicate needed
-      await sendSmsMessage({
-        accountId,
-        to: isWhatsApp ? `whatsapp:${targetContact.phone}` : targetContact.phone,
-        from: isWhatsApp
-          ? fromNumber?.startsWith("whatsapp:")
-            ? fromNumber
-            : `whatsapp:${fromNumber}`
-          : fromNumber,
-        message: text,
-        contactId: targetContact.id,  // Forward contactId to avoid server-side phone lookup
-        senderName: u?.displayName || u?.email?.split("@")[0] || "Agent",
-        senderPhoto: u?.photoURL || ""
-      });
-
-      // Remove optimistic bubble — the onSnapshot listener will pick up the real Activity doc
-      setMessages((prev) => ({
-        ...prev,
-        [targetContact.id]: (prev[targetContact.id] || []).filter((m) => m.id !== msgId)
-      }));
-      toast.success(`${isWhatsApp ? "WhatsApp" : "SMS"} sent successfully!`);
+      if (isEmail) {
+        await sendConversationEmail({
+          to: targetContact.email,
+          subject,
+          text,
+          subAccountId: accountId,
+          contactId: targetContact.id,
+          senderName: senderLabel(u),
+          senderPhoto: u?.photoURL || "",
+          mailboxProvider: mailboxProvider || undefined,
+          ...(files.length ? { attachments: files } : {}),
+        });
+      } else {
+        await sendConversationSms({
+          accountId,
+          to: isWhatsApp ? `whatsapp:${targetContact.phone}` : targetContact.phone,
+          // WhatsApp always goes out from the WhatsApp sender configured in Phone Integration.
+          ...(isWhatsApp ? {} : { from: fromNumber }),
+          message: text,
+          contactId: targetContact.id,
+          senderName: senderLabel(u),
+          senderPhoto: u?.photoURL || "",
+          ...(files.length ? { attachments: files } : {}),
+        });
+      }
+      // The listener shows the stored Activity (written by the server) - drop the stand-in.
+      dropOptimistic(targetContact.id, optimisticId);
+      toast.success(isEmail ? `Email sent to ${targetContact.email}` : `${isWhatsApp ? "WhatsApp" : files.length ? "MMS" : "SMS"} sent`);
     } catch (err) {
       const errMsg = err.message || "Failed to send message";
       setMsgError(errMsg);
       toast.error(errMsg);
-      setMessages((prev) => ({
-        ...prev,
-        [targetContact.id]: (prev[targetContact.id] || []).map((m) =>
-          m.id === msgId ? { ...m, status: "failed" } : m
-        )
-      }));
+      failOptimistic(targetContact.id, optimisticId, errMsg);
     } finally {
       setMsgSending(false);
+    }
+  };
+
+  /** Failed bubble -> "Retry": puts the message back in the composer and removes the failed stand-in. */
+  const retryMessage = (m) => {
+    if (!m?.retry || !activeSelected) return;
+    setChannel(m.retry.channel);
+    setMessage(m.retry.text || "");
+    if (m.retry.subject) setEmailSubject(m.retry.subject);
+    setAttachments(m.retry.attachments || []);
+    dropOptimistic(activeSelected.id, m.id);
+    setComposerFocusKey((k) => k + 1);
+  };
+
+  /** "Schedule Send": stores a ScheduledMessage; the server sends it at `sendAtIso` (every-minute job). */
+  const scheduleMessage = async (sendAtIso) => {
+    if (channel === "Note") {
+      toast.error("Internal notes are saved straight away; switch to SMS, WhatsApp or Email to schedule.");
+      return false;
+    }
+    const out = buildOutgoing();
+    if (!out) {
+      if (!message.trim()) setMsgError("Write a message to schedule.");
+      return false;
+    }
+    const { targetContact, text, subject, files } = out;
+    try {
+      await scheduleConversationMessage({
+        accountId,
+        op: "create",
+        contactId: targetContact.id,
+        channel: channel === "Email" ? "email" : channel === "WhatsApp" ? "whatsapp" : "sms",
+        body: text,
+        subject,
+        send_at: sendAtIso,
+        attachments: files,
+        ...(channel === "SMS" ? { from: selectedNumber || defaultNumber || phoneNumbers[0] || undefined } : {}),
+        ...(channel === "Email" && mailboxProvider ? { mailboxProvider } : {}),
+      });
+      setMessage("");
+      setAttachments([]);
+      if (channel === "Email") setEmailSubject("");
+      setMsgError("");
+      toast.success(`Scheduled for ${new Date(sendAtIso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
+      return true;
+    } catch (err) {
+      const errMsg = err.message || "Could not schedule the message";
+      setMsgError(errMsg);
+      toast.error(errMsg);
+      return false;
     }
   };
 
@@ -1015,10 +1045,11 @@ export default function Conversations() {
     });
     setHeldUnreadId((cur) => (cur === canonId ? null : cur));
 
+    if (seenUpTo > 0) writeConversationRead(accountId, canonId, convStates[canonId], seenUpTo);
     const failed = await writeActivityPatches(buildMarkReadWrites(thread, new Date(now).toISOString()));
     if (failed.length) console.warn("Some read updates could not be saved for the team:", failed.length);
     return failed.length;
-  }, [accountId, idsForConversation, canonicalMessages, manualUnreadLocal]);
+  }, [accountId, idsForConversation, canonicalMessages, manualUnreadLocal, convStates]);
 
   /** Applies a planMarkUnread() plan: this device first, then the shared flag. Resolves to failed shared writes. */
   const applyMarkUnread = async (plan, nowMs) => {
@@ -1030,6 +1061,8 @@ export default function Conversations() {
     });
     // 2. an open conversation is held unread, otherwise it would be marked read again straight away
     if (activeSelected && plan.done.includes(activeSelected.id)) setHeldUnreadId(activeSelected.id);
+    // the team's shared read receipt is cleared too (ConversationState)
+    plan.done.forEach((cid) => writeConversationUnread(accountId, cid, convStates[cid]));
     // 3. the shared flag, so teammates and other devices see it
     const failed = await writeActivityPatches(plan.writes);
     // 4. anyone who could not save it (read-only access, offline) still gets "unread" on this device
@@ -1078,6 +1111,11 @@ export default function Conversations() {
     }
   }, [autoOpened, activeSelected, canonicalMessages]);
 
+  // Files picked for one conversation are never sent to the next one.
+  useEffect(() => {
+    setAttachments([]);
+  }, [activeSelected?.id]);
+
   // Leaving a held conversation releases the hold: opening it again will mark it read.
   useEffect(() => {
     setHeldUnreadId((cur) => (cur && cur !== activeSelected?.id ? null : cur));
@@ -1111,20 +1149,14 @@ export default function Conversations() {
     setChecked([]);
   };
 
-  const handleBulkStar = () => {
+  const handleBulkStar = async () => {
     if (checked.length === 0) return;
-    setStarred((prev) => {
-      const next = new Set(prev);
-      const allCheckedStarred = checked.every((id) => next.has(id));
-      if (allCheckedStarred) {
-        checked.forEach((id) => next.delete(id));
-        toast.success(`Unstarred ${checked.length} conversations`);
-      } else {
-        checked.forEach((id) => next.add(id));
-        toast.success(`Starred ${checked.length} conversations`);
-      }
-      return Array.from(next);
-    });
+    const allCheckedStarred = checked.every((id) => starred.includes(id));
+    const results = await Promise.all(checked.map((id) => writeConversationStar(accountId, id, convStates[id], !allCheckedStarred)));
+    const failed = results.filter((ok) => !ok).length;
+    const label = `${checked.length} conversation${checked.length === 1 ? "" : "s"}`;
+    if (failed) toast.error(`Could not update ${failed} of ${label}. Check your connection and try again.`);
+    else toast.success(`${allCheckedStarred ? "Unstarred" : "Starred"} ${label}`);
     setChecked([]);
   };
 
@@ -1245,7 +1277,7 @@ export default function Conversations() {
       const lastMsg = thread[thread.length - 1] || null;
 
       const { unread: isUnread, unreadMessages } = conversationReadState(canonicalMessages[c.id], {
-        receipt: readReceipts[c.id],
+        receipt: effectiveReceipt(readReceipts[c.id], convStates[c.id], myUid),
         localManualAt: manualUnreadLocal[c.id],
         dismissedManualAt: manualSeen[c.id],
         isOpen: pageVisible && activeSelected?.id === c.id, // nobody is reading it while the tab is hidden
@@ -1302,7 +1334,7 @@ export default function Conversations() {
       });
 
       const { unread: isUnread, unreadMessages } = conversationReadState(canonicalMessages[cid], {
-        receipt: readReceipts[cid],
+        receipt: effectiveReceipt(readReceipts[cid], convStates[cid], myUid),
         localManualAt: manualUnreadLocal[cid],
         dismissedManualAt: manualSeen[cid],
         isOpen: pageVisible && activeSelected?.id === cid, // nobody is reading it while the tab is hidden
@@ -1319,7 +1351,7 @@ export default function Conversations() {
     });
 
     return rows;
-  }, [canonicalContacts, canonicalMessages, accountId, readReceipts, manualUnreadLocal, manualSeen, heldUnreadId, autoOpened, activeSelected?.id, pageVisible]);
+  }, [canonicalContacts, canonicalMessages, accountId, readReceipts, convStates, myUid, manualUnreadLocal, manualSeen, heldUnreadId, autoOpened, activeSelected?.id, pageVisible]);
 
   const items = useMemo(() => {
     const filtered = allRows.filter((r) => {
@@ -1415,8 +1447,10 @@ export default function Conversations() {
     toast.success(`Selected ${group.size} conversations about "${group.label}". Pick an action from the bar.`);
   };
 
-  const toggleStar = (id) =>
-    setStarred((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const toggleStar = async (id) => {
+    const ok = await writeConversationStar(accountId, id, convStates[id], !starred.includes(id));
+    if (!ok) toast.error("Could not update the star. Check your connection and try again.");
+  };
 
   // Handle contact updates from the context panel
   const handleContactUpdated = useCallback((updatedContact) => {
@@ -1560,6 +1594,11 @@ export default function Conversations() {
                     message={message}
                     setMessage={setMessage}
                     onSend={sendMessage}
+                    onSchedule={scheduleMessage}
+                    onRetry={retryMessage}
+                    attachments={attachments}
+                    setAttachments={setAttachments}
+                    focusKey={composerFocusKey}
                     sending={msgSending}
                     error={msgError}
                     starred={activeSelected ? starred.includes(activeSelected.id) : false}
@@ -1626,11 +1665,11 @@ export default function Conversations() {
                         }}
                         onEmail={() => {
                           setChannel("Email");
-                          toast.info("Switch to Email channel — compose below");
+                          setComposerFocusKey((k) => k + 1);
                         }}
                         onSms={() => {
                           setChannel("SMS");
-                          toast.info("Switch to SMS channel — compose below");
+                          setComposerFocusKey((k) => k + 1);
                         }}
                       />
                     </ResizablePanel>

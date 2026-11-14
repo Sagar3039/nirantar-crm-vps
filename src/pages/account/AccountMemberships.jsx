@@ -1,179 +1,161 @@
-import { useState, useEffect } from "react";
-import { Lock, Plus } from "lucide-react";
-
-import { useParams } from "react-router-dom";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { cn } from "@/lib/utils";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
+import { BookOpen, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
+import { Page, PageHeader, PageTabs, Section, EmptyState, StatusPill, StatCard, StatGrid, Field, FormDialog } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
+import CourseBuilder from "@/components/marketing/memberships/CourseBuilder";
+import OffersPanel from "@/components/marketing/memberships/OffersPanel";
+import MembersPanel from "@/components/marketing/memberships/MembersPanel";
+import { listDocs, getOne, createDoc, deleteCourseDeep } from "@/components/marketing/memberships/membershipsApi";
 
-
-const _getDocs = async (coll, filters) => {
-  let q = collection(db, coll);
-  if (filters) {
-    for (const [k, v] of Object.entries(filters)) {
-      if (v !== undefined) q = query(q, where(k, '==', v));
-    }
-  }
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-};
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
-const _getDoc = async (coll, id) => {
-  const snap = await getDoc(doc(db, coll, id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-};
-
+/**
+ * Memberships: build courses (modules -> lessons), bundle them into offers (free, or paid through a
+ * Payment Link) and manage members, who learn in the member portal at /portal/:accountId.
+ */
 export default function AccountMemberships() {
   const { accountId } = useParams();
-  const [memberships, setMemberships] = useState([]);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", description: "", price: 0, currency: "USD", interval: "monthly", status: "active" });
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") || "courses";
+  const courseParam = params.get("course");
 
-  const loadMemberships = () => {
-    _getDocs("Membership", { sub_account_id: accountId }).then(res => {
-      setMemberships(res || []);
-    }).catch(() => setMemberships([]));
-  };
+  const [agencyId, setAgencyId] = useState(null);
+  const [data, setData] = useState({ courses: [], offers: [], members: [], access: [], lessons: [], progress: [], legacy: [] });
+  const [loading, setLoading] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [creating, setCreating] = useState(false);
 
-  useEffect(() => {
-    loadMemberships();
+  const load = useCallback(async () => {
+    const f = { sub_account_id: accountId };
+    const settle = (p) => p.catch(() => []);
+    const [courses, offers, members, access, lessons, progress, legacy] = await Promise.all([
+      settle(listDocs("Course", f)), settle(listDocs("Offer", f)), settle(listDocs("Member", f)), settle(listDocs("MemberAccess", f)),
+      settle(listDocs("Lesson", f)), settle(listDocs("LessonProgress", f)), settle(listDocs("Membership", f)),
+    ]);
+    courses.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    setData({ courses, offers, members, access, lessons, progress, legacy });
+    setLoading(false);
   }, [accountId]);
 
-  const handleCreate = async (e) => {
-    e.preventDefault();
-    await _addDoc("Membership", { ...form, price: Number(form.price), sub_account_id: accountId });
-    setIsModalOpen(false);
-    setForm({ name: "", description: "", price: 0, currency: "USD", interval: "monthly", status: "active" });
-    loadMemberships();
+  useEffect(() => {
+    load();
+    getOne("SubAccount", accountId).then((s) => setAgencyId(s?.agency_id || null)).catch(() => setAgencyId(null));
+  }, [accountId, load]);
+
+  const setTab = (key) => setParams(key === "courses" ? {} : { tab: key });
+  const openCourse = (id) => setParams(id ? { course: id } : {});
+  const editingCourse = useMemo(() => data.courses.find((c) => c.id === courseParam) || null, [data.courses, courseParam]);
+
+  const createCourse = async () => {
+    if (!newTitle.trim()) { toast.error("Give the course a title."); return; }
+    setCreating(true);
+    try {
+      const id = await createDoc("Course", { sub_account_id: accountId, agency_id: agencyId, title: newTitle.trim(), description: "", cover_url: "", status: "draft" });
+      setCreateOpen(false);
+      setNewTitle("");
+      await load();
+      openCourse(id);
+    } catch (e) { toast.error(e.message); } finally { setCreating(false); }
   };
 
-  const toggleStatus = async (membership) => {
-    const newStatus = membership.status === "active" ? "inactive" : "active";
-    await _updateDoc("Membership", membership.id, { status: newStatus });
-    loadMemberships();
+  const deleteCourse = async (course) => {
+    const ok = await confirmAction({
+      title: `Delete course "${course.title}"?`,
+      description: "Its modules and lessons are deleted and members lose access to it. This cannot be undone.",
+      confirmText: "Delete Course",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try { await deleteCourseDeep(accountId, course.id); load(); } catch (e) { toast.error(e.message); }
   };
 
-  const membershipList = memberships || [];
+  const lessonCount = (courseId) => data.lessons.filter((l) => l.course_id === courseId).length;
+  const activeMembers = data.members.filter((m) => m.status === "active").length;
 
-  const fieldLabel = "mb-1.5 block text-[12.5px] font-medium text-ink-2";
-  const selectCls =
-    "h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
-  const intervalLabel = (i) => (i === "yearly" ? "year" : i === "one_time" ? "one time" : "month");
+  if (editingCourse) {
+    return (
+      <Page>
+        <PageHeader title={editingCourse.title || "Course"} description="Edit the course, its modules and lessons." />
+        <CourseBuilder accountId={accountId} agencyId={agencyId} course={editingCourse} onBack={() => { openCourse(null); load(); }} onChanged={load} />
+      </Page>
+    );
+  }
 
   return (
     <Page>
       <PageHeader
         title="Memberships"
-        description="Create plans that give clients access to content with recurring billing."
-        actions={
-          <Button size="sm" onClick={() => setIsModalOpen(true)}>
-            <Plus aria-hidden="true" />
-            Create Plan
-          </Button>
-        }
-      />
+        description="Courses, offers and members. Members learn in your member portal."
+        actions={tab === "courses" ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus aria-hidden="true" />Create Course</Button> : null}
+      >
+        <PageTabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            { key: "courses", label: "Courses", count: data.courses.length },
+            { key: "offers", label: "Offers", count: data.offers.length },
+            { key: "members", label: "Members", count: activeMembers },
+          ]}
+        />
+      </PageHeader>
 
-      {membershipList.length === 0 ? (
-        <Section>
-          <EmptyState
-            icon={Lock}
-            title="No membership plans yet"
-            body="Create a plan to sell access to courses or members-only content."
-            action={
-              <Button variant="outline" size="sm" onClick={() => setIsModalOpen(true)}>
-                <Plus aria-hidden="true" />
-                Create Plan
-              </Button>
-            }
-          />
-        </Section>
-      ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {membershipList.map((plan) => (
-            <article key={plan.id} className="panel flex flex-col p-5">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-[14px] font-semibold text-ink">{plan.name}</h3>
-                <StatusPill tone={plan.status === "active" ? "green" : "neutral"} className="capitalize">{plan.status}</StatusPill>
-              </div>
-              <p className="mt-1 line-clamp-2 min-h-[40px] text-[13px] leading-5 text-ink-3">{plan.description}</p>
-              <p className="mt-4 flex items-baseline gap-1">
-                <span className="text-[22px] font-semibold tabular-nums tracking-[-0.02em] text-ink">
-                  {plan.currency || "USD"} {Number(plan.price || 0).toFixed(2)}
-                </span>
-                <span className="text-[13px] text-ink-3">/ {intervalLabel(plan.interval)}</span>
-              </p>
-              <div className="mt-5 flex gap-2 border-t border-line pt-4">
-                <Button variant="outline" size="sm" className="flex-1">Edit Plan</Button>
-                <Button
-                  variant={plan.status === "active" ? "ghost" : "outline"}
-                  size="sm"
-                  className={cn("flex-1", plan.status === "active" && "hover:text-red-300")}
-                  onClick={() => toggleStatus(plan)}
-                >
-                  {plan.status === "active" ? "Deactivate" : "Activate"}
-                </Button>
-              </div>
-            </article>
-          ))}
-        </div>
+      {tab === "courses" && (
+        <>
+          <StatGrid>
+            <StatCard label="Courses" value={data.courses.length} hint={`${data.courses.filter((c) => c.status === "published").length} published`} />
+            <StatCard label="Lessons" value={data.lessons.length} />
+            <StatCard label="Active Members" value={activeMembers} />
+            <StatCard label="Lessons Completed" value={data.progress.length} />
+          </StatGrid>
+          <Section title="Courses" flush>
+            {loading ? (
+              <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3">Loading…</p>
+            ) : data.courses.length === 0 ? (
+              <EmptyState icon={BookOpen} title="No courses yet" body="Create a course, add modules and lessons, then sell or give it away through an offer." action={<Button size="sm" onClick={() => setCreateOpen(true)}><Plus aria-hidden="true" />Create Course</Button>} />
+            ) : (
+              <ul className="divide-y divide-line border-t border-line">
+                {data.courses.map((c) => (
+                  <li key={c.id} className="flex min-h-11 items-center gap-3 px-5 py-2">
+                    <button type="button" onClick={() => openCourse(c.id)} className="mr-auto min-w-0 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-primary/40">
+                      <span className="block truncate text-[13.5px] font-medium text-ink hover:text-blue-300">{c.title}</span>
+                      <span className="block truncate text-[12px] text-ink-3">{lessonCount(c.id)} lessons{c.description ? ` · ${c.description}` : ""}</span>
+                    </button>
+                    <StatusPill tone={c.status === "published" ? "green" : "neutral"}>{c.status === "published" ? "Published" : "Draft"}</StatusPill>
+                    <Button variant="outline" size="sm" onClick={() => openCourse(c.id)}>Edit Course</Button>
+                    <Button variant="ghost" size="icon" aria-label={`Delete ${c.title}`} className="hover:text-red-300" onClick={() => deleteCourse(c)}><Trash2 aria-hidden="true" /></Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        </>
       )}
 
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Plan</DialogTitle>
-            <DialogDescription>Set the price and how often members are billed.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-4">
-            <div>
-              <label htmlFor="mp-name" className={fieldLabel}>Plan Name</label>
-              <Input id="mp-name" required type="text" autoComplete="off" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Gold membership" />
-            </div>
-            <div>
-              <label htmlFor="mp-desc" className={fieldLabel}>Description</label>
-              <Textarea id="mp-desc" required className="h-20 resize-none" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="mp-price" className={fieldLabel}>Price</label>
-                <Input id="mp-price" required type="number" inputMode="decimal" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="mp-currency" className={fieldLabel}>Currency</label>
-                <Input id="mp-currency" required type="text" autoComplete="off" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="mp-interval" className={fieldLabel}>Billing Interval</label>
-              <select id="mp-interval" className={selectCls} value={form.interval} onChange={(e) => setForm({ ...form, interval: e.target.value })}>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-                <option value="one_time">One time</option>
-              </select>
-            </div>
-            <DialogFooter className="gap-2 pt-2">
-              <Button type="button" variant="ghost" onClick={() => setIsModalOpen(false)}>Cancel</Button>
-              <Button type="submit">Create Plan</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {tab === "offers" && (
+        <OffersPanel accountId={accountId} agencyId={agencyId} offers={data.offers} courses={data.courses} legacyPlans={data.legacy} onChanged={load} />
+      )}
+
+      {tab === "members" && (
+        <MembersPanel
+          accountId={accountId}
+          members={data.members}
+          access={data.access}
+          offers={data.offers.filter((o) => o.status === "active")}
+          courses={data.courses}
+          lessons={data.lessons}
+          progress={data.progress}
+          onChanged={load}
+        />
+      )}
+
+      <FormDialog open={createOpen} onOpenChange={setCreateOpen} title="Create Course" onSubmit={createCourse} submitting={creating} submitText="Create Course" size="sm">
+        <Field label="Course Title" required>
+          <Input autoFocus autoComplete="off" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Onboarding academy" />
+        </Field>
+      </FormDialog>
     </Page>
   );
 }

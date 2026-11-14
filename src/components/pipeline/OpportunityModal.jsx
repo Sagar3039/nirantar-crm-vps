@@ -28,6 +28,7 @@ import QuickContactModal from "./QuickContactModal";
 import CustomizeCardDrawer from "./CustomizeCardDrawer";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
+import { NativeSelect } from "@/components/app/kit";
 
 export default function OpportunityModal({
   open,
@@ -38,6 +39,10 @@ export default function OpportunityModal({
   contacts = [],
   accountId = null,
   prefilledStage = null,
+  assignees = [],
+  lostReasons = [],
+  cardConfig,
+  onApplyCardConfig,
   onSave,
   onDelete,
   onRefreshContacts
@@ -55,8 +60,10 @@ export default function OpportunityModal({
   const [stage, setStage] = useState("");
   const [status, setStatus] = useState("open");
   const [value, setValue] = useState("");
-  const [owner, setOwner] = useState("unassigned");
-  const [followers, setFollowers] = useState("");
+  const [ownerId, setOwnerId] = useState("");
+  const [followerIds, setFollowerIds] = useState([]);
+  const [lostReason, setLostReason] = useState("");
+  const [lostNote, setLostNote] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [source, setSource] = useState("");
   const [expectedCloseDate, setExpectedCloseDate] = useState("");
@@ -103,8 +110,10 @@ export default function OpportunityModal({
         setExpectedCloseDate(deal.close_date ? deal.close_date.split("T")[0] : "");
         setBusinessName(deal.contact_company || "");
         setSource(deal.source || "");
-        setOwner(deal.owner || "unassigned");
-        setFollowers(deal.followers || "");
+        setOwnerId(deal.owner_id || "");
+        setFollowerIds(Array.isArray(deal.follower_ids) ? deal.follower_ids : []);
+        setLostReason(deal.lost_reason || "");
+        setLostNote(deal.lost_note || "");
         setTags(Array.isArray(deal.tags) ? [...deal.tags] : []);
 
         setPrimaryContactName(deal.contact_name || "");
@@ -130,8 +139,10 @@ export default function OpportunityModal({
         setExpectedCloseDate("");
         setBusinessName("");
         setSource("");
-        setOwner("unassigned");
-        setFollowers("");
+        setOwnerId("");
+        setFollowerIds([]);
+        setLostReason("");
+        setLostNote("");
         setTags([]);
         setPrimaryContactName("");
         setPrimaryEmail("");
@@ -210,6 +221,10 @@ export default function OpportunityModal({
       toast.error("Opportunity name is required");
       return;
     }
+    if (status === "lost" && !lostReason) {
+      toast.error("Pick a lost reason");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -222,10 +237,15 @@ export default function OpportunityModal({
         pipeline_id: selectedPipelineId || activePipelineId || pipelines[0]?.id || "",
         stage: stage || currentStages[0]?.name || "New Lead",
         status: status || "open",
-        probability: status === "won" ? 100 : status === "lost" || status === "abandoned" ? 0 : 50,
+        probability: status === "won" ? 100 : status === "lost" || status === "abandoned" ? 0
+          : typeof deal?.probability === "number" && deal.probability > 0 && deal.probability < 100 ? deal.probability : 50,
         close_date: expectedCloseDate || null,
-        owner: owner || "unassigned",
-        followers: followers || null,
+        owner_id: ownerId || null,
+        owner_name: assignees.find((a) => a.id === ownerId)?.name || null,
+        follower_ids: followerIds,
+        follower_names: followerIds.map((id) => assignees.find((a) => a.id === id)?.name).filter(Boolean),
+        lost_reason: status === "lost" ? lostReason : null,
+        lost_note: status === "lost" ? lostNote.trim() || null : null,
         source: source.trim() || null,
         tags: tags.length > 0 ? tags : [],
         contact_id: selectedContact?.id || null,
@@ -244,7 +264,6 @@ export default function OpportunityModal({
       onOpenChange(false);
     } catch (err) {
       console.error("Save error:", err);
-      toast.error("Failed to save opportunity");
     } finally {
       setSaving(false);
     }
@@ -457,6 +476,25 @@ export default function OpportunityModal({
                     className="tabular-nums [color-scheme:dark]"
                   />
                 </div>
+
+                {status === "lost" && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="opp-lost-reason" className={fieldLabel}>
+                        Lost Reason <span className="text-red-400" aria-hidden="true">*</span>
+                      </Label>
+                      <NativeSelect id="opp-lost-reason" value={lostReason} onChange={(e) => setLostReason(e.target.value)} required>
+                        <option value="" disabled>Pick a reason</option>
+                        {lostReason && !lostReasons.includes(lostReason) && <option value={lostReason}>{lostReason}</option>}
+                        {lostReasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                      </NativeSelect>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="opp-lost-note" className={fieldLabel}>Lost Note</Label>
+                      <Input id="opp-lost-note" autoComplete="off" placeholder="Optional detail" value={lostNote} onChange={(e) => setLostNote(e.target.value)} />
+                    </div>
+                  </>
+                )}
               </div>
             </fieldset>
 
@@ -467,28 +505,53 @@ export default function OpportunityModal({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="opp-owner" className={fieldLabel}>Owner</Label>
-                  <Select value={owner} onValueChange={setOwner}>
-                    <SelectTrigger id="opp-owner">
-                      <SelectValue placeholder="Unassigned" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="unassigned">Unassigned</SelectItem>
-                      <SelectItem value="admin">Account Owner</SelectItem>
-                      <SelectItem value="sales">Sales Rep</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <NativeSelect id="opp-owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+                    <option value="">Unassigned</option>
+                    {ownerId && !assignees.some((a) => a.id === ownerId) && (
+                      <option value={ownerId}>{deal?.owner_name || "Former team member"}</option>
+                    )}
+                    {assignees.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}{a.email && a.email !== a.name ? ` (${a.email})` : ""}</option>
+                    ))}
+                  </NativeSelect>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="opp-followers" className={fieldLabel}>Followers</Label>
-                  <Select value={followers} onValueChange={setFollowers}>
-                    <SelectTrigger id="opp-followers">
-                      <SelectValue placeholder="Add followers" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="team">All Team Members</SelectItem>
-                      <SelectItem value="manager">Sales Manager</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <NativeSelect
+                    id="opp-followers"
+                    value=""
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      if (id && !followerIds.includes(id)) setFollowerIds((prev) => [...prev, id]);
+                    }}
+                    disabled={assignees.filter((a) => !followerIds.includes(a.id)).length === 0}
+                  >
+                    <option value="">{assignees.length ? "Add a follower" : "No team members found"}</option>
+                    {assignees.filter((a) => !followerIds.includes(a.id)).map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </NativeSelect>
+                  {followerIds.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {followerIds.map((id) => {
+                        const person = assignees.find((a) => a.id === id);
+                        const label = person?.name || deal?.follower_names?.[deal?.follower_ids?.indexOf(id)] || "Former team member";
+                        return (
+                          <span key={id} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2">
+                            {label}
+                            <button
+                              type="button"
+                              aria-label={`Remove follower ${label}`}
+                              onClick={() => setFollowerIds((prev) => prev.filter((x) => x !== id))}
+                              className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
+                            >
+                              <X aria-hidden="true" className="h-3 w-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -599,7 +662,12 @@ export default function OpportunityModal({
       <CustomizeCardDrawer
         open={showManageFieldsDrawer}
         onClose={() => setShowManageFieldsDrawer(false)}
-        onApply={() => setShowManageFieldsDrawer(false)}
+        cardConfig={cardConfig}
+        accountId={accountId}
+        onApply={(cfg) => {
+          onApplyCardConfig?.(cfg);
+          setShowManageFieldsDrawer(false);
+        }}
       />
     </>
   );

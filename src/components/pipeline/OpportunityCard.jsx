@@ -49,6 +49,7 @@ export default function OpportunityCard({
   cardConfig = null,
   cardFields = DEFAULT_CARD_FIELDS,
   isBeingDragged = false,
+  accountId: accountIdProp = null,
   onDragStart,
   onDragEnd,
   onEdit,
@@ -57,7 +58,8 @@ export default function OpportunityCard({
   onDelete
 }) {
   const navigate = useNavigate();
-  const { accountId } = useParams();
+  const params = useParams();
+  const accountId = accountIdProp || params.accountId;
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Normalize config from cardConfig or cardFields prop
@@ -77,7 +79,7 @@ export default function OpportunityCard({
 
   const status = deal.status || "open";
   const statusInfo = STATUS_CONFIG[status] || STATUS_CONFIG.open;
-  const probability = typeof deal.probability === "number" ? deal.probability : status === "won" ? 100 : 50;
+  const probability = typeof deal.probability === "number" ? deal.probability : null;
   const formattedValue = formatCurrency(deal.value);
 
   const handleCardClick = (e) => {
@@ -127,17 +129,27 @@ export default function OpportunityCard({
 
   const formattedCloseDate = formatDate(deal.close_date || deal.expected_close_date);
 
+  // Whole days since a timestamp (null when the record has no such timestamp).
+  const daysSince = (val) => {
+    if (!val) return null;
+    const d = val.toDate ? val.toDate() : new Date(val);
+    if (isNaN(d.getTime())) return null;
+    const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+    return days === 0 ? "Today" : `${days} ${days === 1 ? "day" : "days"}`;
+  };
+  const created = deal.created_at || deal.createdAt || deal.created_date;
+
   // Map field keys to deal values
   const getFieldValue = (fieldKey) => {
     switch (fieldKey) {
       case "business_name":
         return deal.contact_company || deal.business_name || deal.company || null;
       case "source":
-        return deal.source || "Referral";
+        return deal.source || null;
       case "value":
         return formattedValue;
       case "lost_reason":
-        return deal.lost_reason || (status === "lost" ? "Budget Constraints" : null);
+        return status === "lost" ? deal.lost_reason || null : null;
       case "contact":
         return deal.contact_name || null;
       case "contact_email":
@@ -147,7 +159,7 @@ export default function OpportunityCard({
       case "expected_close_date":
         return formattedCloseDate;
       case "forecast_probability":
-        return `${probability}%`;
+        return probability === null ? null : `${probability}%`;
       case "pipeline":
         return deal.pipeline_name || deal.pipeline || null;
       case "stage":
@@ -159,15 +171,15 @@ export default function OpportunityCard({
       case "updated_on":
         return formatDate(deal.updated_at || deal.updatedAt);
       case "last_status_change":
-        return formatDate(deal.last_status_change || deal.updated_at);
+        return formatDate(deal.last_status_change || created);
       case "last_stage_change":
-        return formatDate(deal.last_stage_change || deal.updated_at);
+        return formatDate(deal.last_stage_change || created);
       case "days_since_stage_change":
-        return deal.days_since_stage_change ? `${deal.days_since_stage_change} days` : "1 day";
+        return daysSince(deal.last_stage_change || created);
       case "days_since_status_change":
-        return deal.days_since_status_change ? `${deal.days_since_status_change} days` : "1 day";
+        return daysSince(deal.last_status_change || created);
       case "days_since_update":
-        return deal.days_since_update ? `${deal.days_since_update} days` : "1 day";
+        return daysSince(deal.updated_at || created);
       case "next_task_due":
         return deal.next_task_due ? formatDate(deal.next_task_due) : null;
       case "days_until_next_task":
@@ -194,7 +206,7 @@ export default function OpportunityCard({
     (key) => key !== "opportunity_name" && key !== "smart_tags" && key !== "opportunity_owner"
   );
 
-  const ownerName = deal.owner_name || deal.owner || deal.contact_name || "Unassigned";
+  const ownerName = deal.owner_name || null;
 
   const hasTags = Array.isArray(deal.tags) && deal.tags.length > 0;
   const phone = deal.contact_phone || deal.phone;
@@ -328,6 +340,12 @@ export default function OpportunityCard({
         </div>
       </div>
 
+      {status === "lost" && deal.lost_reason && !enabledFields.includes("lost_reason") && (
+        <p className="mt-1.5 truncate text-[12px] text-ink-3" title={deal.lost_note ? `${deal.lost_reason}: ${deal.lost_note}` : deal.lost_reason}>
+          <span className="text-ink-4">Lost reason</span> {deal.lost_reason}
+        </p>
+      )}
+
       {/* Tags */}
       {enabledFields.includes("smart_tags") && hasTags && (
         <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -417,7 +435,7 @@ export default function OpportunityCard({
               {formattedCloseDate}
             </span>
           )}
-          {enabledFields.includes("opportunity_owner") && (
+          {enabledFields.includes("opportunity_owner") && ownerName && (
             <span
               className={cn(
                 "ml-1 grid h-5 w-5 place-items-center rounded-full border border-line-2 text-[9.5px] font-semibold text-ink-2",

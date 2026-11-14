@@ -11,6 +11,7 @@ const { sendFromMailbox, resolveSendingMailbox, MAILBOX_SECRETS } = require("./m
 const { renderTemplate } = require("./lib/templateRender");
 const { deliverSms } = require("./twilioMessaging");
 const { instrumentEmail, newToken } = require("./tracking");
+const { normalizeAbTest, assignVariants, pickWinner } = require("./growth/abTest");
 const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("./lib/guard");
 
 // ─── constants ───────────────────────────────────────────────────────────────
@@ -79,13 +80,27 @@ function renderHtml(content, contact) {
   return renderTemplate(content || "", safe);
 }
 
+/** Rough text alternative for an HTML email (block builder output). */
+function htmlToText(html) {
+  return String(html || "")
+    .replace(/<(style|head)[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|h[1-6]|tr|div)>/gi, "\n")
+    .replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function renderPlain(content, contact) {
   return renderTemplate(content || "", contact);
 }
 
 const isDnd = (contact, channel) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[channel]);
 
-async function sendEmailToContact({ campaign, contact, senderEmail, senderName, accountId, senderId, recipientId, unsubToken, settings }) {
+async function sendEmailToContact({ campaign, contact, senderEmail, senderName, accountId, senderId, recipientId, unsubToken, settings, subjectOverride }) {
   const to = String(contact.email || "").trim();
   if (!isValidEmail(to)) return { ok: false, reason: "no_valid_email", contactId: contact.id };
 
@@ -94,8 +109,8 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
 
   let baseHtml = renderHtml(toEmailHtml(campaign.content || ""), contact);
   if (campaign.preview_text) baseHtml = `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escHtml(renderPlain(campaign.preview_text, contact))}</div>${baseHtml}`;
-  const baseText = renderPlain(String(campaign.content || "").replace(/<[^>]+>/g, ""), contact).trim();
-  const subject = renderPlain(campaign.subject || campaign.name || "", contact).trim() || "(no subject)";
+  const baseText = renderPlain(htmlToText(campaign.content || ""), contact).trim();
+  const subject = renderPlain(subjectOverride || campaign.subject || campaign.name || "", contact).trim() || "(no subject)";
   const { html, text, links } = instrumentEmail({ html: baseHtml, text: baseText, recipientId, unsubToken });
 
   let result;
@@ -107,7 +122,9 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
       const apiKey = settings?.api_key;
       if (!apiKey || !fromEmail) throw new Error("No sending mailbox: connect Gmail/Outlook in Settings → Email Synchronization, or configure SendGrid with a from address.");
       sgMail.setApiKey(apiKey);
-      const [res] = await sgMail.send({ to, from: { email: fromEmail, name: fromName }, subject, html, text });
+      // custom_args come back on every SendGrid event webhook call, so sendgridEvents can find this recipient.
+      const customArgs = recipientId ? { recipient_id: String(recipientId), campaign_id: String(campaign.id || "") } : undefined;
+      const [res] = await sgMail.send({ to, from: { email: fromEmail, name: fromName }, subject, html, text, ...(customArgs ? { customArgs } : {}) });
       result = { provider: "sendgrid", id: res?.headers?.["x-message-id"] };
     }
   } catch (err) {
@@ -122,7 +139,7 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
     status: "sent", direction: "outbound", campaign_id: campaign.id, created_date: new Date().toISOString(),
   });
   await require("./billing/hooks").recordEmail(accountId, 1, result.id || null);
-  return { ok: true, contactId: contact.id, messageId: result.id, links };
+  return { ok: true, contactId: contact.id, messageId: result.id, links, provider: result.provider || "sendgrid", subject };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -201,10 +218,39 @@ function canDispatch(profile, subAccount) {
   return profile.role === "sub_account_admin" || profile.permissions?.marketing?.dispatch === true;
 }
 
-async function runCampaign({ campaign, accountId, sender }) {
-  const channel = campaign.type === "sms" ? "sms" : "email";
-  const all = await getContactsForCampaign(accountId, campaign.target || { mode: "all" });
+/**
+ * Send one recipient. `ref` is a new CampaignRecipient doc (or a held A/B recipient being released).
+ * delivered: SendGrid sends start undelivered - the sendgridEvents webhook flips it on the real "delivered"
+ * event. Gmail / Outlook mailbox sends have no delivery webhook, so an accepted send counts as delivered.
+ */
+async function sendRecipient({ ref, campaign, contact, channel, accountId, sender, settings, variant = null, subjectOverride, existing = false }) {
+  const now = new Date().toISOString();
+  const unsubToken = newToken();
+  const base = {
+    campaign_id: campaign.id, sub_account_id: accountId, contact_id: contact.id, channel,
+    email: contact.email || null, unsub_token: unsubToken, variant,
+    opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, spam_reported: false, open_count: 0, click_count: 0,
+  };
+  if (existing) await ref.update({ ...base, status: "pending" });
+  else await ref.set({ ...base, status: "pending", created_at: now });
+  let result;
+  try {
+    result = channel === "sms"
+      ? await sendSmsToContact({ campaign, contact, accountId, sender })
+      : await sendEmailToContact({ campaign, contact, senderEmail: sender.email, senderName: sender.name, accountId, senderId: sender.uid, recipientId: ref.id, unsubToken, settings, subjectOverride });
+  } catch (err) {
+    result = { ok: false, reason: err.message, contactId: contact.id };
+  }
+  const deliveredNow = Boolean(result.ok) && (channel === "sms" || result.provider !== "sendgrid");
+  await ref.update({
+    status: result.ok ? "sent" : "failed", delivered: deliveredNow, provider: result.provider || (channel === "sms" ? "twilio" : null),
+    provider_message_id: result.messageId || null, subject: result.subject || null,
+    error: result.reason || null, sent_at: new Date().toISOString(), links: result.links || [],
+  });
+  return { ok: Boolean(result.ok), delivered: deliveredNow };
+}
 
+function eligibleContacts(all, channel) {
   // Who must NOT get it: no address, Do Not Disturb / unsubscribed, duplicates.
   const seen = new Set();
   const eligible = [];
@@ -217,6 +263,13 @@ async function runCampaign({ campaign, accountId, sender }) {
     seen.add(addr);
     eligible.push(c);
   }
+  return { eligible, skipped };
+}
+
+async function runCampaign({ campaign, accountId, sender }) {
+  const channel = campaign.type === "sms" ? "sms" : "email";
+  const all = await getContactsForCampaign(accountId, campaign.target || { mode: "all" });
+  const { eligible, skipped } = eligibleContacts(all, channel);
   if (all.length === 0) throw new HttpsError("failed-precondition", "No contacts to send to.");
   if (eligible.length === 0) throw new HttpsError("failed-precondition", `None of the ${all.length} contacts can be messaged (no address, Do Not Disturb, or duplicates).`);
   if (eligible.length > MAX_RECIPIENTS) throw new HttpsError("failed-precondition", `Campaign exceeds the ${MAX_RECIPIENTS} recipient dispatch limit.`);
@@ -225,54 +278,118 @@ async function runCampaign({ campaign, accountId, sender }) {
     throw new HttpsError("failed-precondition", `SMS campaigns are limited to ${SMS_CAMPAIGN_MAX} contacts per send (texts go out at 60 per minute). Use Contacts → Bulk SMS in drip mode for larger lists.`);
   }
   const settings = channel === "email" ? await getEmailSettingsDoc(accountId) : null;
+  const ab = channel === "email" ? normalizeAbTest(campaign.ab_test) : null;
+  const groups = ab ? assignVariants(eligible, ab.split_percent) : { A: eligible, B: [], hold: [] };
+  const abActive = Boolean(ab && groups.B.length);
 
   const now = () => new Date().toISOString();
   let sent = 0;
   let failed = 0;
+  let delivered = 0;
 
-  const sendOne = async (contact) => {
-    const ref = db.collection("CampaignRecipient").doc();
-    const unsubToken = newToken();
-    const base = {
-      campaign_id: campaign.id, sub_account_id: accountId, contact_id: contact.id, channel,
-      email: contact.email || null, unsub_token: unsubToken,
-      opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, open_count: 0, click_count: 0,
-    };
-    await ref.set({ ...base, status: "pending", created_at: now() });
-    let result;
-    try {
-      result = channel === "sms"
-        ? await sendSmsToContact({ campaign, contact, accountId, sender })
-        : await sendEmailToContact({ campaign, contact, senderEmail: sender.email, senderName: sender.name, accountId, senderId: sender.uid, recipientId: ref.id, unsubToken, settings });
-    } catch (err) {
-      result = { ok: false, reason: err.message, contactId: contact.id };
-    }
-    await ref.update({
-      status: result.ok ? "sent" : "failed", delivered: Boolean(result.ok), provider_message_id: result.messageId || null,
-      error: result.reason || null, sent_at: now(), links: result.links || [],
+  const jobs = [
+    ...groups.A.map((contact) => ({ contact, variant: abActive ? "A" : null, subjectOverride: null })),
+    ...groups.B.map((contact) => ({ contact, variant: "B", subjectOverride: ab?.subject_b })),
+  ];
+  for (let i = 0; i < jobs.length; i += SEND_CONCURRENCY) {
+    await Promise.all(jobs.slice(i, i + SEND_CONCURRENCY).map(async (job) => {
+      const r = await sendRecipient({ ref: db.collection("CampaignRecipient").doc(), campaign, channel, accountId, sender, settings, ...job });
+      if (r.ok) sent++; else failed++;
+      if (r.delivered) delivered++;
+    }));
+  }
+  // A/B remainder waits for the winner (campaignAbWinnerScheduler sends it).
+  const held = abActive ? groups.hold : [];
+  for (const contact of held) {
+    await db.collection("CampaignRecipient").add({
+      campaign_id: campaign.id, sub_account_id: accountId, contact_id: contact.id, channel, email: contact.email || null,
+      status: "held_for_winner", variant: null, created_at: now(),
+      opened: false, clicked: false, delivered: false, bounced: false, unsubscribed: false, spam_reported: false, open_count: 0, click_count: 0,
     });
-    if (result.ok) sent++; else failed++;
-  };
-
-  for (let i = 0; i < eligible.length; i += SEND_CONCURRENCY) {
-    await Promise.all(eligible.slice(i, i + SEND_CONCURRENCY).map(sendOne));
   }
   for (const { contact, reason } of skipped) {
     await db.collection("CampaignRecipient").add({ campaign_id: campaign.id, sub_account_id: accountId, contact_id: contact.id, channel, status: "skipped", error: reason, created_at: now(), opened: false, clicked: false, delivered: false, bounced: false });
   }
 
-  await db.collection("Campaign").doc(campaign.id).update({
+  const update = {
     status: sent > 0 ? "completed" : "failed",
     sent_count: FieldValue.increment(sent),
-    delivered_count: FieldValue.increment(sent),
+    delivered_count: FieldValue.increment(delivered),
     failed_count: FieldValue.increment(failed),
     skipped_count: skipped.length,
     total_recipients: all.length,
     updated_at: now(),
     last_dispatched_at: now(),
     ...(sent === 0 ? { last_error: "Nothing could be sent - see the recipient errors." } : { last_error: null }),
+  };
+  if (abActive) {
+    const decideAt = new Date(Date.now() + ab.winner_after_hours * 3600000).toISOString();
+    update.ab_test = { ...ab, status: sent > 0 ? "testing" : "failed", started_at: now(), decide_at: decideAt, held_count: held.length, sent_a: groups.A.length, sent_b: groups.B.length, winner: null, sender };
+    // top-level copies so the scheduler can query them
+    update.ab_status = sent > 0 ? "testing" : "failed";
+    update.ab_decide_at = decideAt;
+  }
+  await db.collection("Campaign").doc(campaign.id).update(update);
+  return { success: true, total: all.length, sent, failed, skipped: skipped.length, held: held.length, abTest: abActive };
+}
+
+/**
+ * Finish an A/B subject test: count unique opens per variant, pick the winner and send the held-back
+ * recipients with the winning subject. Claims the campaign first so two scheduler runs never both send.
+ */
+async function sendAbWinner(campaignId, { force = false } = {}) {
+  const ref = db.collection("Campaign").doc(campaignId);
+  const campaign = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return null;
+    const c = { id: snap.id, ...snap.data() };
+    if (c.ab_status !== "testing") return null;
+    if (!force && Date.parse(c.ab_decide_at || "") > Date.now()) return null;
+    tx.update(ref, { ab_status: "sending_winner", "ab_test.status": "sending_winner" });
+    return c;
   });
-  return { success: true, total: all.length, sent, failed, skipped: skipped.length };
+  if (!campaign) return null;
+  const accountId = campaign.sub_account_id;
+  const recs = (await db.collection("CampaignRecipient").where("campaign_id", "==", campaignId).get()).docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  const stats = { A: { sent: 0, opened: 0 }, B: { sent: 0, opened: 0 } };
+  for (const r of recs) {
+    if ((r.variant === "A" || r.variant === "B") && r.status === "sent") {
+      stats[r.variant].sent++;
+      if (r.opened) stats[r.variant].opened++;
+    }
+  }
+  const winner = pickWinner(stats);
+  const sender = campaign.ab_test?.sender || {};
+  const settings = await getEmailSettingsDoc(accountId);
+  let sent = 0;
+  let failed = 0;
+  let delivered = 0;
+  let skipped = 0;
+  const held = recs.filter((r) => r.status === "held_for_winner");
+  for (let i = 0; i < held.length; i += SEND_CONCURRENCY) {
+    await Promise.all(held.slice(i, i + SEND_CONCURRENCY).map(async (r) => {
+      // fresh contact: they may have unsubscribed or been deleted while the test ran
+      const cs = await db.collection("Contact").doc(r.contact_id).get();
+      const contact = cs.exists && cs.data().sub_account_id === accountId ? { id: cs.id, ...cs.data() } : null;
+      const reason = !contact ? "contact_deleted" : isDnd(contact, "email") ? "unsubscribed_or_dnd_email" : !isValidEmail(contact.email) ? "no_valid_email" : null;
+      if (reason) {
+        skipped++;
+        await r.ref.update({ status: "skipped", error: reason });
+        return;
+      }
+      const out = await sendRecipient({ ref: r.ref, existing: true, campaign, contact, channel: "email", accountId, sender, settings, variant: winner, subjectOverride: winner === "B" ? campaign.ab_test?.subject_b : null });
+      if (out.ok) sent++; else failed++;
+      if (out.delivered) delivered++;
+    }));
+  }
+  const now = new Date().toISOString();
+  await ref.update({
+    ab_status: "done",
+    "ab_test.status": "done", "ab_test.winner": winner, "ab_test.stats": stats, "ab_test.decided_at": now,
+    sent_count: FieldValue.increment(sent), delivered_count: FieldValue.increment(delivered), failed_count: FieldValue.increment(failed),
+    skipped_count: FieldValue.increment(skipped), updated_at: now,
+  });
+  return { winner, stats, sent, failed, skipped };
 }
 
 // ─── callable functions ──────────────────────────────────────────────────────
@@ -332,7 +449,7 @@ const sendCampaignTest = onCall({ secrets: MAILBOX_SECRETS }, async (request) =>
     accountId, caller, request,
     subject: `[Test] ${renderPlain(campaign.subject || campaign.name, sample)}`,
     html: renderHtml(toEmailHtml(campaign.content || ""), sample),
-    text: renderPlain(String(campaign.content || "").replace(/<[^>]+>/g, ""), sample),
+    text: renderPlain(htmlToText(campaign.content || ""), sample),
     fromName: campaign.from_name, fromEmail: campaign.from_email,
   });
 });
@@ -346,11 +463,14 @@ const sendTemplateTest = onCall({ secrets: MAILBOX_SECRETS }, async (request) =>
   if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Template not found.");
   const t = snap.data();
   const sample = TEST_CONTACT(caller.profile?.email || request.auth?.token?.email || "");
+  // Block-builder templates (body_format "html") are sent as HTML; plain-text ones exactly as a workflow sends them.
+  const isHtml = t.body_format === "html";
   const body = renderPlain(t.body || "", sample);
   return deliverTestEmail({
     accountId, caller, request,
     subject: `[Test] ${renderPlain(t.subject || t.name || "", sample).trim() || "(no subject)"}`,
-    html: toEmailHtml(body), text: body,
+    html: isHtml ? renderHtml(t.body || "", sample) : toEmailHtml(body),
+    text: isHtml ? htmlToText(body) : body,
   });
 });
 
@@ -412,6 +532,9 @@ const getCampaignStats = onCall(async (request) => {
       unsubscribed: recs.filter(r => r.unsubscribed).length,
       failed: recs.filter(r => r.status === "failed").length,
       skipped: recs.filter(r => r.status === "skipped").length,
+      spam: recs.filter(r => r.spam_reported).length,
+      held: recs.filter(r => r.status === "held_for_winner").length,
+      ab_test: c.ab_test ? Object.fromEntries(Object.entries(c.ab_test).filter(([k]) => k !== "sender")) : null,
     };
   }
 
@@ -435,4 +558,4 @@ const getCampaignStats = onCall(async (request) => {
   };
 });
 
-module.exports = { handlers: { campaignScheduler: campaignSchedulerHandler }, toEmailHtml, deliverTestEmail, TEST_CONTACT, renderHtml, renderPlain, sendEmailToContact, sendSmsToContact, dispatchCampaign, sendCampaignTest, sendTemplateTest, campaignScheduler, getCampaignStats, runCampaign, claimCampaign, canDispatch };
+module.exports = { handlers: { campaignScheduler: campaignSchedulerHandler }, toEmailHtml, htmlToText, deliverTestEmail, TEST_CONTACT, renderHtml, renderPlain, sendEmailToContact, sendSmsToContact, sendRecipient, eligibleContacts, dispatchCampaign, sendCampaignTest, sendTemplateTest, campaignScheduler, getCampaignStats, runCampaign, sendAbWinner, claimCampaign, canDispatch };

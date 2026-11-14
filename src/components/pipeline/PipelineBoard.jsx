@@ -1,5 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import {
@@ -55,13 +54,21 @@ import {
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 import { requestDialer } from "@/lib/dialerStore";
-import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { _getDocs, _getDoc, _addDoc, _updateDoc, _deleteDoc, cleanData } from "@/lib/firestoreCrud";
+import { doc, setDoc, deleteDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { useAuth } from "@/lib/AuthContext";
+import { confirmAction } from "@/components/app/confirm";
+import { combineDeals, dealFromLegacy, lostReasonsFor } from "@/lib/crmModel";
+import { listAssignees, migrateOpportunities } from "@/lib/crmApi";
+import LostReasonDialog from "./LostReasonDialog";
 
 export default function PipelineBoard({
   accountId = null,
-  title = "Opportunities"
+  title = "Opportunities",
+  accountPicker = null
 }) {
-  const navigate = useNavigate();
+  const { user } = useAuth();
 
   // Primary Navigation Tab: 'opportunities' | 'forecast' | 'pipelines' | 'bulk_actions'
   const [activeTab, setActiveTab] = useState("opportunities");
@@ -71,8 +78,14 @@ export default function PipelineBoard({
   const [activePipelineId, setActivePipelineId] = useState(null);
   const [deals, setDeals] = useState([]);
   const [contacts, setContacts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [subAccount, setSubAccount] = useState(null);
+  const [assignees, setAssignees] = useState([]);
+  const [loading, setLoading] = useState(Boolean(accountId));
   const [refreshing, setRefreshing] = useState(false);
+  const migrationTried = useRef(false);
+
+  // Lost-reason prompt: { deal } while open
+  const [lostPrompt, setLostPrompt] = useState(null);
 
   // View state: 'kanban' | 'list'
   const [boardView, setBoardView] = useState("kanban");
@@ -110,92 +123,74 @@ export default function PipelineBoard({
   const [dragOverStageName, setDragOverStageName] = useState(null);
   const [dragOverStatusTarget, setDragOverStatusTarget] = useState(null);
 
-  // Initial Data Load & Seeding
+  const agencyId = subAccount?.agency_id || null;
+
+  // Load pipelines, opportunities (Deal + legacy Opportunity) and contacts of this sub-account.
   const loadData = useCallback(async (isRefresh = false) => {
+    if (!accountId) {
+      setLoading(false);
+      return;
+    }
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
 
     try {
-      const pipelineQuery = accountId
-        ? _getDocs("Pipeline", { sub_account_id: accountId })
-        : _getDocs("Pipeline");
-
-      const oppQuery = accountId
-        ? _getDocs("Opportunity", { sub_account_id: accountId })
-        : _getDocs("Opportunity");
-
-      const dealQuery = accountId
-        ? _getDocs("Deal", { sub_account_id: accountId })
-        : _getDocs("Deal");
-
-      const contactQuery = accountId
-        ? _getDocs("Contact", { sub_account_id: accountId })
-        : _getDocs("Contact");
-
-      const [loadedPipelines, loadedOpps, loadedDeals, loadedContacts] = await Promise.all([
-        pipelineQuery.catch(() => []),
-        oppQuery.catch(() => []),
-        dealQuery.catch(() => []),
-        contactQuery.catch(() => [])
+      const [loadedPipelines, loadedOpps, loadedDeals, loadedContacts, sub] = await Promise.all([
+        _getDocs("Pipeline", { sub_account_id: accountId }).catch(() => []),
+        _getDocs("Opportunity", { sub_account_id: accountId }).catch(() => []),
+        _getDocs("Deal", { sub_account_id: accountId }).catch(() => []),
+        _getDocs("Contact", { sub_account_id: accountId }).catch(() => []),
+        _getDoc("SubAccount", accountId).catch(() => null)
       ]);
+      setSubAccount(sub);
 
       let finalPipelines = loadedPipelines || [];
 
-      // Auto-seed default GHL pipelines if none exist to exactly match the screenshot
+      // A new sub-account starts with the three default pipelines.
       if (finalPipelines.length === 0) {
-        const coldPipeline = await _addDoc("Pipeline", {
-          name: "Cold Opportunities",
-          stages: COLD_OPPORTUNITIES_STAGES,
-          is_default: true,
-          sub_account_id: accountId || undefined
-        });
-
-        const hotPipeline = await _addDoc("Pipeline", {
-          name: "Hot Opportunites",
-          stages: HOT_OPPORTUNITIES_STAGES,
-          is_default: false,
-          sub_account_id: accountId || undefined
-        });
-
-        const warmPipeline = await _addDoc("Pipeline", {
-          name: "Warm Opportunities",
-          stages: WARM_OPPORTUNITIES_STAGES,
-          is_default: false,
-          sub_account_id: accountId || undefined
-        });
-
-        finalPipelines = [coldPipeline, hotPipeline, warmPipeline];
+        try {
+          const seed = (name, stages, isDefault) =>
+            _addDoc("Pipeline", { name, stages, is_default: isDefault, sub_account_id: accountId, agency_id: sub?.agency_id || null, created_at: new Date().toISOString() });
+          finalPipelines = [
+            await seed("Cold Opportunities", COLD_OPPORTUNITIES_STAGES, true),
+            await seed("Hot Opportunities", HOT_OPPORTUNITIES_STAGES, false),
+            await seed("Warm Opportunities", WARM_OPPORTUNITIES_STAGES, false)
+          ];
+        } catch (seedErr) {
+          console.warn("Could not create the default pipelines:", seedErr);
+        }
       }
 
       setPipelines(finalPipelines);
 
-      // Select Cold Opportunities or default
       setActivePipelineId((prevId) => {
         if (prevId && finalPipelines.some((p) => p.id === prevId)) return prevId;
-        const defaultP =
-          finalPipelines.find((p) => p.name === "Cold Opportunities") ||
-          finalPipelines.find((p) => p.is_default) ||
-          finalPipelines[0];
+        const defaultP = finalPipelines.find((p) => p.is_default) || finalPipelines[0];
         return defaultP ? defaultP.id : null;
       });
 
-      // Deduplicate deals from Deal and Opportunity collections
-      const rawMerged = [...(loadedDeals || []), ...(loadedOpps || [])];
-      const seen = new Set();
-      const dedupedDeals = [];
-
-      for (const d of rawMerged) {
-        if (!seen.has(d.id)) {
-          seen.add(d.id);
-          dedupedDeals.push(d);
-        }
-      }
-
-      setDeals(dedupedDeals);
+      setDeals(combineDeals(loadedDeals || [], loadedOpps || [], finalPipelines));
       setContacts(Array.isArray(loadedContacts) ? loadedContacts : []);
+
+      // Older builds wrote a separate `Opportunity` collection. Move it into `Deal` once per visit;
+      // until that succeeds the legacy docs stay visible (and editing one migrates it).
+      if ((loadedOpps || []).length && !migrationTried.current) {
+        migrationTried.current = true;
+        migrateOpportunities(accountId)
+          .then(async (res) => {
+            if (!res?.total) return;
+            const [d2, o2] = await Promise.all([
+              _getDocs("Deal", { sub_account_id: accountId }).catch(() => null),
+              _getDocs("Opportunity", { sub_account_id: accountId }).catch(() => [])
+            ]);
+            if (d2) setDeals(combineDeals(d2, o2, finalPipelines));
+            if (res.migrated) toast.success(`Moved ${res.migrated} older ${res.migrated === 1 ? "opportunity" : "opportunities"} into this pipeline.`);
+          })
+          .catch((err) => console.warn("Opportunity migration skipped:", err?.message || err));
+      }
     } catch (err) {
       console.error("Error loading pipeline data:", err);
-      toast.error("Failed to load pipeline data");
+      toast.error("Could not load the pipeline. Refresh the page to try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -205,6 +200,14 @@ export default function PipelineBoard({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Staff of this sub-account for Owner / Followers.
+  useEffect(() => {
+    if (!accountId) return undefined;
+    let cancelled = false;
+    listAssignees(accountId).then((list) => { if (!cancelled) setAssignees(list); });
+    return () => { cancelled = true; };
+  }, [accountId]);
 
   // Current Active Pipeline & Stages
   const activePipeline = useMemo(() => {
@@ -217,6 +220,8 @@ export default function PipelineBoard({
     }
     return [...activePipeline.stages].sort((a, b) => (a.order || 0) - (b.order || 0));
   }, [activePipeline]);
+
+  const lostReasons = useMemo(() => lostReasonsFor(activePipeline, subAccount), [activePipeline, subAccount]);
 
   // Filtered Deals for the Active Pipeline
   const pipelineDeals = useMemo(() => {
@@ -266,6 +271,112 @@ export default function PipelineBoard({
     return map;
   }, [stages, searchFilteredDeals]);
 
+  /**
+   * Writes a change to the Deal. A legacy Opportunity doc is migrated on edit: the full record is
+   * written to Deal under the same id and the Opportunity doc is deleted.
+   * Tenant keys never change on update (the rules reject it).
+   */
+  const persistDeal = useCallback(async (deal, patch) => {
+    const now = new Date().toISOString();
+    if (deal._legacy) {
+      const data = cleanData({
+        ...dealFromLegacy(deal, patch),
+        sub_account_id: accountId,
+        agency_id: deal.agency_id || agencyId,
+        updated_at: now
+      });
+      await setDoc(doc(db, "Deal", deal.id), data);
+      await deleteDoc(doc(db, "Opportunity", deal.id)).catch(() => null);
+      return { id: deal.id, ...data };
+    }
+    // eslint-disable-next-line no-unused-vars
+    const { id: _id, sub_account_id: _s, agency_id: _a, _legacy: _l, ...rest } = patch;
+    await _updateDoc("Deal", deal.id, { ...rest, updated_at: now });
+    return { ...deal, ...rest, updated_at: now };
+  }, [accountId, agencyId]);
+
+  const logActivity = useCallback((deal, activityTitle, description) => {
+    if (!deal?.contact_id || !accountId) return;
+    _addDoc("Activity", {
+      type: "opportunity",
+      title: activityTitle,
+      description,
+      contact_id: deal.contact_id,
+      contact_name: deal.contact_name || "",
+      deal_id: deal.id,
+      sub_account_id: accountId,
+      agency_id: agencyId,
+      owner_email: user?.email || null,
+      status: "completed",
+      created_date: new Date().toISOString()
+    }).catch(() => null);
+  }, [accountId, agencyId, user]);
+
+  /** Optimistic update + persist; reverts and explains on failure. */
+  const updateDeal = useCallback(async (deal, patch, { success } = {}) => {
+    const previous = deals;
+    setDeals((prev) => prev.map((d) => (d.id === deal.id ? { ...d, ...patch } : d)));
+    try {
+      const saved = await persistDeal(deal, patch);
+      setDeals((prev) => prev.map((d) => (d.id === deal.id ? saved : d)));
+      if (success) toast.success(success);
+      return saved;
+    } catch (err) {
+      console.error("Failed to update opportunity:", err);
+      setDeals(previous);
+      toast.error(err?.code === "permission-denied" ? "You do not have permission to edit opportunities." : "Could not save the change. It was undone.");
+      return null;
+    }
+  }, [deals, persistDeal]);
+
+  const moveDealToStage = useCallback(async (deal, stageName) => {
+    if (!deal || deal.stage === stageName) return;
+    const now = new Date().toISOString();
+    const saved = await updateDeal(
+      deal,
+      { stage: stageName, pipeline_id: activePipeline?.id || deal.pipeline_id || "", last_stage_change: now },
+      { success: `Moved to "${stageName}"` }
+    );
+    if (saved) logActivity(deal, `Opportunity Moved: ${deal.title}`, `Stage updated to "${stageName}"`);
+  }, [updateDeal, activePipeline, logActivity]);
+
+  const applyStatus = useCallback(async (deal, newStatus, extra = {}) => {
+    const now = new Date().toISOString();
+    const keepProbability = typeof deal.probability === "number" && deal.probability > 0 && deal.probability < 100;
+    const patch = {
+      status: newStatus,
+      last_status_change: now,
+      probability: newStatus === "won" ? 100 : newStatus === "open" ? (keepProbability ? deal.probability : 50) : 0,
+      lost_reason: newStatus === "lost" ? extra.lost_reason || null : null,
+      lost_note: newStatus === "lost" ? extra.lost_note || null : null
+    };
+    const saved = await updateDeal(deal, patch);
+    if (!saved) return;
+    if (newStatus === "won") {
+      confetti({ particleCount: 90, spread: 60, origin: { y: 0.7 } });
+      toast.success("Opportunity won", { description: `${deal.title} • ${formatCurrency(deal.value)}` });
+    } else if (newStatus === "lost") {
+      toast.success("Marked as Lost", { description: patch.lost_reason ? `Reason: ${patch.lost_reason}` : deal.title });
+    } else if (newStatus === "abandoned") {
+      toast.success("Marked as Abandoned", { description: deal.title });
+    } else {
+      toast.success("Opportunity reopened", { description: deal.title });
+    }
+    const label = newStatus === "open" ? "Reopened" : `Marked ${newStatus[0].toUpperCase()}${newStatus.slice(1)}`;
+    logActivity(deal, `Opportunity ${label}: ${deal.title}`,
+      newStatus === "lost" && patch.lost_reason ? `Lost reason: ${patch.lost_reason}${patch.lost_note ? ` - ${patch.lost_note}` : ""}` : `Status set to ${newStatus}`);
+  }, [updateDeal, logActivity]);
+
+  /** "Lost" always asks for a reason first. */
+  const requestStatusChange = useCallback((deal, newStatus) => {
+    if (!deal || deal.status === newStatus) return;
+    if (newStatus === "lost") {
+      setLostPrompt({ deal });
+      return;
+    }
+    applyStatus(deal, newStatus);
+  }, [applyStatus]);
+
   // Drag & Drop Handlers
   const handleDragStart = useCallback((e, deal) => {
     setDraggingDeal(deal);
@@ -292,69 +403,21 @@ export default function PipelineBoard({
     }
   }, []);
 
+  const dealFromDrop = (e) => {
+    const dealId = e.dataTransfer?.getData("text/plain") || draggingDeal?.id;
+    return draggingDeal || deals.find((d) => d.id === dealId);
+  };
+
   // Drop onto a Stage Column
-  const handleDropOnStage = useCallback(
-    async (e, destinationStageName) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      const dealId = e.dataTransfer?.getData("text/plain") || draggingDeal?.id;
-      const targetDeal = draggingDeal || deals.find((d) => d.id === dealId);
-
-      setDraggingDeal(null);
-      setDragOverStageName(null);
-      setDragOverStatusTarget(null);
-
-      if (!targetDeal || targetDeal.stage === destinationStageName) return;
-
-      const previousDeals = [...deals];
-
-      setDeals((prev) =>
-        prev.map((d) =>
-          d.id === targetDeal.id
-            ? { ...d, stage: destinationStageName, updated_at: new Date().toISOString() }
-            : d
-        )
-      );
-
-      toast.success(`Moved to "${destinationStageName}"`, {
-        description: `${targetDeal.title} • ${formatCurrency(targetDeal.value)}`
-      });
-
-      try {
-        await Promise.all([
-          _updateDoc("Deal", targetDeal.id, {
-            stage: destinationStageName,
-            pipeline_id: activePipeline?.id,
-            updated_at: new Date().toISOString()
-          }).catch(() => null),
-          _updateDoc("Opportunity", targetDeal.id, {
-            stage: destinationStageName,
-            pipeline_id: activePipeline?.id,
-            updated_at: new Date().toISOString()
-          }).catch(() => null)
-        ]);
-
-        if (targetDeal.contact_id) {
-          await _addDoc("Activity", {
-            type: "opportunity",
-            title: `Opportunity Moved: ${targetDeal.title}`,
-            description: `Stage updated to "${destinationStageName}"`,
-            contact_id: targetDeal.contact_id,
-            contact_name: targetDeal.contact_name || "",
-            sub_account_id: accountId,
-            status: "completed",
-            created_date: new Date().toISOString()
-          }).catch(() => null);
-        }
-      } catch (err) {
-        console.error("Failed to update deal stage:", err);
-        setDeals(previousDeals);
-        toast.error("Failed to move deal. Reverted changes.");
-      }
-    },
-    [draggingDeal, deals, activePipeline, accountId]
-  );
+  const handleDropOnStage = (e, destinationStageName) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const targetDeal = dealFromDrop(e);
+    setDraggingDeal(null);
+    setDragOverStageName(null);
+    setDragOverStatusTarget(null);
+    moveDealToStage(targetDeal, destinationStageName);
+  };
 
   const handleStatusDockDragOver = useCallback((e, targetStatus) => {
     e.preventDefault();
@@ -369,208 +432,96 @@ export default function PipelineBoard({
     }
   }, []);
 
-  const handleDropOnStatusDock = useCallback(
-    async (e, targetStatus) => {
-      e.preventDefault();
-      e.stopPropagation();
+  const handleDropOnStatusDock = (e, targetStatus) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const targetDeal = dealFromDrop(e);
+    setDraggingDeal(null);
+    setDragOverStageName(null);
+    setDragOverStatusTarget(null);
+    requestStatusChange(targetDeal, targetStatus);
+  };
 
-      const dealId = e.dataTransfer?.getData("text/plain") || draggingDeal?.id;
-      const targetDeal = draggingDeal || deals.find((d) => d.id === dealId);
-
-      setDraggingDeal(null);
-      setDragOverStageName(null);
-      setDragOverStatusTarget(null);
-
-      if (!targetDeal) return;
-
-      const previousDeals = [...deals];
-
-      setDeals((prev) =>
-        prev.map((d) =>
-          d.id === targetDeal.id
-            ? { ...d, status: targetStatus, updated_at: new Date().toISOString() }
-            : d
-        )
-      );
-
-      if (targetStatus === "won") {
-        confetti({
-          particleCount: 100,
-          spread: 70,
-          origin: { y: 0.6 }
-        });
-        toast.success(`🎉 Won Opportunity!`, {
-          description: `${targetDeal.title} • ${formatCurrency(targetDeal.value)} marked Won`
-        });
-      } else if (targetStatus === "lost") {
-        toast.error(`Marked as Lost`, {
-          description: `${targetDeal.title} marked Lost`
-        });
-      } else {
-        toast.info(`Marked as Abandoned`, {
-          description: `${targetDeal.title} moved to Abandoned`
-        });
-      }
-
-      try {
-        await Promise.all([
-          _updateDoc("Deal", targetDeal.id, {
-            status: targetStatus,
-            updated_at: new Date().toISOString()
-          }).catch(() => null),
-          _updateDoc("Opportunity", targetDeal.id, {
-            status: targetStatus,
-            updated_at: new Date().toISOString()
-          }).catch(() => null)
-        ]);
-      } catch (err) {
-        console.error("Failed to update status dock:", err);
-        setDeals(previousDeals);
-        toast.error("Failed to update status");
-      }
-    },
-    [draggingDeal, deals]
-  );
-
-  const handleCardStatusChange = useCallback(
-    async (deal, newStatus) => {
-      const previousDeals = [...deals];
-      setDeals((prev) =>
-        prev.map((d) => (d.id === deal.id ? { ...d, status: newStatus } : d))
-      );
-
-      if (newStatus === "won") {
-        confetti({
-          particleCount: 90,
-          spread: 60,
-          origin: { y: 0.7 }
-        });
-      }
-
-      toast.success(`Opportunity marked as ${newStatus}`);
-
-      try {
-        await Promise.all([
-          _updateDoc("Deal", deal.id, { status: newStatus }).catch(() => null),
-          _updateDoc("Opportunity", deal.id, { status: newStatus }).catch(() => null)
-        ]);
-      } catch (err) {
-        console.error("Failed to update status:", err);
-        setDeals(previousDeals);
-        toast.error("Failed to update status");
-      }
-    },
-    [deals]
-  );
-
-  const handleCardMoveToStage = useCallback(
-    async (deal, newStageName) => {
-      const previousDeals = [...deals];
-      setDeals((prev) =>
-        prev.map((d) => (d.id === deal.id ? { ...d, stage: newStageName } : d))
-      );
-      toast.success(`Moved to "${newStageName}"`);
-
-      try {
-        await Promise.all([
-          _updateDoc("Deal", deal.id, { stage: newStageName }).catch(() => null),
-          _updateDoc("Opportunity", deal.id, { stage: newStageName }).catch(() => null)
-        ]);
-      } catch (err) {
-        console.error("Failed to move deal:", err);
-        setDeals(previousDeals);
-        toast.error("Failed to move deal");
-      }
-    },
-    [deals]
-  );
-
-  // Save Deal (Create or Update)
+  // Save Deal (Create or Update) from the opportunity modal
   const handleSaveDeal = async (payload) => {
+    const now = new Date().toISOString();
+    // eslint-disable-next-line no-unused-vars
+    const { id: payloadId, sub_account_id: _s, ...fields } = payload;
+    const base = { ...fields, pipeline_id: fields.pipeline_id || activePipeline?.id || "" };
     try {
-      const normalizedPayload = {
-        ...payload,
-        pipeline_id: payload.pipeline_id || activePipeline?.id,
-        sub_account_id: accountId || undefined,
-        updated_at: new Date().toISOString()
-      };
-
-      if (payload.id) {
-        await _updateDoc("Deal", payload.id, normalizedPayload);
-        await _updateDoc("Opportunity", payload.id, normalizedPayload).catch(() => null);
-        setDeals((prev) =>
-          prev.map((d) => (d.id === payload.id ? { ...d, ...normalizedPayload } : d))
-        );
-        toast.success("Opportunity updated successfully");
+      if (payloadId) {
+        const existing = deals.find((d) => d.id === payloadId) || { id: payloadId };
+        if (existing.stage !== base.stage) base.last_stage_change = now;
+        if ((existing.status || "open") !== base.status) base.last_status_change = now;
+        if (base.status !== "lost") { base.lost_reason = null; base.lost_note = null; }
+        const saved = await persistDeal(existing, base);
+        setDeals((prev) => prev.map((d) => (d.id === payloadId ? saved : d)));
+        toast.success("Opportunity updated");
       } else {
         const created = await _addDoc("Deal", {
-          ...normalizedPayload,
-          created_at: new Date().toISOString()
+          ...base,
+          status: base.status || "open",
+          sub_account_id: accountId,
+          agency_id: agencyId,
+          created_by: user?.uid || null,
+          created_at: now,
+          updated_at: now,
+          last_stage_change: now
         });
-
-        await _addDoc("Opportunity", {
-          ...normalizedPayload,
-          created_at: new Date().toISOString()
-        }).catch(() => null);
-
         setDeals((prev) => [created, ...prev]);
-
-        if (payload.contact_id) {
-          await _addDoc("Activity", {
-            type: "opportunity",
-            title: `New Opportunity: ${payload.title}`,
-            description: `Value: ${formatCurrency(payload.value)} in stage "${payload.stage}"`,
-            contact_id: payload.contact_id,
-            contact_name: payload.contact_name || "",
-            sub_account_id: accountId,
-            status: "completed",
-            created_date: new Date().toISOString()
-          }).catch(() => null);
-        }
-
-        toast.success("Opportunity created successfully");
+        logActivity(created, `New Opportunity: ${created.title}`, `Value: ${formatCurrency(created.value)} in stage "${created.stage}"`);
+        toast.success("Opportunity created");
       }
     } catch (err) {
       console.error("Save opportunity error:", err);
-      toast.error("Failed to save opportunity");
+      toast.error(err?.code === "permission-denied" ? "You do not have permission to save opportunities." : "Could not save the opportunity. Try again.");
+      throw err;
     }
   };
 
-  // Delete Deal
+  // Delete Deal (callers confirm first)
   const handleDeleteDeal = async (dealId) => {
+    const deal = deals.find((d) => d.id === dealId);
     try {
-      await Promise.all([
-        _deleteDoc("Deal", dealId).catch(() => null),
-        _deleteDoc("Opportunity", dealId).catch(() => null)
-      ]);
+      await _deleteDoc(deal?._legacy ? "Opportunity" : "Deal", dealId);
       setDeals((prev) => prev.filter((d) => d.id !== dealId));
       toast.success("Opportunity deleted");
     } catch (err) {
-      toast.error("Failed to delete opportunity");
+      toast.error(err?.code === "permission-denied" ? "You do not have permission to delete opportunities." : "Could not delete the opportunity.");
     }
+  };
+
+  const confirmAndDeleteDeal = async (deal) => {
+    if (!deal) return;
+    const ok = await confirmAction({
+      title: `Delete "${deal.title || "this opportunity"}"?`,
+      description: "The opportunity is permanently deleted. This cannot be undone.",
+      confirmText: "Delete Opportunity",
+      tone: "danger"
+    });
+    if (ok) handleDeleteDeal(deal.id);
   };
 
   // Save Pipeline Changes
   const handleSavePipeline = async (pipelineData) => {
-    await _updateDoc("Pipeline", pipelineData.id, {
-      name: pipelineData.name,
-      stages: pipelineData.stages
-    });
+    const patch = { name: pipelineData.name, stages: pipelineData.stages };
+    if (Array.isArray(pipelineData.lost_reasons)) patch.lost_reasons = pipelineData.lost_reasons;
+    await _updateDoc("Pipeline", pipelineData.id, patch);
     setPipelines((prev) =>
-      prev.map((p) => (p.id === pipelineData.id ? { ...p, ...pipelineData } : p))
+      prev.map((p) => (p.id === pipelineData.id ? { ...p, ...patch } : p))
     );
-    toast.success("Pipeline updated successfully");
   };
 
   // Create New Pipeline
   const handleCreatePipeline = async (pipelineData) => {
     const created = await _addDoc("Pipeline", {
       ...pipelineData,
-      sub_account_id: accountId || undefined
+      sub_account_id: accountId,
+      agency_id: agencyId,
+      created_at: new Date().toISOString()
     });
     setPipelines((prev) => [...prev, created]);
     setActivePipelineId(created.id);
-    toast.success(`Created pipeline "${created.name}"`);
   };
 
   // Duplicate Pipeline
@@ -578,8 +529,11 @@ export default function PipelineBoard({
     const duplicatedData = {
       name: `${sourcePipeline.name} (Copy)`,
       stages: sourcePipeline.stages || COLD_OPPORTUNITIES_STAGES,
+      lost_reasons: Array.isArray(sourcePipeline.lost_reasons) ? sourcePipeline.lost_reasons : null,
       is_default: false,
-      sub_account_id: accountId || undefined
+      sub_account_id: accountId,
+      agency_id: agencyId,
+      created_at: new Date().toISOString()
     };
     const created = await _addDoc("Pipeline", duplicatedData);
     setPipelines((prev) => [...prev, created]);
@@ -594,7 +548,6 @@ export default function PipelineBoard({
     if (remaining.length > 0) {
       setActivePipelineId(remaining[0].id);
     }
-    toast.success("Pipeline deleted");
   };
 
   // Set Default Pipeline
@@ -651,7 +604,7 @@ export default function PipelineBoard({
       d.value || 0,
       `"${(d.stage || "").replace(/"/g, '""')}"`,
       d.status || "open",
-      d.probability || 50,
+      typeof d.probability === "number" ? d.probability : "",
       d.close_date || "",
       `"${(Array.isArray(d.tags) ? d.tags.join("; ") : "").replace(/"/g, '""')}"`
     ]);
@@ -702,10 +655,25 @@ export default function PipelineBoard({
 
   const pipelineTotal = pipelineDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
 
+  if (!accountId) {
+    return (
+      <Page width="full" className="min-h-full">
+        <PageHeader title={title} description="Opportunities belong to a sub-account. Pick one to see and manage its pipelines." actions={accountPicker} />
+        <Section>
+          <EmptyState
+            icon={KanbanSquare}
+            title="Choose a Sub-Account"
+            body="Select a sub-account above to open its pipelines. Nothing is created until you pick one."
+          />
+        </Section>
+      </Page>
+    );
+  }
+
   if (loading) {
     return (
       <Page width="full" className="min-h-full">
-        <PageHeader title={title} description="Track every deal from first contact to close." />
+        <PageHeader title={title} description="Track every deal from first contact to close." actions={accountPicker} />
         <p className="sr-only" role="status">Loading opportunities…</p>
         <div className="flex gap-3 overflow-hidden" aria-hidden="true">
           {[0, 1, 2, 3].map((i) => (
@@ -729,6 +697,7 @@ export default function PipelineBoard({
         actions={
           activeTab === "opportunities" ? (
             <>
+              {accountPicker}
               <Button size="sm" variant="outline" onClick={() => setShowImportModal(true)}>
                 <Upload aria-hidden="true" />
                 Import
@@ -738,7 +707,7 @@ export default function PipelineBoard({
                 Add Opportunity
               </Button>
             </>
-          ) : null
+          ) : accountPicker
         }
       >
         <PageTabs items={TABS} value={activeTab} onChange={setActiveTab} />
@@ -952,9 +921,10 @@ export default function PipelineBoard({
                             onDragStart={handleDragStart}
                             onDragEnd={handleDragEnd}
                             onEdit={openEditDealModal}
-                            onStatusChange={handleCardStatusChange}
-                            onMoveToStage={handleCardMoveToStage}
-                            onDelete={() => handleDeleteDeal(deal.id)}
+                            accountId={accountId}
+                            onStatusChange={requestStatusChange}
+                            onMoveToStage={moveDealToStage}
+                            onDelete={() => confirmAndDeleteDeal(deal)}
                           />
                         ))}
 
@@ -1037,11 +1007,14 @@ export default function PipelineBoard({
                               <p className="truncate text-ink-2">{deal.contact_name || "—"}</p>
                               {deal.contact_company && <p className="truncate text-[12px] text-ink-4">{deal.contact_company}</p>}
                             </td>
-                            <td className="px-3 text-ink-2">{deal.stage || "Lead In"}</td>
+                            <td className="px-3 text-ink-2">{deal.stage || "—"}</td>
                             <td className="px-3 text-right font-medium text-ink tabular-nums">{formatCurrency(deal.value)}</td>
-                            <td className="px-3 text-right text-ink-2 tabular-nums">{deal.probability || 50}%</td>
+                            <td className="px-3 text-right text-ink-2 tabular-nums">{typeof deal.probability === "number" ? `${deal.probability}%` : "—"}</td>
                             <td className="px-3">
                               <StatusPill tone={statusInfo.tone}>{statusInfo.label}</StatusPill>
+                              {deal.status === "lost" && deal.lost_reason && (
+                                <p className="mt-0.5 truncate text-[11.5px] text-ink-4" title={`Lost reason: ${deal.lost_reason}`}>{deal.lost_reason}</p>
+                              )}
                             </td>
                             <td className="px-3 text-ink-3 tabular-nums">
                               {deal.close_date
@@ -1077,7 +1050,7 @@ export default function PipelineBoard({
                                 <button
                                   aria-label={`Delete ${deal.title}`}
                                   type="button"
-                                  onClick={() => handleDeleteDeal(deal.id)}
+                                  onClick={() => confirmAndDeleteDeal(deal)}
                                   className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-red-500/10 hover:text-red-300"
                                   title="Delete"
                                 >
@@ -1159,10 +1132,25 @@ export default function PipelineBoard({
         activePipelineId={activePipelineId}
         contacts={contacts}
         accountId={accountId}
+        agencyId={agencyId}
         prefilledStage={prefilledStage}
+        assignees={assignees}
+        lostReasons={lostReasons}
+        cardConfig={cardConfig}
+        onApplyCardConfig={handleSaveCardConfig}
         onSave={handleSaveDeal}
         onDelete={handleDeleteDeal}
         onRefreshContacts={() => loadData(true)}
+      />
+
+      {/* Lost reason (asked whenever an opportunity is marked Lost from the board) */}
+      <LostReasonDialog
+        open={Boolean(lostPrompt)}
+        onOpenChange={(v) => { if (!v) setLostPrompt(null); }}
+        dealTitle={lostPrompt?.deal?.title}
+        reasons={lostReasons}
+        initialReason={lostPrompt?.deal?.lost_reason}
+        onSubmit={({ reason, note }) => applyStatus(lostPrompt.deal, "lost", { lost_reason: reason, lost_note: note })}
       />
 
       {/* Pipeline & Stages Manager Modal */}
@@ -1182,6 +1170,8 @@ export default function PipelineBoard({
         onClose={() => setShowManageFields(false)}
         cardConfig={cardConfig}
         onApply={handleSaveCardConfig}
+        accountId={accountId}
+        agencyId={agencyId}
       />
 
       {/* Import Opportunities Modal */}
@@ -1190,6 +1180,8 @@ export default function PipelineBoard({
         onOpenChange={setShowImportModal}
         activePipeline={activePipeline}
         accountId={accountId}
+        agencyId={agencyId}
+        contacts={contacts}
         onImportComplete={() => loadData(true)}
       />
     </Page>

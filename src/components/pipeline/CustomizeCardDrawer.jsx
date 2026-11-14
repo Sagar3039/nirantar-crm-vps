@@ -20,6 +20,9 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/
 import { PageTabs, Segmented, SearchInput, EmptyState, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { addDoc, collection, getDocs, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { promptText } from "@/components/app/confirm";
 import {
   FIELD_DEFINITIONS,
   ADD_FIELD_GROUPS,
@@ -34,7 +37,9 @@ export default function CustomizeCardDrawer({
   onClose,
   cardConfig = DEFAULT_CUSTOMIZE_CARD_CONFIG,
   selectedFields = null,
-  onApply
+  onApply,
+  accountId = null,
+  agencyId = null
 }) {
   // Normalize incoming props (supports both cardConfig and legacy selectedFields)
   const initialConfig = useMemo(() => {
@@ -84,6 +89,35 @@ export default function CustomizeCardDrawer({
   }, [open, initialConfig]);
 
   if (!open) return null;
+
+  // Saves a tag to this sub-account's tag list (the Tag collection the workflow builder also reads).
+  async function handleCreateTag() {
+    if (!accountId) {
+      toast.error("Open a sub-account to create tags.");
+      return;
+    }
+    const name = await promptText({
+      title: "Create Tag",
+      label: "Tag Name",
+      description: "The tag is added to this sub-account's tag list so you can apply it to contacts and opportunities.",
+      placeholder: "e.g. hot-lead",
+      confirmText: "Create Tag"
+    });
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    try {
+      const existing = await getDocs(query(collection(db, "Tag"), where("sub_account_id", "==", accountId), where("name", "==", clean)));
+      if (!existing.empty) {
+        toast.info(`The tag "${clean}" already exists.`);
+        return;
+      }
+      await addDoc(collection(db, "Tag"), { name: clean, sub_account_id: accountId, agency_id: agencyId || null, created_at: new Date().toISOString() });
+      toast.success(`Tag "${clean}" created`);
+    } catch (err) {
+      console.error("Create tag failed:", err);
+      toast.error(err?.code === "permission-denied" ? "You do not have permission to create tags." : "Could not create the tag. Try again.");
+    }
+  }
 
   const toggleSection = (sectionId) => {
     setCollapsed((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
@@ -366,9 +400,7 @@ export default function CustomizeCardDrawer({
                               ) : def.hasCreateLink ? (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    toast.info("Create Smart Tag dialog opened");
-                                  }}
+                                  onClick={handleCreateTag}
                                   className="inline-flex items-center gap-1 rounded px-1 text-[12px] font-medium text-blue-300 transition-colors hover:text-blue-400"
                                 >
                                   Create Tag

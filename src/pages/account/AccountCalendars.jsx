@@ -30,7 +30,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import { Page, PageHeader, PageTabs, Segmented, Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
-import { confirmAction } from "@/components/app/confirm";
+import { confirmAction, promptText } from "@/components/app/confirm";
 
 // Calendly / Cal.com bookings are imported read-only (edits would not sync back and would be overwritten).
 const isReadOnlySource = (src) => src === "calendly" || src === "calcom";
@@ -49,7 +49,9 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator
+  DropdownMenuSeparator,
+  DropdownMenuCheckboxItem,
+  DropdownMenuLabel
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -79,6 +81,8 @@ import {
   where,
   getDocs,
   doc,
+  getDoc,
+  setDoc,
   deleteDoc,
   updateDoc,
   addDoc
@@ -133,12 +137,18 @@ const STATUS_CONFIG = {
   no_show: { label: "No Show", tone: "neutral", color: "border-line-2 bg-surface-3 text-ink-2" },
 };
 
-const QUICK_TEMPLATES = [
-  { title: "15-Min Discovery Call", slug: "15-min-discovery", duration: 15, type: "call", desc: "Introductory discovery discussion on business goals and requirements." },
-  { title: "30-Min Product Demo", slug: "30-min-demo", duration: 30, type: "meeting", desc: "Live walkthrough of Nirantar CRM features, pipelines, and automations." },
-  { title: "45-Min Strategy Session", slug: "45-min-strategy", duration: 45, type: "meeting", desc: "Deep dive consulting and workflow implementation planning." },
-  { title: "60-Min Quarterly Review", slug: "vip-consultation", duration: 60, type: "in_person", desc: "Account quarterly performance review and milestones roadmap." },
+// Appointment list columns (Customize List). Title is always shown.
+const LIST_COLUMNS = [
+  { key: "contact", label: "Contact" },
+  { key: "status", label: "Status" },
+  { key: "time", label: "Time" },
+  { key: "calendar", label: "Calendar" },
+  { key: "owner", label: "Owner" },
 ];
+const DEFAULT_COLUMNS = LIST_COLUMNS.map((c) => c.key);
+const WEEK_START = { Sunday: 0, Monday: 1, Saturday: 6 };
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const bookingUrl = (accountId, cal) => `${typeof window !== "undefined" ? window.location.origin : ""}/book/${accountId}/${cal.slug || cal.id}`;
 
 export default function AccountCalendars() {
   const { accountId } = useParams();
@@ -146,13 +156,10 @@ export default function AccountCalendars() {
 
   const [appointments, setAppointments] = useState([]);
   const [contacts, setContacts] = useState([]);
-  const [staffList, setStaffList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // GoHighLevel Tab Navigation: 'calendar_view' | 'appointment_list' | 'calendar_settings'
   const [ghlTab, setGhlTab] = useState("calendar_view");
-  // Calendar Settings Subtabs: 'calendars' | 'groups' | 'preferences'
-  const [settingsSubTab, setSettingsSubTab] = useState("calendars");
   // Appointment List Filter Tabs: 'upcoming' | 'cancelled' | 'all'
   const [apptListFilter, setApptListFilter] = useState("upcoming");
   // Manage view right drawer state on calendar view (Screenshot 1)
@@ -193,52 +200,11 @@ export default function AccountCalendars() {
   });
 
   const [customCalendars, setCustomCalendars] = useState([]);
-  const [embedModalOpen, setEmbedModalOpen] = useState(false);
-  const [selectedEmbedCal, setSelectedEmbedCal] = useState(null);
-  const [createCalModalOpen, setCreateCalModalOpen] = useState(false);
-  const [calForm, setCalForm] = useState({
-    name: "",
-    slug: "",
-    description: "",
-    duration_minutes: 30,
-    appointment_type: "video",
-    location: "Google Meet / Video Call"
-  });
-  const [savingCal, setSavingCal] = useState(false);
+  // Calendar preferences (Settings › Calendars › Preferences) + saved appointment views / columns.
+  const [calPrefs, setCalPrefs] = useState({});
 
   // GHL Appointment List Sort & Column state
   const [apptSortBy, setApptSortBy] = useState("time_asc");
-
-  // GHL Calendar Settings: Groups state
-  const [calendarGroups, setCalendarGroups] = useState([
-    {
-      id: "grp_sales",
-      name: "Sales & Consultations",
-      slug: "sales-team",
-      description: "Introductory discovery calls and custom solution walkthroughs.",
-      calendars: ["15-min-discovery", "30-min-demo", "45-min-strategy"]
-    },
-    {
-      id: "grp_vip",
-      name: "Executive & VIP Services",
-      slug: "vip-clients",
-      description: "Dedicated 1-on-1 strategy sessions for enterprise and VIP partners.",
-      calendars: ["vip-consultation"]
-    }
-  ]);
-  const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false);
-  const [groupForm, setGroupForm] = useState({ name: "", slug: "", description: "", calendars: ["30-min-demo"] });
-
-  // GHL Calendar Settings: Preferences state
-  const [calendarPrefs, setCalendarPrefs] = useState({
-    defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York",
-    startHour: "09:00",
-    endHour: "17:00",
-    slotDuration: "30",
-    workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
-    autoConfirm: true
-  });
-  const [calActiveStatus, setCalActiveStatus] = useState({});
 
   const today = new Date();
 
@@ -249,16 +215,16 @@ export default function AccountCalendars() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [apptsRes, contactsRes, usersRes, customCalsRes] = await Promise.all([
+      const [apptsRes, contactsRes, customCalsRes, prefSnap] = await Promise.all([
         _getDocs("Appointment", { sub_account_id: accountId }),
         _getDocs("Contact", { sub_account_id: accountId }),
-        _getDocs("User", { account_id: accountId }).catch(() => []),
-        _getDocs("BookingCalendar", { sub_account_id: accountId }).catch(() => [])
+        _getDocs("BookingCalendar", { sub_account_id: accountId }).catch(() => []),
+        getDoc(doc(db, "CalendarPreferences", accountId)).catch(() => null)
       ]);
       setAppointments(apptsRes || []);
       setContacts(contactsRes || []);
-      setStaffList(usersRes || []);
       setCustomCalendars(customCalsRes || []);
+      setCalPrefs(prefSnap?.exists?.() ? prefSnap.data() : {});
     } catch (err) {
       console.error("Failed to load calendar data:", err);
       toast.error("Failed to load appointments");
@@ -267,72 +233,64 @@ export default function AccountCalendars() {
     }
   };
 
-  const handleCreateCustomCalendar = async (e) => {
-    e.preventDefault();
-    if (!calForm.name.trim()) {
-      toast.error("Please enter a calendar name.");
-      return;
-    }
-    const cleanSlug = (calForm.slug.trim() || calForm.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")).replace(/^-|-$/g, "");
-    setSavingCal(true);
+  // Real booking calendars (BookingCalendar docs) only.
+  const allCalendarsList = useMemo(
+    () =>
+      customCalendars
+        .map((c) => ({
+          id: c.id,
+          title: c.name || c.title || "Untitled calendar",
+          slug: c.slug || c.id,
+          duration: c.duration_minutes || 30,
+          type: c.appointment_type,
+          active: c.active !== false,
+          form_fields: Array.isArray(c.form_fields) ? c.form_fields : [],
+          raw: c,
+        }))
+        .sort((a, b) => a.title.localeCompare(b.title)),
+    [customCalendars]
+  );
+  const calendarById = useMemo(() => Object.fromEntries(allCalendarsList.map((c) => [c.id, c])), [allCalendarsList]);
+  const activeCalendars = allCalendarsList.filter((c) => c.active);
+
+  // ---- saved appointment views + columns (persisted in CalendarPreferences/{accountId}) ----
+  const savedViews = Array.isArray(calPrefs.appointment_views) ? calPrefs.appointment_views : [];
+  const visibleColumns = Array.isArray(calPrefs.appointment_list_columns) ? calPrefs.appointment_list_columns : DEFAULT_COLUMNS;
+  const showCol = (key) => visibleColumns.includes(key);
+  const savePrefs = async (patch, okMsg) => {
+    const prev = calPrefs;
+    setCalPrefs({ ...calPrefs, ...patch });
     try {
-      const newCal = {
-        name: calForm.name.trim(),
-        slug: cleanSlug,
-        description: calForm.description.trim(),
-        duration_minutes: Number(calForm.duration_minutes) || 30,
-        slot_interval_minutes: Number(calForm.duration_minutes) || 30,
-        appointment_type: calForm.appointment_type,
-        location: calForm.location,
-        sub_account_id: accountId,
-        active: true,
-        created_at: new Date().toISOString()
-      };
-      await _addDoc("BookingCalendar", newCal);
-      toast.success("New booking calendar created!");
-      setCreateCalModalOpen(false);
-      setCalForm({
-        name: "",
-        slug: "",
-        description: "",
-        duration_minutes: 30,
-        appointment_type: "video",
-        location: "Google Meet / Video Call"
-      });
-      fetchData();
+      await setDoc(doc(db, "CalendarPreferences", accountId), { ...patch, sub_account_id: accountId, updated_at: new Date().toISOString() }, { merge: true });
+      if (okMsg) toast.success(okMsg);
     } catch (err) {
-      console.error("Failed to create booking calendar:", err);
-      toast.error("Failed to create calendar. Please try again.");
-    } finally {
-      setSavingCal(false);
+      console.error("Failed to save calendar preferences:", err);
+      setCalPrefs(prev);
+      toast.error("Could not save. Check that you have permission to edit calendars.");
     }
   };
-
-  // Full list of booking calendars combining custom and preset templates
-  const allCalendarsList = useMemo(() => {
-    return [
-      ...customCalendars.map((c) => ({
-        id: c.id,
-        title: c.name,
-        slug: c.slug || c.id,
-        desc: c.description || "Custom appointment booking calendar.",
-        duration: c.duration_minutes || 30,
-        type: c.appointment_type === "phone" ? "Phone Call" : c.location || "Video Meeting",
-        isCustom: true,
-        active: calActiveStatus[c.slug || c.id] !== false
-      })),
-      ...QUICK_TEMPLATES.map((tmpl) => ({
-        id: tmpl.slug,
-        title: tmpl.title,
-        slug: tmpl.slug,
-        desc: tmpl.desc,
-        duration: tmpl.duration,
-        type: tmpl.type === "call" ? "Phone Call" : "Video Meeting",
-        isCustom: false,
-        active: calActiveStatus[tmpl.slug] !== false
-      })).filter((p) => !customCalendars.some((c) => (c.slug || c.id) === p.slug))
-    ];
-  }, [customCalendars, calActiveStatus]);
+  const saveCurrentView = async () => {
+    const name = await promptText({ title: "Save View", label: "View name", placeholder: "e.g. Cancelled this week", confirmText: "Save View" });
+    if (!name) return;
+    const view = { id: `v${Date.now().toString(36)}`, name: name.slice(0, 60), filter: apptListFilter, type: viewByType, sort: apptSortBy, search: filterSearch, calendar: selectedCalendarFilter };
+    await savePrefs({ appointment_views: [...savedViews.filter((v) => v.name !== view.name), view] }, `View "${view.name}" saved`);
+  };
+  const applyView = (v) => {
+    setApptListFilter(v.filter || "upcoming");
+    setViewByType(v.type || "all");
+    setApptSortBy(v.sort || "time_asc");
+    setFilterSearch(v.search || "");
+    setSelectedCalendarFilter(v.calendar || "all");
+  };
+  const deleteView = async (v) => {
+    if (!(await confirmAction({ title: `Delete the view "${v.name}"?`, description: "Only the saved filters are removed. No appointments are deleted.", confirmText: "Delete View", tone: "danger" }))) return;
+    await savePrefs({ appointment_views: savedViews.filter((x) => x.id !== v.id) }, "View deleted");
+  };
+  const toggleColumn = (key, on) => {
+    const next = on ? [...new Set([...visibleColumns, key])] : visibleColumns.filter((k) => k !== key);
+    savePrefs({ appointment_list_columns: LIST_COLUMNS.map((c) => c.key).filter((k) => next.includes(k)) });
+  };
+  const weekStart = WEEK_START[calPrefs.in_app?.week_starts_on] ?? 0;
 
   const allEvents = useMemo(() => {
     // Synced Google / Cal.com / Calendly events are stored as appointments, so one list covers everything.
@@ -343,11 +301,7 @@ export default function AccountCalendars() {
 
       // Manage view: Selected calendar filter
       if (selectedCalendarFilter !== "all") {
-        const matchesCal =
-          ev.calendar_slug === selectedCalendarFilter ||
-          (ev.source && ev.source === selectedCalendarFilter) ||
-          (ev.title || "").toLowerCase().includes(selectedCalendarFilter.toLowerCase());
-        if (!matchesCal) return false;
+        if (ev.booking_calendar_id !== selectedCalendarFilter) return false;
       }
 
       if (typeFilter !== "all" && ev.type !== typeFilter) return false;
@@ -390,7 +344,8 @@ export default function AccountCalendars() {
       location: "",
       type: "meeting",
       status: "scheduled",
-      assigned_to: auth.currentUser?.email || ""
+      assigned_to: auth.currentUser?.email || "",
+      booking_calendar_id: ""
     });
     setIsEditMode(false);
     setIsModalOpen(true);
@@ -408,7 +363,8 @@ export default function AccountCalendars() {
       location: event.location || "",
       type: event.type || "meeting",
       status: event.status || "scheduled",
-      assigned_to: event.assigned_to || ""
+      assigned_to: event.assigned_to || "",
+      booking_calendar_id: event.booking_calendar_id || ""
     });
     setSyncToGoogle(event.sync_to_google !== false);
     setIsEditMode(true);
@@ -442,6 +398,9 @@ export default function AccountCalendars() {
         assigned_to: form.assigned_to || auth.currentUser?.email || "",
         sub_account_id: accountId,
         sync_to_google: syncToGoogle,
+        booking_calendar_id: form.booking_calendar_id || null,
+        calendar_title: calendarById[form.booking_calendar_id]?.title || "",
+        calendar_slug: calendarById[form.booking_calendar_id]?.slug || "",
         updated_at: new Date().toISOString()
       };
       // Owner = whose Google Calendar this appointment is written to (kept on edit).
@@ -515,7 +474,7 @@ export default function AccountCalendars() {
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstDayOfWeek = new Date(year, month, 1).getDay(); // 0 = Sun
+  const firstDayOfWeek = (new Date(year, month, 1).getDay() - weekStart + 7) % 7; // offset from the configured week start
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
 
   // Month grid day events
@@ -529,14 +488,13 @@ export default function AccountCalendars() {
   // Week View helpers (7 days of current week)
   const currentWeekDays = useMemo(() => {
     const curr = new Date(currentDate);
-    const first = curr.getDate() - curr.getDay(); // First day is Sunday
+    const first = curr.getDate() - ((curr.getDay() - weekStart + 7) % 7); // week starts on the configured day
     const week = [];
     for (let i = 0; i < 7; i++) {
-      const next = new Date(curr.setDate(first + i));
-      week.push(next);
+      week.push(new Date(curr.getFullYear(), curr.getMonth(), first + i));
     }
     return week;
-  }, [currentDate]);
+  }, [currentDate, weekStart]);
 
   // Hours array for week / day time grid (8 AM to 8 PM)
   const HOURS = Array.from({ length: 13 }, (_, i) => i + 8); // 8 to 20
@@ -562,6 +520,12 @@ export default function AccountCalendars() {
         }
         return true; // 'all'
       })
+      .filter((a) => selectedCalendarFilter === "all" || a.booking_calendar_id === selectedCalendarFilter)
+      .filter((a) => {
+        if (viewByType === "appointments") return a.type !== "blocked" && a.status !== "blocked";
+        if (viewByType === "blocked") return a.type === "blocked" || a.status === "blocked";
+        return true;
+      })
       .filter((a) => {
         if (!filterSearch.trim()) return true;
         const q = filterSearch.toLowerCase();
@@ -582,7 +546,7 @@ export default function AccountCalendars() {
     }
 
     return list;
-  }, [appointments, apptListFilter, filterSearch, apptSortBy]);
+  }, [appointments, apptListFilter, filterSearch, apptSortBy, selectedCalendarFilter, viewByType]);
 
   // Month grid: whole weeks, leading/trailing days from the neighbouring months shown dimmed.
   const monthCells = (() => {
@@ -712,26 +676,21 @@ export default function AccountCalendars() {
                         <MoreVertical aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-56">
-                      <DropdownMenuItem
-                        onClick={() => {
-                          const origin = typeof window !== "undefined" ? window.location.origin : "";
-                          window.open(`${origin}/book/${accountId || "default"}/30-min-demo`, "_blank");
-                        }}
-                      >
-                        <ExternalLink aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
-                        Open Booking Page
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          const origin = typeof window !== "undefined" ? window.location.origin : "";
-                          navigator.clipboard.writeText(`${origin}/book/${accountId || "default"}/30-min-demo`);
-                          toast.success("Booking link copied");
-                        }}
-                      >
-                        <Copy aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
-                        Copy Booking Link
-                      </DropdownMenuItem>
+                    <DropdownMenuContent align="end" className="w-64">
+                      <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">Booking pages</DropdownMenuLabel>
+                      {activeCalendars.length === 0 ? (
+                        <DropdownMenuItem onClick={() => navigate(calendarSettingsPath)}>
+                          <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
+                          Create a Booking Calendar
+                        </DropdownMenuItem>
+                      ) : (
+                        activeCalendars.slice(0, 8).map((cal) => (
+                          <DropdownMenuItem key={cal.id} onClick={() => window.open(bookingUrl(accountId, cal), "_blank", "noopener")}>
+                            <ExternalLink aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
+                            <span className="truncate">Open {cal.title}</span>
+                          </DropdownMenuItem>
+                        ))
+                      )}
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => navigate(calendarSettingsPath)}>
                         <Settings aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
@@ -751,7 +710,7 @@ export default function AccountCalendars() {
                 <div className="overflow-x-auto">
                   <div className="min-w-[680px]">
                     <div className="grid grid-cols-7 border-b border-line">
-                      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+                      {[...DAY_NAMES.slice(weekStart), ...DAY_NAMES.slice(0, weekStart)].map((d) => (
                         <div key={d} className="px-2.5 py-2 text-[12px] font-medium text-ink-3">
                           {d}
                         </div>
@@ -1058,79 +1017,95 @@ export default function AccountCalendars() {
                 }
                 flush
               >
-                <ul className="border-t border-line">
-                  {QUICK_TEMPLATES.map((tmpl) => {
-                    const origin = typeof window !== "undefined" ? window.location.origin : "";
-                    const publicUrl = `${origin}/book/${accountId}/${tmpl.slug}`;
-                    return (
-                      <li key={tmpl.slug} className="group flex items-center gap-2 border-b border-line px-5 py-2.5 last:border-b-0">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[13px] font-medium text-ink">{tmpl.title}</p>
-                          <p className="mt-0.5 truncate text-[12px] text-ink-3">
-                            {tmpl.duration} min · <span className="font-mono text-[11px] text-ink-4">/{tmpl.slug}</span>
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 items-center">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-ink-3"
-                            aria-label={`Schedule ${tmpl.title}`}
-                            title="Schedule in the CRM"
-                            onClick={() => {
-                              const start = new Date();
-                              start.setHours(start.getHours() + 1, 0, 0, 0);
-                              const end = new Date(start.getTime() + tmpl.duration * 60000);
-                              const formatForInput = (d) => {
-                                const pad = (n) => String(n).padStart(2, "0");
-                                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                              };
-                              setForm({
-                                id: null,
-                                title: tmpl.title,
-                                description: tmpl.desc,
-                                contact_id: "",
-                                start_time: formatForInput(start),
-                                end_time: formatForInput(end),
-                                location: "",
-                                type: tmpl.type,
-                                status: "scheduled",
-                                assigned_to: auth.currentUser?.email || ""
-                              });
-                              setIsEditMode(false);
-                              setIsModalOpen(true);
-                            }}
-                          >
-                            <Plus aria-hidden="true" className="!size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-ink-3"
-                            aria-label={`Copy booking link for ${tmpl.title}`}
-                            title="Copy booking link"
-                            onClick={() => {
-                              navigator.clipboard.writeText(publicUrl);
-                              toast.success(`Link copied for ${tmpl.title}`);
-                            }}
-                          >
-                            <Copy aria-hidden="true" className="!size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-ink-3"
-                            aria-label={`Open booking page for ${tmpl.title}`}
-                            title="Open booking page"
-                            onClick={() => window.open(publicUrl, "_blank")}
-                          >
-                            <ExternalLink aria-hidden="true" className="!size-3.5" />
-                          </Button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                {allCalendarsList.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={CalendarIcon}
+                    title="No booking calendars yet"
+                    body="Create a calendar to get a booking link contacts can use."
+                    action={
+                      <Button size="sm" variant="outline" onClick={() => navigate(calendarSettingsPath)}>
+                        <Plus aria-hidden="true" />
+                        New Calendar
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <ul className="border-t border-line">
+                    {allCalendarsList.map((cal) => {
+                      const publicUrl = bookingUrl(accountId, cal);
+                      return (
+                        <li key={cal.id} className="group flex items-center gap-2 border-b border-line px-5 py-2.5 last:border-b-0">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[13px] font-medium text-ink">
+                              {cal.title}
+                              {!cal.active && <span className="ml-1.5 text-[11.5px] font-normal text-ink-4">Inactive</span>}
+                            </p>
+                            <p className="mt-0.5 truncate text-[12px] text-ink-3">
+                              {cal.duration} min · <span className="font-mono text-[11px] text-ink-4">/{cal.slug}</span>
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-ink-3"
+                              aria-label={`Schedule ${cal.title}`}
+                              title="Schedule in the CRM"
+                              onClick={() => {
+                                const start = new Date();
+                                start.setHours(start.getHours() + 1, 0, 0, 0);
+                                const end = new Date(start.getTime() + cal.duration * 60000);
+                                setForm({
+                                  id: null,
+                                  title: cal.title,
+                                  description: cal.raw.description || "",
+                                  contact_id: "",
+                                  start_time: toLocalInput(start.toISOString()),
+                                  end_time: toLocalInput(end.toISOString()),
+                                  location: cal.raw.location || "",
+                                  type: cal.type === "phone" ? "call" : cal.type === "in_person" ? "in_person" : "meeting",
+                                  status: "scheduled",
+                                  assigned_to: auth.currentUser?.email || "",
+                                  booking_calendar_id: cal.id
+                                });
+                                setIsEditMode(false);
+                                setIsModalOpen(true);
+                              }}
+                            >
+                              <Plus aria-hidden="true" className="!size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-ink-3"
+                              aria-label={`Copy booking link for ${cal.title}`}
+                              title="Copy booking link"
+                              disabled={!cal.active}
+                              onClick={() => {
+                                navigator.clipboard.writeText(publicUrl);
+                                toast.success(`Link copied for ${cal.title}`);
+                              }}
+                            >
+                              <Copy aria-hidden="true" className="!size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-ink-3"
+                              aria-label={`Open booking page for ${cal.title}`}
+                              title="Open booking page"
+                              disabled={!cal.active}
+                              onClick={() => window.open(publicUrl, "_blank", "noopener")}
+                            >
+                              <ExternalLink aria-hidden="true" className="!size-3.5" />
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </Section>
             </aside>
           </div>
@@ -1203,19 +1178,46 @@ export default function AccountCalendars() {
                       <Columns aria-hidden="true" className="!size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem onClick={() => toast.info("Smart list created from current filter")}>
+                  <DropdownMenuContent align="end" className="w-60">
+                    <DropdownMenuItem onClick={saveCurrentView}>
                       <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
-                      Save as Smart List
+                      Save Current View
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => toast.info("Customize list view")}>
-                      <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
-                      Customize List
-                    </DropdownMenuItem>
+                    {savedViews.length > 0 && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">Saved views</DropdownMenuLabel>
+                        {savedViews.map((v) => (
+                          <DropdownMenuItem key={v.id} onClick={() => applyView(v)} className="justify-between gap-2">
+                            <span className="truncate">{v.name}</span>
+                            <button
+                              type="button"
+                              aria-label={`Delete view ${v.name}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                deleteView(v);
+                              }}
+                              className="grid h-5 w-5 shrink-0 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-red-300"
+                            >
+                              <Trash2 aria-hidden="true" className="h-3 w-3" />
+                            </button>
+                          </DropdownMenuItem>
+                        ))}
+                      </>
+                    )}
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem disabled className="text-[12px] text-ink-3">
-                      Columns: Title, Contact, Status, Time, Calendar, Owner
-                    </DropdownMenuItem>
+                    <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">Columns</DropdownMenuLabel>
+                    {LIST_COLUMNS.map((c) => (
+                      <DropdownMenuCheckboxItem
+                        key={c.key}
+                        checked={showCol(c.key)}
+                        onCheckedChange={(on) => toggleColumn(c.key, on)}
+                        onSelect={(e) => e.preventDefault()}
+                      >
+                        {c.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <Button size="sm" onClick={() => handleOpenNewEvent()}>
@@ -1261,11 +1263,11 @@ export default function AccountCalendars() {
                   <thead className="border-b border-line text-[12px] text-ink-3">
                     <tr>
                       <th scope="col" className="h-9 px-5 font-medium">Title</th>
-                      <th scope="col" className="h-9 px-4 font-medium">Contact</th>
-                      <th scope="col" className="h-9 px-4 font-medium">Status</th>
-                      <th scope="col" className="h-9 px-4 font-medium">Time</th>
-                      <th scope="col" className="h-9 px-4 font-medium">Calendar</th>
-                      <th scope="col" className="h-9 px-4 font-medium">Owner</th>
+                      {showCol("contact") && <th scope="col" className="h-9 px-4 font-medium">Contact</th>}
+                      {showCol("status") && <th scope="col" className="h-9 px-4 font-medium">Status</th>}
+                      {showCol("time") && <th scope="col" className="h-9 px-4 font-medium">Time</th>}
+                      {showCol("calendar") && <th scope="col" className="h-9 px-4 font-medium">Calendar</th>}
+                      {showCol("owner") && <th scope="col" className="h-9 px-4 font-medium">Owner</th>}
                       <th scope="col" className="h-9 px-4"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
@@ -1273,7 +1275,7 @@ export default function AccountCalendars() {
                     {filteredAppts.map((appt, idx) => {
                       const statusObj = STATUS_CONFIG[appt.status] || STATUS_CONFIG.scheduled;
                       const startTime = appt.start_time ? new Date(appt.start_time) : null;
-                      const calendarName = appt.calendar_title || appt.calendar_slug || (appt.source ? SOURCE_LABELS[appt.source] : "General");
+                      const calendarName = calendarById[appt.booking_calendar_id]?.title || appt.calendar_title || appt.calendar_slug || SOURCE_LABELS[appt.source] || "—";
                       const ownerEmail = appt.assigned_to || auth.currentUser?.email || "Host";
                       return (
                         <tr
@@ -1294,13 +1296,18 @@ export default function AccountCalendars() {
                             </button>
                             {appt.location && <p className="max-w-[280px] truncate text-[12px] text-ink-3">{appt.location}</p>}
                           </td>
+                          {showCol("contact") && (
                           <td className="px-4 py-2.5">
                             <p className="text-ink-2">{appt.contact_name || "—"}</p>
                             {appt.contact_email && <p className="text-[12px] text-ink-3">{appt.contact_email}</p>}
                           </td>
+                          )}
+                          {showCol("status") && (
                           <td className="px-4 py-2.5">
                             <StatusPill tone={statusObj.tone}>{statusObj.label}</StatusPill>
                           </td>
+                          )}
+                          {showCol("time") && (
                           <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-ink-2">
                             {startTime ? (
                               <>
@@ -1311,7 +1318,9 @@ export default function AccountCalendars() {
                               "—"
                             )}
                           </td>
-                          <td className="px-4 py-2.5 text-ink-3">{calendarName}</td>
+                          )}
+                          {showCol("calendar") && <td className="px-4 py-2.5 text-ink-3">{calendarName}</td>}
+                          {showCol("owner") && (
                           <td className="px-4 py-2.5">
                             <div className="flex items-center gap-2">
                               <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-3 text-[11px] font-medium text-ink-2">
@@ -1322,6 +1331,7 @@ export default function AccountCalendars() {
                               </span>
                             </div>
                           </td>
+                          )}
                           <td className="px-4 py-2.5 text-right">
                             <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
                               <Button variant="ghost" size="icon" className="h-7 w-7 text-ink-3" aria-label={`Edit ${appt.title}`} onClick={() => handleEditEvent(appt)}>
@@ -1353,291 +1363,6 @@ export default function AccountCalendars() {
         {/* ================= TAB 3: CALENDAR SETTINGS (fallback if accessed directly) ================= */}
         {ghlTab === "calendar_settings" && <CalendarSettingsTab accountId={accountId} />}
 
-        {/* ================= MODAL: EMBED CALENDAR WIDGET ================= */}
-        <Dialog open={embedModalOpen} onOpenChange={setEmbedModalOpen}>
-          <DialogContent className="sm:max-w-[550px] rounded-xl">
-            <DialogHeader>
-              <DialogTitle className="text-[15px] font-semibold">
-                <span>Embed Booking Calendar</span>
-              </DialogTitle>
-              <DialogDescription className="text-xs">
-                Embed <b>{selectedEmbedCal?.title}</b> directly into your website, landing page, WordPress, or GoHighLevel funnel.
-              </DialogDescription>
-            </DialogHeader>
-
-            {selectedEmbedCal && (
-              <div className="space-y-4 py-2">
-                <div className="space-y-2">
-                  <Label className="text-[12.5px] font-medium text-ink-2">1. Inline iFrame Embed Code</Label>
-                  <div className="relative">
-                    <pre className="p-3 rounded-xl bg-surface-2 text-ink font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
-                      {`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`}
-                    </pre>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        navigator.clipboard.writeText(`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`);
-                        toast.success("iFrame code copied to clipboard!");
-                      }}
-                      className="absolute top-2 right-2 h-7 px-2.5 rounded-lg text-xs font-semibold gap-1"
-                    >
-                      <Copy aria-hidden="true" className="w-3 h-3" /> Copy
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-[12.5px] font-medium text-ink-2">2. Direct Booking URL</Label>
-                  <div className="flex items-center gap-2">
-                    <Input readOnly value={selectedEmbedCal.shareUrl} className="h-9 text-xs font-mono" />
-                    <Button aria-label="Copy share link"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        navigator.clipboard.writeText(selectedEmbedCal.shareUrl);
-                        toast.success("Link copied!");
-                      }}
-                      className="h-9 rounded-lg text-[13px] font-semibold shrink-0"
-                    >
-                      <Copy aria-hidden="true" className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button variant="outline" size="sm" onClick={() => setEmbedModalOpen(false)} className="rounded-xl">
-                Close
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* ================= MODAL: CREATE CUSTOM BOOKING CALENDAR ================= */}
-        <Dialog open={createCalModalOpen} onOpenChange={setCreateCalModalOpen}>
-          <DialogContent className="sm:max-w-[500px] rounded-xl">
-            <form onSubmit={handleCreateCustomCalendar}>
-              <DialogHeader>
-                <DialogTitle className="text-[15px] font-semibold">
-                  <span>Create Booking Calendar</span>
-                </DialogTitle>
-                <DialogDescription className="text-xs">
-                  Create a new bookable calendar link with custom meeting duration, location, and description.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="grid gap-4 py-3">
-                <div className="space-y-1.5">
-                  <Label className="text-[12.5px] font-medium text-ink-2">Calendar Name *</Label>
-                  <Input
-                    required
-                    placeholder="e.g. VIP Client Consultation"
-                    value={calForm.name}
-                    onChange={(e) => {
-                      const name = e.target.value;
-                      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                      setCalForm({ ...calForm, name, slug: calForm.slug ? calForm.slug : slug });
-                    }}
-                    className="h-9 text-xs rounded-xl"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-[12.5px] font-medium text-ink-2">URL Slug *</Label>
-                  <div className="flex items-center">
-                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-line text-[11px] font-mono text-ink-3 flex items-center">
-                      /book/{accountId}/
-                    </span>
-                    <Input
-                      required
-                      placeholder="vip-consultation"
-                      value={calForm.slug}
-                      onChange={(e) => setCalForm({ ...calForm, slug: e.target.value })}
-                      className="h-9 text-xs rounded-none rounded-r-xl font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-[12.5px] font-medium text-ink-2">Duration (Minutes)</Label>
-                    <Select
-                      value={String(calForm.duration_minutes)}
-                      onValueChange={(v) => setCalForm({ ...calForm, duration_minutes: Number(v) })}
-                    >
-                      <SelectTrigger className="h-9 text-xs rounded-xl">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="15">15 Minutes</SelectItem>
-                        <SelectItem value="30">30 Minutes</SelectItem>
-                        <SelectItem value="45">45 Minutes</SelectItem>
-                        <SelectItem value="60">60 Minutes</SelectItem>
-                        <SelectItem value="90">90 Minutes</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-[12.5px] font-medium text-ink-2">Meeting Type</Label>
-                    <Select
-                      value={calForm.appointment_type}
-                      onValueChange={(v) => {
-                        const loc = v === "phone" ? "Phone Call" : v === "in_person" ? "Office / In-Person" : "Google Meet / Video Call";
-                        setCalForm({ ...calForm, appointment_type: v, location: loc });
-                      }}
-                    >
-                      <SelectTrigger className="h-9 text-xs rounded-xl">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="video">Video Call (Google Meet / Zoom)</SelectItem>
-                        <SelectItem value="phone">Phone Call</SelectItem>
-                        <SelectItem value="in_person">In-Person Meeting</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-[12.5px] font-medium text-ink-2">Location Details</Label>
-                  <Input
-                    placeholder="e.g. Google Meet link or phone number"
-                    value={calForm.location}
-                    onChange={(e) => setCalForm({ ...calForm, location: e.target.value })}
-                    className="h-9 text-xs rounded-xl"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-[12.5px] font-medium text-ink-2">Description</Label>
-                  <Textarea
-                    rows={2}
-                    placeholder="Provide context for attendees about what this meeting will cover…"
-                    value={calForm.description}
-                    onChange={(e) => setCalForm({ ...calForm, description: e.target.value })}
-                    className="text-xs rounded-xl resize-none"
-                  />
-                </div>
-              </div>
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCreateCalModalOpen(false)}
-                  className="rounded-xl"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={savingCal}
-                  className="rounded-xl font-semibold bg-primary text-primary-foreground"
-                >
-                  {savingCal ? "Creating…" : "Create Calendar"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* ================= MODAL: CREATE CALENDAR GROUP ================= */}
-        <Dialog open={createGroupModalOpen} onOpenChange={setCreateGroupModalOpen}>
-          <DialogContent className="sm:max-w-[500px] rounded-xl">
-            <form onSubmit={(e) => {
-              e.preventDefault();
-              if (!groupForm.name.trim()) return;
-              const slug = groupForm.slug.trim() || groupForm.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-              setCalendarGroups([...calendarGroups, {
-                id: `grp_${Date.now()}`,
-                name: groupForm.name.trim(),
-                slug,
-                description: groupForm.description.trim() || "Team booking calendar group.",
-                calendars: groupForm.calendars || ["30-min-demo"]
-              }]);
-              toast.success("Calendar group created!");
-              setCreateGroupModalOpen(false);
-              setGroupForm({ name: "", slug: "", description: "", calendars: ["30-min-demo"] });
-            }}>
-              <DialogHeader>
-                <DialogTitle className="text-[15px] font-semibold">
-                  <span>Create Calendar Group</span>
-                </DialogTitle>
-                <DialogDescription className="text-xs">
-                  Create a shared team group to bundle multiple booking calendars under one URL.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="grid gap-4 py-3">
-                <div className="space-y-1.5">
-                  <Label className="text-[12.5px] font-medium text-ink-2">Group Name *</Label>
-                  <Input
-                    required
-                    placeholder="e.g. Sales & Consultation Team"
-                    value={groupForm.name}
-                    onChange={(e) => {
-                      const name = e.target.value;
-                      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                      setGroupForm({ ...groupForm, name, slug: groupForm.slug || slug });
-                    }}
-                    className="h-9 text-xs rounded-xl"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-[12.5px] font-medium text-ink-2">URL Slug *</Label>
-                  <div className="flex items-center">
-                    <span className="h-9 px-2.5 rounded-l-xl bg-muted border border-r-0 border-line text-[11px] font-mono text-ink-3 flex items-center">
-                      /book/{accountId}?group=
-                    </span>
-                    <Input
-                      required
-                      placeholder="sales-team"
-                      value={groupForm.slug}
-                      onChange={(e) => setGroupForm({ ...groupForm, slug: e.target.value })}
-                      className="h-9 text-xs rounded-none rounded-r-xl font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-[12.5px] font-medium text-ink-2">Description</Label>
-                  <Textarea
-                    rows={2}
-                    placeholder="Describe the purpose of this group…"
-                    value={groupForm.description}
-                    onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
-                    className="text-xs rounded-xl resize-none"
-                  />
-                </div>
-              </div>
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCreateGroupModalOpen(false)}
-                  className="rounded-xl"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="rounded-xl font-semibold bg-primary text-primary-foreground"
-                >
-                  Create Group
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
         <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
           <DialogContent className="sm:max-w-[500px] rounded-xl">
             <DialogHeader>
@@ -1649,30 +1374,23 @@ export default function AccountCalendars() {
               </DialogDescription>
             </DialogHeader>
 
-            {/* Quick Public Link Helper Banner */}
-            <div className="p-2.5 rounded-lg bg-surface-2 border border-line flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5 truncate">
-                <Globe aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 shrink-0" />
-                <span className="text-[11px] text-ink-3 truncate font-mono">
-                  /book/{accountId || "default"}/30-min-demo
-                </span>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  const origin = typeof window !== "undefined" ? window.location.origin : "";
-                  const url = `${origin}/book/${accountId || "default"}/30-min-demo`;
-                  window.open(url, "_blank");
-                }}
-                className="h-7 px-2 text-[12px] gap-1 shrink-0"
-              >
-                <ExternalLink aria-hidden="true" className="!size-3" /> Open Booking Page
-              </Button>
-            </div>
-
             <div className="grid gap-4 py-2">
+              {/* Booking calendar (reminders, calendar filters and reporting use it) */}
+              <div className="space-y-1.5">
+                <Label htmlFor="appt-calendar" className="text-[12.5px] font-medium text-ink-2">Calendar</Label>
+                <select
+                  id="appt-calendar"
+                  value={form.booking_calendar_id || ""}
+                  onChange={(e) => setForm({ ...form, booking_calendar_id: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <option value="">No booking calendar</option>
+                  {allCalendarsList.map((c) => (
+                    <option key={c.id} value={c.id}>{c.title}</option>
+                  ))}
+                </select>
+              </div>
+
               {/* Event Title */}
               <div className="space-y-1.5">
                 <Label className="text-[12.5px] font-medium text-ink-2">Appointment Title *</Label>
@@ -1861,7 +1579,43 @@ export default function AccountCalendars() {
                       <dd>{selectedEvent.contact_name}</dd>
                     </div>
                   )}
+                  {selectedEvent.meeting_url && (
+                    <div className="flex items-center gap-2.5 text-ink-2">
+                      <Video aria-hidden="true" className="h-4 w-4 text-ink-4" />
+                      <dt className="sr-only">Join link</dt>
+                      <dd className="min-w-0 truncate">
+                        <a href={selectedEvent.meeting_url} target="_blank" rel="noreferrer" className="text-blue-400 underline-offset-4 hover:underline">{selectedEvent.meeting_url}</a>
+                      </dd>
+                    </div>
+                  )}
+                  {calendarById[selectedEvent.booking_calendar_id] && (
+                    <div className="flex items-center gap-2.5 text-ink-2">
+                      <Globe aria-hidden="true" className="h-4 w-4 text-ink-4" />
+                      <dt className="sr-only">Calendar</dt>
+                      <dd>{calendarById[selectedEvent.booking_calendar_id].title}{selectedEvent.source === "public_booking" ? " · booked online" : ""}</dd>
+                    </div>
+                  )}
                 </dl>
+
+                {selectedEvent.answers && Object.keys(selectedEvent.answers).length > 0 && (
+                  <div>
+                    <p className="mb-1 text-[12px] font-medium text-ink-3">Booking answers</p>
+                    <dl className="grid gap-1 rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
+                      {Object.entries(selectedEvent.answers).map(([k, v]) => (
+                        <div key={k} className="flex gap-2">
+                          <dt className="shrink-0 text-ink-3">{calendarById[selectedEvent.booking_calendar_id]?.form_fields.find((f) => f.id === k)?.label || k}:</dt>
+                          <dd className="min-w-0 break-words text-ink-2">{typeof v === "boolean" ? (v ? "Yes" : "No") : String(v)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+
+                {selectedEvent.status === "cancelled" && selectedEvent.cancel_reason && (
+                  <p className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[13px] text-red-300">
+                    Cancelled{selectedEvent.cancelled_by === "contact" ? " by the contact" : ""}: {selectedEvent.cancel_reason}
+                  </p>
+                )}
 
                 {selectedEvent.description && (
                   <div>

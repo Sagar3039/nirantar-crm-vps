@@ -535,6 +535,8 @@ async function pushAppointment(event, { fetchImpl = fetch } = {}) {
         external_calendar_id: calendarId || "primary",
         external_updated: result.external_updated || null,
         external_url: result.external_url || null,
+        // Google Meet / Teams link created with the event (booking calendars with a video provider).
+        ...(result.meeting_url ? { meeting_url: result.meeting_url } : {}),
         sync_hash: contentHash(appt),
         sync_error: null,
         last_synced_at: new Date().toISOString(),

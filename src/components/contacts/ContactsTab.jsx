@@ -26,6 +26,8 @@ import ImportWizard from "@/components/contacts/ImportWizard";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { auth } from "@/lib/firebase";
 import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { listScoped } from "@/lib/tenantScope";
+import { NativeSelect } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -96,6 +98,22 @@ export default function ContactsTab() {
   const [saving, setSaving] = useState(false);
 
   const fileInputRef = useRef(null);
+
+  // Agency view: new contacts, imports and smart lists must belong to one sub-account the user picks.
+  const [subAccounts, setSubAccounts] = useState([]);
+  const [targetAccountId, setTargetAccountId] = useState(accountId || "");
+  useEffect(() => {
+    if (accountId) return;
+    listScoped("SubAccount")
+      .then((list) => {
+        const sorted = (list || []).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+        setSubAccounts(sorted);
+        if (sorted.length === 1) setTargetAccountId(sorted[0].id);
+      })
+      .catch(() => setSubAccounts([]));
+  }, [accountId]);
+  const targetSubAccount = subAccounts.find((sa) => sa.id === targetAccountId) || null;
+  const subAccountName = (id) => subAccounts.find((sa) => sa.id === id)?.name || "";
 
   const load = async () => {
     setLoading(true);
@@ -231,24 +249,6 @@ export default function ContactsTab() {
         setContacts(prev => prev.filter(c => !selected.includes(c.id)));
         setSelected([]);
 
-        try {
-          const userName = auth.currentUser?.displayName || "Tuhin Das";
-          const subId = contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
-          await addDoc(collection(db, "BulkAction"), {
-            sub_account_id: subId,
-            action_name: `Bulk delete (${count} contacts)`,
-            operation: "Delete",
-            type: "delete",
-            channel: "delete",
-            status: "completed",
-            created_by: userName,
-            created_at: new Date().toISOString(),
-            completed_at: new Date().toISOString(),
-            stats: { total: count, eligible: count, sent: count, delivered: count, failed: 0, skipped: 0 }
-          });
-        } catch (e) {
-          console.warn("Could not record bulk delete action:", e);
-        }
 
         toast.success("Contacts deleted successfully", { id: "bulk-del" });
       } catch (err) {
@@ -275,24 +275,6 @@ export default function ContactsTab() {
       await load();
       setSelected([]);
 
-      try {
-        const userName = auth.currentUser?.displayName || "Tuhin Das";
-        const subId = contacts[0]?.sub_account_id || localStorage.getItem("currentAccountId") || "";
-        await addDoc(collection(db, "BulkAction"), {
-          sub_account_id: subId,
-          action_name: `Add tag: ${tag}`,
-          operation: "Add tag",
-          type: "tag_add",
-          channel: "tag",
-          status: "completed",
-          created_by: userName,
-          created_at: new Date().toISOString(),
-          completed_at: new Date().toISOString(),
-          stats: { total: count, eligible: count, sent: count, delivered: count, failed: 0, skipped: 0 }
-        });
-      } catch (e) {
-        console.warn("Could not record bulk tag action:", e);
-      }
 
       toast.success("Tags added to selected contacts", { id: "bulk-tag" });
     } catch (err) {
@@ -315,7 +297,8 @@ export default function ContactsTab() {
     reader.onload = async (event) => {
       const text = event.target?.result;
       if (!text) return toast.error("Empty CSV file");
-      const parsed = parseContactsCsv(text, null, file.name);
+      if (!targetAccountId) return toast.error("Choose the sub-account to import into first.");
+      const parsed = parseContactsCsv(text, targetAccountId, file.name);
       if (parsed.length === 0) return toast.error("No valid contacts found in CSV");
       toast.loading(`Importing ${parsed.length} contacts…`, { id: "import" });
       const { imported } = await batchImportContacts(
@@ -392,9 +375,17 @@ export default function ContactsTab() {
         await _updateDoc("Contact", editing, payload);
         toast.success("Contact updated successfully");
       } else {
+        if (!targetAccountId) {
+          toast.error("Choose the sub-account this contact belongs to.");
+          setSaving(false);
+          return;
+        }
         const currentUser = auth.currentUser;
         await _addDoc("Contact", {
           ...payload,
+          sub_account_id: targetAccountId,
+          agency_id: targetSubAccount?.agency_id || null,
+          created_date: new Date().toISOString(),
           created_source: "manual",
           created_by_id: currentUser?.uid || "crm_user",
           created_by_name: currentUser?.displayName || currentUser?.email || "CRM UI"
@@ -426,9 +417,14 @@ export default function ContactsTab() {
         setSmartLists(p => p.map(s => s.id === listData.id ? { ...s, ...listData } : s));
         toast.success(`Smart list '${listData.name}' updated`);
       } else {
+        if (!targetAccountId) {
+          toast.error("Choose a sub-account for this smart list first.");
+          return;
+        }
         const created = await _addDoc("SmartList", {
           ...listData,
-          sub_account_id: accountId || null,
+          sub_account_id: targetAccountId,
+          agency_id: targetSubAccount?.agency_id || null,
           created_at: new Date().toISOString()
         });
         setSmartLists(p => [...p, created]);
@@ -454,10 +450,22 @@ export default function ContactsTab() {
         </div>
         <div className="flex items-center gap-3">
           <input type="file" accept=".csv" ref={fileInputRef} onChange={handleImportCsv} className="hidden" />
-          <Button variant="outline" size="sm" onClick={() => setShowImportWizard(true)} className="h-9 px-4 text-blue-400 border-primary hover:bg-blue-500/10 font-medium rounded-md shadow-sm">
+          {!accountId && (
+            <NativeSelect
+              size="sm"
+              className="w-56"
+              aria-label="Sub-account for new contacts"
+              value={targetAccountId}
+              onChange={(e) => setTargetAccountId(e.target.value)}
+            >
+              <option value="">Choose sub-account…</option>
+              {subAccounts.map((sa) => <option key={sa.id} value={sa.id}>{sa.name || sa.id}</option>)}
+            </NativeSelect>
+          )}
+          <Button variant="outline" size="sm" disabled={!targetAccountId} title={targetAccountId ? undefined : "Choose a sub-account first"} onClick={() => setShowImportWizard(true)} className="h-9 px-4 text-blue-400 border-primary hover:bg-blue-500/10 font-medium rounded-md shadow-sm">
             <Download aria-hidden="true" className="w-4 h-4 mr-2" /> Import
           </Button>
-          <Button size="sm" onClick={openNew} className="h-9 px-4 bg-primary hover:bg-[#3b76f6] text-white font-medium rounded-md shadow-sm">
+          <Button size="sm" disabled={!targetAccountId} title={targetAccountId ? undefined : "Choose a sub-account first"} onClick={openNew} className="h-9 px-4 bg-primary hover:bg-[#3b76f6] text-white font-medium rounded-md shadow-sm">
             <Plus aria-hidden="true" className="w-4 h-4 mr-1.5" /> Add Contact
           </Button>
           <Button aria-label="More actions" variant="ghost" size="icon" className="h-9 w-9 text-ink-3 rounded-md hover:bg-surface-3">
@@ -675,6 +683,9 @@ export default function ContactsTab() {
         <DialogContent className="max-w-lg rounded-xl p-6 bg-surface-1 shadow-2xl border-line">
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold text-ink">{editing ? "Edit Contact" : "Add New Contact"}</DialogTitle>
+            {!editing && !accountId && targetAccountId && (
+              <p className="text-[12.5px] text-ink-3">Adding to {subAccountName(targetAccountId) || "the selected sub-account"}.</p>
+            )}
           </DialogHeader>
           <div className="grid grid-cols-2 gap-5 py-4">
              <div>
@@ -724,6 +735,7 @@ export default function ContactsTab() {
       {/* Full GoHighLevel 4-Step Import Wizard */}
       {showImportWizard && (
         <ImportWizard
+          accountId={targetAccountId || undefined}
           onClose={() => setShowImportWizard(false)}
           onViewBulkActions={() => {
             setShowImportWizard(false);
@@ -744,7 +756,7 @@ export default function ContactsTab() {
         open={showBulkSmsModal}
         onClose={() => setShowBulkSmsModal(false)}
         selectedContacts={contacts.filter((c) => selected.includes(c.id))}
-        accountId={accountId}
+        accountId={accountId || targetAccountId}
         onViewActions={() => {
           setShowBulkSmsModal(false);
           window.location.search = "?tab=bulk-actions";

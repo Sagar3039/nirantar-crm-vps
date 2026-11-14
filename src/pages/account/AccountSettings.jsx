@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import SubAccountBilling from "@/components/billing/SubAccountBilling";
 import { useEffect, useState } from "react";
 import SubAccountPhoneSystem from "@/components/settings/SubAccountPhoneSystem";
@@ -13,21 +13,25 @@ import EmailSynchronizationSection from "@/components/settings/EmailSynchronizat
 import TagsManager from "@/components/settings/TagsManager";
 import ImportDataSection from "@/components/settings/ImportDataSection";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
-import { captureSnapshot } from "@/utils/versionHistory";
+import BrandBoardsView from "@/components/marketing/BrandBoardsView";
+import SubAccountAuditLog from "@/components/settings/subaccount/SubAccountAuditLog";
+import WhatsAppSettings from "@/components/settings/subaccount/WhatsAppSettings";
+import PipelinesSettings from "@/components/settings/subaccount/PipelinesSettings";
+import ConversationProviders from "@/components/settings/subaccount/ConversationProviders";
+import UrlRedirects from "@/components/settings/subaccount/UrlRedirects";
+import ExternalTracking from "@/components/settings/subaccount/ExternalTracking";
+import ScoringRules from "@/components/settings/subaccount/ScoringRules";
+import ComplianceSettings from "@/components/settings/subaccount/ComplianceSettings";
+import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
-import { GitBranch,
-  MessageCircle, Lock, Activity, Palette,
-  Boxes, Target, Globe, Headphones,
-  Eye, EyeOff, ShieldCheck, AlertCircle, Shield, History
-} from "lucide-react";
+import { Eye, EyeOff, ShieldCheck, AlertCircle, Shield, History } from "lucide-react";
 
 
 
@@ -41,50 +45,10 @@ const _getDocs = async (coll, filters) => {
   const snap = await getDocs(q);
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 };
-const _addDoc = async (coll, data) => {
-  const ref = await addDoc(collection(db, coll), data);
-  return { id: ref.id, ...data };
-};
-const _updateDoc = async (coll, id, data) => {
-  await updateDoc(doc(db, coll, id), data);
-  return { id, ...data };
-};
-const _deleteDoc = async (coll, id) => {
-  await deleteDoc(doc(db, coll, id));
-  return true;
-};
 const _getDoc = async (coll, id) => {
   const snap = await getDoc(doc(db, coll, id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
-
-function Placeholder({ title, desc, icon: Icon }) {
-  return (
-    <>
-      <PageHeader title={title} description={desc} />
-      <Section>
-        <EmptyState
-          icon={Icon}
-          title={`${title} is not available yet`}
-          body="Options for this area will appear here once it is enabled for your sub-account."
-        />
-      </Section>
-    </>
-  );
-}
-
-/** Label + description on the left, control on the right. Stacks on small screens. */
-function SettingRow({ title, desc, htmlFor, children }) {
-  return (
-    <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 border-b border-line last:border-0">
-      <div className="min-w-0">
-        <label htmlFor={htmlFor} className="text-[13.5px] font-medium text-ink">{title}</label>
-        {desc && <p className="mt-0.5 text-[12.5px] text-ink-3">{desc}</p>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
 
 function BusinessProfile({ accountId }) {
   return <BasicDetailsTab accountId={accountId} />;
@@ -111,8 +75,9 @@ function AuditLogs({ accountId }) {
 
   return (
     <>
-      <PageHeader title="Audit Logs" description="The last 50 events recorded in this sub-account." />
-      <Section flush>
+      <PageHeader title="Audit Logs" description="Security events recorded by the server, and the latest activity in this sub-account." />
+      <SubAccountAuditLog accountId={accountId} />
+      <Section flush title="Recent Activity" description="The last 50 contact, deal and message events.">
         {logs.length === 0 ? (
           <EmptyState icon={History} title="No activity yet" body="Changes to contacts, deals and settings will be listed here as they happen." />
         ) : (
@@ -129,46 +94,6 @@ function AuditLogs({ accountId }) {
             ))}
           </ul>
         )}
-      </Section>
-    </>
-  );
-}
-
-function LabsSection({ accountId }) {
-  const [labsFeatures, setLabsFeatures] = useState({});
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    _getDoc("SubAccount", accountId).then(res => {
-      if (res) setLabsFeatures(res.labs_features || {});
-      setLoading(false);
-    });
-  }, [accountId]);
-
-  const toggle = async (key) => {
-    const next = { ...labsFeatures, [key]: !labsFeatures[key] };
-    setLabsFeatures(next);
-    await captureSnapshot({ subAccountId: accountId, scope: "settings", payload: { labs_features: labsFeatures }, summary: "Labs features (before toggle)" });
-    await _updateDoc("SubAccount", accountId, { labs_features: next });
-  };
-
-  const features = [
-    { id: "new_conversation_ui", name: "New Conversation UI", desc: "Try the new conversation interface" },
-    { id: "ai_writing_assistant", name: "AI Writing Assistant", desc: "AI-powered writing suggestions" },
-    { id: "advanced_analytics", name: "Advanced Analytics", desc: "Beta analytics dashboard" },
-  ];
-
-  if (loading) return <p className="text-[13px] text-ink-3">Loading…</p>;
-
-  return (
-    <>
-      <PageHeader title="Labs" description="Try features before they are released. Changes apply to everyone in this sub-account." />
-      <Section title="Experimental Features" description="Turn a feature on or off. You can switch it back at any time.">
-        {features.map(f => (
-          <SettingRow key={f.id} title={f.name} desc={f.desc} htmlFor={`lab-${f.id}`}>
-            <Switch id={`lab-${f.id}`} checked={!!labsFeatures[f.id]} onCheckedChange={() => toggle(f.id)} />
-          </SettingRow>
-        ))}
       </Section>
     </>
   );
@@ -406,13 +331,13 @@ function ProfilePasswordSection({ user, accountId }) {
   );
 }
 
-const WIDE_TABS = new Set(["business-profile", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone"]);
+const WIDE_TABS = new Set(["business-profile", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone", "brand-boards", "domains"]);
 
 export default function AccountSettings() {
   const { accountId } = useParams();
   const { user } = useAuth();
-  const searchParams = new URLSearchParams(window.location.search);
-  const tab = searchParams.get('tab') || 'business-profile';
+  const [searchParams] = useSearchParams();
+  const tab = searchParams.get("tab") || "business-profile";
 
   const isPlatformAdmin = user?.isPlatformAdmin === true;
   const isAgencyOwner = user?.isAgencyOwner === true || user?.role === "agency_owner";
@@ -461,7 +386,12 @@ export default function AccountSettings() {
           <AccessDeniedSection message="Staff management is restricted to Sub-Account Administrators." />
         )
       )}
-      {tab === "opportunities-pipelines" && <Placeholder title="Opportunities & Pipelines" desc="Manage pipelines in the CRM page instead." icon={GitBranch} />}
+      {tab === "opportunities-pipelines" && (
+        <>
+          <PageHeader title="Opportunities & Pipelines" description="Pipelines, their stages, and the reasons your team can give when a deal is lost." />
+          <PipelinesSettings accountId={accountId} canEdit={!isViewer} />
+        </>
+      )}
       {tab === "calendars" && <CalendarSettingsTab accountId={accountId} />}
       {tab === "email-services" && <EmailServicesSettings subAccountId={accountId} />}
       {tab === "email-sync" && (
@@ -476,7 +406,28 @@ export default function AccountSettings() {
           <SubAccountPhoneSystem />
         </>
       )}
-      {tab === "whatsapp" && <Placeholder title="WhatsApp" desc="Connect WhatsApp Business" icon={MessageCircle} />}
+      {tab === "whatsapp" && (
+        <>
+          <PageHeader title="WhatsApp" description="Send and receive WhatsApp messages through this sub-account's Twilio account." />
+          <WhatsAppSettings accountId={accountId} canEdit={canManageAdvancedSettings} />
+        </>
+      )}
+      {tab === "compliance" && (
+        canManageAdvancedSettings ? (
+          <>
+            <PageHeader title="Compliance" description="Business and A2P 10DLC details needed to register this sub-account's SMS with US carriers." />
+            <ComplianceSettings accountId={accountId} canEdit={canManageAdvancedSettings} />
+          </>
+        ) : (
+          <AccessDeniedSection message="Compliance details are restricted to sub-account administrators." />
+        )
+      )}
+      {tab === "media-usage" && (
+        <>
+          <PageHeader title="Media Storage Usage" description="How much file storage this sub-account uses." />
+          <MediaStorageUsage accountId={accountId} />
+        </>
+      )}
       {tab === "custom-fields" && <CustomFieldsManager />}
       {tab === "custom-values" && (
         <CustomValuesManager />
@@ -488,22 +439,32 @@ export default function AccountSettings() {
           <AccessDeniedSection message="Data import is restricted to authorized staff." />
         )
       )}
-      {tab === "objects" && (
-        canManageAdvancedSettings ? (
-          <Placeholder title="Objects" desc="Manage custom objects and their relationships" icon={Boxes} />
-        ) : (
-          <AccessDeniedSection message="Custom objects management is restricted to administrative staff." />
-        )
-      )}
       {tab === "manage-scoring" && (
         canManageAdvancedSettings ? (
-          <Placeholder title="Manage Scoring" desc="Configure lead and contact scoring rules" icon={Target} />
+          <>
+            <PageHeader title="Manage Scoring" description="Score contacts automatically so your team can focus on the warmest leads." />
+            <ScoringRules accountId={accountId} canEdit={canManageAdvancedSettings} />
+          </>
         ) : (
           <AccessDeniedSection message="Lead scoring management is restricted to administrative staff." />
         )
       )}
-      {tab === "domains" && <Placeholder title="Domains & URL Redirects" desc="Manage custom domains and redirect rules" icon={Globe} />}
-      {tab === "conversation-providers" && <Placeholder title="Conversation Providers" desc="Connect SMS, email, and messaging providers" icon={Headphones} />}
+      {tab === "domains" && (
+        <>
+          <PageHeader title="Domains & URL Redirects" description="Redirect old or short links on your site domains." />
+          <UrlRedirects accountId={accountId} agencyId={account?.agency_id} canEdit={!isViewer} />
+        </>
+      )}
+      {tab === "conversation-providers" && (
+        canManageAdvancedSettings ? (
+          <>
+            <PageHeader title="Conversation Providers" description="Choose which connected service sends this sub-account's SMS and email." />
+            <ConversationProviders accountId={accountId} canEdit={canManageAdvancedSettings} />
+          </>
+        ) : (
+          <AccessDeniedSection message="Conversation providers are restricted to sub-account administrators." />
+        )
+      )}
       {tab === "integrations" && (
         canManageAdvancedSettings ? (
           <IntegrationsView />
@@ -511,25 +472,25 @@ export default function AccountSettings() {
           <AccessDeniedSection message="Integrations configuration is restricted to edit-enabled staff." />
         )
       )}
-      {tab === "private-integrations" && (
-        canManageAdvancedSettings ? (
-          <Placeholder title="Private Integrations" desc="Manage private OAuth apps" icon={Lock} />
-        ) : (
-          <AccessDeniedSection message="Private integrations are restricted to administrative staff." />
-        )
-      )}
       {tab === "tags" && <TagsSection accountId={accountId} />}
-      {tab === "external-tracking" && <Placeholder title="External Tracking" desc="Set up tracking scripts" icon={Activity} />}
-      {tab === "labs" && (
+      {tab === "external-tracking" && (
         canManageAdvancedSettings ? (
-          <LabsSection accountId={accountId} />
+          <>
+            <PageHeader title="External Tracking" description="Analytics and ad pixels for this sub-account's public pages." />
+            <ExternalTracking accountId={accountId} canEdit={canManageAdvancedSettings} />
+          </>
         ) : (
-          <AccessDeniedSection message="Experimental features configuration is restricted." />
+          <AccessDeniedSection message="Tracking code is restricted to sub-account administrators." />
         )
       )}
       {tab === "audit-logs" && <AuditLogs accountId={accountId} />}
       {tab === "version-history" && <VersionHistory />}
-      {tab === "brand-boards" && <Placeholder title="Brand Boards" desc="Manage brand colors and fonts" icon={Palette} />}
+      {tab === "brand-boards" && (
+        <>
+          <PageHeader title="Brand Boards" description="Brand colours, fonts and logo used across this sub-account's templates and pages." />
+          <BrandBoardsView accountId={accountId} />
+        </>
+      )}
     </Page>
   );
 }

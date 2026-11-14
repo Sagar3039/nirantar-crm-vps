@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS, WAIT_UNITS,
   buildWebhookUrl, newWebhookSecret, newId, CONTACT_STATUSES, STANDARD_CONTACT_FIELDS, DND_CHANNELS, APPOINTMENT_STATUSES,
+  FORMATTER_OPERATIONS,
 } from "./workflowModel";
 import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
 import ConditionsEditor from "./ConditionsEditor";
@@ -118,6 +119,25 @@ function TriggerField({ def, value, onChange, lookups, config }) {
           {lookups.triggerLinks.length === 0 && <p className="mt-1 text-xs text-amber-300">No trigger links yet - create one under Marketing → Trigger Links.</p>}
         </>
       );
+    case "form":
+      return (
+        <>
+          <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+            <option value="">Any form</option>
+            {(lookups.forms || []).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </NativeSelect>
+          {(lookups.forms || []).length === 0 && <p className="mt-1 text-xs text-ink-3">No forms yet - build one under Sites → Forms.</p>}
+        </>
+      );
+    case "campaign":
+      return (
+        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Any campaign or bulk email</option>
+          {(lookups.campaigns || []).filter((c) => c.type === "email").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </NativeSelect>
+      );
+    case "number":
+      return <TextInput type="number" inputMode="decimal" min="0" placeholder="No minimum" value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
     case "pipeline":
       return (
         <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
@@ -497,6 +517,68 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
     }
     case "custom_webhook":
       return <WebhookFields config={config} setConfig={setConfig} />;
+    case "send_review_request":
+      return (
+        <div className="space-y-3">
+          <Field label="Send by">
+            <NativeSelect value={config.channel || ""} onChange={(e) => setConfig({ channel: e.target.value })}>
+              <option value="">Select a channel…</option>
+              <option value="sms">SMS</option>
+              <option value="email">Email</option>
+            </NativeSelect>
+          </Field>
+          <p className="text-xs text-ink-3">Uses the review link and message templates from Reputation → Settings. Contacts with Do Not Disturb on for the channel are skipped and the step is marked failed. Every request is logged under Reputation → Requests.</p>
+        </div>
+      );
+    case "formatter":
+      return <FormatterFields config={config} setConfig={setConfig} lookups={lookups} />;
+    case "goal_event":
+      return (
+        <div className="space-y-4">
+          <p className="text-xs text-ink-3">The goal is reached when the contact matches these conditions. Contacts waiting earlier in this workflow who already match skip ahead to this step when their wait ends.</p>
+          <ConditionsEditor
+            scope="ifelse"
+            conditions={config.conditions || []}
+            match={config.match}
+            tags={lookups.tags}
+            customFields={lookups.customFields}
+            onChange={(conditions) => setConfig({ conditions })}
+            onMatchChange={(match) => setConfig({ match })}
+          />
+          <Field label="If the goal is not met when the contact gets here">
+            <NativeSelect value={config.if_not_met || "continue"} onChange={(e) => setConfig({ if_not_met: e.target.value })}>
+              <option value="continue">Continue to the next step</option>
+              <option value="end">End the workflow for this contact</option>
+            </NativeSelect>
+          </Field>
+        </div>
+      );
+    case "add_to_campaign": {
+      const campaign = (lookups.campaigns || []).find((c) => c.id === config.campaign_id);
+      const sent = campaign && (campaign.status === "completed" || campaign.status === "active");
+      return (
+        <div className="space-y-3">
+          <Field label="Campaign">
+            <NativeSelect value={config.campaign_id || ""} onChange={(e) => setConfig({ campaign_id: e.target.value })}>
+              <option value="">Select a campaign…</option>
+              {(lookups.campaigns || []).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.type.toUpperCase()}, {c.status})</option>)}
+            </NativeSelect>
+          </Field>
+          {(lookups.campaigns || []).length === 0 && <p className="text-xs text-ink-3">No email or SMS campaigns yet - create one under Marketing → Campaigns.</p>}
+          {campaign && (
+            <p className="text-xs text-ink-3">
+              {sent
+                ? "This campaign has already been sent, so the contact gets it right away (once)."
+                : campaign.targetMode === "ids"
+                  ? "The contact is added to the campaign's recipient list and gets it when the campaign is sent."
+                  : campaign.targetMode === "all"
+                    ? "This campaign already goes to every contact - nothing to add."
+                    : "This campaign targets a tag. Add that tag to the contact instead; this step will fail."}
+            </p>
+          )}
+        </div>
+      );
+    }
     default:
       return <p className="text-sm text-red-400">Unknown step type “{step.type}”.</p>;
   }
@@ -532,7 +614,87 @@ function WebhookFields({ config, setConfig }) {
   );
 }
 
+function FormatterFields({ config, setConfig, lookups }) {
+  const op = FORMATTER_OPERATIONS.find((o) => o.value === config.operation) || FORMATTER_OPERATIONS[0];
+  const groups = Array.from(new Set(FORMATTER_OPERATIONS.map((o) => o.group)));
+  return (
+    <div className="space-y-4">
+      <Field label="Operation">
+        <NativeSelect value={config.operation || ""} onChange={(e) => setConfig({ operation: e.target.value, operand: "" })}>
+          {groups.map((g) => (
+            <optgroup key={g} label={g}>
+              {FORMATTER_OPERATIONS.filter((o) => o.group === g).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </optgroup>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field label={op.inputOptional ? "Input (leave empty for today)" : "Input"} hint="A value or merge tag, e.g. {{custom_fields.FIELD_ID}} or {{first_name}}.">
+        <TextInput value={config.input || ""} placeholder="{{custom_fields.score}}" onChange={(e) => setConfig({ input: e.target.value })} />
+      </Field>
+      {op.needsOperand && (
+        <Field label={op.operandLabel}>
+          {op.operandOptions ? (
+            <NativeSelect value={config.operand || ""} onChange={(e) => setConfig({ operand: e.target.value })}>
+              <option value="">Select…</option>
+              {op.operandOptions.map((o) => <option key={o} value={o}>{o === "iso" ? "ISO 8601 (with time)" : o}</option>)}
+            </NativeSelect>
+          ) : (
+            <TextInput value={config.operand || ""} onChange={(e) => setConfig({ operand: e.target.value })} />
+          )}
+        </Field>
+      )}
+      {op.value === "text_replace" && (
+        <Field label="Replace with">
+          <TextInput value={config.replacement || ""} onChange={(e) => setConfig({ replacement: e.target.value })} />
+        </Field>
+      )}
+      {op.group === "Number" && (
+        <Field label="Decimal places">
+          <TextInput type="number" min="0" max="10" value={config.decimals ?? 2} onChange={(e) => setConfig({ decimals: e.target.value === "" ? "" : Number(e.target.value) })} />
+        </Field>
+      )}
+      <Field label="Save result to">
+        <NativeSelect value={config.output_field || ""} onChange={(e) => setConfig({ output_field: e.target.value })}>
+          <option value="">Select a field…</option>
+          {lookups.customFields.map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>Custom: {f.name}</option>)}
+          {UPDATABLE_FIELDS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+        </NativeSelect>
+      </Field>
+      <p className="text-xs text-ink-3">The result is saved on the contact, so later steps and If / Else conditions can use it.</p>
+    </div>
+  );
+}
+
+function SplitConfig({ step, onChange }) {
+  const setBranch = (id, patch) => onChange({ ...step, branches: step.branches.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+  const used = step.branches.reduce((a, b) => a + (Number(b.percent) || 0), 0);
+  const remainder = Math.max(0, 100 - used);
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-ink-3">Each contact is sent down one path at random, in these proportions. Whatever is left goes down <strong>Remainder</strong>. All paths then continue below the split.</p>
+      {step.branches.map((b) => (
+        <div key={b.id} className="flex items-end gap-2">
+          <Field label="Path name" className="flex-1">
+            <TextInput value={b.name} onChange={(e) => setBranch(b.id, { name: e.target.value })} />
+          </Field>
+          <Field label="Share %" className="w-24">
+            <TextInput type="number" min="1" max="100" placeholder="50" value={b.percent ?? ""} onChange={(e) => setBranch(b.id, { percent: e.target.value === "" ? "" : Number(e.target.value) })} />
+          </Field>
+          <button type="button" disabled={step.branches.length <= 1} aria-label="Delete path" onClick={() => onChange({ ...step, branches: step.branches.filter((x) => x.id !== b.id) })} className="mb-1 shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-3">
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+      ))}
+      <p className={`text-sm tabular-nums ${used > 100 ? "text-red-400" : "text-ink-2"}`}>Remainder: {remainder}%{used > 100 ? " - the paths add up to more than 100%." : ""}</p>
+      <button type="button" disabled={step.branches.length >= 4} onClick={() => onChange({ ...step, branches: [...step.branches, { id: newId("brn"), name: `Path ${String.fromCharCode(65 + step.branches.length)}`, percent: Math.min(remainder, 25) || 10, match: "all", conditions: [], steps: [] }] })} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300 disabled:opacity-40">
+        <Plus aria-hidden="true" className="h-4 w-4" /> Add path
+      </button>
+    </div>
+  );
+}
+
 function IfElseConfig({ step, lookups, onChange }) {
+  if (step.split) return <SplitConfig step={step} onChange={onChange} />;
   const setBranch = (id, patch) => onChange({ ...step, branches: step.branches.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
   return (
     <div className="space-y-5">

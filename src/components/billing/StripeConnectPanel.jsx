@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Loader2, CheckCircle2, Link2Off, ShieldCheck, CreditCard } from "lucide-react";
+import { Loader2, CheckCircle2, Link2Off, ShieldCheck, CreditCard, ExternalLink, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/AuthContext";
-import { agencyTarget, bill } from "@/lib/billingApi";
+import { agencyTarget, bill, payHub } from "@/lib/billingApi";
+import { confirmAction } from "@/components/app/confirm";
 import { Panel, Loading, ErrorBox, useAsync, fmtDate } from "./shared";
 import { Page, PageHeader as KitPageHeader, EmptyState, StatusPill } from "@/components/app/kit";
 
@@ -80,6 +81,97 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Panel>
+  );
+}
+
+/**
+ * Sub-account Payments -> Settings: Stripe Connect (Standard) for one sub-account.
+ * Live path: "Connect with Stripe" asks the `paymentsHub` callable for the OAuth URL, Stripe redirects to the
+ * `paymentsStripeOAuthCallback` function, which stores the connected account id server-side and sends the user back.
+ * Without Stripe keys on the server the account can only use Test mode (mock provider, test cards only).
+ */
+export function SubAccountStripeConnect({ accountId, connection, stripe, isAdmin, onChanged }) {
+  const [busy, setBusy] = useState("");
+  const c = connection || { connected: false };
+  const live = c.mode === "stripe" && c.connected;
+  const canOAuth = Boolean(stripe?.connect_ready);
+
+  const startOAuth = async () => {
+    setBusy("oauth");
+    try { const { url } = await payHub(accountId, "stripe_connect_url"); window.location.assign(url); }
+    catch (e) { toast.error(e.message); setBusy(""); }
+  };
+  const connectTest = async () => {
+    setBusy("test");
+    try { await payHub(accountId, "connect_test"); toast.success("Test mode payments are on"); await onChanged?.(); }
+    catch (e) { toast.error(e.message); } finally { setBusy(""); }
+  };
+  const disconnect = async () => {
+    const ok = await confirmAction({
+      title: live ? "Disconnect Stripe?" : "Turn off test payments?",
+      description: live ? "Customers can no longer pay invoices or links online until you connect again. Past payments stay in Stripe and here." : "Hosted payment pages stop taking test payments.",
+      confirmText: live ? "Disconnect Stripe" : "Turn Off", tone: "danger",
+    });
+    if (!ok) return;
+    setBusy("off");
+    try { await payHub(accountId, "disconnect"); toast.success(live ? "Stripe disconnected" : "Test payments turned off"); await onChanged?.(); }
+    catch (e) { toast.error(e.message); } finally { setBusy(""); }
+  };
+
+  return (
+    <Panel
+      title="Stripe Connection"
+      desc="Customers pay invoices, payment links and subscriptions into this account's own Stripe account."
+      actions={c.connected ? <StatusPill tone={live ? "green" : "amber"}>{live ? (c.livemode ? "Live" : "Stripe test keys") : "Test mode"}</StatusPill> : <StatusPill tone="neutral">Not connected</StatusPill>}
+    >
+      {c.connected ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 border-t border-line pt-4">
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-surface-2">
+              {live ? <CheckCircle2 aria-hidden="true" className="w-[18px] h-[18px] text-emerald-400" /> : <FlaskConical aria-hidden="true" className="w-[18px] h-[18px] text-amber-300" />}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-medium text-ink">{c.business_name || (live ? "Stripe account" : "Test mode (no real money)")}</p>
+              <p className="truncate font-mono text-[12px] text-ink-3">{c.account_id}</p>
+            </div>
+          </div>
+          <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-[12.5px]">
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Charges</dt><dd className="mt-0.5 font-medium text-ink">{c.charges_enabled ? "Enabled" : "Pending"}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Payouts</dt><dd className="mt-0.5 font-medium text-ink">{c.payouts_enabled ? "Enabled" : "Pending"}</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Mode</dt><dd className={`mt-0.5 font-medium ${live && c.livemode ? "text-ink" : "text-amber-300"}`}>{live ? (c.livemode ? "Live" : "Stripe test") : "Test (mock)"}</dd></div>
+          </dl>
+          {live && !c.server_ready && <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">Stripe keys are missing on the server, so online payments are paused. Ask your platform admin to add STRIPE_SECRET_KEY.</p>}
+          {live && c.charges_enabled === false && <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-300">Stripe has not enabled charges yet. Finish onboarding in your Stripe dashboard.</p>}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+            <p className="text-[12px] text-ink-3">{c.connected_at ? `Connected ${fmtDate(c.connected_at)}` : ""}</p>
+            {isAdmin && (
+              <div className="flex gap-2">
+                {!live && canOAuth && <Button size="sm" onClick={startOAuth} disabled={Boolean(busy)}>{busy === "oauth" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <ExternalLink aria-hidden="true" />} Connect with Stripe</Button>}
+                <Button variant="outline" size="sm" className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200" onClick={disconnect} disabled={Boolean(busy)}>
+                  {busy === "off" ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Link2Off aria-hidden="true" className="w-3.5 h-3.5" />} {live ? "Disconnect Stripe" : "Turn Off Test Mode"}
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="border-t border-line">
+          <EmptyState
+            compact
+            icon={CreditCard}
+            title="Stripe is not connected"
+            body={canOAuth
+              ? "Connect your Stripe account to send payable invoices, share payment links and bill subscriptions. You sign in on Stripe and come straight back."
+              : "Stripe keys are not set up on this server yet, so you can try Payments in Test mode with Stripe's test cards. No real money moves."}
+            action={isAdmin ? (
+              canOAuth
+                ? <Button onClick={startOAuth} disabled={Boolean(busy)}>{busy === "oauth" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <ExternalLink aria-hidden="true" />} Connect with Stripe</Button>
+                : <Button variant="outline" onClick={connectTest} disabled={Boolean(busy)}>{busy === "test" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <FlaskConical aria-hidden="true" />} Use Test Mode</Button>
+            ) : <p className="text-[12.5px] text-ink-3">Ask an account admin to connect Stripe.</p>}
+          />
+        </div>
+      )}
     </Panel>
   );
 }

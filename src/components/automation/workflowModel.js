@@ -21,7 +21,7 @@
 export const CONTACT_STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
 export const OPPORTUNITY_STATUSES = ["open", "won", "lost", "abandoned"];
 export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "completed", "cancelled", "no_show"];
-export const MESSAGE_CHANNELS = ["sms", "whatsapp"];
+export const MESSAGE_CHANNELS = ["sms", "whatsapp", "email"];
 export const WAIT_UNITS = ["minutes", "hours", "days", "weeks"];
 
 export const STANDARD_CONTACT_FIELDS = [
@@ -72,6 +72,23 @@ export const CONDITION_FIELDS = [
 ];
 
 const TEXT_OPERATORS = ["equals", "not_equals", "contains", "not_contains", "starts_with", "is_empty", "is_not_empty"];
+
+/** Operations of the "Math & formatter" action (same list as FORMATTER_OPS in the backend engine). */
+export const FORMATTER_OPERATIONS = [
+  { value: "number_add", label: "Number: add", group: "Number", needsOperand: true, operandLabel: "Add" },
+  { value: "number_subtract", label: "Number: subtract", group: "Number", needsOperand: true, operandLabel: "Subtract" },
+  { value: "number_multiply", label: "Number: multiply", group: "Number", needsOperand: true, operandLabel: "Multiply by" },
+  { value: "number_divide", label: "Number: divide", group: "Number", needsOperand: true, operandLabel: "Divide by" },
+  { value: "number_round", label: "Number: round", group: "Number", needsOperand: false },
+  { value: "date_add_days", label: "Date: add days", group: "Date", needsOperand: true, operandLabel: "Days to add (negative to subtract)", inputOptional: true },
+  { value: "date_format", label: "Date: format", group: "Date", needsOperand: true, operandLabel: "Format", operandOptions: ["YYYY-MM-DD", "DD/MM/YYYY", "MM/DD/YYYY", "iso"] },
+  { value: "text_upper", label: "Text: UPPERCASE", group: "Text", needsOperand: false },
+  { value: "text_lower", label: "Text: lowercase", group: "Text", needsOperand: false },
+  { value: "text_title", label: "Text: Title Case", group: "Text", needsOperand: false },
+  { value: "text_trim", label: "Text: trim spaces", group: "Text", needsOperand: false },
+  { value: "text_first_word", label: "Text: first word", group: "Text", needsOperand: false },
+  { value: "text_replace", label: "Text: find and replace", group: "Text", needsOperand: true, operandLabel: "Find" },
+];
 
 export const DND_CHANNELS = [
   { value: "all", label: "All channels" }, { value: "sms", label: "SMS" }, { value: "email", label: "Email" },
@@ -162,9 +179,42 @@ export const TRIGGER_CATALOG = [
     group: "Conversations",
     items: [
       {
-        type: "inbound_message_received", label: "Customer replied", icon: "MessageSquare", desc: "Runs when a contact sends an SMS or WhatsApp message.",
+        type: "inbound_message_received", label: "Customer replied", icon: "MessageSquare", desc: "Runs when a contact sends an SMS, WhatsApp message or email.",
         fields: [{ key: "channel", kind: "select", label: "Channel", options: [anyOption, ...toOptions(MESSAGE_CHANNELS)] }],
       },
+      {
+        type: "call_missed", label: "Call missed", icon: "PhoneMissed", desc: "Runs when a call with the contact is not answered.",
+        fields: [{ key: "direction", kind: "select", label: "Direction", options: [anyOption, { value: "inbound", label: "Inbound" }, { value: "outbound", label: "Outbound" }] }],
+      },
+      {
+        type: "call_completed", label: "Call completed", icon: "PhoneCall", desc: "Runs when a call with the contact ends after being answered.",
+        fields: [
+          { key: "direction", kind: "select", label: "Direction", options: [anyOption, { value: "inbound", label: "Inbound" }, { value: "outbound", label: "Outbound" }] },
+          { key: "min_duration_seconds", kind: "number", label: "Minimum length in seconds (optional)" },
+        ],
+      },
+    ],
+  },
+  {
+    group: "Forms",
+    items: [
+      {
+        type: "form_submitted", label: "Form submitted", icon: "FileText", desc: "Runs when a contact submits one of your forms (Sites → Forms).",
+        fields: [{ key: "form_id", kind: "form", label: "Form (leave empty for any form)" }],
+      },
+    ],
+  },
+  {
+    group: "Payments",
+    items: [
+      {
+        type: "payment_received", label: "Payment received", icon: "CreditCard", desc: "Runs when a payment from the contact succeeds (matched by the payer's email).",
+        fields: [
+          { key: "source", kind: "select", label: "Paid through", options: [anyOption, { value: "link", label: "Payment link" }, { value: "invoice", label: "Invoice" }] },
+          { key: "min_amount", kind: "number", label: "Minimum amount (optional)" },
+        ],
+      },
+      { type: "invoice_paid", label: "Invoice paid", icon: "Receipt", desc: "Runs when one of the contact's invoices is marked paid.", fields: [] },
     ],
   },
   {
@@ -175,6 +225,9 @@ export const TRIGGER_CATALOG = [
         desc: "Runs when a contact clicks one of your Trigger Links (Marketing → Trigger Links) in an email, SMS or workflow message.",
         fields: [{ key: "link_id", kind: "trigger_link", label: "Trigger link", required: true }],
       },
+      { type: "email_opened", label: "Email opened", icon: "MailOpen", desc: "Runs the first time a contact opens a campaign or bulk email.", fields: [{ key: "campaign_id", kind: "campaign", label: "Campaign (leave empty for any)" }] },
+      { type: "email_clicked", label: "Email link clicked", icon: "MousePointerClick", desc: "Runs the first time a contact clicks a link in a campaign or bulk email.", fields: [{ key: "campaign_id", kind: "campaign", label: "Campaign (leave empty for any)" }] },
+      { type: "email_bounced", label: "Email bounced", icon: "MailX", desc: "Runs when a campaign email to the contact bounces (reported by SendGrid).", fields: [{ key: "campaign_id", kind: "campaign", label: "Campaign (leave empty for any)" }] },
     ],
   },
   {
@@ -196,6 +249,7 @@ export const ACTION_CATALOG = [
       { kind: "action", type: "send_sms", label: "Send SMS", icon: "MessageSquare", desc: "Send a text message from a saved SMS snippet." },
       { kind: "action", type: "send_email", label: "Send email", icon: "Mail", desc: "Send an email from the workflow owner's connected mailbox." },
       { kind: "action", type: "internal_notification", label: "Send internal notification", icon: "Bell", desc: "Email your team members about this contact." },
+      { kind: "action", type: "send_review_request", label: "Send review request", icon: "Star", desc: "Ask the contact for a review by SMS or email, with your review link (Reputation → Settings)." },
     ],
   },
   {
@@ -209,6 +263,7 @@ export const ACTION_CATALOG = [
       { kind: "action", type: "assign_user", label: "Assign to user", icon: "UserCog", desc: "Assign the contact to a team member." },
       { kind: "action", type: "remove_assigned_user", label: "Remove assigned user", icon: "UserMinus", desc: "Clear the contact's assigned team member." },
       { kind: "action", type: "set_dnd", label: "Update Do Not Disturb", icon: "BellOff", desc: "Turn DND on or off for a channel." },
+      { kind: "action", type: "formatter", label: "Math & formatter", icon: "Calculator", desc: "Calculate or reformat a number, date or text and save it to a contact field." },
     ],
   },
   {
@@ -223,9 +278,17 @@ export const ACTION_CATALOG = [
     items: [
       { kind: "wait", type: "wait", label: "Wait", icon: "Clock", desc: "Pause the contact here for minutes, hours, days or weeks, then continue." },
       { kind: "if_else", type: "if_else", label: "If / Else", icon: "Split", desc: "Send contacts down different paths based on their data." },
+      { kind: "if_else", type: "ab_split", label: "A/B split", icon: "Shuffle", desc: "Send a random share of contacts down each path to compare them." },
+      { kind: "action", type: "goal_event", label: "Goal event", icon: "Target", desc: "Mark a goal. Waiting contacts who already meet it skip ahead to this step." },
       { kind: "go_to", type: "go_to", label: "Go to", icon: "CornerUpLeft", desc: "Jump to another step in this workflow (up to 10 jumps per contact)." },
       { kind: "action", type: "add_to_workflow", label: "Add to workflow", icon: "ListPlus", desc: "Enroll the contact in another published workflow." },
       { kind: "action", type: "remove_from_workflow", label: "Remove from workflow", icon: "ListX", desc: "Take the contact out of another workflow (or all) while they are waiting." },
+    ],
+  },
+  {
+    group: "Marketing",
+    items: [
+      { kind: "action", type: "add_to_campaign", label: "Add to campaign", icon: "Megaphone", desc: "Add the contact to a draft campaign's list, or send them a campaign that already went out." },
     ],
   },
   {
@@ -273,6 +336,13 @@ export function createStep(type) {
   const id = newId("stp");
   if (def.kind === "wait") return { id, kind: "wait", config: { mode: "duration", amount: 1, unit: "days" } };
   if (def.kind === "go_to") return { id, kind: "go_to", config: { target_step_id: "" } };
+  if (def.kind === "if_else" && type === "ab_split") {
+    return {
+      id, kind: "if_else", type: "ab_split", split: true, name: "A/B split",
+      branches: [{ id: newId("brn"), name: "Path A", percent: "", match: "all", conditions: [], steps: [] }],
+      else_steps: [],
+    };
+  }
   if (def.kind === "if_else") {
     return {
       id, kind: "if_else", name: "If / Else",
@@ -292,6 +362,10 @@ export function createStep(type) {
   if (type === "add_to_workflow") config.workflow_id = "";
   if (type === "remove_from_workflow") config.workflow_id = "";
   if (type === "update_contact_field") Object.assign(config, { field: "status", value: "" });
+  if (type === "send_review_request") config.channel = "";
+  if (type === "formatter") Object.assign(config, { operation: "number_add", input: "", operand: "", replacement: "", decimals: 2, output_field: "" });
+  if (type === "goal_event") Object.assign(config, { conditions: [{ field: "contact.tags", operator: "has_tag", value: "" }], match: "all", if_not_met: "continue" });
+  if (type === "add_to_campaign") config.campaign_id = "";
   return { id, kind: "action", type, config };
 }
 
@@ -558,6 +632,12 @@ export function validateWorkflow(workflow, ctx = {}) {
       else if (c.target_step_id === s.id || !allIds.has(c.target_step_id)) issues.push({ scope: "step", id: s.id, message: "Go to: the target step no longer exists." });
       continue;
     }
+    if (s.kind === "if_else" && s.split) {
+      const pcts = (s.branches || []).map((b) => Number(b.percent));
+      if (pcts.some((p) => !Number.isFinite(p) || p <= 0 || p > 100)) issues.push({ scope: "step", id: s.id, message: `${label}: every path needs a share between 1 and 100%.` });
+      else if (pcts.reduce((a, b) => a + b, 0) > 100) issues.push({ scope: "step", id: s.id, message: `${label}: the paths add up to more than 100%.` });
+      continue;
+    }
     if (s.kind === "if_else") {
       for (const b of s.branches || []) {
         const real = (b.conditions || []).filter((x) => x.field && x.operator);
@@ -625,6 +705,28 @@ export function validateWorkflow(workflow, ctx = {}) {
       case "custom_webhook":
         if (!/^https?:\/\/.+/i.test(String(c.url || "").trim())) issues.push({ scope: "step", id: s.id, message: "Webhook: enter a URL starting with https://." });
         break;
+      case "send_review_request":
+        if (!["sms", "email"].includes(c.channel)) issues.push({ scope: "step", id: s.id, message: "Send review request: choose SMS or email." });
+        break;
+      case "formatter": {
+        const op = FORMATTER_OPERATIONS.find((o) => o.value === c.operation);
+        if (!op) { issues.push({ scope: "step", id: s.id, message: "Math & formatter: choose an operation." }); break; }
+        if (!op.inputOptional && !String(c.input ?? "").trim()) issues.push({ scope: "step", id: s.id, message: "Math & formatter: enter the input value or merge tag." });
+        if (op.needsOperand && !String(c.operand ?? "").trim()) issues.push({ scope: "step", id: s.id, message: `Math & formatter: enter "${op.operandLabel}".` });
+        if (!c.output_field) issues.push({ scope: "step", id: s.id, message: "Math & formatter: choose where to save the result." });
+        break;
+      }
+      case "goal_event":
+        if (!(c.conditions || []).some((x) => x.field && x.operator)) issues.push({ scope: "step", id: s.id, message: "Goal event: add the condition that means the goal is reached." });
+        for (const cond of c.conditions || []) {
+          const problem = conditionProblem(cond);
+          if (problem) issues.push({ scope: "step", id: s.id, message: `Goal event: ${problem}` });
+        }
+        break;
+      case "add_to_campaign":
+        if (!c.campaign_id) issues.push({ scope: "step", id: s.id, message: "Add to campaign: choose a campaign." });
+        else if (ctx.campaignIds && !ctx.campaignIds.has(c.campaign_id)) issues.push({ scope: "step", id: s.id, message: "Add to campaign: the selected campaign no longer exists." });
+        break;
       default:
         issues.push({ scope: "step", id: s.id, message: `Unknown step "${s.type}".` });
     }
@@ -670,6 +772,10 @@ export function describeStep(step, lookups = {}) {
     return span ? `Wait ${span}` : "Set a wait time";
   }
   if (step.kind === "go_to") return c.target_step_id ? `Jump to “${lookups.stepNames?.[c.target_step_id] || "missing step"}”` : "Choose a step";
+  if (step.kind === "if_else" && step.split) {
+    const used = (step.branches || []).reduce((a, b) => a + (Number(b.percent) || 0), 0);
+    return `${(step.branches || []).map((b) => `${b.name} ${Number(b.percent) || 0}%`).join(" · ")} · Remainder ${Math.max(0, 100 - used)}%`;
+  }
   if (step.kind === "if_else") return `${(step.branches || []).length} branch${(step.branches || []).length === 1 ? "" : "es"} + else`;
   switch (step.type) {
     case "send_sms": return lookups.sms?.[c.template_id] || "Choose a message";
@@ -687,6 +793,13 @@ export function describeStep(step, lookups = {}) {
     case "add_to_workflow": return lookups.workflows?.[c.workflow_id] || "Choose a workflow";
     case "remove_from_workflow": return c.workflow_id === "all" ? "All other workflows" : lookups.workflows?.[c.workflow_id] || "Choose a workflow";
     case "custom_webhook": return c.url ? `${c.method || "POST"} ${safeHost(c.url)}` : "Enter a URL";
+    case "send_review_request": return `By ${c.channel === "email" ? "email" : "SMS"}`;
+    case "formatter": {
+      const op = FORMATTER_OPERATIONS.find((o) => o.value === c.operation);
+      return op && c.output_field ? `${op.label} → ${c.output_field.replace("custom_fields.", "")}` : "Choose an operation";
+    }
+    case "goal_event": return (c.conditions || []).some((x) => x.field) ? `${c.conditions.length} condition${c.conditions.length > 1 ? "s" : ""}${c.if_not_met === "end" ? " · ends if not met" : ""}` : "Add a goal condition";
+    case "add_to_campaign": return lookups.campaigns?.[c.campaign_id] || "Choose a campaign";
     default: return "";
   }
 }

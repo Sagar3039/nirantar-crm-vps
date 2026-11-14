@@ -4,26 +4,8 @@ import {
   Copy, Download, Trash2, ChevronDown, ChevronRight, Check
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-const STATUS_OPTIONS = [
-  { value: "all", label: "All Statuses" },
-  { value: "lead", label: "Leads Only" },
-  { value: "prospect", label: "Prospects Only" },
-  { value: "customer", label: "Customers Only" },
-  { value: "churned", label: "Churned Only" },
-];
-
-const SOURCE_OPTIONS = [
-  { value: "all", label: "All Sources" },
-  { value: "website", label: "Website" },
-  { value: "referral", label: "Referral" },
-  { value: "form", label: "Form Submission" },
-  { value: "facebook", label: "Facebook / Meta" },
-  { value: "organic", label: "Organic Search" },
-  { value: "paid_ads", label: "Paid Ads" },
-  { value: "cold_outreach", label: "Cold Outreach" },
-  { value: "import", label: "Import" },
-];
+import SmartListConditions from "./SmartListConditions";
+import { buildFieldCatalog, countConditions, filtersOf, matchesSmartList } from "@/lib/smartListFilter";
 
 const SORT_FIELD_OPTIONS = [
   { value: "name", label: "Contact Name" },
@@ -50,10 +32,11 @@ export default function AddSmartListPanel({
   name: propName,
   setName: propSetName,
   status: propStatus,
-  setStatus: propSetStatus,
+  setStatus: _propSetStatus,
   initialData = null,
   contacts = [],
   availableTags = [],
+  customFields = [],
   onSave,
   onClose,
   onDelete,
@@ -64,11 +47,8 @@ export default function AddSmartListPanel({
 
   // Form State
   const [name, setName] = useState(initialData?.name || propName || "");
-  const [status, setStatus] = useState(initialData?.status || propStatus || "all");
-  const [tag, setTag] = useState(initialData?.tag || "all");
-  const [source, setSource] = useState(initialData?.source || "all");
-  const [hasPhone, setHasPhone] = useState(Boolean(initialData?.hasPhone));
-  const [hasEmail, setHasEmail] = useState(Boolean(initialData?.hasEmail));
+  const [filters, setFilters] = useState(() => filtersOf(initialData || (propStatus && propStatus !== "all" ? { status: propStatus } : {})));
+  const catalog = useMemo(() => buildFieldCatalog(customFields), [customFields]);
 
   const [sortField, setSortField] = useState(initialData?.sortField || "created_date");
   const [sortDirection, setSortDirection] = useState(initialData?.sortDirection || "desc");
@@ -102,15 +82,9 @@ export default function AddSmartListPanel({
   // Preview count of matching contacts
   const matchingCount = useMemo(() => {
     if (!contacts.length) return 0;
-    return contacts.filter(c => {
-      if (status !== "all" && c.status !== status) return false;
-      if (tag !== "all" && !(c.tags || []).some(t => t.toLowerCase() === tag.toLowerCase())) return false;
-      if (source !== "all" && c.source !== source) return false;
-      if (hasPhone && !c.phone) return false;
-      if (hasEmail && !c.email) return false;
-      return true;
-    }).length;
-  }, [contacts, status, tag, source, hasPhone, hasEmail]);
+    const list = { filters, contact_ids: initialData?.contact_ids };
+    return contacts.filter((c) => matchesSmartList(c, list, catalog)).length;
+  }, [contacts, filters, catalog, initialData]);
 
   // Extract unique tags from contacts if none passed
   const tagsList = useMemo(() => {
@@ -124,16 +98,28 @@ export default function AddSmartListPanel({
 
   const handleSave = () => {
     if (propSetName) propSetName(name);
-    if (propSetStatus) propSetStatus(status);
+
+    // Drop half-filled conditions (no value where one is needed) so the saved list does what it shows.
+    const cleaned = {
+      match: filters.match || "all",
+      groups: filters.groups.map((g) => ({
+        match: g.match || "all",
+        conditions: g.conditions
+          .filter((c) => c && c.field && c.operator)
+          .map((c) => ({ field: c.field, operator: c.operator, value: Array.isArray(c.value) ? c.value.map((t) => String(t).trim()).filter(Boolean) : c.value ?? "" }))
+      }))
+    };
 
     const payload = {
       ...(initialData?.id ? { id: initialData.id } : {}),
       name: name.trim(),
-      status,
-      tag: tag === "all" ? null : tag,
-      source: source === "all" ? null : source,
-      hasPhone,
-      hasEmail,
+      filters: cleaned,
+      // The old flat fields are superseded by `filters`.
+      status: "all",
+      tag: null,
+      source: null,
+      hasPhone: false,
+      hasEmail: false,
       sortField,
       sortDirection,
       visibleColumns: selectedColumns
@@ -150,7 +136,7 @@ export default function AddSmartListPanel({
       <div aria-hidden="true" onClick={onClose} className="flex-1 bg-black/60" />
 
       {/* Slide-over Drawer Panel */}
-      <div role="dialog" aria-modal="true" aria-labelledby="smart-list-panel-title" className="w-full max-w-[400px] bg-surface-1 h-full flex flex-col border-l border-line-2 animate-in slide-in-from-right duration-200">
+      <div role="dialog" aria-modal="true" aria-labelledby="smart-list-panel-title" className="w-full max-w-[560px] bg-surface-1 h-full flex flex-col border-l border-line-2 animate-in slide-in-from-right duration-200">
         
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-surface-1">
@@ -212,7 +198,7 @@ export default function AddSmartListPanel({
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                 <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                <span>Filters & Criteria</span>
+                <span>Conditions{countConditions(filters) ? ` (${countConditions(filters)})` : ""}</span>
               </div>
               {openSections.filters ? (
                 <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
@@ -222,74 +208,8 @@ export default function AddSmartListPanel({
             </button>
 
             {openSections.filters && (
-              <div className="p-3.5 space-y-3 border-t border-line">
-                {/* Contact Status */}
-                <div>
-                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Contact Status</label>
-                  <select
-                    value={status}
-                    onChange={e => {
-                      setStatus(e.target.value);
-                      if (propSetStatus) propSetStatus(e.target.value);
-                    }}
-                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
-                  >
-                    {STATUS_OPTIONS.map(opt => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Tag Filter */}
-                <div>
-                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Has Tag</label>
-                  <select
-                    value={tag}
-                    onChange={e => setTag(e.target.value)}
-                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
-                  >
-                    <option value="all">Any Tag (No Tag Filter)</option>
-                    {tagsList.map(t => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Source Filter */}
-                <div>
-                  <label className="text-[11px] font-semibold text-ink-2 mb-1 block">Lead Source</label>
-                  <select
-                    value={source}
-                    onChange={e => setSource(e.target.value)}
-                    className="w-full border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
-                  >
-                    {SOURCE_OPTIONS.map(opt => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Requirements Checks */}
-                <div className="pt-2 border-t border-line space-y-2">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={hasPhone}
-                      onChange={e => setHasPhone(e.target.checked)}
-                      className="rounded border-line-2 text-blue-400 focus-visible:ring-[#2563eb] h-3.5 w-3.5"
-                    />
-                    <span className="text-xs text-ink-2">Must have phone number</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={hasEmail}
-                      onChange={e => setHasEmail(e.target.checked)}
-                      className="rounded border-line-2 text-blue-400 focus-visible:ring-[#2563eb] h-3.5 w-3.5"
-                    />
-                    <span className="text-xs text-ink-2">Must have email address</span>
-                  </label>
-                </div>
+              <div className="border-t border-line p-3.5">
+                <SmartListConditions value={filters} onChange={setFilters} catalog={catalog} tagsList={tagsList} />
               </div>
             )}
           </div>

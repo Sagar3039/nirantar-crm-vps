@@ -1,22 +1,12 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { Copy, Check, Loader2, ChevronDown } from "lucide-react";
+import { Copy, Check, Loader2, ChevronDown, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter
-} from "@/components/ui/dialog";
 import { COUNTRIES, TIMEZONES } from "@/utils/countries";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PageHeader, PageTabs, Section, StatusPill } from "@/components/app/kit";
+import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 
 // Convert 2-letter country code to flag emoji
 function getCountryFlag(countryCode) {
@@ -83,153 +73,92 @@ const US_STATES = [
   "Wisconsin", "Wyoming"
 ];
 
+const EMPTY_BASIC = {
+  relationship_number: "",
+  name: "",
+  email: "",
+  phone: "",
+  phone_country_code: "US",
+  website: "",
+  business_category: "",
+  business_niche: "",
+  primary_use: "",
+  primary_use_detail: "",
+};
+const EMPTY_ADDRESS = { address: "", city: "", postal_code: "", state: "", country: "", timezone: "" };
+/** Agency.company_settings.white_label - read by useAgencyBranding (agency + sub-account shells). */
+const EMPTY_WHITE_LABEL = {
+  app_name: "",
+  portal_title: "",
+  logo_light_url: "",
+  logo_dark_url: "",
+  favicon_url: "",
+  primary_color: "",
+  support_email: "",
+};
+
 export default function AgencyCompanySettings({ user, activeAgencyId }) {
   const [activeTab, setActiveTab] = useState("basic");
   const [loading, setLoading] = useState(true);
   const [savingSection, setSavingSection] = useState(null);
   const [copiedRelNumber, setCopiedRelNumber] = useState(false);
 
-  // Target Agency ID
-  const effectiveAgencyId = activeAgencyId || user?.agency_id || (user?.isPlatformAdmin ? "default_agency" : null);
+  // Target agency: the agency the signed-in owner belongs to (or the one a platform admin picked).
+  const effectiveAgencyId = activeAgencyId || user?.agency_id || null;
 
-  // Basic Details Form State
-  const [basicForm, setBasicForm] = useState({
-    relationship_number: "",
-    name: "",
-    email: "",
-    phone: "",
-    phone_country_code: "US",
-    website: "",
-    business_category: "",
-    business_niche: "",
-    primary_use: "",
-    primary_use_detail: "",
-  });
+  const [basicForm, setBasicForm] = useState(EMPTY_BASIC);
+  const [addressForm, setAddressForm] = useState(EMPTY_ADDRESS);
+  const [whiteLabelForm, setWhiteLabelForm] = useState(EMPTY_WHITE_LABEL);
+  // Last values loaded from / saved to Firestore: Discard restores these.
+  const [saved, setSaved] = useState({ basic: EMPTY_BASIC, address: EMPTY_ADDRESS, white_label: EMPTY_WHITE_LABEL, company_settings: {} });
+  const [loadError, setLoadError] = useState("");
 
-  // Company Address Form State
-  const [addressForm, setAddressForm] = useState({
-    address: "",
-    city: "",
-    postal_code: "",
-    state: "",
-    country: "",
-    timezone: "",
-  });
-
-  // Features State
-  const [features, setFeatures] = useState({
-    ai_employee: true,
-    workflow_premium: true,
-    workflow_external_ai: true,
-    domain_purchase: true,
-    template_library: true,
-  });
-
-  // White Label State
-  const [whiteLabelForm, setWhiteLabelForm] = useState({
-    logo_light_url: "",
-    logo_dark_url: "",
-    favicon_url: "",
-    custom_domain: "",
-    portal_title: "",
-    support_email: "",
-    terms_url: "",
-    privacy_url: "",
-    custom_css: "",
-    custom_js: "",
-  });
-
-  // Advanced Settings State
-  const [advancedForm, setAdvancedForm] = useState({
-    enforce_2fa: false,
-    session_timeout: "60",
-    allow_subaccount_delete: false,
-    default_currency: "USD",
-    webhook_url: "",
-    api_rate_limit: "1000",
-  });
-
-  // SSO State
-  const [ssoForm, setSsoForm] = useState({
-    enabled: false,
-    provider: "saml",
-    entity_id: "https://crm.nirantar.io/sso/saml/metadata",
-    acs_url: "https://crm.nirantar.io/sso/saml/acs",
-    idp_metadata_url: "",
-    idp_sso_url: "",
-    x509_cert: "",
-    enforce_sso: false,
-  });
-
-  // Modal State for Feature Configure / Learn More
-  const [activeModal, setActiveModal] = useState(null); // { type: 'learn' | 'config', featureId: string }
-  const [configValues, setConfigValues] = useState({
-    aiEmployeeModel: "gemini-2.5-flash",
-    aiEmployeeRole: "Customer Support & Lead Qualifier",
-    workflowMaxExecutions: "50000",
-    openaiApiKey: "",
-    anthropicApiKey: "",
-    domainRegistrar: "Cloudflare",
-  });
-
-  // Load Agency Data
+  // Load agency data. Firestore is the only source: nothing is cached in the browser any more.
   useEffect(() => {
     let isMounted = true;
     async function loadData() {
       setLoading(true);
+      setLoadError("");
       try {
-        // Try local storage cache first
-        const cached = localStorage.getItem("nirantar_agency_company_profile");
-        if (cached) {
-          try {
-            const parsed = JSON.parse(cached);
-            if (parsed.basic) setBasicForm(parsed.basic);
-            if (parsed.address) setAddressForm(parsed.address);
-            if (parsed.features) setFeatures(parsed.features);
-            if (parsed.white_label) setWhiteLabelForm(parsed.white_label);
-            if (parsed.advanced) setAdvancedForm(parsed.advanced);
-            if (parsed.sso) setSsoForm(parsed.sso);
-          } catch (err) {
-            console.error("Failed to parse cached profile:", err);
-          }
-        }
-
-        if (effectiveAgencyId) {
-          const snap = await getDoc(doc(db, "Agency", effectiveAgencyId));
-          if (snap.exists() && isMounted) {
-            const data = snap.data();
-            if (data.company_settings) {
-              const cs = data.company_settings;
-              if (cs.basic) setBasicForm(prev => ({ ...prev, ...cs.basic }));
-              if (cs.address) setAddressForm(prev => ({ ...prev, ...cs.address }));
-              if (cs.features) setFeatures(prev => ({ ...prev, ...cs.features }));
-              if (cs.white_label) setWhiteLabelForm(prev => ({ ...prev, ...cs.white_label }));
-              if (cs.advanced) setAdvancedForm(prev => ({ ...prev, ...cs.advanced }));
-              if (cs.sso) setSsoForm(prev => ({ ...prev, ...cs.sso }));
-            } else {
-              // Backward compatibility with top-level fields
-              setBasicForm(prev => ({
-                ...prev,
-                name: data.name || data.company_name || prev.name,
-                email: data.email || data.company_email || prev.email,
-                phone: data.phone || data.company_phone || prev.phone,
-                website: data.website || prev.website,
-                relationship_number: data.relationship_number || prev.relationship_number,
-              }));
-              setAddressForm(prev => ({
-                ...prev,
-                address: data.address || prev.address,
-                city: data.city || prev.city,
-                state: data.state || prev.state,
-                country: data.country || prev.country,
-                postal_code: data.postal_code || data.zip || prev.postal_code,
-                timezone: data.timezone || prev.timezone,
-              }));
-            }
-          }
-        }
+        localStorage.removeItem("nirantar_agency_company_profile"); // old "local configuration" cache
+      } catch { /* storage unavailable */ }
+      if (!effectiveAgencyId) {
+        setLoading(false);
+        return;
+      }
+      try {
+        const snap = await getDoc(doc(db, "Agency", effectiveAgencyId));
+        if (!isMounted) return;
+        const data = snap.exists() ? snap.data() : {};
+        const cs = data.company_settings || {};
+        const basic = {
+          ...EMPTY_BASIC,
+          name: data.name || data.company_name || "",
+          email: data.email || data.company_email || "",
+          phone: data.phone || data.company_phone || "",
+          website: data.website || "",
+          relationship_number: data.relationship_number || "",
+          ...(cs.basic || {}),
+        };
+        const address = {
+          ...EMPTY_ADDRESS,
+          address: data.address || "",
+          city: data.city || "",
+          state: data.state || "",
+          country: data.country || "",
+          postal_code: data.postal_code || data.zip || "",
+          timezone: data.timezone || "",
+          ...(cs.address || {}),
+        };
+        const whiteLabel = { ...EMPTY_WHITE_LABEL, ...(cs.white_label || {}) };
+        if (!whiteLabel.app_name && whiteLabel.portal_title) whiteLabel.app_name = whiteLabel.portal_title;
+        setBasicForm(basic);
+        setAddressForm(address);
+        setWhiteLabelForm(whiteLabel);
+        setSaved({ basic, address, white_label: whiteLabel, company_settings: cs });
       } catch (error) {
         console.warn("Could not fetch agency profile from Firestore:", error);
+        if (isMounted) setLoadError(error.message || "Could not load your company settings.");
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -238,40 +167,35 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
     return () => { isMounted = false; };
   }, [effectiveAgencyId]);
 
-  // Persist helper
-  const saveToFirestoreAndCache = async (updatedData, sectionName) => {
-    setSavingSection(sectionName);
+  // Persist one section to Agency/{id}. A failed write is reported as an error, never as "saved".
+  const saveSection = async (sectionKey, value) => {
+    if (!effectiveAgencyId) {
+      toast.error("No agency is selected. Pick an agency first.");
+      return;
+    }
+    setSavingSection(sectionKey);
     try {
-      // 1. Update localStorage
-      const currentCache = JSON.parse(localStorage.getItem("nirantar_agency_company_profile") || "{}");
-      const newCache = { ...currentCache, ...updatedData };
-      localStorage.setItem("nirantar_agency_company_profile", JSON.stringify(newCache));
-
-      // 2. Update Firestore if agencyId available
-      if (effectiveAgencyId) {
-        await setDoc(
-          doc(db, "Agency", effectiveAgencyId),
-          {
-            name: updatedData.basic?.name || basicForm.name,
-            phone: updatedData.basic?.phone || basicForm.phone,
-            email: updatedData.basic?.email || basicForm.email,
-            website: updatedData.basic?.website || basicForm.website,
-            address: updatedData.address?.address || addressForm.address,
-            city: updatedData.address?.city || addressForm.city,
-            state: updatedData.address?.state || addressForm.state,
-            country: updatedData.address?.country || addressForm.country,
-            timezone: updatedData.address?.timezone || addressForm.timezone,
-            postal_code: updatedData.address?.postal_code || addressForm.postal_code,
-            company_settings: newCache,
-            updated_at: new Date().toISOString(),
-          },
-          { merge: true }
-        );
+      const companySettings = { ...saved.company_settings, [sectionKey]: value };
+      const patch = { company_settings: companySettings, updated_at: new Date().toISOString() };
+      if (sectionKey === "basic") {
+        Object.assign(patch, { name: value.name, phone: value.phone, email: value.email, website: value.website });
       }
-      toast.success("Changes saved successfully");
+      if (sectionKey === "address") {
+        Object.assign(patch, {
+          address: value.address, city: value.city, state: value.state,
+          country: value.country, timezone: value.timezone, postal_code: value.postal_code,
+        });
+      }
+      await setDoc(doc(db, "Agency", effectiveAgencyId), patch, { merge: true });
+      setSaved((prev) => ({ ...prev, [sectionKey]: value, company_settings: companySettings }));
+      toast.success("Changes saved");
     } catch (err) {
       console.error("Save error:", err);
-      toast.success("Saved to local configuration");
+      toast.error(
+        err?.code === "permission-denied"
+          ? "You do not have permission to change this agency. Only the agency owner can."
+          : `Could not save: ${err?.message || "unknown error"}. Try again.`
+      );
     } finally {
       setSavingSection(null);
     }
@@ -285,7 +209,6 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
     setTimeout(() => setCopiedRelNumber(false), 2000);
   };
 
-  // Save Basic Details
   const handleSaveBasic = () => {
     if (!basicForm.name.trim()) {
       toast.error("Company Name is required");
@@ -295,100 +218,45 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
       toast.error("Company Email is required");
       return;
     }
-    saveToFirestoreAndCache({ basic: basicForm }, "basic");
+    saveSection("basic", basicForm);
   };
 
-  // Save Address Details
   const handleSaveAddress = () => {
     if (!addressForm.address.trim()) {
       toast.error("Address is required");
       return;
     }
-    saveToFirestoreAndCache({ address: addressForm }, "address");
+    saveSection("address", addressForm);
   };
 
-  // Toggle Feature
-  const handleToggleFeature = (featureId, checked) => {
-    const updated = { ...features, [featureId]: checked };
-    setFeatures(updated);
-    saveToFirestoreAndCache({ features: updated }, `feature_${featureId}`);
-  };
-
-  // Save White Label
+  const isHttpsUrl = (v) => !v || /^https:\/\/\S+$/i.test(v);
   const handleSaveWhiteLabel = () => {
-    saveToFirestoreAndCache({ white_label: whiteLabelForm }, "white_label");
+    const wl = Object.fromEntries(Object.entries(whiteLabelForm).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]));
+    for (const k of ["logo_light_url", "logo_dark_url", "favicon_url"]) {
+      if (!isHttpsUrl(wl[k])) {
+        toast.error("Logo and favicon links must be full https:// addresses.");
+        return;
+      }
+    }
+    if (wl.primary_color && !/^#[0-9a-f]{6}$/i.test(wl.primary_color)) {
+      toast.error("Accent colour must be a hex value like #2563EB.");
+      return;
+    }
+    wl.portal_title = wl.app_name || "";
+    saveSection("white_label", wl);
   };
 
-  // Save Advanced
-  const handleSaveAdvanced = () => {
-    saveToFirestoreAndCache({ advanced: advancedForm }, "advanced");
-  };
-
-  // Save SSO
-  const handleSaveSSO = () => {
-    saveToFirestoreAndCache({ sso: ssoForm }, "sso");
-  };
-
-  // Feature definitions
-  const featureList = [
-    {
-      id: "ai_employee",
-      title: "AI Employee",
-      desc: "An AI assistant that answers inquiries, books appointments and qualifies leads.",
-      hasLearnMore: true,
-      hasConfigure: true,
-      learnTitle: "About AI Employee",
-      learnContent: "AI Employee operates 24/7 inside your agency and client accounts. It handles inbound inquiries, schedules appointments, qualifies leads, and coordinates workflows based on agency-defined SOPs.",
-    },
-    {
-      id: "workflow_premium",
-      title: "Workflow - Premium Features",
-      desc: "Webhooks, custom code, Google Sheets sync and advanced conditions in workflows.",
-      hasLearnMore: true,
-      hasConfigure: true,
-      learnTitle: "Workflow Premium Features",
-      learnContent: "Unlock premium workflow triggers and actions including webhooks, custom code execution (Node.js/Python), Google Sheets live two-way sync, and advanced conditional logic gates.",
-    },
-    {
-      id: "workflow_external_ai",
-      title: "Workflow - External AI Models",
-      desc: "Use your own OpenAI, Anthropic or Gemini keys in workflow steps.",
-      hasLearnMore: true,
-      hasConfigure: true,
-      learnTitle: "External AI Models",
-      learnContent: "Connect your OpenAI, Claude, and Gemini API keys directly to workflow automation steps to generate custom copy, extract invoice data, summarize conversations, and route tickets.",
-    },
-    {
-      id: "domain_purchase",
-      title: "Domain Purchase",
-      desc: "Let sub-accounts buy and connect domains inside Nirantar.",
-      hasLearnMore: true,
-      hasConfigure: true,
-      learnTitle: "In-App Domain Purchasing",
-      learnContent: "Allow your clients and sub-accounts to search, purchase, and automatically configure custom DNS records (A, CNAME, TXT) for funnels, websites, and email sending domains with 1 click.",
-    },
-    {
-      id: "template_library",
-      title: "Template Library for Clients",
-      desc: "Share funnel, website, social and email templates with your sub-accounts.",
-      hasLearnMore: true,
-      hasConfigure: false,
-      learnTitle: "Agency Template Library",
-      learnContent: "Create master templates for funnels, websites, email drip campaigns, and social media schedules, and selectively publish them to all or specific sub-accounts in your agency.",
-    },
-  ];
+  const dirty = (key, form) => JSON.stringify(form) !== JSON.stringify(saved[key]);
 
   const tabs = [
     { key: "basic", label: "General" },
     { key: "whitelabel", label: "White Label" },
-    { key: "advanced", label: "Advanced" },
-    { key: "sso", label: "Single Sign-On" },
   ];
 
   const header = (
     <PageHeader
       title="Company"
-      description="Your agency's details, branding, security defaults and sign-in options."
+      description="Your agency's details and the branding your team and clients see."
     >
       <PageTabs items={tabs} value={activeTab} onChange={setActiveTab} />
     </PageHeader>
@@ -408,7 +276,22 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
     );
   }
 
-  const savingLabel = (key, idle) => (savingSection === key ? "Saving…" : idle);
+  if (!effectiveAgencyId || loadError) {
+    return (
+      <>
+        {header}
+        <Section>
+          <EmptyState
+            icon={Building2}
+            title={loadError ? "Could not load your company settings" : "No agency selected"}
+            body={loadError ? `${loadError} Reload the page to try again.` : "Pick an agency from the agency switcher at the top of the page first."}
+          />
+        </Section>
+      </>
+    );
+  }
+
+  const savingLabel =(key, idle) => (savingSection === key ? "Saving…" : idle);
 
   return (
     <>
@@ -545,7 +428,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
               </Field>
             </div>
             <SaveFooter>
-              <Button type="button" variant="ghost" size="sm" onClick={() => toast.info("No unsaved changes")}>
+              <Button type="button" variant="ghost" size="sm" disabled={!dirty("basic", basicForm)} onClick={() => setBasicForm(saved.basic)}>
                 Discard
               </Button>
               <Button type="button" size="sm" onClick={handleSaveBasic} disabled={savingSection === "basic"}>
@@ -624,7 +507,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
               </Field>
             </div>
             <SaveFooter>
-              <Button type="button" variant="ghost" size="sm" onClick={() => toast.info("No unsaved changes")}>
+              <Button type="button" variant="ghost" size="sm" disabled={!dirty("address", addressForm)} onClick={() => setAddressForm(saved.address)}>
                 Discard
               </Button>
               <Button type="button" size="sm" onClick={handleSaveAddress} disabled={savingSection === "address"}>
@@ -634,57 +517,13 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
             </SaveFooter>
           </Section>
 
-          <Section flush title="Features" description="Turn agency-wide features on or off. Changes apply right away.">
-            <ul className="divide-y divide-line border-t border-line">
-              {featureList.map((feat) => {
-                const isChecked = Boolean(features[feat.id]);
-                const switchId = `feat-${feat.id}`;
-                return (
-                  <li key={feat.id} className="flex items-start gap-4 px-5 py-3.5">
-                    <div className="min-w-0 flex-1">
-                      <label htmlFor={switchId} className="text-[13px] font-medium text-ink">{feat.title}</label>
-                      <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">{feat.desc}</p>
-                      {(feat.hasLearnMore || feat.hasConfigure) && (
-                        <div className="mt-1.5 flex items-center gap-3">
-                          {feat.hasLearnMore && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveModal({ type: "learn", feature: feat })}
-                              className="text-[12px] font-medium text-ink-3 underline-offset-4 transition-colors hover:text-ink hover:underline"
-                            >
-                              Learn More
-                            </button>
-                          )}
-                          {feat.hasConfigure && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveModal({ type: "config", feature: feat })}
-                              className="text-[12px] font-medium text-ink-3 underline-offset-4 transition-colors hover:text-ink hover:underline"
-                            >
-                              Configure
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <Switch
-                      id={switchId}
-                      checked={isChecked}
-                      onCheckedChange={(val) => handleToggleFeature(feat.id, val)}
-                      className="mt-0.5"
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          </Section>
         </>
       )}
 
       {/* ===================== WHITE LABEL ===================== */}
       {activeTab === "whitelabel" && (
         <>
-          <Section flush title="Branding" description="Logos and favicon shown in your client portal.">
+          <Section flush title="Branding" description="Applied to the agency and sub-account workspaces for everyone in your agency: sidebar logo, app name in the browser tab, favicon and accent colour.">
             <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
               <Field id="wl-logo-light" label="Logo for light backgrounds" hint="320×80 px PNG or SVG with a transparent background." className="sm:col-span-2">
                 <Input
@@ -716,13 +555,33 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
                   placeholder="https://company.example/favicon.ico"
                 />
               </Field>
-              <Field id="wl-title" label="Portal name">
+              <Field id="wl-app-name" label="App name" hint="Replaces “Nirantar” in the sidebar and the browser tab.">
                 <Input
-                  id="wl-title"
-                  value={whiteLabelForm.portal_title}
-                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, portal_title: e.target.value }))}
-                  placeholder="e.g. Brightline Client Portal"
+                  id="wl-app-name"
+                  maxLength={40}
+                  value={whiteLabelForm.app_name}
+                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, app_name: e.target.value }))}
+                  placeholder="e.g. Brightline"
                 />
+              </Field>
+              <Field id="wl-color" label="Accent colour" hint="Hex value, e.g. #2563EB. Leave empty for the default blue.">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label="Pick accent colour"
+                    value={/^#[0-9a-f]{6}$/i.test(whiteLabelForm.primary_color || "") ? whiteLabelForm.primary_color : "#2563eb"}
+                    onChange={(e) => setWhiteLabelForm((p) => ({ ...p, primary_color: e.target.value }))}
+                    className="h-9 w-10 flex-shrink-0 cursor-pointer rounded-lg border border-line-2 bg-surface-1 p-1"
+                  />
+                  <Input
+                    id="wl-color"
+                    spellCheck={false}
+                    value={whiteLabelForm.primary_color}
+                    onChange={(e) => setWhiteLabelForm((p) => ({ ...p, primary_color: e.target.value }))}
+                    placeholder="#2563EB"
+                    className="font-mono"
+                  />
+                </div>
               </Field>
               <Field id="wl-support" label="Support email">
                 <Input
@@ -737,38 +596,10 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
               </Field>
             </div>
 
-            <div className="border-t border-line px-5 py-5">
-              <div className="mb-1.5 flex items-center justify-between gap-3">
-                <label htmlFor="wl-domain" className="text-[12.5px] font-medium text-ink-2">Custom portal domain</label>
-                <StatusPill tone="green">SSL active</StatusPill>
-              </div>
-              <Input
-                id="wl-domain"
-                spellCheck={false}
-                value={whiteLabelForm.custom_domain}
-                onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_domain: e.target.value }))}
-                placeholder="app.company.example"
-                aria-describedby="wl-domain-hint"
-              />
-              <p id="wl-domain-hint" className="mt-1.5 text-[12px] text-ink-3">
-                Add a CNAME record for <code className="rounded bg-surface-3 px-1 py-0.5 font-mono text-[11.5px] text-ink-2">{whiteLabelForm.custom_domain || "app.yourdomain.com"}</code> pointing to <code className="rounded bg-surface-3 px-1 py-0.5 font-mono text-[11.5px] text-ink-2">cname.nirantar.io</code>.
-              </p>
-            </div>
-
-            <div className="border-t border-line px-5 py-5">
-              <Field id="wl-css" label="Custom CSS" hint="Overrides applied to the client portal theme.">
-                <Textarea
-                  id="wl-css"
-                  spellCheck={false}
-                  value={whiteLabelForm.custom_css}
-                  onChange={(e) => setWhiteLabelForm((p) => ({ ...p, custom_css: e.target.value }))}
-                  placeholder="/* e.g. :root { --primary-accent: #2563EB; } */"
-                  className="h-24 font-mono text-[12px]"
-                />
-              </Field>
-            </div>
-
             <SaveFooter>
+              <Button type="button" variant="ghost" size="sm" disabled={!dirty("white_label", whiteLabelForm)} onClick={() => setWhiteLabelForm(saved.white_label)}>
+                Discard
+              </Button>
               <Button type="button" size="sm" onClick={handleSaveWhiteLabel} disabled={savingSection === "white_label"}>
                 {savingSection === "white_label" && <Loader2 aria-hidden="true" className="animate-spin" />}
                 {savingLabel("white_label", "Save White Label")}
@@ -778,261 +609,6 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
         </>
       )}
 
-      {/* ===================== ADVANCED ===================== */}
-      {activeTab === "advanced" && (
-        <Section flush title="Security and defaults" description="Agency-wide rules for your team and sub-accounts.">
-          <ul className="divide-y divide-line border-t border-line">
-            <ToggleRow
-              id="adv-2fa"
-              label="Require two-factor authentication"
-              description="Every agency team member must enter an authenticator code when signing in."
-              checked={advancedForm.enforce_2fa}
-              onCheckedChange={(val) => setAdvancedForm((p) => ({ ...p, enforce_2fa: val }))}
-            />
-            <ToggleRow
-              id="adv-delete"
-              label="Let sub-account admins delete their account"
-              description="Sub-account admins can permanently remove their sub-account and its data."
-              checked={advancedForm.allow_subaccount_delete}
-              onCheckedChange={(val) => setAdvancedForm((p) => ({ ...p, allow_subaccount_delete: val }))}
-            />
-          </ul>
-          <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-            <Field id="adv-timeout" label="Sign out after inactivity">
-              <NativeSelect
-                id="adv-timeout"
-                value={advancedForm.session_timeout}
-                onChange={(e) => setAdvancedForm((p) => ({ ...p, session_timeout: e.target.value }))}
-              >
-                <option value="15">15 minutes</option>
-                <option value="30">30 minutes</option>
-                <option value="60">1 hour</option>
-                <option value="240">4 hours</option>
-                <option value="1440">24 hours</option>
-              </NativeSelect>
-            </Field>
-            <Field id="adv-currency" label="Default currency">
-              <NativeSelect
-                id="adv-currency"
-                value={advancedForm.default_currency}
-                onChange={(e) => setAdvancedForm((p) => ({ ...p, default_currency: e.target.value }))}
-              >
-                <option value="USD">USD ($)</option>
-                <option value="INR">INR (₹)</option>
-                <option value="EUR">EUR (€)</option>
-                <option value="GBP">GBP (£)</option>
-                <option value="CAD">CAD ($)</option>
-                <option value="AUD">AUD ($)</option>
-              </NativeSelect>
-            </Field>
-            <Field id="adv-webhook" label="Agency webhook URL" hint="Receives agency-level account creation and billing events." className="sm:col-span-2">
-              <Input
-                id="adv-webhook"
-                type="url"
-                spellCheck={false}
-                value={advancedForm.webhook_url}
-                onChange={(e) => setAdvancedForm((p) => ({ ...p, webhook_url: e.target.value }))}
-                placeholder="https://hooks.zapier.com/hooks/catch/…"
-                className="font-mono text-[12.5px]"
-              />
-            </Field>
-          </div>
-          <SaveFooter>
-            <Button type="button" size="sm" onClick={handleSaveAdvanced} disabled={savingSection === "advanced"}>
-              {savingSection === "advanced" && <Loader2 aria-hidden="true" className="animate-spin" />}
-              {savingLabel("advanced", "Save Settings")}
-            </Button>
-          </SaveFooter>
-        </Section>
-      )}
-
-      {/* ===================== SSO ===================== */}
-      {activeTab === "sso" && (
-        <Section flush title="Identity provider" description="Let your team sign in with Okta, Google Workspace, Azure AD or any SAML 2.0 provider.">
-          <ul className="border-t border-line">
-            <ToggleRow
-              id="sso-enabled"
-              label="Turn on single sign-on"
-              description="People in your organisation sign in through your identity provider."
-              checked={ssoForm.enabled}
-              onCheckedChange={(val) => setSsoForm((p) => ({ ...p, enabled: val }))}
-            />
-          </ul>
-          <div className="grid grid-cols-1 gap-4 border-t border-line px-5 py-5 sm:grid-cols-2">
-            <Field id="sso-provider" label="Protocol" className="sm:col-span-2">
-              <NativeSelect
-                id="sso-provider"
-                value={ssoForm.provider}
-                onChange={(e) => setSsoForm((p) => ({ ...p, provider: e.target.value }))}
-              >
-                <option value="saml">SAML 2.0 (Okta, Azure AD, generic)</option>
-                <option value="google">Google Workspace (OpenID Connect)</option>
-                <option value="okta">Okta Workforce Identity</option>
-              </NativeSelect>
-            </Field>
-            <CopyField id="sso-acs" label="ACS URL" value={ssoForm.acs_url} onCopy={() => { navigator.clipboard.writeText(ssoForm.acs_url); toast.success("ACS URL copied"); }} />
-            <CopyField id="sso-entity" label="Entity ID / Audience URI" value={ssoForm.entity_id} onCopy={() => { navigator.clipboard.writeText(ssoForm.entity_id); toast.success("Entity ID copied"); }} />
-            <Field id="sso-idp" label="IdP metadata URL or sign-in endpoint" className="sm:col-span-2">
-              <Input
-                id="sso-idp"
-                type="url"
-                spellCheck={false}
-                value={ssoForm.idp_sso_url}
-                onChange={(e) => setSsoForm((p) => ({ ...p, idp_sso_url: e.target.value }))}
-                placeholder="https://dev-12345.okta.com/app/exk…/sso/saml"
-              />
-            </Field>
-            <Field id="sso-cert" label="X.509 certificate" className="sm:col-span-2">
-              <Textarea
-                id="sso-cert"
-                spellCheck={false}
-                value={ssoForm.x509_cert}
-                onChange={(e) => setSsoForm((p) => ({ ...p, x509_cert: e.target.value }))}
-                placeholder={"-----BEGIN CERTIFICATE-----\nMIIDpDCCAoygAwIBAgIGAX…\n-----END CERTIFICATE-----"}
-                className="h-24 font-mono text-[12px]"
-              />
-            </Field>
-          </div>
-          <SaveFooter>
-            <Button type="button" size="sm" onClick={handleSaveSSO} disabled={savingSection === "sso"}>
-              {savingSection === "sso" && <Loader2 aria-hidden="true" className="animate-spin" />}
-              {savingLabel("sso", "Save SSO Settings")}
-            </Button>
-          </SaveFooter>
-        </Section>
-      )}
-
-      {/* Learn More Dialog */}
-      <Dialog open={activeModal?.type === "learn"} onOpenChange={(open) => !open && setActiveModal(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">
-              {activeModal?.feature?.learnTitle || "Feature Overview"}
-            </DialogTitle>
-            <DialogDescription className="pt-1 text-[13px] leading-5 text-ink-3">
-              {activeModal?.feature?.learnContent}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-2">
-            <Button type="button" size="sm" onClick={() => setActiveModal(null)}>
-              Done
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Configure Dialog */}
-      <Dialog open={activeModal?.type === "config"} onOpenChange={(open) => !open && setActiveModal(null)}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-[15px] font-semibold text-ink">
-              Configure {activeModal?.feature?.title}
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-ink-3">
-              Set limits and model choices for this feature.
-            </DialogDescription>
-          </DialogHeader>
-
-          {activeModal?.feature?.id === "ai_employee" && (
-            <div className="space-y-4 py-2">
-              <Field id="cfg-ai-model" label="AI model">
-                <NativeSelect
-                  id="cfg-ai-model"
-                  value={configValues.aiEmployeeModel}
-                  onChange={(e) => setConfigValues(p => ({ ...p, aiEmployeeModel: e.target.value }))}
-                >
-                  <option value="gemini-2.5-flash">Gemini 2.5 Flash (fastest)</option>
-                  <option value="gemini-2.5-pro">Gemini 2.5 Pro (deeper reasoning)</option>
-                  <option value="gpt-4o">OpenAI GPT-4o</option>
-                  <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
-                </NativeSelect>
-              </Field>
-              <Field id="cfg-ai-role" label="Role">
-                <Input
-                  id="cfg-ai-role"
-                  value={configValues.aiEmployeeRole}
-                  onChange={(e) => setConfigValues(p => ({ ...p, aiEmployeeRole: e.target.value }))}
-                  placeholder="Customer support and lead qualifier"
-                />
-              </Field>
-            </div>
-          )}
-
-          {activeModal?.feature?.id === "workflow_premium" && (
-            <div className="space-y-4 py-2">
-              <Field id="cfg-wf-quota" label="Monthly execution limit">
-                <Input
-                  id="cfg-wf-quota"
-                  inputMode="numeric"
-                  value={configValues.workflowMaxExecutions}
-                  onChange={(e) => setConfigValues(p => ({ ...p, workflowMaxExecutions: e.target.value }))}
-                  placeholder="50000"
-                  className="font-mono tabular-nums"
-                />
-              </Field>
-            </div>
-          )}
-
-          {activeModal?.feature?.id === "workflow_external_ai" && (
-            <div className="space-y-4 py-2">
-              <Field id="cfg-openai" label="OpenAI API key">
-                <Input
-                  id="cfg-openai"
-                  type="password"
-                  autoComplete="off"
-                  value={configValues.openaiApiKey}
-                  onChange={(e) => setConfigValues(p => ({ ...p, openaiApiKey: e.target.value }))}
-                  placeholder="sk-proj-…"
-                  className="font-mono"
-                />
-              </Field>
-              <Field id="cfg-anthropic" label="Anthropic API key">
-                <Input
-                  id="cfg-anthropic"
-                  type="password"
-                  autoComplete="off"
-                  value={configValues.anthropicApiKey}
-                  onChange={(e) => setConfigValues(p => ({ ...p, anthropicApiKey: e.target.value }))}
-                  placeholder="sk-ant-…"
-                  className="font-mono"
-                />
-              </Field>
-            </div>
-          )}
-
-          {activeModal?.feature?.id === "domain_purchase" && (
-            <div className="space-y-4 py-2">
-              <Field id="cfg-registrar" label="Domain registrar">
-                <NativeSelect
-                  id="cfg-registrar"
-                  value={configValues.domainRegistrar}
-                  onChange={(e) => setConfigValues(p => ({ ...p, domainRegistrar: e.target.value }))}
-                >
-                  <option value="Cloudflare">Cloudflare Registrar & DNS</option>
-                  <option value="Namecheap">Namecheap Reseller API</option>
-                  <option value="Route53">Amazon Route 53</option>
-                </NativeSelect>
-              </Field>
-            </div>
-          )}
-
-          <DialogFooter className="mt-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setActiveModal(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                toast.success(`${activeModal?.feature?.title} configuration saved`);
-                setActiveModal(null);
-              }}
-            >
-              Save Configuration
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
@@ -1062,37 +638,6 @@ function NativeSelect({ className, children, ...props }) {
         {children}
       </select>
       <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-ink-4" />
-    </div>
-  );
-}
-
-function ToggleRow({ id, label, description, checked, onCheckedChange }) {
-  return (
-    <li className="flex items-start justify-between gap-4 px-5 py-3.5">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-[13px] font-medium text-ink">{label}</label>
-        <p className="mt-0.5 text-[12.5px] leading-5 text-ink-3">{description}</p>
-      </div>
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} className="mt-0.5" />
-    </li>
-  );
-}
-
-function CopyField({ id, label, value, onCopy }) {
-  return (
-    <div>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-[12.5px] font-medium text-ink-2">{label}</label>
-        <button
-          type="button"
-          onClick={onCopy}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
-          aria-label={`Copy ${label}`}
-        >
-          <Copy aria-hidden="true" className="h-3 w-3" /> Copy
-        </button>
-      </div>
-      <Input id={id} value={value} readOnly className="bg-surface-2 font-mono text-[12px] text-ink-2" />
     </div>
   );
 }

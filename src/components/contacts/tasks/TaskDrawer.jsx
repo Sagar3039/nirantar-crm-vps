@@ -815,7 +815,7 @@ export default function TaskDrawer({
                           <li key={o.id}>
                             <button type="button" onClick={() => handleAddAssociation("opportunity", o)} className={pickerRow}>
                               <span className="truncate text-ink">{o.name || o.title || "Deal"}</span>
-                              <span className="text-[12px] tabular-nums text-ink-3">{o.monetary_value ? `$${o.monetary_value}` : ""}</span>
+                              <span className="text-[12px] tabular-nums text-ink-3">{(o.value ?? o.monetary_value) ? `$${Number(o.value ?? o.monetary_value).toLocaleString()}` : ""}</span>
                             </button>
                           </li>
                         ))

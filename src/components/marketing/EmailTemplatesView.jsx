@@ -4,7 +4,9 @@ import {
   Sparkles, Loader2, Calendar, AlertCircle, X, Folder, Send, Link2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/app/kit";
+import { EmptyState, Segmented } from "@/components/app/kit";
+import EmailBuilder from "./EmailBuilder";
+import { renderBlocksToHtml, starterBlocks } from "./emailBlocks";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -32,7 +34,7 @@ export default function EmailTemplatesView({ accountId }) {
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
-  const [formData, setFormData] = useState({ name: "", subject: "", body: "", folder: "" });
+  const [formData, setFormData] = useState({ name: "", subject: "", body: "", folder: "", editor: "plain", blocks: [], design: null, html: "" });
   const [folderFilter, setFolderFilter] = useState("all"); // "all" | "" (no folder) | folder name
   const [triggerLinks, setTriggerLinks] = useState([]);
   const [usage, setUsage] = useState(null); // workflows using the template that is about to be deleted
@@ -93,7 +95,7 @@ export default function EmailTemplatesView({ accountId }) {
 
   const handleOpenCreate = () => {
     setEditingTemplate(null);
-    setFormData({ name: "", subject: "", body: "", folder: folderFilter !== "all" ? folderFilter : "" });
+    setFormData({ name: "", subject: "", body: "", folder: folderFilter !== "all" ? folderFilter : "", editor: "plain", blocks: [], design: null, html: "" });
     setFormErrors({});
     setIsModalOpen(true);
   };
@@ -103,8 +105,12 @@ export default function EmailTemplatesView({ accountId }) {
     setFormData({
       name: template.name || "",
       subject: template.subject || "",
-      body: template.body || "",
+      body: template.editor === "blocks" ? "" : template.body || "",
       folder: template.folder || "",
+      editor: template.editor === "blocks" ? "blocks" : "plain",
+      blocks: Array.isArray(template.content_blocks) ? template.content_blocks : [],
+      design: template.design || null,
+      html: template.editor === "blocks" ? template.body || "" : "",
     });
     setFormErrors({});
     setIsModalOpen(true);
@@ -151,6 +157,9 @@ export default function EmailTemplatesView({ accountId }) {
         subject: template.subject || "",
         body: template.body || "",
         folder: template.folder || "",
+        editor: template.editor || "plain",
+        body_format: template.body_format || "text",
+        ...(template.editor === "blocks" ? { content_blocks: template.content_blocks || [], design: template.design || null } : {}),
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
@@ -208,20 +217,26 @@ export default function EmailTemplatesView({ accountId }) {
     const errors = {};
     if (!formData.name.trim()) errors.name = "Template name is required";
     if (!formData.subject.trim()) errors.subject = "Subject line is required";
-    if (!formData.body.trim()) errors.body = "Email body is required";
+    const isBlocks = formData.editor === "blocks";
+    if (isBlocks ? !formData.blocks.length : !formData.body.trim()) errors.body = isBlocks ? "Add at least one block" : "Email body is required";
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       return;
     }
 
+    // Block emails store the generated HTML in body (body_format "html") so campaigns, bulk email and the
+    // workflow "Send email" step can send it; the blocks are kept for editing.
+    const bodyFields = isBlocks
+      ? { body: formData.html || renderBlocksToHtml(formData.blocks, formData.design), body_format: "html", editor: "blocks", content_blocks: formData.blocks, design: formData.design || null }
+      : { body: formData.body, body_format: "text", editor: "plain", content_blocks: [], design: null };
     setSaving(true);
     try {
       if (editingTemplate) {
         await updateDoc(doc(db, "EmailTemplate", editingTemplate.id), {
           name: formData.name.trim(),
           subject: formData.subject.trim(),
-          body: formData.body,
+          ...bodyFields,
           folder: formData.folder.trim(),
           updated_at: new Date().toISOString(),
         });
@@ -231,7 +246,7 @@ export default function EmailTemplatesView({ accountId }) {
           sub_account_id: accountId,
           name: formData.name.trim(),
           subject: formData.subject.trim(),
-          body: formData.body,
+          ...bodyFields,
           folder: formData.folder.trim(),
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -321,7 +336,7 @@ export default function EmailTemplatesView({ accountId }) {
                 </div>
 
                 <div className="p-3 bg-surface-2 rounded-lg text-xs text-ink-3 line-clamp-3 mb-3 border border-line font-mono">
-                  {template.body || <span className="italic">No content</span>}
+                  {template.editor === "blocks" ? <span className="font-sans">Block email ({(template.content_blocks || []).length} blocks)</span> : template.body || <span className="italic">No content</span>}
                 </div>
               </div>
 
@@ -381,7 +396,7 @@ export default function EmailTemplatesView({ accountId }) {
       {/* Create / Edit Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
-          <div className="bg-surface-1 text-ink rounded-xl w-full max-w-2xl border border-line flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150">
+          <div className={`bg-surface-1 text-ink rounded-xl w-full ${formData.editor === "blocks" ? "max-w-6xl" : "max-w-2xl"} border border-line flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150`}>
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface-2">
               <div className="flex items-center gap-3">
@@ -393,7 +408,7 @@ export default function EmailTemplatesView({ accountId }) {
                     {editingTemplate ? "Edit Email Template" : "New Email Template"}
                   </h2>
                   <p className="text-xs text-ink-3">
-                    Plain-text email for campaigns, bulk email and workflow “Send email” steps. Reusable short replies live under Marketing → Snippets.
+                    Plain text or a designed block email for campaigns, bulk email and workflow “Send email” steps.
                   </p>
                 </div>
               </div>
@@ -445,6 +460,30 @@ export default function EmailTemplatesView({ accountId }) {
                 {formErrors.subject && <p className="text-[11px] text-destructive mt-1">{formErrors.subject}</p>}
               </div>
 
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold">Editor</Label>
+                <Segmented
+                  aria-label="Editor"
+                  items={[{ key: "plain", label: "Plain Text" }, { key: "blocks", label: "Block Builder" }]}
+                  value={formData.editor}
+                  onChange={(editor) => setFormData((prev) => ({
+                    ...prev,
+                    editor,
+                    blocks: editor === "blocks" && !prev.blocks.length ? starterBlocks() : prev.blocks,
+                  }))}
+                />
+              </div>
+
+              {formData.editor === "blocks" ? (
+                <div className="space-y-1.5">
+                  <EmailBuilder
+                    accountId={accountId}
+                    value={{ blocks: formData.blocks, design: formData.design }}
+                    onChange={({ blocks, design, html }) => setFormData((prev) => ({ ...prev, blocks, design, html }))}
+                  />
+                  {formErrors.body && <p className="text-[11px] text-destructive mt-1">{formErrors.body}</p>}
+                </div>
+              ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">Email Body *</Label>
@@ -461,6 +500,7 @@ export default function EmailTemplatesView({ accountId }) {
                 />
                 {formErrors.body && <p className="text-[11px] text-destructive mt-1">{formErrors.body}</p>}
               </div>
+              )}
 
               {/* Merge Tags Helper */}
               <div className="p-3 bg-surface-2 border border-line rounded-xl space-y-2">
@@ -543,11 +583,15 @@ export default function EmailTemplatesView({ accountId }) {
                 </div>
               </div>
 
+              {previewingTemplate.body_format === "html" ? (
+                <iframe title="Template preview" sandbox="" srcDoc={renderTemplate(previewingTemplate.body, SAMPLE_CONTACT)} className="h-[420px] w-full rounded-xl border border-line bg-white" />
+              ) : (
               <div className="p-4 bg-canvas border border-line rounded-xl text-xs whitespace-pre-wrap leading-relaxed min-h-[160px]">
                 {renderTemplate(previewingTemplate.body, SAMPLE_CONTACT) || (
                   <span className="italic text-ink-3">Empty body</span>
                 )}
               </div>
+              )}
             </div>
 
             <div className="flex justify-end px-5 py-3 border-t border-line bg-surface-2">

@@ -117,8 +117,8 @@ function StepNode({ step, ctx }) {
   if (step.kind !== "if_else") return card;
 
   const columns = [
-    ...step.branches.map((b) => ({ key: b.id, slot: b.id, title: b.name, steps: b.steps })),
-    { key: "else", slot: "else", title: "Else", steps: step.else_steps || [] },
+    ...step.branches.map((b) => ({ key: b.id, slot: b.id, title: step.split ? `${b.name} · ${Number(b.percent) || 0}%` : b.name, steps: b.steps })),
+    { key: "else", slot: "else", title: step.split ? "Remainder" : "Else", steps: step.else_steps || [] },
   ];
   return (
     <div className="flex flex-col items-center">
@@ -154,6 +154,7 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
     email: Object.fromEntries(lookups.emailTemplates.map((t) => [t.id, t.name])),
     workflows: Object.fromEntries((lookups.workflows || []).map((w) => [w.id, w.name])),
     triggerLinks: Object.fromEntries((lookups.triggerLinks || []).map((l) => [l.id, l.name])),
+    campaigns: Object.fromEntries((lookups.campaigns || []).map((c) => [c.id, c.name])),
     stepNames: Object.fromEntries(flattenSteps(workflow.steps || []).map((x) => [x.id, stepLabel(x)])),
   };
   const ctx = { selected, issueIds, drag, startMove, wasDragged, isValidTarget, panMode, highlightIds: highlightIds || new Set(), lookupNames, onSelect, onAddStep, onDuplicate, onDelete };

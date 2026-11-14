@@ -115,7 +115,10 @@ const trackLink = onRequest({ cors: false }, trackLinkHandler);
 
 // ---- Email opens / clicks --------------------------------------------------
 
-const BULK_FIELD = { open_count: "stats.opened", click_count: "stats.clicked", unsubscribe_count: "stats.unsubscribed" };
+const BULK_FIELD = {
+  open_count: "stats.opened", click_count: "stats.clicked", unsubscribe_count: "stats.unsubscribed",
+  delivered_count: "stats.delivered", bounce_count: "stats.bounced", spam_count: "stats.spam", // from sendgridEvents
+};
 
 /** Campaign recipients bump the Campaign's counters; Bulk Action recipients bump the BulkAction's stats. */
 async function bumpCampaign(campaignId, field, recipient) {
@@ -305,4 +308,4 @@ function instrumentEmail({ html, text, recipientId, unsubToken }) {
 module.exports = {
   trackLink, trackOpen, trackClick, unsubscribe, countdownTimer, timerPage,
   handlers: { countdownTimer: countdownTimerHandler, trackLink: trackLinkHandler, trackOpen: trackOpenHandler, trackClick: trackClickHandler, unsubscribe: unsubscribeHandler },
-  instrumentEmail, newToken, isScanner, isHttpUrl };
+  instrumentEmail, newToken, isScanner, isHttpUrl, bumpCampaign };

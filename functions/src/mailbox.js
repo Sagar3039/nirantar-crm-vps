@@ -93,12 +93,15 @@ const PROVIDERS = {
     },
     authUrl: () => "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: () => "https://oauth2.googleapis.com/token",
-    scopes: ["openid", "email", "profile", "https://www.googleapis.com/auth/gmail.send"],
+    // gmail.readonly lets the inbox poll (wave/conversations.js pollMailboxInbound) pull contacts' replies into
+    // Conversations. Connections made before it was added keep sending; the poll skips them until reconnected.
+    scopes: ["openid", "email", "profile", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly"],
     // select_account: the mailbox can differ from whatever Google account the
     // browser is signed into. consent + offline: always get a refresh token.
     authParams: { access_type: "offline", prompt: "select_account consent", include_granted_scopes: "true" },
     hasSendScope: (scope) => /(^|\s)https:\/\/www\.googleapis\.com\/auth\/gmail\.send(\s|$)/.test(scope || ""),
     sendScopeHint: 'Please tick "Send email on your behalf" on the Google consent screen.',
+    hasReadScope: (scope) => /(^|\s)https:\/\/www\.googleapis\.com\/auth\/gmail\.(readonly|modify)(\s|$)/.test(scope || ""),
   },
   microsoft: {
     id: "microsoft",
@@ -136,10 +139,12 @@ const PROVIDERS = {
       "offline_access",
       "https://graph.microsoft.com/User.Read",
       "https://graph.microsoft.com/Mail.Send",
+      "https://graph.microsoft.com/Mail.Read",
     ],
     authParams: { response_mode: "query", prompt: "select_account" },
     hasSendScope: (scope) => /mail\.send/i.test(scope || ""),
     sendScopeHint: "Please accept the Mail.Send permission on the Microsoft consent screen.",
+    hasReadScope: (scope) => /mail\.read(\s|$|write)/i.test(scope || ""),
   },
 };
 
@@ -400,7 +405,56 @@ function textToHtml(text) {
   return `<div style="font-family: sans-serif; line-height: 1.6; color: #333;">${escaped}</div>`;
 }
 
-function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, html }) {
+function base64Buffer(buf) {
+  return (Buffer.from(buf).toString("base64").match(/.{1,76}/g) || [""]).join("\r\n");
+}
+
+/**
+ * RFC 5322 message. Without attachments: multipart/alternative (text + html). With attachments
+ * ([{ filename, content_type, data: Buffer }]): multipart/mixed wrapping the alternative part and each file.
+ */
+function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, html, attachments }) {
+  if (Array.isArray(attachments) && attachments.length) {
+    const mixed = `nirantar_mixed_${crypto.randomBytes(12).toString("hex")}`;
+    const alt = `nirantar_${crypto.randomBytes(12).toString("hex")}`;
+    const lines = [
+      `From: ${formatAddress(fromEmail, fromName)}`,
+      `To: ${to.map(stripCrlf).join(", ")}`,
+      ...(replyTo ? [`Reply-To: ${stripCrlf(replyTo)}`] : []),
+      `Subject: ${encodeHeaderValue(subject)}`,
+      `Date: ${new Date().toUTCString()}`,
+      "MIME-Version: 1.0",
+      `Content-Type: multipart/mixed; boundary="${mixed}"`,
+      "",
+      `--${mixed}`,
+      `Content-Type: multipart/alternative; boundary="${alt}"`,
+      "",
+      `--${alt}`,
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      base64Wrapped(text),
+      `--${alt}`,
+      "Content-Type: text/html; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      base64Wrapped(html),
+      `--${alt}--`,
+    ];
+    for (const a of attachments) {
+      const name = encodeHeaderValue(String(a.filename || "file").replace(/["\\]/g, ""));
+      lines.push(
+        `--${mixed}`,
+        `Content-Type: ${stripCrlf(a.content_type || "application/octet-stream")}; name="${name}"`,
+        `Content-Disposition: attachment; filename="${name}"`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        base64Buffer(a.data)
+      );
+    }
+    lines.push(`--${mixed}--`, "");
+    return lines.join("\r\n");
+  }
   const boundary = `nirantar_${crypto.randomBytes(12).toString("hex")}`;
   const lines = [
     `From: ${formatAddress(fromEmail, fromName)}`,
@@ -428,12 +482,19 @@ function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, htm
 }
 
 async function sendViaGmail(conn, accessToken, msg) {
-  const raw = Buffer.from(buildMimeMessage({ ...msg, fromEmail: conn.email }), "utf8").toString("base64url");
-  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ raw }),
-  });
+  const mime = buildMimeMessage({ ...msg, fromEmail: conn.email });
+  // Messages with attachments go through the media-upload endpoint (the JSON endpoint caps the request at ~5 MB).
+  const res = msg.attachments?.length
+    ? await fetch("https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "message/rfc822" },
+        body: mime,
+      })
+    : await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ raw: Buffer.from(mime, "utf8").toString("base64url") }),
+      });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const m = body?.error?.message || `HTTP ${res.status}`;
@@ -446,13 +507,30 @@ async function sendViaGmail(conn, accessToken, msg) {
   return { id: body.id || null, threadId: body.threadId || null };
 }
 
+// Microsoft Graph's sendMail takes attachments inline only up to a ~4 MB request.
+const GRAPH_INLINE_ATTACHMENT_LIMIT = 3 * 1024 * 1024;
+
 async function sendViaGraph(conn, accessToken, msg) {
+  const attachBytes = (msg.attachments || []).reduce((n, a) => n + (a.data?.length || 0), 0);
+  if (attachBytes > GRAPH_INLINE_ATTACHMENT_LIMIT) {
+    throw new HttpsError("invalid-argument", "Outlook accepts up to 3 MB of attachments per message. Remove a file or share it as a link.");
+  }
   const payload = {
     message: {
       subject: stripCrlf(msg.subject),
       body: { contentType: "HTML", content: msg.html },
       toRecipients: msg.to.map((address) => ({ emailAddress: { address } })),
       ...(msg.replyTo ? { replyTo: [{ emailAddress: { address: msg.replyTo } }] } : {}),
+      ...(msg.attachments?.length
+        ? {
+            attachments: msg.attachments.map((a) => ({
+              "@odata.type": "#microsoft.graph.fileAttachment",
+              name: a.filename,
+              contentType: a.content_type || "application/octet-stream",
+              contentBytes: Buffer.from(a.data).toString("base64"),
+            })),
+          }
+        : {}),
     },
     saveToSentItems: true,
   };
@@ -498,11 +576,11 @@ async function resolveSendingMailbox(uid, requestedProvider) {
 }
 
 /** Sends an email through the user's synchronized mailbox. From = the mailbox address. */
-async function sendFromMailbox(conn, { to, subject, text, html, replyTo, fromName }) {
+async function sendFromMailbox(conn, { to, subject, text, html, replyTo, fromName, attachments }) {
   const recipients = Array.isArray(to) ? to : [to];
   const finalHtml = html || textToHtml(text);
   const finalText = text || htmlToText(html);
-  const msg = { to: recipients, subject: String(subject).trim(), text: finalText, html: finalHtml, replyTo, fromName };
+  const msg = { to: recipients, subject: String(subject).trim(), text: finalText, html: finalHtml, replyTo, fromName, attachments: attachments || [] };
 
   const accessToken = await getValidAccessToken(conn);
   const result = conn.provider === "google" ? await sendViaGmail(conn, accessToken, msg) : await sendViaGraph(conn, accessToken, msg);
@@ -740,6 +818,9 @@ const mailboxOAuthCallback = onRequest({ secrets: MAILBOX_SECRETS }, async (req,
 module.exports = {
   MAILBOX_SECRETS,
   PROVIDERS,
+  CONNECTIONS,
+  getValidAccessToken,
+  htmlToText,
   resolveSendingMailbox,
   sendFromMailbox,
   // exported for unit tests

@@ -3,7 +3,8 @@ import {
   Building2, Search, Plus, ExternalLink,
   RefreshCw, Trash2, Edit2
 } from "lucide-react";
-import { collection, getDocs, doc, updateDoc, addDoc } from "firebase/firestore";
+import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
+import { createSubAccountApi } from "@/lib/billingApi";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "firebase/functions";
 import { useNavigate } from "react-router-dom";
@@ -90,14 +91,14 @@ export default function PlatformSubAccounts() {
         }
         toast.success(`Sub-account "${formData.name}" updated`);
       } else {
-        const createdRef = await addDoc(collection(db, "SubAccount"), {
-          ...preparedData,
-          status: "active",
-          created_date: new Date().toISOString(),
-          updated_date: new Date().toISOString(),
-        });
-        if (cleanEmail) {
-          await assignSubAccountOwnerAfterSave(createdRef.id, preparedData);
+        if (!formData.agency_id) {
+          toast.error("Choose the agency this sub-account belongs to.");
+          return;
+        }
+        // Created server-side (createSubAccount callable): plan limits, defaults and audit logging apply.
+        const created = await createSubAccountApi({ agencyId: formData.agency_id, account: preparedData });
+        if (cleanEmail && created?.id) {
+          await assignSubAccountOwnerAfterSave(created.id, preparedData);
         }
         toast.success(`Sub-account "${formData.name}" created`);
       }
@@ -119,7 +120,7 @@ export default function PlatformSubAccounts() {
       loadData();
     } catch (err) {
       console.error("Error deleting sub-account:", err);
-      toast.error("Failed to delete sub-account");
+      toast.error(err?.message || "Failed to delete sub-account");
     }
   };
 

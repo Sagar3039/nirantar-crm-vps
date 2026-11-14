@@ -1,0 +1,328 @@
+/**
+ * Booking calendars: availability engine (member schedules, overrides, seats, round robin),
+ * pure helpers (schedule conversion, intake answers, manage tokens, reminders, .ics) and the
+ * public booking / self-service callables end to end on an in-memory Firestore.
+ * Run with: cd functions && node --test test/calendars-booking.test.js
+ */
+const test = require("node:test");
+const assert = require("node:assert");
+const path = require("node:path");
+
+// ---------------------------------------------------------------- fake Firestore (merge + ranges) ----
+const store = new Map();
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+function deepMerge(a, b) {
+  const out = isObj(a) ? clone(a) : {};
+  for (const [k, v] of Object.entries(b)) out[k] = isObj(v) && isObj(out[k]) ? deepMerge(out[k], v) : clone(v);
+  return out;
+}
+function applyDotted(cur, upd) {
+  const out = clone(cur);
+  for (const [k, v] of Object.entries(upd)) {
+    const parts = k.split(".");
+    let t = out;
+    for (let i = 0; i < parts.length - 1; i++) t = t[parts[i]] = isObj(t[parts[i]]) ? t[parts[i]] : {};
+    t[parts[parts.length - 1]] = clone(v);
+  }
+  return out;
+}
+let auto = 0;
+function ref(coll, id) {
+  const key = `${coll}/${id}`;
+  return {
+    id,
+    async get() { return { id, exists: store.has(key), data: () => clone(store.get(key)) }; },
+    async set(data, opts) { store.set(key, opts?.merge && store.has(key) ? deepMerge(store.get(key), data) : clone(data)); },
+    async update(upd) { if (!store.has(key)) throw new Error("not found"); store.set(key, applyDotted(store.get(key), upd)); },
+  };
+}
+function q(coll, filters = [], lim = Infinity) {
+  return {
+    where: (f, op, v) => q(coll, [...filters, [f, op, v]], lim),
+    limit: (n) => q(coll, filters, n),
+    async get() {
+      const docs = [];
+      for (const [key, data] of store) {
+        if (!key.startsWith(`${coll}/`)) continue;
+        const ok = filters.every(([f, op, v]) => {
+          const x = data[f];
+          if (op === "==") return x === v;
+          if (op === ">=") return x != null && x >= v;
+          if (op === "<=") return x != null && x <= v;
+          return false;
+        });
+        if (ok) docs.push({ id: key.slice(coll.length + 1), data: () => clone(data) });
+      }
+      const d = docs.slice(0, lim);
+      return { docs: d, empty: !d.length, size: d.length, forEach: (fn) => d.forEach(fn) };
+    },
+  };
+}
+const fakeDb = {
+  collection: (coll) => ({
+    doc: (id) => ref(coll, id === undefined ? `auto${++auto}` : id),
+    where: (...a) => q(coll).where(...a),
+    async add(data) { const id = `auto${++auto}`; store.set(`${coll}/${id}`, clone(data)); return { id }; },
+  }),
+  async getAll(...refs) { return Promise.all(refs.map((r) => r.get())); },
+  async runTransaction(fn) { return fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, u) => r.update(u) }); },
+};
+function stub(rel, exports_) {
+  const abs = require.resolve(path.join(__dirname, rel));
+  require.cache[abs] = { id: abs, filename: abs, loaded: true, exports: exports_ };
+}
+const sent = { email: [], sms: [], pushes: [] };
+stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
+stub("../src/mailbox.js", { MAILBOX_SECRETS: [] });
+stub("../src/email.js", { sendEmailInternal: async (m) => { sent.email.push(m); return { ok: true }; } });
+stub("../src/twilioMessaging.js", { deliverSms: async (acc, m) => { sent.sms.push({ acc, ...m }); return { sid: "SM1" }; } });
+stub("../src/calendarSync.js", {
+  OAUTH_PROVIDERS: new Set(["google", "outlook"]),
+  connectionId: (u, a, p) => `${u}_${a}_${p}`,
+  loadConnection: async () => null,
+  getAccessToken: async () => "t",
+  readCalendarIds: () => ["primary"],
+  findContactByEmail: async (acc, email) => {
+    const s = await fakeDb.collection("Contact").where("sub_account_id", "==", acc).where("email", "==", email).get();
+    return s.empty ? null : { id: s.docs[0].id, ...s.docs[0].data() };
+  },
+  pushAppointment: async (event) => { sent.pushes.push(event.params.docId); },
+});
+
+const A = require("../src/calendar/availability");
+const core = require("../src/calendar/bookingCore");
+const booking = require("../src/calendarBooking");
+const { runReminderSweep } = require("../src/calendar/reminders");
+
+// ---------------------------------------------------------------- pure: schedules ----
+test("schedule docs from the Availability tab convert to engine hours (12h -> 24h, overrides, zone)", () => {
+  assert.equal(core.parseScheduleTimezone("GMT-05:00 America/New_York (EST)"), "America/New_York");
+  assert.equal(core.parseScheduleTimezone("GMT+05:30 Asia/Kolkata (IST)"), "Asia/Kolkata");
+  assert.equal(core.parseScheduleTimezone("GMT+00:00 UTC (UTC)"), "UTC");
+  assert.equal(core.to24h("08:30 AM"), "08:30");
+  assert.equal(core.to24h("12:00 PM"), "12:00");
+  assert.equal(core.to24h("12:00 AM"), "00:00");
+  assert.equal(core.to24h("05:00 PM"), "17:00");
+  const eng = core.scheduleDocToEngine({
+    timezone: "GMT+05:30 Asia/Kolkata (IST)",
+    weekly_hours: { Mon: { enabled: true, slots: [{ start: "09:00 AM", end: "01:00 PM" }, { start: "02:00 PM", end: "06:00 PM" }] }, Tue: { enabled: false, slots: [{ start: "09:00 AM", end: "05:00 PM" }] } },
+    date_specific_hours: [{ date: "2026-12-25", unavailable: true }, { date: "2026-12-24", unavailable: false, startTime: "10:00 AM", endTime: "12:00 PM" }],
+  });
+  assert.equal(eng.timezone, "Asia/Kolkata");
+  assert.deepEqual(eng.hours.mon, [{ start: "09:00", end: "13:00" }, { start: "14:00", end: "18:00" }]);
+  assert.deepEqual(eng.hours.tue, []);
+  assert.deepEqual(eng.overrides["2026-12-25"], []);
+  assert.deepEqual(eng.overrides["2026-12-24"], [{ start: "10:00", end: "12:00" }]);
+});
+
+// ---------------------------------------------------------------- engine ----
+const NOW = Date.parse("2026-11-30T00:00:00Z"); // Monday 2026-11-30
+const day = { from: "2026-12-01", to: "2026-12-01" }; // Tuesday
+
+test("engine: each member's own schedule + zone; round robin = union, collective = intersection", () => {
+  const cfg = {
+    timezone: "UTC", duration_minutes: 60, min_notice_minutes: 0,
+    memberSchedules: {
+      a: { timezone: "UTC", hours: { tue: [{ start: "09:00", end: "12:00" }] } },
+      b: { timezone: "Asia/Kolkata", hours: { tue: [{ start: "16:30", end: "18:30" }] } }, // 11:00-13:00 UTC
+    },
+  };
+  const rr = A.computeSlots(cfg, { members: ["a", "b"], range: day, now: NOW });
+  assert.deepEqual(rr.map((s) => s.start.slice(11, 16)), ["09:00", "10:00", "11:00", "12:00"]);
+  assert.deepEqual(rr.find((s) => s.start.includes("T11:00")).members.sort(), ["a", "b"]);
+  const col = A.computeSlots({ ...cfg, mode: "collective" }, { members: ["a", "b"], range: day, now: NOW });
+  assert.deepEqual(col.map((s) => s.start.slice(11, 16)), ["11:00"]);
+});
+
+test("engine: date overrides replace or block a day; busy + buffers remove slots", () => {
+  const sched = { timezone: "UTC", hours: { tue: [{ start: "09:00", end: "12:00" }] }, overrides: { "2026-12-01": [{ start: "14:00", end: "16:00" }] } };
+  const cfg = { timezone: "UTC", duration_minutes: 30, min_notice_minutes: 0, buffer_after: 15, memberSchedules: { a: sched } };
+  let s = A.computeSlots(cfg, { members: ["a"], range: day, now: NOW });
+  assert.deepEqual(s.map((x) => x.start.slice(11, 16)), ["14:00", "14:30", "15:00", "15:30"]);
+  s = A.computeSlots(cfg, { members: ["a"], range: day, now: NOW, busy: { a: [{ start: Date.parse("2026-12-01T15:00:00Z"), end: Date.parse("2026-12-01T15:30:00Z") }] } });
+  assert.deepEqual(s.map((x) => x.start.slice(11, 16)), ["14:00", "15:30"]); // 14:30 slot + 15m buffer hits 15:00
+  const blocked = A.computeSlots({ ...cfg, memberSchedules: { a: { ...sched, overrides: { "2026-12-01": [] } } } }, { members: ["a"], range: day, now: NOW });
+  assert.equal(blocked.length, 0);
+});
+
+test("engine: seats per slot and equal distribution", () => {
+  const cfg = { timezone: "UTC", duration_minutes: 60, min_notice_minutes: 0, hours: { tue: [{ start: "09:00", end: "11:00" }] }, seats_per_slot: 3 };
+  const s = A.computeSlots(cfg, { members: ["a"], range: day, now: NOW, seatsTaken: { "2026-12-01T09:00:00.000Z": 3, "2026-12-01T10:00:00.000Z": 1 } });
+  assert.deepEqual(s.map((x) => [x.start.slice(11, 16), x.seats_left]), [["10:00", 2]]);
+
+  const rr = { timezone: "UTC", duration_minutes: 60, min_notice_minutes: 0, round_robin_strategy: "equal_distribution",
+    memberSchedules: { a: { timezone: "UTC", hours: { tue: [{ start: "09:00", end: "10:00" }] } }, b: { timezone: "UTC", hours: { tue: [{ start: "10:00", end: "11:00" }] } } } };
+  const eq = A.computeSlots(rr, { members: ["a", "b"], range: day, now: NOW, recentCounts: { a: 3, b: 1 } });
+  assert.deepEqual(eq.map((x) => [x.start.slice(11, 16), x.members]), [["10:00", ["b"]]]);
+  const fallback = A.computeSlots(rr, { members: ["a", "b"], range: day, now: NOW, recentCounts: { a: 3, b: 1 }, busy: { b: [{ start: Date.parse("2026-12-01T10:00:00Z"), end: Date.parse("2026-12-01T11:00:00Z") }] } });
+  assert.deepEqual(fallback.map((x) => x.start.slice(11, 16)), ["09:00"]); // b has nothing -> everyone
+  assert.equal(A.pickMember(["a", "b"], { a: 0, b: 5 }, { strategy: "availability", priorities: { b: 9, a: 1 } }), "b");
+  assert.equal(A.pickMember(["a", "b"], { a: 0, b: 5 }, { strategy: "equal_distribution", priorities: { b: 9, a: 1 } }), "a");
+});
+
+// ---------------------------------------------------------------- pure: form, tokens, reminders, ics ----
+test("intake answers: required, types, select options, consent and contact field mapping", () => {
+  const fields = core.normalizeFormFields([
+    { id: "company", label: "Company", required: true, map_to: "cf123" },
+    { id: "size", label: "Team size", type: "select", options: ["1-10", "11-50"] },
+    { id: "agree", label: "Agree", type: "checkbox" },
+    { label: "" },
+  ]);
+  assert.equal(fields.length, 3);
+  let r = core.validateAnswers(fields, { size: "1-10" });
+  assert.match(r.errors[0], /Company/);
+  r = core.validateAnswers(fields, { company: "Acme", size: "999", extra: "x" });
+  assert.match(r.errors[0], /options/);
+  r = core.validateAnswers(fields, { company: "Acme", size: "11-50", agree: true }, { consentRequired: true, consentGiven: false });
+  assert.match(r.errors[0], /consent/);
+  r = core.validateAnswers(fields, { company: "Acme", size: "11-50", agree: "true", extra: "x" });
+  assert.deepEqual(r, { answers: { company: "Acme", size: "11-50", agree: true }, errors: [] });
+  assert.deepEqual(core.contactFieldPatch(fields, r.answers), { "custom_fields.cf123": "Acme" });
+});
+
+test("manage tokens: deterministic, verified against the stored hash, tamper-proof", () => {
+  const t = core.signManageToken("k".repeat(32), "appt1", "nonce1");
+  assert.equal(t, core.signManageToken("k".repeat(32), "appt1", "nonce1"));
+  assert.equal(core.parseManageToken(t).appointmentId, "appt1");
+  const h = core.hashToken(t);
+  assert.ok(core.tokenMatches(t, h));
+  assert.ok(!core.tokenMatches(`${t.slice(0, -1)}${t.endsWith("A") ? "B" : "A"}`, h));
+  assert.ok(!core.tokenMatches(core.signManageToken("x".repeat(32), "appt1", "nonce1"), h));
+  assert.equal(core.parseManageToken("../etc"), null);
+});
+
+test("reminders: due offsets skip ones before the booking, sent ones and cancelled appointments", () => {
+  const start = Date.parse("2026-12-02T10:00:00Z");
+  const appt = { start_time: new Date(start).toISOString(), created_at: "2026-11-25T00:00:00Z", status: "scheduled", reminders_sent: {} };
+  assert.deepEqual(core.dueReminderOffsets(appt, [1440, 60], start - 1440 * 60000 + 1000), [1440]);
+  assert.deepEqual(core.dueReminderOffsets({ ...appt, reminders_sent: { 1440: "x" } }, [1440, 60], start - 30 * 60000), [60]);
+  assert.deepEqual(core.dueReminderOffsets(appt, [1440, 60], start - 30 * 60000), [60]); // both due -> only the closest
+  assert.deepEqual(core.dueReminderOffsets({ ...appt, created_at: new Date(start - 120 * 60000).toISOString() }, [1440, 60], start - 1300 * 60000), []);
+  assert.deepEqual(core.dueReminderOffsets({ ...appt, status: "cancelled" }, [60], start - 30 * 60000), []);
+});
+
+test(".ics output has the event fields escaped", () => {
+  const ics = core.buildIcs({ uid: "a1", start: "2026-12-01T10:00:00.000Z", end: "2026-12-01T10:30:00.000Z", title: "Demo, call; now", location: "Room 1", now: 0 });
+  assert.match(ics, /DTSTART:20261201T100000Z/);
+  assert.match(ics, /SUMMARY:Demo\\, call\\; now/);
+  assert.match(ics, /BEGIN:VEVENT[\s\S]*END:VCALENDAR/);
+});
+
+// ---------------------------------------------------------------- end to end ----
+const iso = (d) => d.toISOString().slice(0, 10);
+const target = new Date(Date.now() + 3 * 86400000);
+const TARGET_DAY = iso(target);
+const ALL_DAYS = Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((k) => [k, [{ start: "09:00", end: "12:00" }]]));
+const req = (data, ip = "1.1.1.1") => ({ data, rawRequest: { headers: { "x-forwarded-for": ip, origin: "http://localhost:5173" } } });
+
+function seed() {
+  store.clear();
+  sent.email.length = 0; sent.sms.length = 0; sent.pushes.length = 0;
+  store.set("SubAccount/s1", { name: "Acme Dental", agency_id: "ag1", timezone: "UTC" });
+  store.set("Users/u1", { email: "host@acme.com", display_name: "Hana Host" });
+  store.set("BookingCalendar/cal1", {
+    sub_account_id: "s1", name: "Consult", slug: "consult", active: true, calendar_type: "personal",
+    members: [{ uid: "u1" }], availability_source: "custom", timezone: "UTC", hours: ALL_DAYS,
+    duration_minutes: 60, min_notice_minutes: 0, max_days_ahead: 30,
+    form_fields: [{ id: "company", label: "Company", required: true, map_to: "cfCompany" }],
+    consent: { enabled: true, required: true, text: "OK to text me" },
+    reminders: { email_enabled: true, sms_enabled: true, offsets_minutes: [1440, 60] },
+  });
+  store.set("BookingCalendar/off", { sub_account_id: "s1", name: "Old", slug: "old", active: false, members: [{ uid: "u1" }] });
+}
+const bookingData = (start, extra = {}) => ({
+  accountId: "s1", slug: "consult", start, consent: true,
+  contact: { name: "Lee Lead", email: "lee@x.com", phone: "+15550001111", answers: { company: "Initech" } }, ...extra,
+});
+
+test("public: unknown slugs, other accounts and inactive calendars are not found (nothing invented)", async () => {
+  seed();
+  for (const data of [{ accountId: "s1", slug: "30-min-demo" }, { accountId: "s2", slug: "consult" }, { accountId: "s1", slug: "old" }, { accountId: "default", slug: "anything" }]) {
+    await assert.rejects(booking.getPublicBookingCalendar.run(req(data)), (e) => e.code === "not-found");
+  }
+  await assert.rejects(booking.createPublicBooking.run(req(bookingData(`${TARGET_DAY}T09:00:00.000Z`, { slug: "30-min-demo" }))), (e) => e.code === "not-found");
+  assert.equal([...store.keys()].filter((k) => k.startsWith("Contact/") || k.startsWith("Appointment/")).length, 0);
+  const meta = await booking.getPublicBookingCalendar.run(req({ accountId: "s1", slug: "consult" }));
+  assert.equal(meta.name, "Consult");
+  assert.equal(meta.host.name, "Hana Host");
+  assert.deepEqual(meta.form_fields.map((f) => f.id), ["company"]);
+  assert.equal(meta.consent.text, "OK to text me");
+});
+
+test("public: book -> contact + mapped field + appointment + token; slot then taken; manage, reschedule, cancel", async () => {
+  seed();
+  const av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "consult", from: TARGET_DAY, to: TARGET_DAY }));
+  assert.deepEqual(av.slots.map((s) => s.start.slice(11, 16)), ["09:00", "10:00", "11:00"]);
+
+  await assert.rejects(booking.createPublicBooking.run(req(bookingData(av.slots[0].start, { consent: false }))), /consent/);
+  const res = await booking.createPublicBooking.run(req(bookingData(av.slots[0].start)));
+  assert.ok(res.success && res.manage_token);
+  const appt = store.get(`Appointment/${res.appointment_id}`);
+  assert.equal(appt.owner_uid, "u1");
+  assert.equal(appt.answers.company, "Initech");
+  assert.equal(appt.sync_to_google, true);
+  assert.equal(appt.manage_token_hash, core.hashToken(res.manage_token));
+  assert.equal(appt.manage_base_url, "http://localhost:5173");
+  const contact = [...store.entries()].find(([k]) => k.startsWith("Contact/"))[1];
+  assert.equal(contact.custom_fields.cfCompany, "Initech");
+  assert.ok(sent.email.some((m) => m.to === "lee@x.com" && m.text.includes(`/appointment/${encodeURIComponent(res.manage_token)}`)));
+  assert.ok(sent.email.some((m) => Array.isArray(m.to) && m.to.includes("host@acme.com")), "assigned user notified");
+  assert.equal(sent.sms.length, 1);
+  assert.deepEqual(sent.pushes, [res.appointment_id]);
+
+  await assert.rejects(booking.createPublicBooking.run(req(bookingData(av.slots[0].start), "2.2.2.2")), /no longer available/);
+
+  const view = await booking.getAppointmentByToken.run(req({ token: res.manage_token }));
+  assert.equal(view.can_reschedule, true);
+  await assert.rejects(booking.getAppointmentByToken.run(req({ token: `${res.appointment_id}.${"A".repeat(32)}` })), (e) => e.code === "not-found");
+
+  const ra = await booking.getRescheduleAvailability.run(req({ token: res.manage_token, from: TARGET_DAY, to: TARGET_DAY }));
+  assert.deepEqual(ra.slots.map((s) => s.start.slice(11, 16)), ["09:00", "10:00", "11:00"]); // own slot is free for itself
+  const moved = await booking.rescheduleAppointment.run(req({ token: res.manage_token, start: ra.slots[2].start }));
+  assert.equal(moved.status, "rescheduled");
+  assert.equal(store.get(`Appointment/${res.appointment_id}`).start_time, ra.slots[2].start);
+  assert.deepEqual(store.get(`Appointment/${res.appointment_id}`).reminders_sent, {});
+
+  const cancelled = await booking.cancelAppointment.run(req({ token: res.manage_token, reason: "Sick" }));
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.can_cancel, false);
+  assert.equal(store.get(`Appointment/${res.appointment_id}`).cancel_reason, "Sick");
+  assert.ok([...store.values()].some((v) => v.title === "Cancelled: Consult"));
+});
+
+test("public: bookings are rate limited per connection", async () => {
+  seed();
+  const av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "consult", from: TARGET_DAY, to: TARGET_DAY }, "9.9.9.9"));
+  let lastErr = null;
+  for (let i = 0; i < 6; i++) {
+    try {
+      await booking.createPublicBooking.run(req(bookingData(av.slots[0].start, { contact: { name: "X", email: `x${i}@x.com`, answers: { company: "C" } } }), "9.9.9.9"));
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  assert.equal(lastErr?.code, "resource-exhausted");
+});
+
+test("reminders: sweep sends a due reminder once (idempotent) and respects DND", async () => {
+  seed();
+  const start = new Date(Date.now() + 50 * 60000).toISOString(); // 50 min out -> the 60-min reminder is due
+  const nonce = "n1";
+  const token = await booking.manageTokenFor("ap1", nonce);
+  store.set("Contact/c1", { sub_account_id: "s1", email: "c@x.com", dnd_settings: { sms: true } });
+  store.set("Appointment/ap1", {
+    sub_account_id: "s1", booking_calendar_id: "cal1", owner_uid: "u1", status: "scheduled", start_time: start, end_time: start,
+    created_at: new Date(Date.now() - 3 * 86400000).toISOString(), contact_id: "c1", contact_name: "C", contact_email: "c@x.com", contact_phone: "+15550002222",
+    manage_nonce: nonce, manage_token_hash: core.hashToken(token), manage_base_url: "https://app.example", reminders_sent: {},
+  });
+  const first = await runReminderSweep();
+  assert.equal(first.sent, 1);
+  assert.equal(sent.email.length, 1);
+  assert.equal(sent.sms.length, 0, "SMS DND respected");
+  assert.match(sent.email[0].text, /https:\/\/app\.example\/appointment\//);
+  assert.ok(store.get("Appointment/ap1").reminders_sent["60"]);
+  const second = await runReminderSweep();
+  assert.equal(second.sent, 0);
+  assert.equal(sent.email.length, 1);
+});

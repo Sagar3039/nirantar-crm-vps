@@ -1,4 +1,5 @@
 import { createSubAccountApi } from "@/lib/billingApi";
+import { listSnapshots, deploySnapshot, describeDeploy } from "@/lib/snapshotsApi";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -11,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
+import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, NativeSelect } from "@/components/app/kit";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
 import { collection, query, where, getDocs, doc, updateDoc, addDoc, getDoc } from "firebase/firestore";
@@ -158,6 +159,10 @@ export default function SubAccounts() {
   const [saving, setSaving] = useState(false);
   const [createdCredentials, setCreatedCredentials] = useState(null);
   const [copiedPassword, setCopiedPassword] = useState(false);
+  // Optional snapshot loaded into a new sub-account right after it is created.
+  const [snapshotOptions, setSnapshotOptions] = useState({ loading: false, items: [], error: "" });
+  const [snapshotChoice, setSnapshotChoice] = useState("");
+  const canUseSnapshots = Boolean(user?.isPlatformAdmin) || !ent.ready || ent.hasFeature("snapshots");
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState("");
@@ -196,7 +201,17 @@ export default function SubAccounts() {
       agency_id: activeAgencyId || user?.agency_id || (agencies.length > 0 ? agencies[0].id : ""),
     });
     setEditing(null);
+    setSnapshotChoice("");
     setShowForm(true);
+    const agencyForSnapshots = user?.isPlatformAdmin ? (activeAgencyId || null) : (user?.agency_id || null);
+    if (canUseSnapshots && agencyForSnapshots) {
+      setSnapshotOptions({ loading: true, items: [], error: "" });
+      listSnapshots(agencyForSnapshots)
+        .then((res) => setSnapshotOptions({ loading: false, items: res.snapshots || [], error: "" }))
+        .catch((err) => setSnapshotOptions({ loading: false, items: [], error: err.message || "Could not load snapshots." }));
+    } else {
+      setSnapshotOptions({ loading: false, items: [], error: "" });
+    }
   };
   const openEdit = (a) => { setForm({...a}); setEditing(a.id); setShowForm(true); };
 
@@ -264,6 +279,16 @@ export default function SubAccounts() {
           });
         }
         toast.success("Sub-account created successfully");
+        if (snapshotChoice) {
+          const snapName = snapshotOptions.items.find((x) => x.id === snapshotChoice)?.name || "Snapshot";
+          try {
+            const res = await deploySnapshot(targetAgencyId, snapshotChoice, created.id, "skip");
+            toast.success(`Loaded "${snapName}" into ${form.name}: ${describeDeploy(res)}.`);
+          } catch (deployErr) {
+            // The sub-account exists either way; say so, and how to retry.
+            toast.error(`${form.name} was created, but "${snapName}" could not be loaded: ${deployErr?.message || "unknown error"}. Deploy it again from Account Snapshots.`);
+          }
+        }
       }
       setShowForm(false);
       load();
@@ -684,6 +709,26 @@ export default function SubAccounts() {
 
           <div className="py-2">
             <SubAccountForm form={form} setForm={setForm} agencies={user?.isPlatformAdmin ? agencies : []} />
+            {!editing && canUseSnapshots && (
+              <div className="mt-5 space-y-1.5 border-t border-line pt-4">
+                <label htmlFor="sa-snapshot" className="block text-[12.5px] font-medium text-ink-2">Load a snapshot</label>
+                <NativeSelect
+                  id="sa-snapshot"
+                  value={snapshotChoice}
+                  onChange={(e) => setSnapshotChoice(e.target.value)}
+                  disabled={snapshotOptions.loading}
+                  aria-describedby="sa-snapshot-hint"
+                >
+                  <option value="">{snapshotOptions.loading ? "Loading snapshots…" : "Start empty (no snapshot)"}</option>
+                  {snapshotOptions.items.map((sn) => (
+                    <option key={sn.id} value={sn.id}>{sn.name}{sn.is_prebuilt ? " (industry template)" : ""}</option>
+                  ))}
+                </NativeSelect>
+                <p id="sa-snapshot-hint" className={snapshotOptions.error ? "text-[12px] text-red-400" : "text-[12px] text-ink-3"}>
+                  {snapshotOptions.error || "Its workflows, templates, pipelines, calendars and fields are copied in after the sub-account is created. Workflows start as drafts."}
+                </p>
+              </div>
+            )}
           </div>
 
           <DialogFooter className="border-t border-line pt-4">

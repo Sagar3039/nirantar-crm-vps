@@ -4,7 +4,7 @@ import PageLoader from "@/components/PageLoader";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Building2, Shield, Users, Settings,
-  Globe, LogOut, ChevronDown, ArrowRight, Search, Bell, Menu, ChevronLeft, CornerUpLeft
+  Globe, LogOut, ChevronDown, ArrowRight, Search, Menu, ChevronLeft, CornerUpLeft
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -21,6 +21,7 @@ import {
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import QuickNotesWidget from "./QuickNotesWidget";
+import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 
 const platformNavItems = [
   { label: "Overview", icon: LayoutDashboard, path: "/platform/dashboard" },
@@ -273,16 +274,6 @@ export default function PlatformLayout() {
 
             <QuickNotesWidget />
 
-            <button
-              aria-label="Notifications"
-              type="button"
-              className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
-              title="Notifications"
-            >
-              <Bell aria-hidden="true" className="h-4 w-4" />
-              <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-400" />
-            </button>
-
             {user && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -329,6 +320,7 @@ export default function PlatformLayout() {
           </div>
         </header>
 
+        <PlatformStatusBanner isPlatformAdmin />
         <main className="flex-1 overflow-y-auto bg-canvas">
           <PageErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageLoader />}>

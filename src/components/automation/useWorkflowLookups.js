@@ -9,7 +9,7 @@ import { db, functions } from "@/lib/firebase";
  * of contacts for test runs. Every query is scoped to one sub-account.
  */
 export function useWorkflowLookups(accountId) {
-  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], contacts: [], staff: [], workflows: [], triggerLinks: [] });
+  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [] });
 
   useEffect(() => {
     if (!accountId) return undefined;
@@ -17,7 +17,7 @@ export function useWorkflowLookups(accountId) {
     const scoped = (coll, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((err) => { console.warn(`[workflow] could not load ${coll}:`, err?.message); return []; });
 
     (async () => {
-      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, contacts, workflows, staffRes, triggerLinks] = await Promise.all([
+      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, contacts, workflows, staffRes, triggerLinks, forms, campaigns] = await Promise.all([
         scoped("EmailTemplate"),
         scoped("SmsTemplate"),
         scoped("Snippet"),
@@ -28,6 +28,8 @@ export function useWorkflowLookups(accountId) {
         scoped("Automation"),
         httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => []),
         scoped("TriggerLink"),
+        scoped("Form"),
+        scoped("Campaign"),
       ]);
       // The Send SMS step accepts SMS templates and text snippets (same rule as the backend).
       const sms = new Map();
@@ -46,6 +48,9 @@ export function useWorkflowLookups(accountId) {
           .filter((m) => m.email && (m.status || "active") === "active")
           .map((m) => ({ id: m.id || m.uid || m.email, email: String(m.email).toLowerCase(), name: m.full_name || m.name || m.email })),
         triggerLinks: triggerLinks.map((l) => ({ id: l.id, name: l.name || l.key, key: l.key })),
+        forms: forms.filter((f) => !f.deleted_at).map((f) => ({ id: f.id, name: f.name || "Untitled form" })),
+        // Email / SMS campaigns only (the Campaign collection also holds social posts).
+        campaigns: campaigns.filter((c) => c.type === "email" || c.type === "sms").map((c) => ({ id: c.id, name: c.name || "Untitled campaign", type: c.type, status: c.status || "draft", targetMode: c.target?.mode || "all" })),
         workflows: workflows.filter((w) => !w.deleted_at).map((w) => ({ id: w.id, name: w.name || "Untitled workflow", published: w.status === "active" })),
       });
     })();

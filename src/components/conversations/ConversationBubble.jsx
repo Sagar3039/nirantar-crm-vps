@@ -11,6 +11,46 @@ import { renderTemplate } from "@/lib/templateRender";
 import { db } from "@/lib/firebase";
 import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/firestore";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
+import { formatBytes } from "@/lib/conversationMessaging";
+
+const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp|bmp|heic|heif)/i;
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
+
+/** Message attachments: images as thumbnails (open full size), everything else as a file chip. */
+export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in" }) {
+  const list = [...(attachments || [])];
+  if (mediaUrl && !list.some((a) => a.url === mediaUrl)) list.push({ url: mediaUrl, name: "Attachment" });
+  if (!list.length) return null;
+  const border = tone === "out" ? "border-primary/20" : "border-line";
+  return (
+    <div className={cn("mt-2 flex flex-wrap gap-2 border-t pt-2", border)} data-attachments>
+      {list.map((a, i) => {
+        const isImage = a.url && (IMAGE_TYPE.test(a.content_type || "") || IMAGE_EXT.test(a.url));
+        const label = a.name || `Attachment ${i + 1}`;
+        if (!a.url) {
+          return (
+            <span key={i} className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-2 py-1 text-[12px] text-ink-3" title="This file was not stored">
+              <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{label}</span>
+              {a.size ? <span className="tabular-nums text-ink-4">{formatBytes(a.size)}</span> : null}
+            </span>
+          );
+        }
+        return isImage ? (
+          <a key={i} href={a.url} target="_blank" rel="noreferrer" aria-label={`Open ${label}`} className={cn("block overflow-hidden rounded-lg border transition-opacity hover:opacity-90", border)}>
+            <img src={a.url} alt={label} loading="lazy" className="max-h-56 max-w-[240px] object-cover" />
+          </a>
+        ) : (
+          <a key={i} href={a.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-2 py-1 text-[12px] text-ink-2 transition-colors hover:border-line-2 hover:text-ink">
+            <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+            <span className="truncate">{label}</span>
+            {a.size ? <span className="tabular-nums text-ink-4">{formatBytes(a.size)}</span> : null}
+          </a>
+        );
+      })}
+    </div>
+  );
+}
 
 // Format time matching screenshot: "11:53 pm"
 export function formatBubbleTime(dateVal) {
@@ -613,29 +653,7 @@ export default function ConversationBubble({
 
             <p className="whitespace-pre-wrap break-words">{text}</p>
 
-            {/* Attachments if present */}
-            {message.mediaUrl && (
-              <div className="mt-2 pt-2 border-t border-line">
-                {message.mediaUrl.match(/\.(jpeg|jpg|gif|png|webp)/i) ? (
-                  <img role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                    src={message.mediaUrl}
-                    alt="attachment"
-                    className="max-h-56 rounded-lg object-cover border border-line cursor-pointer hover:opacity-95"
-                    onClick={() => window.open(message.mediaUrl, "_blank")}
-                  />
-                ) : (
-                  <a
-                    href={message.mediaUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-blue-400 hover:underline"
-                  >
-                    <FileText aria-hidden="true" className="w-4 h-4" />
-                    <span>View Attachment</span>
-                  </a>
-                )}
-              </div>
-            )}
+            <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="in" />
           </div>
         </div>
       </div>
@@ -687,29 +705,7 @@ export default function ConversationBubble({
 
           <p className="whitespace-pre-wrap break-words">{text}</p>
 
-          {/* Attachments if present */}
-          {message.mediaUrl && (
-            <div className="mt-2 pt-2 border-t border-primary/20">
-              {message.mediaUrl.match(/\.(jpeg|jpg|gif|png|webp)/i) ? (
-                <img role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                  src={message.mediaUrl}
-                  alt="attachment"
-                  className="max-h-56 rounded-lg object-cover border border-primary/20 cursor-pointer hover:opacity-95"
-                  onClick={() => window.open(message.mediaUrl, "_blank")}
-                />
-              ) : (
-                <a
-                  href={message.mediaUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs text-blue-300 hover:underline"
-                >
-                  <FileText aria-hidden="true" className="w-4 h-4" />
-                  <span>View Attachment</span>
-                </a>
-              )}
-            </div>
-          )}
+          <AttachmentList attachments={message.attachments} mediaUrl={message.mediaUrl} tone="out" />
         </div>
       </div>
     </div>

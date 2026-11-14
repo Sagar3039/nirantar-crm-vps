@@ -191,8 +191,8 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
       // Opportunities
       try {
         const res = accountId
-          ? await _getDocs("Opportunity", { sub_account_id: accountId })
-          : await listScoped("Opportunity");
+          ? await _getDocs("Deal", { sub_account_id: accountId })
+          : await listScoped("Deal");
         if (isMounted) setOpportunitiesList(res || []);
       } catch (e) {
         console.warn("Could not load opportunities for tasks:", e);

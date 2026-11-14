@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { STAGE_COLOR_PALETTE, DEFAULT_PIPELINE_STAGES } from "./pipelineConstants";
+import { DEFAULT_LOST_REASONS } from "@/lib/crmModel";
 import { toast } from "sonner";
 
 export default function PipelineManagerModal({
@@ -36,6 +37,8 @@ export default function PipelineManagerModal({
   const [stages, setStages] = useState([]);
   const [saving, setSaving] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  // One reason per line; stored on the pipeline as lost_reasons (empty = the default list).
+  const [lostReasonsText, setLostReasonsText] = useState("");
 
   // New pipeline form
   const [newPipelineName, setNewPipelineName] = useState("");
@@ -59,7 +62,8 @@ export default function PipelineManagerModal({
         setName("Sales Pipeline");
         setStages(DEFAULT_PIPELINE_STAGES);
       }
-      setActiveTab("edit");
+      setLostReasonsText((Array.isArray(pipeline?.lost_reasons) && pipeline.lost_reasons.length ? pipeline.lost_reasons : DEFAULT_LOST_REASONS).join("\n"));
+      setActiveTab(pipeline ? "edit" : "create");
       setNewPipelineName("");
       setNewPipelineStages(DEFAULT_PIPELINE_STAGES);
       setShowDeleteConfirm(false);
@@ -139,10 +143,12 @@ export default function PipelineManagerModal({
         color: s.color || "#3b82f6"
       }));
 
+      const reasons = Array.from(new Set(lostReasonsText.split("\n").map((r) => r.trim()).filter(Boolean))).slice(0, 30);
       await onSavePipeline?.({
         id: pipeline?.id,
         name: name.trim(),
-        stages: updatedStages
+        stages: updatedStages,
+        lost_reasons: reasons
       });
 
       toast.success("Pipeline stages updated successfully");
@@ -343,6 +349,15 @@ export default function PipelineManagerModal({
                   Add Stage
                 </Button>
               </div>
+
+              <Field label="Lost Reasons" hint="One per line. Shown when an opportunity is marked Lost.">
+                <textarea
+                  rows={5}
+                  value={lostReasonsText}
+                  onChange={(e) => setLostReasonsText(e.target.value)}
+                  className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] leading-5 text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                />
+              </Field>
 
               {showDeleteConfirm && (
                 <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-3">

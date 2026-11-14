@@ -1,0 +1,74 @@
+/**
+ * Client wrappers for the agency Cloud Functions (functions/src/wave/agency.js).
+ * Contracts: integration-proposals/agency.md.
+ */
+import { httpsCallable } from "firebase/functions";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { functions, db } from "@/lib/firebase";
+import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
+
+async function invoke(name, payload = {}) {
+  try {
+    const res = await httpsCallable(functions, name)(payload);
+    return res.data;
+  } catch (err) {
+    const e = new Error(err?.message?.replace(/^.*?:\s*(?=[A-Z])/, "") || "Something went wrong. Try again.");
+    e.code = err?.code;
+    throw e;
+  }
+}
+
+/** { items, nextCursor } - newest first. */
+export const listAuditLogs = (params) => invoke("listAuditLogs", params);
+export const revokeMySessions = () => invoke("revokeMySessions");
+/** Public: { maintenanceMode, maintenanceMessage, allowSelfRegistration }. */
+export const getPlatformStatus = () => invoke("getPlatformStatus");
+/** { totalBytes, fileCount, byType, subAccounts?: [{ id, name, bytes, files }] } */
+export const getStorageUsage = (params = {}) => invoke("getStorageUsage", params);
+export const ideasApi = (action, data = {}) => invoke("ideas", { action, ...data });
+export const agencyAffiliate = (action = "get", data = {}) => invoke("agencyAffiliate", { action, ...data });
+
+/** Base URL of the public REST API (the `api` HTTP function). */
+export const publicApiBaseUrl = () => `${functionsBaseUrl()}/api`;
+
+/** Reads the agency document (client-readable by members of the agency). */
+export async function loadAgencyDoc(agencyId) {
+  if (!agencyId) return null;
+  const snap = await getDoc(doc(db, "Agency", agencyId));
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
+
+/** Merges fields into the agency document (agency owner / platform admin, per firestore.rules). */
+export async function saveAgencyFields(agencyId, fields) {
+  if (!agencyId) throw new Error("No agency is selected. Pick an agency first.");
+  await setDoc(doc(db, "Agency", agencyId), { ...fields, updated_at: new Date().toISOString() }, { merge: true });
+}
+
+/** Cached platform status so every layout does not call the function again. */
+let statusPromise = null;
+export function getPlatformStatusCached() {
+  if (!statusPromise) {
+    statusPromise = getPlatformStatus().catch((err) => {
+      statusPromise = null;
+      console.warn("getPlatformStatus failed:", err?.message);
+      return { maintenanceMode: false, maintenanceMessage: "", allowSelfRegistration: true };
+    });
+  }
+  return statusPromise;
+}
+
+export function newId() {
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function formatBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let x = v / 1024;
+  let i = 0;
+  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
+  return `${x.toFixed(x < 10 ? 1 : 0)} ${units[i]}`;
+}

@@ -1,180 +1,145 @@
-import { useState, useEffect } from "react";
-import { Users, DollarSign, Target, BarChart2, PieChart as PieIcon, Layers } from "lucide-react";
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
-import { format, subMonths } from "date-fns";
-import { _listDocs } from "@/lib/firestoreCrud";
-import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
+import { useEffect, useMemo, useState } from "react";
+import { collection, query, where, getDocs } from "firebase/firestore";
+import { Building2 } from "lucide-react";
+import { db } from "@/lib/firebase";
+import { listScoped } from "@/lib/tenantScope";
+import { pay } from "@/lib/billingApi";
+import { Page, PageHeader, PageTabs, Section, NativeSelect, EmptyState } from "@/components/app/kit";
+import { REPORT_TABS, RangePicker, ReportBody, ReportSkeleton, useReportState, ExportButton, DataTable } from "@/components/marketing/reporting/ReportViews";
+import { filterByRange, callReport, campaignReport, isMessageCampaign, fmtMoney } from "@/components/marketing/reporting/reportData";
 
-const COLORS = ["#2563eb", "#60a5fa", "#93c5fd", "#8a8f98", "#62666d", "#3b82f6"];
+const byAccount = async (coll, accountId, extra) => {
+  let q = query(collection(db, coll), where("sub_account_id", "==", accountId));
+  if (extra) q = query(q, extra);
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+};
 
-const AXIS = { stroke: "#62666d", fontSize: 11, tickLine: false, axisLine: false };
-
-function ChartTooltip({ active, payload, label, money }) {
-  if (!active || !payload?.length) return null;
-  const p = payload[0];
-  return (
-    <div className="rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[12px] shadow-lg">
-      <p className="capitalize text-ink-3">{label ?? p.name}</p>
-      <p className="mt-0.5 font-semibold tabular-nums text-ink">{money ? `$${Number(p.value || 0).toLocaleString()}` : Number(p.value || 0).toLocaleString()}</p>
-    </div>
-  );
+/** Loads one collection for every sub-account in scope (one equality query each, so tenant rules apply per account). */
+async function loadAll(coll, ids, extra) {
+  const parts = await Promise.all(ids.map((id) => byAccount(coll, id, extra).catch((err) => { console.warn(`Reports: ${coll} for ${id} failed:`, err?.code || err?.message); return null; })));
+  return { rows: parts.filter(Boolean).flat(), failed: parts.some((p) => p === null) };
 }
 
+const nameMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r.name || r.title || "Untitled"]));
+
 export default function Reports() {
-  const [contacts, setContacts] = useState([]);
-  const [deals, setDeals] = useState([]);
-  const [campaigns, setCampaigns] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const state = useReportState();
+  const accountFilter = state.params.get("account") || "all";
+  const [subAccounts, setSubAccounts] = useState(null);
+  const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
-    Promise.all([
-      _listDocs("Contact", "-created_date", 500).catch((err) => ({ __error: err })),
-      _listDocs("Deal", "-created_date", 500).catch((err) => ({ __error: err })),
-      _listDocs("Campaign", "-created_date", 100).catch((err) => ({ __error: err })),
-    ]).then(([c, d, camp]) => {
-      const errors = [c, d, camp].filter((r) => r && r.__error);
-      if (errors.length) {
-        console.error("Reports load failed:", errors[0].__error);
-        setLoadError("Some report data could not be loaded. Showing what is available.");
-      }
-      setContacts(Array.isArray(c) ? c : []);
-      setDeals(Array.isArray(d) ? d : []);
-      setCampaigns(Array.isArray(camp) ? camp : []);
-      setLoading(false);
-    });
+    listScoped("SubAccount")
+      .then((rows) => setSubAccounts(rows.filter((s) => !s.deleted_at).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))))
+      .catch((err) => { console.error("Reports: sub-accounts failed:", err); setSubAccounts([]); });
   }, []);
 
-  const contactList = contacts || [];
-  const dealList = deals || [];
-  const campaignList = campaigns || [];
+  useEffect(() => {
+    if (!subAccounts) return;
+    let alive = true;
+    setData(null);
+    const ids = accountFilter === "all" ? subAccounts.map((s) => s.id) : subAccounts.some((s) => s.id === accountFilter) ? [accountFilter] : [];
+    const single = ids.length === 1 ? ids[0] : null;
+    Promise.all([
+      loadAll("Contact", ids),
+      loadAll("Deal", ids),
+      loadAll("Campaign", ids),
+      loadAll("Appointment", ids),
+      loadAll("Activity", ids, where("type", "in", ["call", "email", "sms", "whatsapp"])),
+      loadAll("Pipeline", ids),
+      loadAll("BookingCalendar", ids),
+      single ? pay(single, "list", { type: "transaction" }).then((r) => r?.items || []).catch(() => null) : Promise.resolve(null),
+    ]).then(([contacts, deals, campaigns, appointments, activities, pipelines, calendars, transactions]) => {
+      if (!alive) return;
+      const failed = [contacts, deals, campaigns, appointments, activities].some((p) => p.failed);
+      setLoadError(failed ? "Some report data could not be loaded. Showing what is available." : "");
+      setData({
+        contacts: contacts.rows,
+        deals: deals.rows,
+        campaigns: campaigns.rows,
+        appointments: appointments.rows,
+        activities: activities.rows,
+        transactions,
+        transactionsHint: single ? "No access to payments" : "Choose one sub-account",
+        pipelineNames: nameMap(pipelines.rows),
+        calendarNames: nameMap(calendars.rows),
+      });
+    });
+    return () => { alive = false; };
+  }, [subAccounts, accountFilter]);
 
-  // Monthly new contacts for last 6 months
-  const monthlyContacts = Array.from({ length: 6 }).map((_, i) => {
-    const month = subMonths(new Date(), 5 - i);
-    const label = format(month, "MMM");
-    const count = contactList.filter(c => {
-      if (!c.created_date) return false;
-      const d = new Date(c.created_date);
-      return d.getMonth() === month.getMonth() && d.getFullYear() === month.getFullYear();
-    }).length;
-    return { month: label, contacts: count };
-  });
+  // Per-sub-account comparison (overview, all sub-accounts).
+  const perAccount = useMemo(() => {
+    if (!data || !subAccounts || accountFilter !== "all") return [];
+    const r = state.range;
+    const contacts = filterByRange(data.contacts, r);
+    const deals = filterByRange(data.deals, r);
+    const appts = filterByRange(data.appointments, r, ["start_time", "created_at", "created_date"]);
+    const acts = filterByRange(data.activities, r, ["created_date", "created_at", "timestamp"]);
+    const camps = filterByRange(data.campaigns.filter(isMessageCampaign), r, ["last_dispatched_at", "created_at", "created_date", "updated_at"]);
+    const of = (rows, id) => rows.filter((x) => x.sub_account_id === id);
+    return subAccounts.map((s) => ({
+      id: s.id,
+      name: s.name || "Untitled",
+      contacts: of(contacts, s.id).length,
+      opportunities: of(deals, s.id).length,
+      won: of(deals, s.id).filter((d) => d.status === "won").reduce((t, d) => t + (Number(d.value) || 0), 0),
+      appointments: of(appts, s.id).length,
+      calls: callReport(of(acts, s.id)).total,
+      campaignSent: campaignReport(of(camps, s.id)).totals.sent,
+    }));
+  }, [data, subAccounts, accountFilter, state.range]);
 
-  // Deal funnel by stage
-  const stageGroups = {};
-  dealList.forEach(d => { if (d.stage) stageGroups[d.stage] = (stageGroups[d.stage] || 0) + 1; });
-  const stageData = Object.entries(stageGroups).map(([stage, count]) => ({ stage, count }));
-
-  // Revenue by month
-  const monthlyRevenue = Array.from({ length: 6 }).map((_, i) => {
-    const month = subMonths(new Date(), 5 - i);
-    const label = format(month, "MMM");
-    const rev = dealList.filter(d => {
-      if (d.status !== "won" || !d.updated_date) return false;
-      const ud = new Date(d.updated_date);
-      return ud.getMonth() === month.getMonth() && ud.getFullYear() === month.getFullYear();
-    }).reduce((s, d) => s + (Number(d.value) || 0), 0);
-    return { month: label, revenue: rev };
-  });
-
-  // Contact source breakdown
-  const sourceGroups = {};
-  contactList.forEach(c => { if (c.source) sourceGroups[c.source] = (sourceGroups[c.source] || 0) + 1; });
-  const sourceData = Object.entries(sourceGroups).map(([source, value]) => ({ source: source.replace("_", " "), value }));
-
-  const kpis = [
-    { label: "Total Contacts", value: contactList.length, icon: Users },
-    { label: "Total Deals", value: dealList.length, icon: Target },
-    { label: "Revenue Won", value: `$${dealList.filter(d => d.status === "won").reduce((s, d) => s + (Number(d.value) || 0), 0).toLocaleString()}`, icon: DollarSign },
-    { label: "Campaigns Sent", value: campaignList.filter(c => c.status === "completed" || c.status === "active").length, icon: BarChart2 },
+  const accountCols = [
+    { key: "name", label: "Sub-account" },
+    { key: "contacts", label: "New contacts", num: true },
+    { key: "opportunities", label: "Opportunities", num: true },
+    { key: "won", label: "Won value", num: true, format: fmtMoney },
+    { key: "appointments", label: "Appointments", num: true },
+    { key: "calls", label: "Calls", num: true },
+    { key: "campaignSent", label: "Campaign messages", num: true },
   ];
-
-  const header = (
-    <PageHeader title="Reports" description="Contacts, deals, revenue and campaigns across your agency." />
-  );
-
-  if (loading) return (
-    <Page>
-      {header}
-      <StatGrid>{[0, 1, 2, 3].map((i) => <div key={i} className="panel h-[106px] animate-pulse" />)}</StatGrid>
-      <div className="grid gap-3 lg:grid-cols-2">{[0, 1].map((i) => <div key={i} className="panel h-72 animate-pulse" />)}</div>
-    </Page>
-  );
 
   return (
     <Page>
-      {header}
+      <PageHeader
+        title="Reports"
+        description="Attribution, appointments, calls, messaging and sales across your sub-accounts."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <NativeSelect size="sm" aria-label="Sub-account" className="w-52" value={accountFilter} onChange={(e) => state.set({ account: e.target.value === "all" ? null : e.target.value })}>
+              <option value="all">All sub-accounts</option>
+              {(subAccounts || []).map((s) => <option key={s.id} value={s.id}>{s.name || s.id}</option>)}
+            </NativeSelect>
+            <RangePicker state={state} />
+          </div>
+        }
+      >
+        <PageTabs items={REPORT_TABS} value={state.tab} onChange={(tab) => state.set({ tab })} />
+      </PageHeader>
 
       {loadError && (
-        <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">
-          {loadError}
-        </div>
+        <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">{loadError}</div>
       )}
 
-      <StatGrid>
-        {kpis.map((k) => (
-          <StatCard key={k.label} label={k.label} value={k.value} icon={k.icon} />
-        ))}
-      </StatGrid>
-
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Section title="New Contacts" description="Last 6 months">
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={monthlyContacts} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-              <CartesianGrid stroke="#23252a" vertical={false} />
-              <XAxis dataKey="month" {...AXIS} />
-              <YAxis allowDecimals={false} {...AXIS} />
-              <Tooltip cursor={{ fill: "#141516" }} content={<ChartTooltip />} />
-              <Bar dataKey="contacts" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={36} />
-            </BarChart>
-          </ResponsiveContainer>
+      {subAccounts && subAccounts.length === 0 ? (
+        <Section>
+          <EmptyState icon={Building2} title="No sub-accounts yet" body="Create a sub-account and its activity is reported here." />
         </Section>
-
-        <Section title="Revenue Won" description="Last 6 months">
-          <ResponsiveContainer width="100%" height={220}>
-            <LineChart data={monthlyRevenue} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-              <CartesianGrid stroke="#23252a" vertical={false} />
-              <XAxis dataKey="month" {...AXIS} />
-              <YAxis {...AXIS} tickFormatter={(v) => `$${Number(v).toLocaleString()}`} />
-              <Tooltip cursor={{ stroke: "#34343a" }} content={<ChartTooltip money />} />
-              <Line type="monotone" dataKey="revenue" stroke="#3b82f6" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: "#60a5fa", stroke: "#08090a", strokeWidth: 2 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </Section>
-
-        <Section title="Deals by Stage" description="Deals in each pipeline stage">
-          {stageData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={stageData} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#23252a" horizontal={false} />
-                <XAxis type="number" allowDecimals={false} {...AXIS} />
-                <YAxis dataKey="stage" type="category" width={110} {...AXIS} />
-                <Tooltip cursor={{ fill: "#141516" }} content={<ChartTooltip />} />
-                <Bar dataKey="count" fill="#3b82f6" radius={[0, 4, 4, 0]} maxBarSize={22} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <EmptyState compact icon={Layers} title="No deals yet" body="Deals added to a pipeline are counted by stage here." />
+      ) : data ? (
+        <>
+          <ReportBody tab={state.tab} range={state.range} data={data} prefix={accountFilter === "all" ? "agency-report" : `report-${accountFilter}`} />
+          {state.tab === "overview" && accountFilter === "all" && (
+            <Section title="By Sub-account" description="Each sub-account's numbers for the selected range" flush actions={<ExportButton filename={`agency-subaccounts-${new Date().toISOString().slice(0, 10)}.csv`} rows={perAccount} columns={accountCols} />}>
+              <DataTable columns={accountCols} rows={perAccount} empty={null} />
+            </Section>
           )}
-        </Section>
-
-        <Section title="Contacts by Source" description="Where your contacts came from">
-          {sourceData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={220}>
-              <PieChart>
-                <Pie data={sourceData} cx="50%" cy="50%" innerRadius={52} outerRadius={80} dataKey="value" nameKey="source" paddingAngle={2} stroke="none">
-                  {sourceData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                </Pie>
-                <Tooltip content={<ChartTooltip />} />
-                <Legend iconSize={8} iconType="circle" wrapperStyle={{ fontSize: 12, textTransform: "capitalize" }} formatter={(v) => <span style={{ color: "#8a8f98" }}>{v}</span>} />
-              </PieChart>
-            </ResponsiveContainer>
-          ) : (
-            <EmptyState compact icon={PieIcon} title="No source data yet" body="Set a source on contacts to see where your leads come from." />
-          )}
-        </Section>
-      </div>
+        </>
+      ) : (
+        <ReportSkeleton />
+      )}
     </Page>
   );
 }

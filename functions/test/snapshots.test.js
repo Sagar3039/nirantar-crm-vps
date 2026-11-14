@@ -12,7 +12,10 @@ function makeDb() {
     return {
       id,
       get: async () => ({ id, exists: store.has(key), data: () => JSON.parse(JSON.stringify(store.get(key))) }),
-      set: async (d) => { store.set(key, JSON.parse(JSON.stringify(d))); },
+      set: async (d, opts) => {
+        const prev = opts && opts.merge && store.has(key) ? store.get(key) : {};
+        store.set(key, JSON.parse(JSON.stringify({ ...prev, ...d })));
+      },
       create: async (d) => { if (store.has(key)) throw new Error("exists"); store.set(key, JSON.parse(JSON.stringify(d))); },
       delete: async () => { store.delete(key); },
     };
@@ -72,7 +75,7 @@ test("snapshots: list returns pre-built industry templates", async () => {
   assert.ok(dental);
   assert.equal(dental.name, "Dental Practice Starter");
   assert.equal(dental.is_prebuilt, true);
-  assert.equal(dental.components.pipelines.length, 1);
+  assert.equal(dental.stats.pipelines_count, 1);
 });
 
 test("snapshots: creation is plan-gated (rejected on Starter, allowed on Unlimited)", async () => {
@@ -93,8 +96,8 @@ test("snapshots: creation is plan-gated (rejected on Starter, allowed on Unlimit
   // Add source pipeline and workflow
   const { db } = setup();
   db.store.set("Pipeline/p1", { name: "Sales Pipeline", sub_account_id: "sub_src", stages: [{ id: "st1", name: "Lead" }] });
-  db.store.set("Workflow/w1", { name: "Welcome Email", sub_account_id: "sub_src", triggers: [], steps: [] });
-  db.store.set("Template/t1", { name: "Appointment SMS", type: "sms", body: "Hello", sub_account_id: "sub_src" });
+  db.store.set("Automation/w1", { name: "Welcome Email", sub_account_id: "sub_src", triggers: [], steps: [] });
+  db.store.set("SmsTemplate/t1", { name: "Appointment SMS", body: "Hello", sub_account_id: "sub_src" });
 
   const customSnapSvc = createSnapshotsService({ db, billingService: bSvc });
   const created = await customSnapSvc.createSnapshot("A1", {
@@ -105,9 +108,9 @@ test("snapshots: creation is plan-gated (rejected on Starter, allowed on Unlimit
 
   assert.equal(created.name, "Custom Agency Snapshot");
   assert.equal(created.agency_id, "A1");
-  assert.equal(created.components.pipelines.length, 1);
-  assert.equal(created.components.workflows.length, 1);
-  assert.equal(created.components.templates.length, 1);
+  assert.equal(created.stats.pipelines_count, 1);
+  assert.equal(created.stats.workflows_count, 1);
+  assert.equal(created.stats.templates_count, 1);
 
   // Custom snapshot appears in list
   const listAfter = await customSnapSvc.listSnapshots("A1");
@@ -124,14 +127,14 @@ test("snapshots: deploy clones pipelines, workflows, and templates into target s
   assert.equal(deployRes.ok, true);
   assert.equal(deployRes.deployed.pipelines, 1);
   assert.equal(deployRes.deployed.workflows, 2);
-  assert.equal(deployRes.deployed.templates, 2);
+  assert.equal(deployRes.deployed.templates, 4);
 
   // Verify records exist in target sub-account
   const pipelines = await db.collection("Pipeline").where("sub_account_id", "==", "sub_tgt").get();
   assert.equal(pipelines.docs.length, 1);
   assert.equal(pipelines.docs[0].data().name, "Patient Consultations");
 
-  const workflows = await db.collection("Workflow").where("sub_account_id", "==", "sub_tgt").get();
+  const workflows = await db.collection("Automation").where("sub_account_id", "==", "sub_tgt").get();
   assert.equal(workflows.docs.length, 2);
 
   // Deploying again does not duplicate identical pipeline

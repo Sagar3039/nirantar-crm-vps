@@ -1,92 +1,129 @@
-import { Search, Mail, MessageSquare, LayoutTemplate, Workflow, Share2, FileText } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { AlertCircle, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Page, PageHeader, PageTabs, Toolbar, EmptyState } from "@/components/app/kit";
+import { Page, PageHeader, PageTabs, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
+import { useAuth } from "@/lib/AuthContext";
+import { useEntitlements } from "@/lib/EntitlementsContext";
+import { listSnapshots } from "@/lib/snapshotsApi";
+import DeploySnapshotDialog, { SnapshotContents, useAgencySubAccounts } from "@/components/snapshots/DeploySnapshotDialog";
 
-const categories = ["All", "Email", "SMS", "Funnels", "Automations", "Social"];
-
-const CATEGORY_ICON = {
-  Email: Mail,
-  SMS: MessageSquare,
-  Funnels: LayoutTemplate,
-  Automations: Workflow,
-  Social: Share2,
-};
-
-const templates = [
-  { name: "Welcome Email Sequence", category: "Email", uses: 2340 },
-  { name: "Lead Nurture Drip", category: "Email", uses: 1820 },
-  { name: "Appointment Reminder SMS", category: "SMS", uses: 3100 },
-  { name: "Review Request Flow", category: "Automations", uses: 980 },
-  { name: "Sales Funnel Starter", category: "Funnels", uses: 1500 },
-  { name: "Re-engagement Campaign", category: "Email", uses: 760 },
-];
-
+/**
+ * Template Library: every template is a real snapshot (the platform's industry templates plus the
+ * agency's own snapshots). "Use Template" installs it into the sub-accounts you choose.
+ */
 export default function TemplateLibrary() {
-  const [activeCategory, setActiveCategory] = useState("All");
-  const filtered = activeCategory === "All" ? templates : templates.filter(t => t.category === activeCategory);
+  const { activeAgencyId, user } = useAuth();
+  const ent = useEntitlements();
+  const agencyId = activeAgencyId || user?.agencyId || user?.agency_id;
+  const subs = useAgencySubAccounts(agencyId);
 
-  const tabs = categories.map((c) => ({
-    key: c,
-    label: c,
-    count: c === "All" ? templates.length : templates.filter((t) => t.category === c).length,
-  }));
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState("all");
+  const [search, setSearch] = useState("");
+  const [using, setUsing] = useState(null);
+
+  const canUse = !ent.ready || ent.hasFeature("snapshots");
+
+  const load = async () => {
+    if (!agencyId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await listSnapshots(agencyId);
+      setItems(res.snapshots || []);
+    } catch (err) {
+      setError(err.message || "Could not load templates.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { load(); }, [agencyId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((t) => {
+      if (tab === "industry" && !t.is_prebuilt) return false;
+      if (tab === "yours" && t.is_prebuilt) return false;
+      return !q || `${t.name} ${t.description || ""}`.toLowerCase().includes(q);
+    });
+  }, [items, tab, search]);
+
+  const prebuilt = items.filter((t) => t.is_prebuilt).length;
 
   return (
     <Page>
       <PageHeader
         title="Template Library"
-        description="Ready-made emails, texts, funnels and automations you can copy into any sub-account."
+        description="Ready-made setups (pipelines, workflows, templates, calendars and more) you can install into any sub-account."
+        actions={<Button asChild size="sm" variant="outline"><Link to="/snapshots">Manage Snapshots</Link></Button>}
       >
-        <PageTabs items={tabs} value={activeCategory} onChange={setActiveCategory} />
+        <PageTabs
+          items={[
+            { key: "all", label: "All", count: items.length },
+            { key: "industry", label: "Industry Templates", count: prebuilt },
+            { key: "yours", label: "Your Snapshots", count: items.length - prebuilt },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
       </PageHeader>
 
-      <Toolbar>
-        <div className="flex h-8 w-full items-center gap-2 rounded-lg border border-line-2 bg-surface-2 px-2.5 transition-colors focus-within:border-primary/60 sm:w-72">
-          <Search className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" aria-hidden="true" />
-          <input
-            type="search"
-            name="template-search"
-            aria-label="Search templates"
-            autoComplete="off"
-            placeholder="Search templates…"
-            className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
-          />
+      {!canUse && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+          <p className="text-[13px] text-amber-200">Installing templates needs a plan that includes snapshots. Upgrade in Settings → Billing.</p>
         </div>
-        <p className="ml-auto text-[12.5px] text-ink-3 tabular-nums">
-          {filtered.length} {filtered.length === 1 ? "template" : "templates"}
-        </p>
+      )}
+
+      <Toolbar>
+        <SearchInput value={search} onChange={setSearch} placeholder="Search templates…" className="w-full sm:w-72" />
+        <p className="ml-auto text-[12.5px] tabular-nums text-ink-3">{filtered.length} {filtered.length === 1 ? "template" : "templates"}</p>
       </Toolbar>
 
-      {filtered.length === 0 ? (
+      {loading ? (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading templates…">
+          {[0, 1, 2].map((i) => <div key={i} className="panel h-[200px] animate-pulse" />)}
+        </div>
+      ) : error ? (
+        <div className="panel">
+          <EmptyState icon={AlertCircle} title="Templates could not be loaded" body={error} action={<Button size="sm" variant="outline" onClick={load}>Try Again</Button>} />
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="panel">
           <EmptyState
             icon={FileText}
-            title={`No ${activeCategory} templates yet`}
-            body="New templates are added regularly. Pick another category for now."
-            action={<Button variant="outline" size="sm" onClick={() => setActiveCategory("All")}>Show All Templates</Button>}
+            title={search ? "No templates match" : tab === "yours" ? "You have no snapshots yet" : "No templates"}
+            body={search ? `Nothing matches "${search}".` : "Capture a sub-account's setup as a snapshot to reuse it here."}
+            action={tab === "yours" ? <Button asChild size="sm" variant="outline"><Link to="/snapshots">Create Snapshot</Link></Button> : undefined}
           />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((t) => {
-            const Icon = CATEGORY_ICON[t.category] || FileText;
-            return (
-              <article key={t.name} className="panel panel-hover flex flex-col p-4">
-                <div className="flex items-center gap-2 text-[12px] font-medium text-ink-3">
-                  <Icon className="h-3.5 w-3.5 text-ink-4" aria-hidden="true" />
-                  {t.category}
-                </div>
-                <h3 className="mt-3 text-[14px] font-semibold text-ink">{t.name}</h3>
-                <p className="mt-1 text-[12.5px] text-ink-3 tabular-nums">Used {t.uses.toLocaleString()} times</p>
-                <div className="mt-4 border-t border-line pt-3">
-                  <Button variant="outline" size="sm" className="w-full">Use Template</Button>
-                </div>
-              </article>
-            );
-          })}
+          {filtered.map((t) => (
+            <article key={t.id} className="panel flex flex-col p-4">
+              <p className="text-[12px] font-medium text-ink-3">{t.is_prebuilt ? "Industry template" : "Your snapshot"}</p>
+              <h3 className="mt-2 text-[14px] font-semibold text-ink">{t.name}</h3>
+              <p className="mt-1 line-clamp-2 text-[12.5px] text-ink-3">{t.description}</p>
+              <SnapshotContents stats={t.stats} className="mt-3 flex-1 content-start border-t border-line pt-3" />
+              <div className="mt-4 border-t border-line pt-3">
+                <Button variant="outline" size="sm" className="w-full" disabled={!canUse || subs.loading} onClick={() => setUsing(t)}>Use Template</Button>
+              </div>
+            </article>
+          ))}
         </div>
       )}
+
+      <DeploySnapshotDialog
+        open={Boolean(using)}
+        onOpenChange={(v) => !v && setUsing(null)}
+        agencyId={agencyId}
+        snapshot={using}
+        subAccounts={subs.items}
+        onDeployed={load}
+      />
     </Page>
   );
 }

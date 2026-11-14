@@ -15,10 +15,14 @@ import {
   Megaphone, Zap, Settings, BarChart3, ChevronLeft, Menu,
   Bell, Rocket, Bot, Globe, ShoppingCart, Star,
   HardDrive, Store, CreditCard, ChevronDown,
-  Phone, Mail, MessageCircle, Hash, Lock, Tag, FlaskConical,
-  ClipboardList, Palette, Activity, Link2, History, Boxes, Target, Headphones,
-  LogOut, CornerUpLeft, Shield, X, Mic
+  Phone, Mail, MessageCircle, Hash, Lock, Tag,
+  ClipboardList, Palette, Activity, Link2, History, Target, Headphones,
+  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon
 } from "lucide-react";
+import {
+  useAgencyShell, subAccountMenuLinks, activeAnnouncements, useDismissedAnnouncements,
+  MaintenanceBanner, AnnouncementBanner,
+} from "@/components/settings/subaccount/shell";
 import { cn } from "@/lib/utils";
 import { useAuth, hasSubAccountAccess } from "@/lib/AuthContext";
 import { isModuleEnabled, getScopedUser } from "@/lib/permissions";
@@ -137,12 +141,12 @@ const settingsNavSections = [
       { id: "email-services", label: "Email Services", icon: Mail },
       { id: "phone", label: "Phone System", icon: Phone },
       { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+      { id: "compliance", label: "Compliance", icon: Scale },
     ]
   },
   {
     label: "OTHER SETTINGS",
     items: [
-      { id: "objects", label: "Objects", icon: Boxes },
       { id: "custom-fields", label: "Custom Fields", icon: Hash },
       { id: "custom-values", label: "Custom Values", icon: Hash },
       { id: "import-data", label: "Import Data", icon: Users },
@@ -150,10 +154,9 @@ const settingsNavSections = [
       { id: "domains", label: "Domains & URL Redirects", icon: Globe },
       { id: "external-tracking", label: "External Tracking", icon: Activity },
       { id: "integrations", label: "Integrations", icon: Link2 },
-      { id: "private-integrations", label: "Private Integrations", icon: Lock },
       { id: "conversation-providers", label: "Conversation Providers", icon: Headphones },
       { id: "tags", label: "Tags", icon: Tag },
-      { id: "labs", label: "Labs", icon: FlaskConical, badge: "New" },
+      { id: "media-usage", label: "Media Storage Usage", icon: HardDrive },
       { id: "audit-logs", label: "Audit Logs", icon: ClipboardList },
       { id: "version-history", label: "Version History", icon: History },
       { id: "brand-boards", label: "Brand Boards", icon: Palette },
@@ -232,6 +235,12 @@ export default function SubAccountLayout() {
   // them crashed the whole page (blank screen) the moment access finished checking for an agency owner opening one of
   // their sub-accounts, because the "checking access" render and the "ready" render ran a different number of hooks.
   const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
+  // Agency-driven shell: white-label, custom menu links, announcements, platform maintenance banner.
+  const { agency, branding, platform } = useAgencyShell(docReady ? account?.agency_id : null);
+  const customLinks = useMemo(() => subAccountMenuLinks(agency, accountId), [agency, accountId]);
+  const announcements = useMemo(() => activeAnnouncements(agency, accountId), [agency, accountId]);
+  const { dismissed, dismiss } = useDismissedAnnouncements(user);
+  const unreadAnnouncements = announcements.filter((a) => !dismissed.has(a.id)).length;
 
   if (checkingAccess) {
     return (
@@ -324,7 +333,7 @@ export default function SubAccountLayout() {
         if (item.id === "billing" && !canManageBilling) return false;
         if (item.id === "my-staff" && !canManageStaff) return false;
         if (
-          ["private-integrations", "integrations", "labs", "objects", "manage-scoring"].includes(item.id) &&
+          ["integrations", "manage-scoring", "compliance", "external-tracking", "conversation-providers", "media-usage"].includes(item.id) &&
           !canManageAdvancedSettings
         ) {
           return false;
@@ -447,12 +456,70 @@ export default function SubAccountLayout() {
     return iconOnly ? withTooltip("settings", "Settings", el) : el;
   };
 
+  // White-label: the agency's dark-background logo and portal title (Agency.company_settings.white_label).
+  const appName = (branding.portal_title || "").trim() || "Nirantar";
+  const logoUrl = branding.logo_dark_url || branding.logo_light_url || "";
   const brand = (
     <div className="flex min-w-0 items-center gap-2.5">
-      <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">N</span>
-      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">Nirantar</span>
+      {logoUrl ? (
+        <img src={logoUrl} alt="" className="h-6 max-w-[120px] flex-shrink-0 object-contain" />
+      ) : (
+        <span aria-hidden="true" className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md bg-primary text-[12px] font-semibold text-white">{appName[0].toUpperCase()}</span>
+      )}
+      <span className="truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">{appName}</span>
     </div>
   );
+
+  // Agency custom menu links: "new_tab" opens the URL, "iframe" opens it inside the app.
+  const renderCustomLink = (link, isMobile = false) => {
+    const iconOnly = !isMobile && collapsed;
+    const inApp = link.open_mode === "iframe";
+    const path = `/account/${accountId}/custom/${link.id}`;
+    const active = inApp && location.pathname === path;
+    const inner = (
+      <>
+        {active && activeBar}
+        <LinkIcon aria-hidden="true" className={navIconCls(active)} />
+        {!iconOnly && <span className="flex-1 truncate">{link.label}</span>}
+        {!iconOnly && !inApp && <ExternalLink aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />}
+      </>
+    );
+    const el = inApp ? (
+      <Link
+        key={link.id}
+        to={path}
+        aria-current={active ? "page" : undefined}
+        aria-label={iconOnly ? link.label : undefined}
+        onClick={() => isMobile && setMobileMenuOpen(false)}
+        className={navRowCls(active, iconOnly)}
+      >
+        {inner}
+      </Link>
+    ) : (
+      <a
+        key={link.id}
+        href={link.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={iconOnly ? `${link.label} (opens in a new tab)` : undefined}
+        className={navRowCls(false, iconOnly)}
+      >
+        {inner}
+      </a>
+    );
+    return iconOnly ? withTooltip(`custom-${link.id}`, link.label, el) : el;
+  };
+  const customLinksBlock = (isMobile) =>
+    customLinks.length > 0 && (
+      <>
+        {!isMobile && collapsed ? (
+          <div aria-hidden="true" className="mx-2 my-3 border-t border-line" />
+        ) : (
+          <p className="eyebrow px-2.5 pb-1.5 pt-5">Links</p>
+        )}
+        {customLinks.map((l) => renderCustomLink(l, isMobile))}
+      </>
+    );
 
   const userInitial = (user?.full_name?.[0] || user?.email?.[0] || "U").toUpperCase();
 
@@ -489,6 +556,7 @@ export default function SubAccountLayout() {
         <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2 custom-scrollbar">
           {!collapsed && <p className="eyebrow px-2.5 pb-1.5">Workspace</p>}
           {filteredMainNavItems.map((item, i) => renderMainNavItem(item, false, i))}
+          {customLinksBlock(false)}
         </nav>
 
         {/* Bottom Actions */}
@@ -547,6 +615,7 @@ export default function SubAccountLayout() {
           <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
             <p className="eyebrow px-2.5 pb-1.5">Workspace</p>
             {filteredMainNavItems.map((item, i) => renderMainNavItem(item, true, i))}
+            {customLinksBlock(true)}
           </nav>
 
           <div className="border-t border-line p-3">
@@ -580,15 +649,30 @@ export default function SubAccountLayout() {
             <Dialer />
             <QuickNotesWidget />
 
-            <button
-              aria-label="Notifications"
-              type="button"
-              className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
-              title="Notifications"
-            >
-              <Bell aria-hidden="true" className="h-4 w-4" />
-              <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-400" />
-            </button>
+            {announcements.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    aria-label={unreadAnnouncements ? `Announcements, ${unreadAnnouncements} new` : "Announcements"}
+                    type="button"
+                    className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+                  >
+                    <Bell aria-hidden="true" className="h-4 w-4" />
+                    {unreadAnnouncements > 0 && <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-400" />}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-80 p-1">
+                  <DropdownMenuLabel className="eyebrow px-2 py-1.5">Announcements</DropdownMenuLabel>
+                  {announcements.slice(0, 10).map((a) => (
+                    <div key={a.id} className="rounded-md px-2 py-2">
+                      <p className="text-[13px] font-medium text-ink">{a.title}</p>
+                      {a.body && <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-[12.5px] text-ink-3">{a.body}</p>}
+                      {a.created_at && <p className="mt-1 text-[11.5px] tabular-nums text-ink-4">{new Date(a.created_at).toLocaleDateString()}</p>}
+                    </div>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
 
             {user && (
               <DropdownMenu>
@@ -684,6 +768,8 @@ export default function SubAccountLayout() {
 
         {/* Page Content */}
         <div className="relative flex min-h-0 flex-1 flex-col">
+          <MaintenanceBanner platform={platform} />
+          <AnnouncementBanner announcements={announcements} dismissed={dismissed} onDismiss={dismiss} />
           <SubAccountStatusBanner accountId={accountId} />
           <main className="flex-1 overflow-y-auto bg-canvas">
             <PageErrorBoundary resetKey={location.pathname}>

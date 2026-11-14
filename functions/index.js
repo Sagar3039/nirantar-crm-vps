@@ -189,3 +189,12 @@ module.exports = {
   // Snapshots & Templates
   snapshots: snapshots.snapshots,
 };
+
+// ---- Build-wave modules: each file owns its own exports (no edits to this file needed). ----
+for (const name of ["crm", "conversations", "calendars", "payments", "growth", "sites", "agency"]) {
+  const mod = require(`./src/wave/${name}`);
+  for (const [k, v] of Object.entries(mod)) {
+    if (module.exports[k]) throw new Error(`Duplicate Cloud Function export "${k}" from wave/${name}.js`);
+    module.exports[k] = v;
+  }
+}

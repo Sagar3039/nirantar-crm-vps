@@ -12,9 +12,9 @@
  * Deal.status, Appointment.status, inbound Activity). There is no separate
  * automation-only copy of CRM data.
  *
- * Only events the backend can actually observe are listed. Form submissions
- * are intentionally absent: Forms are not implemented yet, so nothing could
- * ever fire that trigger.
+ * Only events the backend can actually observe are listed. The growth triggers
+ * (forms, email engagement, calls, payments) are fed by ./growthTriggers.js and
+ * by the Activity watcher in ./triggers.js.
  */
 
 // ---- Catalog ---------------------------------------------------------------
@@ -38,6 +38,14 @@ const TRIGGER_TYPES = Object.freeze({
   TASK_ADDED: "task_added",
   TASK_COMPLETED: "task_completed",
   TRIGGER_LINK_CLICKED: "trigger_link_clicked",
+  FORM_SUBMITTED: "form_submitted",
+  EMAIL_OPENED: "email_opened",
+  EMAIL_CLICKED: "email_clicked",
+  EMAIL_BOUNCED: "email_bounced",
+  CALL_MISSED: "call_missed",
+  CALL_COMPLETED: "call_completed",
+  PAYMENT_RECEIVED: "payment_received",
+  INVOICE_PAID: "invoice_paid",
 });
 const VALID_TRIGGERS = new Set(Object.values(TRIGGER_TYPES));
 
@@ -58,6 +66,10 @@ const ACTION_TYPES = Object.freeze({
   SET_DND: "set_dnd",
   ADD_TO_WORKFLOW: "add_to_workflow",
   REMOVE_FROM_WORKFLOW: "remove_from_workflow",
+  SEND_REVIEW_REQUEST: "send_review_request",
+  FORMATTER: "formatter",
+  GOAL_EVENT: "goal_event",
+  ADD_TO_CAMPAIGN: "add_to_campaign",
 });
 const VALID_ACTIONS = new Set(Object.values(ACTION_TYPES));
 
@@ -255,8 +267,15 @@ function detectActivityEvents(activityId, before, after) {
   if (!subAccountId || !after.contact_id) return [];
   const base = { subAccountId, contactId: after.contact_id, collection: "Activity", recordId: activityId };
   const events = [];
-  if (!before && after.direction === "inbound" && (after.type === "sms" || after.type === "whatsapp")) {
+  // Inbound email is written by the conversations mailbox sync with the same shape (type email, direction inbound).
+  if (!before && after.direction === "inbound" && (after.type === "sms" || after.type === "whatsapp" || after.type === "email") && !after.automated) {
     events.push({ ...base, type: TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED, payload: { channel: after.type } });
+  }
+  // Calls: the voice webhooks open the Activity as "ringing"/"initiated" and finalise it as completed / missed.
+  if (after.type === "call" && (before?.status || "") !== (after.status || "")) {
+    const payload = { direction: after.direction || "", duration_seconds: Number(after.duration_seconds) || 0 };
+    if (after.status === "missed" || after.status === "no-answer" || after.status === "busy") events.push({ ...base, type: TRIGGER_TYPES.CALL_MISSED, payload });
+    if (after.status === "completed") events.push({ ...base, type: TRIGGER_TYPES.CALL_COMPLETED, payload });
   }
   if (after.type === "task") {
     if (!before && !after.automation_id) events.push({ ...base, type: TRIGGER_TYPES.TASK_ADDED, payload: { title: after.title || "" } });
@@ -273,6 +292,67 @@ function detectLinkClickEvents(clickId, before, after) {
   return [{
     subAccountId: after.sub_account_id, contactId: after.contact_id, collection: "TriggerLinkClick", recordId: clickId,
     type: TRIGGER_TYPES.TRIGGER_LINK_CLICKED, payload: { link_id: after.link_id, link_key: after.link_key, link_name: after.link_name, unique: Boolean(after.unique) },
+  }];
+}
+
+/**
+ * FormSubmission (written by the sites agent's submitForm endpoint) -> form_submitted.
+ * Accepts the snake_case doc fields and the camelCase contract ({formId, contactId, answers}).
+ */
+function detectFormSubmissionEvents(submissionId, before, after) {
+  if (before || !after) return [];
+  const subAccountId = after.sub_account_id || "";
+  const contactId = after.contact_id || after.contactId || null;
+  if (!subAccountId || !contactId) return [];
+  const answers = after.answers && typeof after.answers === "object" ? after.answers : {};
+  return [{
+    subAccountId, contactId, collection: "FormSubmission", recordId: submissionId,
+    type: TRIGGER_TYPES.FORM_SUBMITTED,
+    payload: { form_id: after.form_id || after.formId || "", form_name: after.form_name || "", answers: Object.fromEntries(Object.entries(answers).slice(0, 50)) },
+  }];
+}
+
+/**
+ * CampaignRecipient flags flip false -> true when the open pixel / click redirect (tracking.js) or the
+ * SendGrid event webhook record engagement. Each flag fires its trigger once per recipient.
+ */
+function detectCampaignRecipientEvents(recipientId, before, after) {
+  if (!after || !after.contact_id || !after.sub_account_id) return [];
+  const base = { subAccountId: after.sub_account_id, contactId: after.contact_id, collection: "CampaignRecipient", recordId: recipientId };
+  const payload = { campaign_id: after.campaign_id || "", channel: after.channel || "email", source: after.parent_collection === "BulkAction" ? "bulk" : "campaign" };
+  const events = [];
+  const flipped = (k) => Boolean(after[k]) && !(before && before[k]);
+  if (flipped("opened")) events.push({ ...base, type: TRIGGER_TYPES.EMAIL_OPENED, payload });
+  if (flipped("clicked")) events.push({ ...base, type: TRIGGER_TYPES.EMAIL_CLICKED, payload });
+  if (flipped("bounced")) events.push({ ...base, type: TRIGGER_TYPES.EMAIL_BOUNCED, payload });
+  return events;
+}
+
+/**
+ * PayTransaction -> payment_received when its status becomes "succeeded". Transactions carry the
+ * sub-account in account_id and usually only the customer's email, so contactId may be null here:
+ * growthTriggers.js resolves it from `contactEmail` before running workflows.
+ */
+function detectPaymentEvents(txId, before, after) {
+  if (!after || after.status !== "succeeded" || (before && before.status === "succeeded")) return [];
+  const subAccountId = after.sub_account_id || after.account_id || "";
+  if (!subAccountId) return [];
+  return [{
+    subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PayTransaction", recordId: txId,
+    type: TRIGGER_TYPES.PAYMENT_RECEIVED,
+    payload: { amount_cents: Number(after.amount_cents) || 0, source: after.source || "", source_id: after.source_id || "", description: after.description || "" },
+  }];
+}
+
+/** PayInvoice -> invoice_paid when its status becomes "paid". */
+function detectInvoiceEvents(invoiceId, before, after) {
+  if (!after || after.status !== "paid" || (before && before.status === "paid")) return [];
+  const subAccountId = after.sub_account_id || after.account_id || "";
+  if (!subAccountId) return [];
+  return [{
+    subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PayInvoice", recordId: invoiceId,
+    type: TRIGGER_TYPES.INVOICE_PAID,
+    payload: { invoice_id: invoiceId, number: after.number || "", amount_cents: Number(after.total_cents) || 0 },
   }];
 }
 
@@ -307,6 +387,23 @@ function triggerMatches(trigger, event) {
       return optionalMatch(cfg.channel, p.channel);
     case TRIGGER_TYPES.TRIGGER_LINK_CLICKED:
       return optionalMatch(cfg.link_id, p.link_id);
+    case TRIGGER_TYPES.FORM_SUBMITTED:
+      return optionalMatch(cfg.form_id, p.form_id);
+    case TRIGGER_TYPES.EMAIL_OPENED:
+    case TRIGGER_TYPES.EMAIL_CLICKED:
+    case TRIGGER_TYPES.EMAIL_BOUNCED:
+      return optionalMatch(cfg.campaign_id, p.campaign_id);
+    case TRIGGER_TYPES.CALL_MISSED:
+    case TRIGGER_TYPES.CALL_COMPLETED: {
+      if (!optionalMatch(cfg.direction, p.direction)) return false;
+      const min = Number(cfg.min_duration_seconds);
+      return !(Number.isFinite(min) && min > 0) || Number(p.duration_seconds) >= min;
+    }
+    case TRIGGER_TYPES.PAYMENT_RECEIVED: {
+      if (!optionalMatch(cfg.source, p.source)) return false;
+      const min = Number(cfg.min_amount);
+      return !(Number.isFinite(min) && min > 0) || Number(p.amount_cents) >= Math.round(min * 100);
+    }
     case TRIGGER_TYPES.CONTACT_DND:
       return optionalMatch(cfg.channel, p.channel) && (cfg.state === undefined || cfg.state === "" || cfg.state === "any" || (cfg.state === "on") === Boolean(p.enabled));
     default:
@@ -534,14 +631,136 @@ function nextWindowOpen(tw, now = Date.now()) {
   return new Date(now + 3600000).toISOString(); // empty window (start >= end): retry hourly rather than hang
 }
 
+/**
+ * A/B split: an If/Else node with `split: true`. Each branch carries `percent` (0-100); Else gets the
+ * remainder. `rand` is a number in [0, 1). Returns branch id or "else".
+ */
+function chooseSplitBranch(node, rand) {
+  let edge = 0;
+  const r = Math.min(Math.max(Number(rand) || 0, 0), 0.999999) * 100;
+  for (const branch of Array.isArray(node.branches) ? node.branches : []) {
+    const pct = Math.min(Math.max(Number(branch.percent) || 0, 0), 100);
+    edge += pct;
+    if (r < edge) return branch.id;
+  }
+  return "else";
+}
+
+/** Percent of contacts the Else path of a split receives (never negative). */
+function splitRemainder(node) {
+  const used = (Array.isArray(node?.branches) ? node.branches : []).reduce((s, b) => s + Math.max(Number(b.percent) || 0, 0), 0);
+  return Math.max(0, 100 - used);
+}
+
 /** Which branch of an If/Else step does the contact take? Returns branch id or "else". */
-function chooseBranch(node, ctx) {
+function chooseBranch(node, ctx, rand = Math.random()) {
+  if (node.split) return chooseSplitBranch(node, rand);
   for (const branch of Array.isArray(node.branches) ? node.branches : []) {
     const real = (branch.conditions || []).filter((c) => c && c.field && c.operator);
     if (!real.length) continue; // an empty branch never matches
     if (evaluateConditions(real, branch.match, ctx)) return branch.id;
   }
   return "else";
+}
+
+// ---- Formatter ("Math & formatter" action) ----------------------------------
+
+const FORMATTER_OPS = Object.freeze([
+  "number_add", "number_subtract", "number_multiply", "number_divide", "number_round",
+  "date_add_days", "date_format",
+  "text_upper", "text_lower", "text_title", "text_trim", "text_replace", "text_first_word",
+]);
+
+function toNumber(v) {
+  const n = Number(String(v ?? "").replace(/[, ]/g, ""));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function parseDateValue(v) {
+  const s = String(v ?? "").trim();
+  if (!s) return NaN;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(`${s}T00:00:00Z`);
+  return Date.parse(s);
+}
+
+/**
+ * Pure transformation used by the formatter action. Returns { ok, value } or { ok:false, error }.
+ *   number_*      : input and operand are numbers; result is rounded to `decimals` (default 2)
+ *   date_add_days : input date (or "now") + operand days -> YYYY-MM-DD
+ *   date_format   : operand is "YYYY-MM-DD" | "DD/MM/YYYY" | "MM/DD/YYYY" | "iso"
+ *   text_*        : string transforms; text_replace uses operand as search and `replacement`
+ */
+function applyFormatter(op, input, operand, options = {}) {
+  if (!FORMATTER_OPS.includes(op)) return { ok: false, error: `Unknown formatter operation "${op}".` };
+  const decimals = Number.isInteger(Number(options.decimals)) ? Math.min(Math.max(Number(options.decimals), 0), 10) : 2;
+  const round = (n) => Number(n.toFixed(decimals));
+  if (op.startsWith("number_")) {
+    const a = toNumber(input);
+    if (Number.isNaN(a)) return { ok: false, error: `"${input}" is not a number.` };
+    if (op === "number_round") return { ok: true, value: String(round(a)) };
+    const b = toNumber(operand);
+    if (Number.isNaN(b)) return { ok: false, error: `"${operand}" is not a number.` };
+    if (op === "number_divide" && b === 0) return { ok: false, error: "Cannot divide by zero." };
+    const out = op === "number_add" ? a + b : op === "number_subtract" ? a - b : op === "number_multiply" ? a * b : a / b;
+    return { ok: true, value: String(round(out)) };
+  }
+  if (op.startsWith("date_")) {
+    const t = String(input ?? "").trim().toLowerCase() === "now" || String(input ?? "").trim() === "" && op === "date_add_days" ? Date.now() : parseDateValue(input);
+    if (!Number.isFinite(t)) return { ok: false, error: `"${input}" is not a date.` };
+    if (op === "date_add_days") {
+      const days = toNumber(operand);
+      if (Number.isNaN(days)) return { ok: false, error: `"${operand}" is not a number of days.` };
+      return { ok: true, value: new Date(t + days * 86400000).toISOString().slice(0, 10) };
+    }
+    const d = new Date(t);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    const fmt = String(operand || "YYYY-MM-DD");
+    if (fmt === "iso") return { ok: true, value: d.toISOString() };
+    if (fmt === "DD/MM/YYYY") return { ok: true, value: `${day}/${m}/${y}` };
+    if (fmt === "MM/DD/YYYY") return { ok: true, value: `${m}/${day}/${y}` };
+    return { ok: true, value: `${y}-${m}-${day}` };
+  }
+  const text = String(input ?? "");
+  switch (op) {
+    case "text_upper": return { ok: true, value: text.toUpperCase() };
+    case "text_lower": return { ok: true, value: text.toLowerCase() };
+    case "text_trim": return { ok: true, value: text.trim().replace(/\s+/g, " ") };
+    case "text_title": return { ok: true, value: text.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase()) };
+    case "text_first_word": return { ok: true, value: text.trim().split(/\s+/)[0] || "" };
+    case "text_replace": {
+      const search = String(operand ?? "");
+      if (!search) return { ok: false, error: "Enter the text to replace." };
+      return { ok: true, value: text.split(search).join(String(options.replacement ?? "")) };
+    }
+    default: return { ok: false, error: `Unknown formatter operation "${op}".` };
+  }
+}
+
+/**
+ * Goal event: the node ids of goal steps reachable from `startId` by following plain `next` links
+ * (never backwards, never into another branch). Used to let a waiting contact who already meets a
+ * goal skip ahead to it.
+ */
+function goalsAhead(program, startId) {
+  const out = [];
+  const seen = new Set();
+  let cursor = startId;
+  while (cursor && !seen.has(cursor) && program.nodes[cursor]) {
+    seen.add(cursor);
+    const entry = program.nodes[cursor];
+    if (entry.node.kind === STEP_KINDS.ACTION && entry.node.type === ACTION_TYPES.GOAL_EVENT) out.push(cursor);
+    if (entry.node.kind === STEP_KINDS.GO_TO) break;
+    cursor = entry.next;
+  }
+  return out;
+}
+
+/** Is a goal step's condition met? A goal with no conditions is never "met" early. */
+function goalMet(node, ctx) {
+  const real = (node?.config?.conditions || []).filter((c) => c && c.field && c.operator);
+  return real.length > 0 && evaluateConditions(real, node.config?.match, ctx);
 }
 
 /** Is today (UTC) the contact's birthday? Feb-29 birthdays fire on Feb-28 in non-leap years. */
@@ -582,6 +801,10 @@ module.exports = {
   detectAppointmentEvents,
   detectActivityEvents,
   detectLinkClickEvents,
+  detectFormSubmissionEvents,
+  detectCampaignRecipientEvents,
+  detectPaymentEvents,
+  detectInvoiceEvents,
   triggerMatches,
   evaluateCondition,
   evaluateConditions,
@@ -593,6 +816,12 @@ module.exports = {
   compileProgram,
   computeResumeAt,
   chooseBranch,
+  chooseSplitBranch,
+  splitRemainder,
+  FORMATTER_OPS,
+  applyFormatter,
+  goalsAhead,
+  goalMet,
   inTimeWindow,
   nextWindowOpen,
   windowActive,

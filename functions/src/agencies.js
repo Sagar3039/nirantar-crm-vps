@@ -7,6 +7,7 @@ const {
   requireString,
   ROLES,
 } = require("./lib/guard");
+const { writeAudit } = require("./lib/audit");
 
 /**
  * Platform Admin is the only role that can create, suspend, or delete
@@ -36,7 +37,7 @@ const listAgencies = onCall(async (request) => {
 });
 
 const createAgency = onCall(async (request) => {
-  await requirePlatformAdmin(request);
+  const caller = await requirePlatformAdmin(request);
   const name = requireString(request.data?.name, "name");
   const ownerEmail = typeof request.data?.owner_email === "string" ? request.data.owner_email.trim() : null;
 
@@ -49,12 +50,16 @@ const createAgency = onCall(async (request) => {
     updated_at: now,
   });
 
+  await writeAudit({
+    agencyId: ref.id, actor: caller, action: "agency.created", targetType: "agency", targetId: ref.id,
+    summary: `Platform admin created agency "${name}"`, metadata: { owner_email: ownerEmail },
+  });
   return { id: ref.id, name, owner_email: ownerEmail, status: "active" };
 });
 
 const updateAgency = onCall(async (request) => {
   const agencyId = requireString(request.data?.agencyId, "agencyId");
-  await requireAgencyOwner(request, agencyId);
+  const caller = await requireAgencyOwner(request, agencyId);
 
   const { name, status } = request.data || {};
   const patch = { updated_at: new Date().toISOString() };
@@ -69,11 +74,16 @@ const updateAgency = onCall(async (request) => {
   }
 
   await db.collection("Agency").doc(agencyId).set(patch, { merge: true });
+  await writeAudit({
+    agencyId, actor: caller, action: patch.status ? `agency.${patch.status === "suspended" ? "suspended" : "reactivated"}` : "agency.updated",
+    targetType: "agency", targetId: agencyId,
+    summary: [patch.name ? `Renamed agency to "${patch.name}"` : null, patch.status ? `Agency status set to ${patch.status}` : null].filter(Boolean).join("; ") || "Updated agency",
+  });
   return { success: true, id: agencyId, ...patch };
 });
 
 const deleteAgency = onCall(async (request) => {
-  await requirePlatformAdmin(request);
+  const caller = await requirePlatformAdmin(request);
   const agencyId = requireString(request.data?.agencyId, "agencyId");
 
   // Refuse to delete an agency that still owns sub-accounts - force
@@ -90,7 +100,12 @@ const deleteAgency = onCall(async (request) => {
     );
   }
 
+  const before = await getAgencyDoc(agencyId);
   await db.collection("Agency").doc(agencyId).delete();
+  await writeAudit({
+    agencyId, actor: caller, action: "agency.deleted", targetType: "agency", targetId: agencyId,
+    summary: `Platform admin deleted agency "${before?.name || agencyId}"`,
+  });
   return { success: true, id: agencyId };
 });
 

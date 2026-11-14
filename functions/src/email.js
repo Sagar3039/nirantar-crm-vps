@@ -5,6 +5,8 @@ const { requireActiveUser, requireAccountAccess, requireString } = require("./li
 const { getEmailSettingsDoc, upsertEmailSettingsDoc, agencyIdForKey } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { MAILBOX_SECRETS, resolveSendingMailbox, sendFromMailbox } = require("./mailbox");
+const { db } = require("./lib/admin");
+const { isChannelDnd, dndRefusalMessage, cleanAttachments, replyRouteToken, buildReplyToAddress, normalizeDomain } = require("./conversations/helpers");
 
 // Fallback key, optionally used when configured via environment or Settings.
 const DEFAULT_FROM_EMAIL = "no-reply@example.com";
@@ -21,7 +23,7 @@ function isValidEmail(value) {
  * Internal email sender used by Cloud Functions (e.g. team member invites,
  * system notifications).
  */
-async function sendEmailInternal({ to, subject, text, html, subAccountId, from, replyTo, senderName: customSenderName }) {
+async function sendEmailInternal({ to, subject, text, html, subAccountId, from, replyTo, senderName: customSenderName, attachments }) {
   const recipientList = Array.isArray(to) ? to : [to];
   const invalidRecipients = recipientList.filter((addr) => !isValidEmail(addr));
   if (invalidRecipients.length > 0) {
@@ -72,6 +74,16 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
       html: emailHtml,
       text: text || undefined,
       ...(replyTo ? { replyTo } : {}),
+      ...(Array.isArray(attachments) && attachments.length
+        ? {
+            attachments: attachments.map((a) => ({
+              content: Buffer.from(a.data).toString("base64"),
+              filename: a.filename,
+              type: a.content_type || "application/octet-stream",
+              disposition: "attachment",
+            })),
+          }
+        : {}),
     });
 
     if (subAccountId) await require("./billing/hooks").recordEmail(subAccountId, recipientList.length, response?.headers?.["x-message-id"] || null);
@@ -88,27 +100,69 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
   }
 }
 
+/** Domain that receives replies through SendGrid Inbound Parse (wave/conversations.js emailInbound). Optional. */
+function inboundEmailDomain() {
+  return normalizeDomain(process.env.INBOUND_EMAIL_DOMAIN || "");
+}
+
 /**
- * Sends a user-composed email. Callable so no credential ever reaches the
- * browser.
+ * Reply-To address that routes a contact's reply back into this sub-account's inbox:
+ * reply+<token>@INBOUND_EMAIL_DOMAIN, where EmailReplyRoute/<token> = { sub_account_id, contact_id }. Returns null
+ * (no Reply-To added) when INBOUND_EMAIL_DOMAIN is not configured.
+ */
+async function replyToForContact(accountId, contactId) {
+  const domain = inboundEmailDomain();
+  if (!domain || !accountId || !contactId) return null;
+  const token = replyRouteToken(accountId, contactId, process.env.INBOUND_EMAIL_WEBHOOK_KEY || "");
+  await db.collection("EmailReplyRoute").doc(token).set(
+    { sub_account_id: accountId, contact_id: contactId, updated_at: new Date().toISOString() },
+    { merge: true }
+  );
+  return buildReplyToAddress(token, domain);
+}
+
+function senderIdentity(sender, data) {
+  const senderEmail = sender?.profile?.email || sender?.token?.email || "";
+  const senderName = data.senderName ||
+    sender?.profile?.display_name ||
+    sender?.profile?.name ||
+    sender?.profile?.full_name ||
+    sender?.token?.name ||
+    sender?.token?.displayName ||
+    (senderEmail ? senderEmail.split("@")[0] : "Agent");
+  const senderPhoto = data.senderPhoto || sender?.profile?.photo_url || sender?.token?.picture || "";
+  return { senderEmail, senderName, senderPhoto };
+}
+
+/**
+ * Sends one user-composed email and writes its outbound Activity (the ONLY place that records it - the browser
+ * does not write a second copy). Shared by the sendEmail callable and the scheduled-send job.
+ *
+ * `sender` = { uid, profile, token } of the sender. `scopedAccountId` must already be access-checked (or null when a
+ * personal mailbox send has no sub-account). Refuses when the contact has email DND (or global DND) on.
  *
  * Routing:
- *   - If the user has synchronized a Gmail / Outlook mailbox (see
- *     mailbox.js), the email is sent through that provider's API and the
- *     From address is the synchronized mailbox - NOT the Nirantar login
- *     email. `mailboxProvider` ("google" | "microsoft") selects which one
- *     when both are connected; omitted -> the user's default mailbox.
- *   - Otherwise (or when `transport: "sendgrid"` is passed, e.g. the
- *     SendGrid test in Email Settings) it goes through Twilio SendGrid
- *     exactly as before.
+ *   - If the sender has synchronized a Gmail / Outlook mailbox (see mailbox.js), the email goes through that
+ *     provider's API and the From address is that mailbox. `mailboxProvider` ("google" | "microsoft") picks one.
+ *   - Otherwise (or with `transport: "sendgrid"`) it goes through the sub-account's SendGrid key, with a
+ *     reply+<token>@INBOUND_EMAIL_DOMAIN Reply-To when inbound email is configured.
  */
-const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
-  const { profile } = await requireActiveUser(request);
-  const { to, subject, text, html, subAccountId, from, replyTo, mailboxProvider, transport } = request.data || {};
+async function performEmailSend(scopedAccountId, sender, data = {}) {
+  const { to, subject, text, html, from, mailboxProvider, transport } = data;
+  let { replyTo } = data;
 
   requireString(to, "to");
   requireString(subject, "subject");
-  if (!text && !html) {
+  let attachments = [];
+  if (data.attachments !== undefined && data.attachments !== null) {
+    if (!scopedAccountId) throw new HttpsError("invalid-argument", "subAccountId is required to send attachments.");
+    try {
+      attachments = cleanAttachments(data.attachments, scopedAccountId);
+    } catch (err) {
+      throw new HttpsError("invalid-argument", err.message);
+    }
+  }
+  if (!text && !html && !attachments.length) {
     throw new HttpsError("invalid-argument", "Provide text or html content.");
   }
 
@@ -124,39 +178,53 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
     throw new HttpsError("invalid-argument", "Subject is too long (max 200 characters).");
   }
 
-  const senderId = request.auth?.uid || null;
-  // User's own synchronized mailbox (Gmail API / Microsoft Graph) unless the
-  // caller explicitly asked for the workspace SendGrid transport.
+  // The contact (for DND + linking): the given contactId if it belongs to this sub-account, else by email address.
+  let contact = null;
+  if (scopedAccountId) {
+    if (data.contactId) {
+      const snap = await db.collection("Contact").doc(String(data.contactId)).get();
+      if (snap.exists && snap.data().sub_account_id === scopedAccountId) contact = { id: snap.id, ...snap.data() };
+    }
+    if (!contact && recipientList.length === 1) {
+      const snap = await db.collection("Contact")
+        .where("sub_account_id", "==", scopedAccountId)
+        .where("email", "==", String(recipientList[0]).trim())
+        .limit(1)
+        .get();
+      if (!snap.empty) contact = { id: snap.docs[0].id, ...snap.docs[0].data() };
+    }
+  }
+  if (contact && isChannelDnd(contact, "email")) {
+    throw new HttpsError("failed-precondition", dndRefusalMessage(contact, "email"));
+  }
+
+  const senderId = sender?.uid || null;
   const mailbox = transport === "sendgrid" ? null : await resolveSendingMailbox(senderId, mailboxProvider || null);
 
   // When sending via SendGrid/workspace provider, require subAccountId so that
   // tenant scope, sender domain, and billing are enforced.
-  if (!mailbox && !subAccountId) {
+  if (!mailbox && !scopedAccountId) {
     throw new HttpsError("invalid-argument", "subAccountId is required when sending via workspace SendGrid.");
   }
 
-  // Use the id the guard returns: for an agency owner "agency_default" is
-  // remapped to their own agency's record (never the platform-level one).
-  let scopedAccountId = subAccountId;
-  if (subAccountId) {
-    scopedAccountId = await requireAccountAccess(request, subAccountId);
+  await enforceRateLimit("email", scopedAccountId || senderId, EMAIL_RATE_LIMIT_PER_MINUTE);
+
+  const { senderEmail, senderName, senderPhoto } = senderIdentity(sender, data);
+  const files = attachments.length ? await require("./conversations/storage").loadAttachmentFiles(attachments) : [];
+
+  // Replies to SendGrid mail come back through Inbound Parse; replies to Gmail/Outlook mail land in that mailbox and
+  // are picked up by the mailbox poll, so only SendGrid gets the routing Reply-To.
+  if (!mailbox && !replyTo && contact) {
+    try {
+      replyTo = (await replyToForContact(scopedAccountId, contact.id)) || undefined;
+    } catch (err) {
+      console.warn("[sendEmail] could not create reply route:", err.message);
+    }
   }
-
-  await enforceRateLimit("email", scopedAccountId || request.auth.uid, EMAIL_RATE_LIMIT_PER_MINUTE);
-
-  const senderEmail = profile?.email || request.auth?.token?.email || "";
-  const senderName = request.data?.senderName ||
-    profile?.display_name ||
-    profile?.name ||
-    profile?.full_name ||
-    request.auth?.token?.name ||
-    request.auth?.token?.displayName ||
-    (senderEmail ? senderEmail.split("@")[0] : "Agent");
-  const senderPhoto = request.data?.senderPhoto || profile?.photo_url || request.auth?.token?.picture || "";
 
   try {
     const result = mailbox
-      ? await sendFromMailbox(mailbox, { to: recipientList, subject, text, html, replyTo, fromName: senderName })
+      ? await sendFromMailbox(mailbox, { to: recipientList, subject, text, html, replyTo, fromName: senderName, attachments: files })
       : {
           ...(await sendEmailInternal({
             to,
@@ -166,17 +234,19 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
             subAccountId: scopedAccountId,
             from,
             replyTo,
+            attachments: files,
           })),
           provider: "sendgrid",
         };
 
-    await require("./lib/admin").db.collection("Activity").add({
+    const activityRef = await db.collection("Activity").add({
       type: "email",
       title: subject.trim(),
-      description: text || html,
-      contact_id: request.data?.contactId || null,
-      contact_name: recipientList.join(", "),
-      sub_account_id: subAccountId || null,
+      description: text || require("./mailbox").htmlToText(html) || "",
+      contact_id: contact?.id || data.contactId || null,
+      contact_name: contact ? (`${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.name || recipientList.join(", ")) : recipientList.join(", "),
+      contact_email: recipientList.join(", "),
+      sub_account_id: scopedAccountId || null,
       owner_email: senderEmail,
       owner_name: senderName,
       sender_id: senderId,
@@ -185,12 +255,16 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
       sender_photo: senderPhoto,
       from_email: result.from || null, // actual From address the recipient saw
       email_provider: result.provider, // "google" | "microsoft" | "sendgrid"
+      ...(result.id ? { provider_message_id: String(result.id) } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(attachments.length ? { attachments: attachments.map(({ path, url, name, content_type, size }) => ({ path, url, name, content_type, size })) } : {}),
+      ...(data.scheduledMessageId ? { scheduled_message_id: String(data.scheduledMessageId) } : {}),
       status: "sent",
       direction: "outbound",
       created_date: new Date().toISOString(),
     });
 
-    return result;
+    return { ...result, activityId: activityRef.id };
   } catch (err) {
     // Mailbox (Gmail/Outlook) errors are already user-facing HttpsErrors.
     if (err instanceof HttpsError) throw err;
@@ -203,6 +277,20 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
     }
     throw new HttpsError("invalid-argument", msg);
   }
+}
+
+/** Callable: sends a user-composed email (see performEmailSend). Returns { success, id, from, to, provider, activityId }. */
+const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
+  const { profile } = await requireActiveUser(request);
+  const { scheduledMessageId, ...data } = request.data || {}; // only the scheduler may stamp a schedule id
+
+  // Use the id the guard returns: for an agency owner "agency_default" is
+  // remapped to their own agency's record (never the platform-level one).
+  let scopedAccountId = data.subAccountId || null;
+  if (scopedAccountId) {
+    scopedAccountId = await requireAccountAccess(request, scopedAccountId);
+  }
+  return performEmailSend(scopedAccountId, { uid: request.auth?.uid || null, profile, token: request.auth?.token }, data);
 });
 
 /**
@@ -306,4 +394,4 @@ const validateSendGridKey = onCall(async (request) => {
   throw new HttpsError("unavailable", `Could not verify SendGrid key (HTTP ${result.statusCode}).`);
 });
 
-module.exports = { sendEmail, sendEmailInternal, saveEmailSettings, getEmailStatus, validateSendGridKey };
+module.exports = { sendEmail, sendEmailInternal, performEmailSend, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey };

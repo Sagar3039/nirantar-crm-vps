@@ -65,7 +65,7 @@ export function IssuesPanel({ issues, onClose, onPick }) {
 
 export function SearchPanel({ workflow, lookups, onClose, onPick, onHighlight }) {
   const [q, setQ] = useState("");
-  const names = { sms: Object.fromEntries(lookups.smsTemplates.map((t) => [t.id, t.name])), email: Object.fromEntries(lookups.emailTemplates.map((t) => [t.id, t.name])), workflows: Object.fromEntries((lookups.workflows || []).map((w) => [w.id, w.name])) };
+  const names = { sms: Object.fromEntries(lookups.smsTemplates.map((t) => [t.id, t.name])), email: Object.fromEntries(lookups.emailTemplates.map((t) => [t.id, t.name])), workflows: Object.fromEntries((lookups.workflows || []).map((w) => [w.id, w.name])), campaigns: Object.fromEntries((lookups.campaigns || []).map((c) => [c.id, c.name])) };
   const needle = q.trim().toLowerCase();
   const rows = [
     ...(workflow.triggers || []).map((t) => ({ kind: "trigger", id: t.id, title: TRIGGER_BY_TYPE[t.type]?.label || t.type, sub: "Trigger", icon: TRIGGER_BY_TYPE[t.type]?.icon })),

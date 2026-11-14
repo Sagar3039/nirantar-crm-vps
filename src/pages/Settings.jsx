@@ -5,14 +5,10 @@ import { useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import { ArrowLeft } from "lucide-react";
-import { Mail, Bell, Workflow, Zap, Link2, HandCoins,
-  Menu, Key, Scale, HardDrive, Camera, User as UserIcon,
-  Globe, Trash2, Copy, Check, Plus, ScrollText
-} from "lucide-react";
+import { Key, Camera, User as UserIcon, Trash2, Copy, Check, Plus, ScrollText } from "lucide-react";
 import { bill, agencyTarget } from "@/lib/billingApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, EmptyState, StatusPill } from "@/components/app/kit";
 import AgencyPhoneIntegration from "@/components/settings/AgencyPhoneIntegration";
@@ -27,6 +23,15 @@ import Team from "@/pages/Team";
 import AgencyBilling from "@/components/billing/AgencyBilling";
 import StripeConnectPanel from "@/components/billing/StripeConnectPanel";
 import { confirmAction } from "@/components/app/confirm";
+import { revokeMySessions } from "@/lib/agencyApi";
+import SystemEmailsSettings from "@/components/settings/agency/SystemEmailsSettings";
+import AnnouncementsSettings from "@/components/settings/agency/AnnouncementsSettings";
+import CustomMenuLinksSettings from "@/components/settings/agency/CustomMenuLinksSettings";
+import LabsSettings from "@/components/settings/agency/LabsSettings";
+import MediaStorageUsage from "@/components/settings/agency/MediaStorageUsage";
+import AuditLogTable from "@/components/settings/agency/AuditLogTable";
+import ApiDocsPanel from "@/components/settings/agency/ApiDocsPanel";
+import TwoFactorSettings from "@/components/settings/agency/TwoFactorSettings";
 
 const navItems = [
   { id: "my-profile", label: "My Profile" },
@@ -36,16 +41,10 @@ const navItems = [
   { id: "phone", label: "Phone Integration" },
   { id: "email-services", label: "Email Services" },
   { id: "system-emails", label: "System Emails" },
-  { id: "announcements", label: "Announcements", badge: "New" },
-  { id: "workflow-premium", label: "Workflow Premium Features" },
-  { id: "workflow-ai", label: "External AI Models" },
-  { id: "domain-purchase", label: "Domain Purchase" },
-  { id: "private-integrations", label: "Private Integrations" },
-  { id: "affiliates", label: "Affiliates" },
+  { id: "announcements", label: "Announcements" },
   { id: "custom-menu", label: "Custom Menu Links" },
   { id: "stripe", label: "Stripe" },
   { id: "api-keys", label: "API Keys" },
-  { id: "compliance", label: "Compliance" },
   { id: "labs", label: "Labs" },
   { id: "audit-logs", label: "Audit Logs" },
   { id: "media-storage", label: "Media Storage Usage" },
@@ -54,16 +53,16 @@ const navItems = [
 /** Quiet grouped navigation, like Linear's settings. Every id in navItems appears in exactly one group. */
 const NAV_GROUPS = [
   { label: "Account", ids: ["my-profile"] },
-  { label: "Agency", ids: ["company", "team", "billing", "stripe", "affiliates"] },
+  { label: "Agency", ids: ["company", "team", "billing", "stripe"] },
   { label: "Communication", ids: ["phone", "email-services", "system-emails", "announcements"] },
-  { label: "Automation", ids: ["workflow-premium", "workflow-ai"] },
-  { label: "Developers", ids: ["api-keys", "private-integrations", "custom-menu", "domain-purchase"] },
-  { label: "Security & Data", ids: ["compliance", "audit-logs", "media-storage", "labs"] },
+  { label: "Developers", ids: ["api-keys", "custom-menu"] },
+  { label: "Security & Data", ids: ["audit-logs", "media-storage", "labs"] },
 ];
 
 export default function Settings() {
   const ent = useEntitlements();
-  const { user, logout, refreshUserProfile, activeAgencyId, clearMustChangePassword } = useAuth();
+  const { user, logout, refreshUserProfile, activeAgencyId } = useAuth();
+  const agencyId = user?.agency_id || activeAgencyId || null;
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const tabParam = searchParams.get("tab");
@@ -171,20 +170,14 @@ export default function Settings() {
           {tabKey === "billing" && <AgencyBilling />}
           {tabKey === "phone" && <Page><AgencyPhoneIntegration /></Page>}
           {tabKey === "email-services" && <Page width="narrow"><EmailServicesSettings /></Page>}
-          {tabKey === "system-emails" && <Placeholder title="System Emails" desc="Customise the automated emails Nirantar sends for your agency." icon={Mail} />}
-          {tabKey === "announcements" && <Placeholder title="Announcements" desc="Send announcements to your team and clients." icon={Bell} />}
-          {tabKey === "workflow-premium" && <Placeholder title="Workflow Premium Features" desc="Turn on advanced workflow actions and triggers." icon={Workflow} />}
-          {tabKey === "workflow-ai" && <Placeholder title="External AI Models" desc="Connect OpenAI, Anthropic and other AI providers to your workflows." icon={Zap} />}
-          {tabKey === "domain-purchase" && <Placeholder title="Domain Purchase" desc="Search for and register custom domains." icon={Globe} />}
-          {tabKey === "private-integrations" && <Placeholder title="Private Integrations" desc="Manage private OAuth apps and webhooks." icon={Link2} />}
-          {tabKey === "affiliates" && <Placeholder title="Affiliates" desc="Set up your affiliate program." icon={HandCoins} />}
-          {tabKey === "custom-menu" && <Placeholder title="Custom Menu Links" desc="Add your own links to the sidebar." icon={Menu} />}
+          {tabKey === "system-emails" && <SystemEmailsSettings agencyId={agencyId} />}
+          {tabKey === "announcements" && <AnnouncementsSettings agencyId={agencyId} />}
+          {tabKey === "custom-menu" && <CustomMenuLinksSettings agencyId={agencyId} />}
           {tabKey === "stripe" && <StripeConnectPanel />}
           {tabKey === "api-keys" && <APIKeys />}
-          {tabKey === "compliance" && <Placeholder title="Compliance" desc="HIPAA, GDPR and other compliance settings." icon={Scale} />}
-          {tabKey === "labs" && <Labs />}
-          {tabKey === "audit-logs" && <AuditLogs />}
-          {tabKey === "media-storage" && <Placeholder title="Media Storage Usage" desc="See and manage how much media storage you use." icon={HardDrive} />}
+          {tabKey === "labs" && <LabsSettings agencyId={agencyId} />}
+          {tabKey === "audit-logs" && <AuditLogs agencyId={agencyId} />}
+          {tabKey === "media-storage" && <MediaStorageUsage agencyId={agencyId} />}
         </div>
       </div>
     </div>
@@ -220,21 +213,6 @@ function SectionFooter({ hint, children }) {
   );
 }
 
-function Placeholder({ title, desc, icon: Icon }) {
-  return (
-    <Page width="narrow">
-      <PageHeader title={title} description={desc} />
-      <Section>
-        <EmptyState
-          icon={Icon}
-          title="Nothing to set up yet"
-          body={`${title} settings are not available yet. They will appear here when they are ready.`}
-        />
-      </Section>
-    </Page>
-  );
-}
-
 /* ---- My Profile ---- */
 function MyProfile({ user, refreshUserProfile, logout }) {
   const { clearMustChangePassword } = useAuth();
@@ -254,13 +232,13 @@ function MyProfile({ user, refreshUserProfile, logout }) {
 
   useEffect(() => {
     if (user) {
-      const parts = (user.full_name || user.displayName || "").trim().split(" ");
+      const parts = (user.full_name || user.display_name || user.displayName || "").trim().split(/\s+/);
       const fName = parts[0] || "";
       const lName = parts.slice(1).join(" ") || "";
       setFormData(prev => ({
         ...prev,
-        first_name: fName || prev.first_name || "Sagar",
-        last_name: lName || prev.last_name || "K",
+        first_name: fName || prev.first_name || user.first_name || "",
+        last_name: lName || prev.last_name || user.last_name || "",
         email: user.email || prev.email || "",
         phone: prev.phone || "",
         extension: prev.extension || "",
@@ -384,14 +362,24 @@ function MyProfile({ user, refreshUserProfile, logout }) {
     }
   };
 
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const handleSignOutEverywhere = async () => {
+    const ok = await confirmAction({
+      title: "Sign out of every device?",
+      description: "Every session on every device ends, including this one. You will need to sign in again.",
+      confirmText: "Sign Out Everywhere",
+    });
+    if (!ok) return;
+    setSigningOutAll(true);
     try {
-      toast.info("Signing out of all sessions…");
-      if (logout) {
-        await logout();
-      }
-    } catch {
-      toast.error("Could not sign out. Try again.");
+      // Revokes refresh tokens server-side (admin.auth().revokeRefreshTokens), so other devices lose access.
+      await revokeMySessions();
+      toast.success("Signed out of every device");
+      if (logout) await logout();
+    } catch (err) {
+      toast.error(err.message || "Could not sign out everywhere. Try again.");
+    } finally {
+      setSigningOutAll(false);
     }
   };
 
@@ -540,16 +528,11 @@ function MyProfile({ user, refreshUserProfile, logout }) {
       {/* Security */}
       <Section flush title="Security">
         <div className="divide-y divide-line border-t border-line">
-          <FieldRow label="Two-factor authentication" description="Authenticator-app codes are not available yet. You can still sign in with a phone code.">
-            <div className="flex items-center justify-between gap-3 sm:justify-end">
-              <StatusPill>Coming soon</StatusPill>
-              <Button type="button" variant="outline" size="sm" disabled>Set Up 2FA</Button>
-            </div>
-          </FieldRow>
+          <TwoFactorSettings rowClassName="grid gap-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-6" />
           <FieldRow label="Sign out everywhere" description="Ends every session on every device, including this one.">
             <div className="flex sm:justify-end">
-              <Button type="button" variant="outline" size="sm" onClick={handleSignOutEverywhere}>
-                Sign Out Everywhere
+              <Button type="button" variant="outline" size="sm" onClick={handleSignOutEverywhere} disabled={signingOutAll}>
+                {signingOutAll ? "Signing Out…" : "Sign Out Everywhere"}
               </Button>
             </div>
           </FieldRow>
@@ -642,7 +625,7 @@ function APIKeys() {
     <Page width="narrow">
       <PageHeader
         title="API Keys"
-        description="Keys let other apps act on your agency. Keep them secret and revoke any you no longer use."
+        description="Keys let your own scripts and other apps read and write contacts, opportunities and appointments in your sub-accounts. Keep them secret and revoke any you no longer use."
         actions={
           <Button size="sm" onClick={() => setShowModal(true)}>
             <Plus aria-hidden="true" /> Create Key
@@ -757,80 +740,22 @@ function APIKeys() {
           </table>
         )}
       </Section>
-    </Page>
-  );
-}
 
-/* ---- Labs ---- */
-function Labs() {
-  const features = [
-    { name: "New Conversation UI", desc: "Try the new conversation interface.", enabled: false },
-    { name: "AI Writing Assistant", desc: "Get AI suggestions while you write.", enabled: true },
-    { name: "Advanced Analytics", desc: "Preview the beta analytics dashboard.", enabled: false },
-    { name: "Smart Scheduling", desc: "Let AI suggest appointment times.", enabled: true },
-  ];
-  return (
-    <Page width="narrow">
-      <PageHeader title="Labs" description="Try experimental features before they are released. They may change or go away." />
-      <Section flush title="Experiments">
-        <ul className="divide-y divide-line border-t border-line">
-          {features.map((f) => {
-            const id = `lab-${f.name.toLowerCase().replace(/\s+/g, "-")}`;
-            return (
-              <li key={f.name} className="flex items-center justify-between gap-4 px-5 py-3.5">
-                <div className="min-w-0">
-                  <label htmlFor={id} className="text-[13px] font-medium text-ink">{f.name}</label>
-                  <p className="mt-0.5 text-[12.5px] text-ink-3">{f.desc}</p>
-                </div>
-                <Switch id={id} defaultChecked={f.enabled} />
-              </li>
-            );
-          })}
-        </ul>
-      </Section>
+      <ApiDocsPanel />
     </Page>
   );
 }
 
 /* ---- Audit Logs ---- */
-function AuditLogs() {
-  const logs = [
-    { action: "User login", user: "admin@agency.com", time: "2 min ago", type: "auth" },
-    { action: "Sub-account created", user: "admin@agency.com", time: "1 hour ago", type: "create" },
-    { action: "API key generated", user: "admin@agency.com", time: "3 hours ago", type: "security" },
-    { action: "Team member invited", user: "admin@agency.com", time: "1 day ago", type: "team" },
-    { action: "Billing plan updated", user: "admin@agency.com", time: "2 days ago", type: "billing" },
-  ];
-  const typeTone = { auth: "neutral", create: "green", security: "amber", team: "neutral", billing: "blue" };
+function AuditLogs({ agencyId }) {
   return (
-    <Page width="narrow">
-      <PageHeader title="Audit Logs" description="Who changed what in your agency, newest first." />
-      <Section flush>
-        {logs.length === 0 ? (
-          <EmptyState icon={ScrollText} title="No activity yet" body="Changes made by you and your team will be listed here." />
-        ) : (
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b border-line">
-                <th scope="col" className="px-5 py-2.5 text-[12px] font-medium text-ink-3">Event</th>
-                <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-ink-3">Type</th>
-                <th scope="col" className="hidden px-3 py-2.5 text-[12px] font-medium text-ink-3 sm:table-cell">User</th>
-                <th scope="col" className="px-5 py-2.5 text-right text-[12px] font-medium text-ink-3">When</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((log, i) => (
-                <tr key={i} className="h-11 border-b border-line last:border-0 hover:bg-surface-2">
-                  <td className="px-5 text-[13px] text-ink">{log.action}</td>
-                  <td className="px-3"><StatusPill tone={typeTone[log.type]} dot={false} className="capitalize">{log.type}</StatusPill></td>
-                  <td className="hidden px-3 text-[12.5px] text-ink-3 sm:table-cell">{log.user}</td>
-                  <td className="px-5 text-right text-[12.5px] tabular-nums text-ink-3">{log.time}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Section>
+    <Page width="wide">
+      <PageHeader title="Audit Logs" description="Who changed what in your agency and its sub-accounts, newest first." />
+      {agencyId ? (
+        <AuditLogTable scope="agency" agencyId={agencyId} />
+      ) : (
+        <Section><EmptyState icon={ScrollText} title="No agency selected" body="Pick an agency from the agency switcher to see its audit log." /></Section>
+      )}
     </Page>
   );
 }

@@ -100,9 +100,19 @@ async function actionSendEmail(cfg, run) {
   await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
 
   const subject = renderTemplate(template.subject, contact).trim() || template.name || "(no subject)";
-  const body = renderTemplate(template.body, contact);
   const fromName = displayName(owner);
-  const result = await sendFromMailbox(mailbox, { to, subject, text: body, fromName });
+  let body;
+  let result;
+  if (template.body_format === "html") {
+    // Block-builder templates store email HTML; merge tags are escaped inside it (same as campaigns).
+    const { renderHtml, htmlToText } = require("../marketing");
+    const html = renderHtml(template.body, contact);
+    body = htmlToText(html);
+    result = await sendFromMailbox(mailbox, { to, subject, html, text: body, fromName });
+  } else {
+    body = renderTemplate(template.body, contact);
+    result = await sendFromMailbox(mailbox, { to, subject, text: body, fromName });
+  }
 
   await db.collection("Activity").add({
     type: "email",
@@ -477,6 +487,121 @@ async function actionRemoveFromWorkflow(cfg, run) {
   return removed ? `Removed from ${removed} workflow${removed > 1 ? "s" : ""}.` : "Contact was not waiting in the selected workflow(s).";
 }
 
+// ---- Growth actions: review request, formatter, goal, add to campaign -------
+
+async function actionSendReviewRequest(cfg, run) {
+  const { automation, contact, subAccount } = run;
+  const channel = cfg.channel === "email" ? "email" : "sms";
+  const owner = automation.owner_uid ? await loadDoc("Users", automation.owner_uid) : null;
+  const sentBy = owner && userCanAccessSubAccount(owner, subAccount) ? { uid: automation.owner_uid, name: displayName(owner), email: owner.email || "" } : null;
+  const { sendReviewRequestToContact } = require("../growth/reputation");
+  const result = await sendReviewRequestToContact({
+    subAccountId: automation.sub_account_id, subAccount, contact, channel, sentBy, source: "workflow", automationId: automation.id,
+  });
+  if (!result?.ok) failStep(`Review request not sent: ${result?.reason || "unknown reason"}.`);
+  return `Review request sent by ${channel === "email" ? "email" : "SMS"}.`;
+}
+
+/** Output targets the formatter may write: a contact custom field or one of the updatable standard fields. */
+function formatterTarget(field) {
+  const f = String(field || "");
+  if (CUSTOM_FIELD_PATH.test(f) || engine.UPDATABLE_CONTACT_FIELDS.includes(f)) return f;
+  return null;
+}
+
+/** renderTemplate plus {{custom_fields.<id>}} / {{contact.custom_fields.<id>}} (the formatter's main input). */
+function renderWithCustomFields(text, contact) {
+  const withCustom = String(text ?? "").replace(/\{\{\s*(?:contact\.)?custom_fields\.([A-Za-z0-9_-]{1,128})\s*\}\}/g, (m, id) => {
+    const v = contact?.custom_fields?.[id];
+    return v === undefined || v === null ? "" : String(v);
+  });
+  return renderTemplate(withCustom, contact);
+}
+
+async function actionFormatter(cfg, run) {
+  const { contact } = run;
+  const input = renderWithCustomFields(cfg.input, contact);
+  const operand = renderWithCustomFields(cfg.operand, contact);
+  const out = engine.applyFormatter(cfg.operation, input, operand, { decimals: cfg.decimals, replacement: renderWithCustomFields(cfg.replacement, contact) });
+  if (!out.ok) failStep(`Formatter: ${out.error}`);
+  const target = formatterTarget(cfg.output_field);
+  if (!target) failStep("Formatter: choose where to save the result (a custom field or an updatable contact field).");
+  if (target === "status" && !["lead", "prospect", "customer", "churned", "unqualified"].includes(out.value)) failStep(`Formatter: "${out.value}" is not a valid contact status.`);
+  await db.collection("Contact").doc(contact.id).update({ [target]: out.value, ...automationStamp(run.runId) });
+  if (target.startsWith("custom_fields.")) contact.custom_fields = { ...(contact.custom_fields || {}), [target.split(".")[1]]: out.value };
+  else contact[target] = out.value;
+  return `Saved "${out.value}" to ${target.replace("custom_fields.", "custom field ")}.`;
+}
+
+/**
+ * Goal event. When the contact reaches it: met -> continue; not met -> follow config.if_not_met
+ * ("continue" (default) | "end"). Contacts waiting earlier in the workflow who already meet the goal
+ * skip ahead to it when their wait ends (see resumeDueRuns).
+ */
+async function actionGoalEvent(cfg, run, ctx) {
+  const met = engine.goalMet({ config: cfg }, { ...ctx, contact: run.contact });
+  if (met) {
+    run.goalReached = true;
+    return "Goal achieved.";
+  }
+  if (cfg.if_not_met === "end") {
+    run.endWorkflow = true;
+    return "Goal not met - workflow ended.";
+  }
+  return "Goal not met yet - continuing.";
+}
+
+/**
+ * Add to campaign. Draft / scheduled campaigns that target a list of contacts get this contact added
+ * to the list. An email or SMS campaign that has already been sent is sent to this contact now
+ * (once - a contact who already received it is skipped).
+ */
+async function actionAddToCampaign(cfg, run) {
+  const { automation, contact, subAccount } = run;
+  const campaign = await loadDoc("Campaign", cfg.campaign_id);
+  if (!campaign || campaign.sub_account_id !== automation.sub_account_id) failStep("Campaign not found in this sub-account (it may have been deleted).");
+  if (campaign.type !== "email" && campaign.type !== "sms") failStep("Only email and SMS campaigns can receive contacts.");
+  const name = campaign.name || "campaign";
+
+  if (["draft", "scheduled", "paused"].includes(campaign.status || "draft")) {
+    const target = campaign.target || { mode: "all" };
+    if (target.mode === "all") return `"${name}" already goes to every contact.`;
+    if (target.mode !== "ids") failStep(`"${name}" targets a tag - add the tag to the contact instead.`);
+    const ids = Array.isArray(target.contactIds) ? target.contactIds : [];
+    if (ids.includes(contact.id)) return `Contact is already in "${name}".`;
+    if (ids.length >= 2000) failStep(`"${name}" already has the maximum of 2000 contacts.`);
+    await db.collection("Campaign").doc(campaign.id).update({ "target.contactIds": [...ids, contact.id], updated_at: new Date().toISOString() });
+    return `Added to "${name}" (sends with the campaign).`;
+  }
+  if (campaign.status !== "completed" && campaign.status !== "active") failStep(`"${name}" is ${campaign.status} - it cannot take new contacts.`);
+
+  const prior = await db.collection("CampaignRecipient").where("campaign_id", "==", campaign.id).where("contact_id", "==", contact.id).limit(5).get();
+  if (prior.docs.some((d) => ["sent", "pending", "held_for_winner"].includes(d.data().status))) return `Contact already received "${name}".`;
+
+  const marketing = require("../marketing");
+  const channel = campaign.type === "sms" ? "sms" : "email";
+  const { eligible, skipped } = marketing.eligibleContacts([contact], channel);
+  if (!eligible.length) failStep(`Not sent: ${skipped[0]?.reason || "contact cannot be messaged"}.`);
+  const owner = await loadDoc("Users", automation.owner_uid);
+  if (!userCanAccessSubAccount(owner, subAccount)) failStep("The workflow owner is inactive or no longer has access to this sub-account.");
+  if (channel === "email") await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
+  const settings = channel === "email" ? await require("../lib/credentialsStore").getEmailSettingsDoc(automation.sub_account_id) : null;
+  const ab = campaign.ab_test?.enabled && campaign.ab_test?.winner ? campaign.ab_test : null;
+  const subjectOverride = ab && ab.winner === "b" ? ab.subject_b : undefined;
+  const ref = db.collection("CampaignRecipient").doc();
+  const sent = await marketing.sendRecipient({
+    ref, campaign, contact, channel, accountId: automation.sub_account_id,
+    sender: { uid: automation.owner_uid, email: owner.email || "", name: displayName(owner) }, settings,
+    variant: ab ? ab.winner : null, subjectOverride,
+  });
+  if (!sent.ok) failStep(`"${name}" could not be sent to this contact - see the campaign's recipient errors.`);
+  await db.collection("Campaign").doc(campaign.id).update({
+    sent_count: FieldValue.increment(1), total_recipients: FieldValue.increment(1),
+    ...(sent.delivered ? { delivered_count: FieldValue.increment(1) } : {}),
+  }).catch(() => null);
+  return `"${name}" sent to the contact.`;
+}
+
 /** Shared by manual removal, stop-on-response and Remove-from-workflow. */
 async function stopRun(doc, data, message) {
   const steps = [...(data.steps || []), { index: (data.steps || []).length, kind: "info", status: "stopped", message, at: new Date().toISOString() }];
@@ -484,10 +609,18 @@ async function stopRun(doc, data, message) {
   await db.collection("Automation").doc(data.automation_id).update({ enrolled_active: FieldValue.increment(-1) }).catch(() => null);
 }
 
-async function executeAction(action, run) {
+async function executeAction(action, run, ctx = {}) {
   if (!run.contact) failStep("This event has no linked contact.");
   const cfg = action?.config || {};
   switch (action?.type) {
+    case engine.ACTION_TYPES.SEND_REVIEW_REQUEST:
+      return actionSendReviewRequest(cfg, run);
+    case engine.ACTION_TYPES.FORMATTER:
+      return actionFormatter(cfg, run);
+    case engine.ACTION_TYPES.GOAL_EVENT:
+      return actionGoalEvent(cfg, run, ctx);
+    case engine.ACTION_TYPES.ADD_TO_CAMPAIGN:
+      return actionAddToCampaign(cfg, run);
     case engine.ACTION_TYPES.SEND_EMAIL:
       return actionSendEmail(cfg, run);
     case engine.ACTION_TYPES.SEND_SMS:
@@ -641,20 +774,30 @@ async function advance({ runRef, steps, startId, automation, ctx, subAccount, ru
 
     if (node.kind === engine.STEP_KINDS.IF_ELSE) {
       const branchId = engine.chooseBranch(node, ctx);
-      const taken = branchId === "else" ? "Else" : (node.branches.find((b) => b.id === branchId)?.name || "Branch");
-      steps.push({ ...log, status: "success", message: `Took branch "${taken}".` });
+      const taken = branchId === "else" ? (node.split ? "Remainder" : "Else") : (node.branches.find((b) => b.id === branchId)?.name || "Branch");
+      steps.push({ ...log, status: "success", branch_id: branchId, message: node.split ? `A/B split: took path "${taken}".` : `Took branch "${taken}".` });
       cursor = branchId === "else" ? entry.elseNext : entry.branchNext[branchId];
       await runRef.update({ steps, current_node_id: cursor || null });
       continue;
     }
 
     try {
-      const message = await executeAction(node, run);
+      const message = await executeAction(node, run, ctx);
       steps.push({ ...log, status: "success", message });
       if (run.contact) ctx.contact = { ...run.contact }; // later If/Else steps see tag / field changes
     } catch (err) {
       console.warn(`[automation] ${automation.id} step ${node.id} (${node.type}) failed:`, err?.message);
       steps.push({ ...log, status: "failed", message: err?.message || "Failed" });
+    }
+    if (run.goalReached) {
+      run.goalReached = false;
+      await runRef.update({ goal_reached_at: new Date().toISOString(), goal_node_id: node.id }).catch(() => null);
+      await db.collection("Automation").doc(automation.id).update({ goal_count: FieldValue.increment(1) }).catch(() => null);
+    }
+    if (run.endWorkflow) {
+      cursor = null;
+      await runRef.update({ steps, current_node_id: null });
+      break;
     }
     cursor = entry.next;
     await runRef.update({ steps, current_node_id: cursor || null });
@@ -798,7 +941,8 @@ async function handleReply(event) {
     }
     const automation = await loadDoc("Automation", run.automation_id);
     if (!automation || !automation.settings?.stop_on_response) continue;
-    const messaged = (run.steps || []).some((s) => s.type === engine.ACTION_TYPES.SEND_SMS && s.status === "success");
+    const sentTypes = event.payload?.channel === "email" ? [engine.ACTION_TYPES.SEND_EMAIL] : [engine.ACTION_TYPES.SEND_SMS];
+    const messaged = (run.steps || []).some((s) => sentTypes.includes(s.type) && s.status === "success");
     if (!messaged) continue;
     await stopRun(doc, run, "Contact replied - removed from the workflow (Stop on response).");
   }
@@ -931,11 +1075,23 @@ async function resumeDueRuns({ batchSize = 100 } = {}) {
         steps.push({ index: steps.length, kind: "info", status: "success", message: claimed.wait_for_link ? "No click before the timeout - continuing." : "No reply before the timeout - continuing.", at: new Date().toISOString() });
       }
       await doc.ref.update({ wait_for_reply: false, wait_for_link: null, last_wait_result: waitResult });
-      if (!claimed.current_node_id) {
+      // Goal event: a contact who already meets a later goal skips straight to it.
+      let resumeFrom = claimed.current_node_id;
+      if (resumeFrom) {
+        try {
+          const program = engine.compileProgram(engine.getSteps(automation));
+          const goalId = engine.goalsAhead(program, resumeFrom).find((id) => id !== resumeFrom && engine.goalMet(program.nodes[id].node, ctx));
+          if (goalId) {
+            steps.push({ index: steps.length, node_id: goalId, kind: "info", status: "success", message: `Goal already met - skipped ahead to "${stepLabel(program.nodes[goalId].node)}".`, at: new Date().toISOString() });
+            resumeFrom = goalId;
+          }
+        } catch { /* advance() reports compile errors */ }
+      }
+      if (!resumeFrom) {
         await finish(doc.ref, automation, steps, finalStatus(steps));
       } else {
         await advance({
-          runRef: doc.ref, steps, startId: claimed.current_node_id, automation, ctx, subAccount,
+          runRef: doc.ref, steps, startId: resumeFrom, automation, ctx, subAccount,
           runId: doc.id, triggerType: claimed.trigger_type, triggerPayload: claimed.trigger_payload,
           recordId: claimed.record_id, recordCollection: claimed.record_collection, jumps: claimed.jump_count || 0,
         });
@@ -986,18 +1142,18 @@ async function runTest(automation, contact, subAccount, runId) {
       cursor = entry.next;
     } else if (node.kind === engine.STEP_KINDS.IF_ELSE) {
       const branchId = engine.chooseBranch(node, ctx);
-      const taken = branchId === "else" ? "Else" : (node.branches.find((b) => b.id === branchId)?.name || "Branch");
-      steps.push({ ...log, status: "success", message: `Took branch "${taken}".` });
+      const taken = branchId === "else" ? (node.split ? "Remainder" : "Else") : (node.branches.find((b) => b.id === branchId)?.name || "Branch");
+      steps.push({ ...log, status: "success", message: node.split ? `A/B split: took path "${taken}".` : `Took branch "${taken}".` });
       cursor = branchId === "else" ? entry.elseNext : entry.branchNext[branchId];
     } else {
       try {
-        const message = await executeAction(node, run);
+        const message = await executeAction(node, run, ctx);
         steps.push({ ...log, status: "success", message });
         ctx.contact = { ...run.contact };
       } catch (err) {
         steps.push({ ...log, status: "failed", message: err?.message || "Failed" });
       }
-      cursor = entry.next;
+      cursor = run.endWorkflow ? null : entry.next;
     }
   }
   return steps;

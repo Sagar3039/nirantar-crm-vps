@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { addDoc, collection } from "firebase/firestore";
+import { addDoc, collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 
@@ -23,6 +23,8 @@ export default function ImportOpportunitiesModal({
   onOpenChange,
   activePipeline,
   accountId,
+  agencyId = null,
+  contacts = [],
   onImportComplete
 }) {
   const { user } = useAuth();
@@ -133,8 +135,7 @@ export default function ImportOpportunitiesModal({
         probability: prob,
         close_date: closeDate,
         tags,
-        pipeline_id: activePipeline?.id || "",
-        sub_account_id: accountId || undefined
+        pipeline_id: activePipeline?.id || ""
       });
     }
 
@@ -177,43 +178,68 @@ export default function ImportOpportunitiesModal({
       toast.error("No valid opportunities to import");
       return;
     }
+    if (!accountId) {
+      toast.error("Open a sub-account before importing opportunities.");
+      return;
+    }
 
     setImporting(true);
     try {
-      let createdCount = 0;
       const now = new Date().toISOString();
+      const byEmail = new Map(contacts.filter((c) => c.email).map((c) => [String(c.email).trim().toLowerCase(), c]));
+      const byPhone = new Map(contacts.filter((c) => c.phone).map((c) => [String(c.phone).replace(/\D/g, "").slice(-10), c]));
+      let linked = 0;
 
-      for (const row of parsedRows) {
-        const payload = {
-          ...row,
-          created_at: now,
-          updated_at: now
-        };
-
-        await addDoc(collection(db, "Deal"), payload);
-        await addDoc(collection(db, "Opportunity"), payload).catch(() => null);
-        createdCount++;
+      // Firestore batches hold up to 500 writes.
+      for (let i = 0; i < parsedRows.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const row of parsedRows.slice(i, i + 400)) {
+          const match = (row.contact_email && byEmail.get(row.contact_email.trim().toLowerCase()))
+            || (row.contact_phone && byPhone.get(String(row.contact_phone).replace(/\D/g, "").slice(-10)))
+            || null;
+          if (match) linked++;
+          batch.set(doc(collection(db, "Deal")), {
+            ...row,
+            contact_id: match?.id || null,
+            contact_name: row.contact_name || (match ? `${match.first_name || ""} ${match.last_name || ""}`.trim() : ""),
+            sub_account_id: accountId,
+            agency_id: agencyId || null,
+            source: row.source || "CSV import",
+            created_by: user?.uid || null,
+            created_at: now,
+            updated_at: now,
+            last_stage_change: now
+          });
+        }
+        await batch.commit();
       }
+      const createdCount = parsedRows.length;
 
-      // Log to BulkAction collection for Bulk Actions history
+      // History row for the Bulk Actions tab (see integration-proposals/crm.md for the rule).
       await addDoc(collection(db, "BulkAction"), {
-        action_name: "CSV Import: Opportunities",
-        status: "Completed",
+        action_name: `CSV Import: ${createdCount} opportunities`,
+        name: "CSV Import: Opportunities",
+        channel: "opportunity_import",
+        type: "opportunity_import",
+        status: "completed",
         count: createdCount,
         executed_at: now,
-        pipeline_name: activePipeline?.name || "Pipeline",
+        created_at: now,
+        completed_at: now,
+        pipeline_name: activePipeline?.name || "",
         pipeline_id: activePipeline?.id || "",
-        sub_account_id: accountId || undefined,
-        user_email: user?.email || "System User"
+        sub_account_id: accountId,
+        agency_id: agencyId || null,
+        user_email: user?.email || null
       }).catch(() => null);
 
-      toast.success(`Successfully imported ${createdCount} opportunities`);
+      toast.success(`Imported ${createdCount} ${createdCount === 1 ? "opportunity" : "opportunities"}${linked ? ` (${linked} linked to existing contacts)` : ""}`);
       onImportComplete?.();
       onOpenChange(false);
       resetState();
     } catch (err) {
       console.error("Import error:", err);
-      toast.error("Failed to complete import: " + (err.message || "Unknown error"));
+      toast.error(err?.code === "permission-denied" ? "You do not have permission to create opportunities." : `Import failed: ${err.message || "unknown error"}`);
     } finally {
       setImporting(false);
     }

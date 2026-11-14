@@ -140,7 +140,11 @@ const billing = onCall(
       case "events": return { events: await svc.listEvents(t.agencyId) };
       case "stripe_connect": return svc.connectStripe(key, { businessName: data.businessName });
       case "stripe_disconnect": return svc.disconnectStripe(key);
-      case "sandbox": return runSandbox(svc, t, data);
+      case "sandbox":
+        // Time-travel and free credit are test tools: platform admins only. (Wallet credit pays for real
+        // Twilio/SendGrid usage, so letting an agency owner grant themselves credit is a money leak.)
+        if (!guard.isPlatformAdmin(t.caller.profile)) throw new HttpsError("permission-denied", "Sandbox tools are limited to platform admins.");
+        return runSandbox(svc, t, data);
       default: throw new HttpsError("invalid-argument", `Unknown billing action "${action}".`);
     }
   })

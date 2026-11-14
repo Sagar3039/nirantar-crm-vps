@@ -1,0 +1,192 @@
+import { useEffect, useState } from "react";
+import { GitBranch, Plus, Pencil, X, Loader2 } from "lucide-react";
+import { collection, query, where, getDocs, doc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Section, EmptyState, StatusPill } from "@/components/app/kit";
+import PipelineManagerModal from "@/components/pipeline/PipelineManagerModal";
+import { toast } from "sonner";
+import { DEFAULT_LOST_REASONS } from "@/lib/crmModel";
+import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
+
+/**
+ * Opportunities & Pipelines settings: the sub-account's Pipeline docs (create / rename / reorder stages / delete,
+ * using the same editor as the Opportunities board) and the lost reasons offered when a deal is marked lost
+ * (SubAccount.lost_reasons, the fallback lostReasonsFor() in src/lib/crmModel.js uses when a pipeline has none).
+ */
+export default function PipelinesSettings({ accountId, canEdit }) {
+  const [pipelines, setPipelines] = useState([]);
+  const [account, setAccount] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null); // pipeline object, or {} to create
+  const [reasons, setReasons] = useState([]);
+  const [newReason, setNewReason] = useState("");
+  const [savingReasons, setSavingReasons] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [snap, acc] = await Promise.all([
+        getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId))),
+        loadSubAccount(accountId),
+      ]);
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0) || String(a.name || "").localeCompare(String(b.name || "")));
+      setPipelines(list);
+      setAccount(acc);
+      setReasons(Array.isArray(acc?.lost_reasons) ? acc.lost_reasons : []);
+    } catch (err) {
+      toast.error(errorText(err, "Could not load pipelines."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); }, [accountId]);
+
+  // The modal shows its own success / error toasts; these handlers only persist.
+  const savePipeline = async ({ id, name, stages, lost_reasons }) => {
+    const patch = { name, stages, updated_date: new Date().toISOString() };
+    if (Array.isArray(lost_reasons)) patch.lost_reasons = lost_reasons;
+    await updateDoc(doc(db, "Pipeline", id), patch);
+    await load();
+  };
+  const createPipeline = async (data) => {
+    await addDoc(collection(db, "Pipeline"), {
+      ...data,
+      is_default: pipelines.length === 0,
+      sub_account_id: accountId,
+      agency_id: account?.agency_id || null,
+      created_date: new Date().toISOString(),
+    });
+    await load();
+  };
+  const deletePipeline = async (id) => {
+    await deleteDoc(doc(db, "Pipeline", id));
+    await load();
+  };
+  const setDefault = async (id) => {
+    try {
+      await Promise.all(pipelines.map((p) => updateDoc(doc(db, "Pipeline", p.id), { is_default: p.id === id })));
+      toast.success("Default pipeline updated");
+      await load();
+    } catch (err) {
+      toast.error(errorText(err, "Could not change the default pipeline."));
+    }
+  };
+
+  const persistReasons = async (next) => {
+    setSavingReasons(true);
+    try {
+      await saveSubAccountFields(accountId, { lost_reasons: next });
+      setReasons(next);
+      return true;
+    } catch (err) {
+      toast.error(errorText(err, "Could not save lost reasons."));
+      return false;
+    } finally {
+      setSavingReasons(false);
+    }
+  };
+
+  const addReason = async (e) => {
+    e.preventDefault();
+    const r = newReason.trim();
+    if (!r) return;
+    if (reasons.some((x) => x.toLowerCase() === r.toLowerCase())) {
+      toast.error("That lost reason already exists.");
+      return;
+    }
+    if (await persistReasons([...reasons, r])) setNewReason("");
+  };
+
+  if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
+
+  return (
+    <>
+      <Section
+        flush
+        title="Pipelines"
+        description="Stages your opportunities move through. Deals keep their stage when you rename it."
+        actions={canEdit && <Button size="sm" onClick={() => setEditing({})}><Plus aria-hidden="true" />Add Pipeline</Button>}
+      >
+        {pipelines.length === 0 ? (
+          <EmptyState
+            icon={GitBranch}
+            title="No pipelines yet"
+            body="Create a pipeline to start tracking opportunities in this sub-account."
+            action={canEdit && <Button size="sm" onClick={() => setEditing({})}>Add Pipeline</Button>}
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {pipelines.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-4 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-[13.5px] font-medium text-ink">
+                    <span className="truncate">{p.name || "Untitled pipeline"}</span>
+                    {p.is_default && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
+                  </p>
+                  <p className="mt-0.5 truncate text-[12.5px] text-ink-3">
+                    {(p.stages || []).length} stages{(p.stages || []).length ? ` · ${(p.stages || []).map((s) => s.name).join(" → ")}` : ""}
+                  </p>
+                </div>
+                {canEdit && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    {!p.is_default && <Button variant="ghost" size="sm" onClick={() => setDefault(p.id)}>Make Default</Button>}
+                    <Button variant="outline" size="sm" onClick={() => setEditing(p)}><Pencil aria-hidden="true" />Edit</Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section title="Lost Reasons" description="The choices your team picks from when an opportunity is marked lost. A pipeline with its own list (Edit → lost reasons) uses that list instead.">
+        {reasons.length === 0 ? (
+          <p className="text-[13px] text-ink-3">Using the default list: {DEFAULT_LOST_REASONS.join(", ")}. Add your own reasons to replace it.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-2">
+            {reasons.map((r) => (
+              <li key={r} className="flex h-7 items-center gap-1 rounded-full border border-line-2 bg-surface-3 pl-3 pr-1 text-[12.5px] text-ink-2">
+                {r}
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${r}`}
+                    disabled={savingReasons}
+                    onClick={() => persistReasons(reasons.filter((x) => x !== r))}
+                    className="grid h-5 w-5 place-items-center rounded-full text-ink-4 transition-colors hover:bg-surface-4 hover:text-ink"
+                  >
+                    <X aria-hidden="true" className="h-3 w-3" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canEdit && (
+          <form onSubmit={addReason} className="mt-4 flex gap-2">
+            <label htmlFor="lost-reason-new" className="sr-only">New lost reason</label>
+            <Input id="lost-reason-new" value={newReason} onChange={(e) => setNewReason(e.target.value)} placeholder="e.g. Chose a competitor" maxLength={80} />
+            <Button type="submit" variant="outline" disabled={savingReasons || !newReason.trim()}>
+              {savingReasons && <Loader2 aria-hidden="true" className="animate-spin" />}
+              Add Reason
+            </Button>
+          </form>
+        )}
+      </Section>
+
+      <PipelineManagerModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => { if (!open) setEditing(null); }}
+        pipeline={editing && editing.id ? editing : null}
+        pipelines={pipelines}
+        onSavePipeline={savePipeline}
+        onCreatePipeline={createPipeline}
+        onDeletePipeline={deletePipeline}
+      />
+    </>
+  );
+}
