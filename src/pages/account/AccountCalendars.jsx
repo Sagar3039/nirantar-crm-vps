@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import { Page, PageHeader, PageTabs, Segmented, Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
 
 // Calendly / Cal.com bookings are imported read-only (edits would not sync back and would be overwritten).
 const isReadOnlySource = (src) => src === "calendly" || src === "calcom";
@@ -483,7 +484,7 @@ export default function AccountCalendars() {
 
   // Delete Appointment
   const handleDeleteAppointment = async (id) => {
-    if (!confirm("Are you sure you want to delete this appointment?")) return;
+    if (!(await confirmAction({ title: "Delete this appointment?", description: "The appointment is permanently removed from the calendar.", confirmText: "Delete Appointment" }))) return;
     try {
       await _deleteDoc("Appointment", id);
       toast.success("Appointment deleted");

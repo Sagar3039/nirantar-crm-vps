@@ -7,6 +7,7 @@ import { subTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
 import { Panel, Loading, ErrorBox, Notice, StatusBadge, useAsync, fmtUsd, fmtDate } from "./shared";
 import { PageHeader as KitPageHeader, PageTabs } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
 
 /**
  * Settings -> Billing inside a sub-account (GoHighLevel "Company Billing"):
@@ -25,8 +26,8 @@ const TABS = [
 function SubscriptionTab({ account, canManage, target, selfCancel, reload }) {
   const hasPlan = account.plan_kind === "saas" && account.status !== "none";
   const [busy, setBusy] = useState(false);
-  const act = async (action, ok, confirmText) => {
-    if (confirmText && !window.confirm(confirmText)) return;
+  const act = async (action, ok, confirmOpts) => {
+    if (confirmOpts && !(await confirmAction(confirmOpts))) return;
     setBusy(true);
     try { await bill(target, action); toast.success(ok); await reload(); } catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
@@ -54,7 +55,7 @@ function SubscriptionTab({ account, canManage, target, selfCancel, reload }) {
                 )}
                 {selfCancel && ["active", "trialing"].includes(account.status) && !account.cancel_at_period_end && (
                   <Button size="sm" variant="outline" disabled={busy} className="text-red-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200"
-                    onClick={() => act("saas_cancel", "Cancellation scheduled", `Cancel your subscription? You keep access until ${fmtDate(account.current_period_end)}.`)}>Cancel Subscription</Button>
+                    onClick={() => act("saas_cancel", "Cancellation scheduled", { title: "Cancel your subscription?", description: `You keep access until ${fmtDate(account.current_period_end)}.`, confirmText: "Cancel Subscription", cancelText: "Keep Subscription" })}>Cancel Subscription</Button>
                 )}
               </div>
             )}

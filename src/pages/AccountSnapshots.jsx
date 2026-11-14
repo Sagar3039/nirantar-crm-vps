@@ -17,6 +17,7 @@ import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { listSnapshots, createSnapshot, deploySnapshot, deleteSnapshot } from "@/lib/snapshotsApi";
 import { toast } from "sonner";
+import { confirmAction } from "@/components/app/confirm";
 
 export default function AccountSnapshots() {
   const { activeAgencyId, user } = useAuth();
@@ -150,7 +151,7 @@ export default function AccountSnapshots() {
   };
 
   const handleDeleteSnapshot = async (snapId, snapName) => {
-    if (!window.confirm(`Are you sure you want to delete the custom snapshot "${snapName}"? This action cannot be undone.`)) {
+    if (!(await confirmAction({ title: `Delete snapshot "${snapName}"?`, description: "The custom snapshot is permanently deleted. This cannot be undone.", confirmText: "Delete Snapshot" }))) {
       return;
     }
     try {

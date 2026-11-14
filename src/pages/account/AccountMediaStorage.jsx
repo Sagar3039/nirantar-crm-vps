@@ -5,6 +5,7 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, g
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
+import { confirmAction, promptText } from "@/components/app/confirm";
 
 
 const _getDocs = async (coll, filters) => {
@@ -46,10 +47,11 @@ export default function AccountMediaStorage() {
     _getDocs("MediaFile", { sub_account_id: accountId }).then(res => setFiles(res || [])).catch(() => setFiles([]));
   };
 
-  const handleUpload = () => {
-    const url = window.prompt("Enter file URL:");
+  const handleUpload = async () => {
+    const url = await promptText({ title: "Add File", label: "File URL", inputType: "url", placeholder: "https://…", confirmText: "Next" });
     if (!url) return;
-    const name = window.prompt("Enter file name:");
+    const guess = decodeURIComponent(url.split("?")[0].split("/").pop() || "");
+    const name = await promptText({ title: "Add File", label: "File name", defaultValue: guess, confirmText: "Add File" });
     if (!name) return;
 
     _addDoc("MediaFile", {
@@ -62,8 +64,8 @@ export default function AccountMediaStorage() {
     });
   };
 
-  const handleDelete = (id) => {
-    if (window.confirm("Are you sure you want to delete this file?")) {
+  const handleDelete = async (id) => {
+    if (await confirmAction({ title: "Delete this file?", description: "The file is permanently deleted. Anything that links to it will show a broken link.", confirmText: "Delete File" })) {
       _deleteDoc("MediaFile", id).then(() => {
         fetchFiles();
       });

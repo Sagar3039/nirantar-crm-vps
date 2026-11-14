@@ -1,6 +1,45 @@
 import { useState } from "react";
-import { X, FileText, CheckCircle2, Building2 } from "lucide-react";
+import { Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { FormDialog, StatusPill } from "@/components/app/kit";
+
+const STEPS = ["Upload File", "Review", "Import"];
+
+/** Compact numbered stepper. `current` is the 0-based active step. */
+function ImportStepper({ steps, current }) {
+  return (
+    <ol className="flex flex-wrap items-center gap-2" aria-label="Import progress">
+      {steps.map((label, i) => {
+        const done = i < current;
+        const active = i === current;
+        return (
+          <li key={label} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
+            {i > 0 && <span aria-hidden="true" className="h-px w-5 bg-line" />}
+            <span
+              aria-hidden="true"
+              className={cn(
+                "grid h-5 w-5 place-items-center rounded-full text-[11px] font-medium tabular-nums",
+                active ? "bg-primary text-white" : done ? "bg-surface-4 text-ink-2" : "border border-line text-ink-3"
+              )}
+            >
+              {done ? <Check className="h-3 w-3" /> : i + 1}
+            </span>
+            <span className={cn("text-[12px]", active ? "font-medium text-ink" : "text-ink-3")}>
+              {label}
+              {done && <span className="sr-only"> (done)</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const STRATEGIES = [
+  ["skip", "Skip Duplicates", "Do not overwrite existing companies"],
+  ["update", "Update Existing", "Merge missing fields into existing records"],
+  ["create_all", "Import All", "Add all records without deduplication"],
+];
 
 export default function ImportCompanyConfirmModal({
   open,
@@ -20,7 +59,6 @@ export default function ImportCompanyConfirmModal({
   const withWebsite = companies.filter((c) => c.website).length;
   const withPhone = companies.filter((c) => c.phone || c.business_phone).length;
   const withEmail = companies.filter((c) => c.email || c.business_email).length;
-  const withLocation = companies.filter((c) => c.city || c.state || c.address).length;
 
   // Calculate potential duplicates
   const existingNames = new Set(
@@ -28,219 +66,147 @@ export default function ImportCompanyConfirmModal({
   );
   const potentialDuplicates = companies.filter((c) => existingNames.has((c.name || "").toLowerCase().trim())).length;
 
+  const stats = [
+    ["Total Companies", total],
+    ["With Website", withWebsite],
+    ["With Phone", withPhone],
+    ["With Email", withEmail],
+  ];
+
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
-      <div className="bg-surface-1 rounded-xl w-full max-w-2xl shadow-2xl border border-line flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-line bg-blue-500/7 rounded-t-2xl flex-shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl border border-line bg-surface-2 text-ink-3 flex items-center justify-center text-blue-300">
-              <Building2 aria-hidden="true" className="w-5 h-5" />
+    <FormDialog
+      open={open}
+      onOpenChange={(v) => { if (!v && !importing) onCancel?.(); }}
+      title="Review Company Import"
+      description="Check the preview and choose how to handle duplicates before importing."
+      onSubmit={() => onConfirm(duplicateStrategy)}
+      submitText={importing ? "Importing…" : `Import ${total} Compan${total !== 1 ? "ies" : "y"}`}
+      submitting={importing}
+      size="lg"
+      footerStart={
+        <p className="text-[12px] text-ink-3">
+          <span className="tabular-nums">{total}</span> record{total !== 1 ? "s" : ""} ready for import
+        </p>
+      }
+    >
+      <div className="space-y-4">
+        <ImportStepper steps={STEPS} current={1} />
+
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4">
+          {stats.map(([label, value]) => (
+            <div key={label} className="bg-surface-1 px-3.5 py-2.5">
+              <dt className="text-[12px] text-ink-3">{label}</dt>
+              <dd className="mt-0.5 text-[18px] font-semibold leading-6 tabular-nums text-ink">{value}</dd>
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-ink">Confirm Company Import</h2>
-              <p className="text-[11px] text-ink-3">Review preview data and duplicate settings before importing.</p>
-            </div>
+          ))}
+        </dl>
+
+        {fileName && (
+          <div className="flex items-center justify-between gap-3 text-[12.5px]">
+            <p className="flex min-w-0 items-center gap-2 text-ink-3">
+              <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+              <span className="truncate font-medium text-ink-2">{fileName}</span>
+            </p>
+            <span className="shrink-0 text-[12px] tabular-nums text-ink-3">{total} records detected</span>
           </div>
-          <button aria-label="Close"
-            type="button"
-            onClick={onCancel}
-            disabled={importing}
-            className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-3 disabled:opacity-50 cursor-pointer"
-          >
-            <X aria-hidden="true" className="w-4 h-4" />
-          </button>
-        </div>
+        )}
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {/* Summary stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="border border-line rounded-xl p-3 bg-surface-2/60">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">Total Companies</p>
-              <p className="text-xl font-semibold text-ink mt-0.5 tabular-nums">{total}</p>
-            </div>
-            <div className="border border-line rounded-xl p-3 bg-surface-2/60">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">With Website</p>
-              <p className="text-xl font-semibold text-blue-400 mt-0.5 tabular-nums">{withWebsite}</p>
-            </div>
-            <div className="border border-line rounded-xl p-3 bg-surface-2/60">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">With Phone</p>
-              <p className="text-xl font-semibold text-emerald-400 mt-0.5 tabular-nums">{withPhone}</p>
-            </div>
-            <div className="border border-line rounded-xl p-3 bg-surface-2/60">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-3">With Email</p>
-              <p className="text-xl font-semibold text-ink mt-0.5 tabular-nums">{withEmail}</p>
-            </div>
+        {/* Duplicate handling */}
+        <fieldset className="min-w-0">
+          <legend className="mb-2 flex w-full items-center justify-between gap-3 text-[12.5px] font-medium text-ink-2">
+            Duplicate Company Handling
+            {potentialDuplicates > 0 && (
+              <StatusPill tone="amber">
+                {potentialDuplicates} matching existing name{potentialDuplicates > 1 ? "s" : ""}
+              </StatusPill>
+            )}
+          </legend>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Duplicate company handling">
+            {STRATEGIES.map(([id, label, hint]) => {
+              const active = duplicateStrategy === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setDuplicateStrategy(id)}
+                  className={cn(
+                    "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                    active ? "border-primary/60 bg-primary/10" : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "mt-0.5 grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border",
+                      active ? "border-primary" : "border-line-2"
+                    )}
+                  >
+                    {active && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-medium text-ink">{label}</span>
+                    <span className="block text-[12px] text-ink-3">{hint}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
+        </fieldset>
 
-          {fileName && (
-            <div className="flex items-center justify-between px-3 py-2 bg-surface-2 border border-line rounded-xl text-xs">
-              <div className="flex items-center gap-2 text-ink-3">
-                <FileText aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                <span className="font-medium text-ink">{fileName}</span>
-              </div>
-              <span className="text-[11px] text-ink-3">{total} records detected</span>
-            </div>
-          )}
-
-          {/* Duplicate Resolution Setting */}
-          <div className="border border-line rounded-xl p-3.5 bg-surface-1 space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-ink">Duplicate Company Handling</label>
-              {potentialDuplicates > 0 && (
-                <span className="text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
-                  {potentialDuplicates} matching existing name{potentialDuplicates > 1 ? "s" : ""}
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setDuplicateStrategy("skip")}
-                className={cn(
-                  "p-2.5 rounded-lg border text-left transition cursor-pointer",
-                  duplicateStrategy === "skip"
-                    ? "border-primary bg-primary/5 text-primary font-semibold"
-                    : "border-line bg-surface-1 text-ink-3 hover:border-line-2"
-                )}
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <span>Skip Duplicates</span>
-                </div>
-                <p className="text-[11px] text-ink-3 font-normal mt-0.5">
-                  Do not overwrite existing companies
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDuplicateStrategy("update")}
-                className={cn(
-                  "p-2.5 rounded-lg border text-left transition cursor-pointer",
-                  duplicateStrategy === "update"
-                    ? "border-primary bg-primary/5 text-primary font-semibold"
-                    : "border-line bg-surface-1 text-ink-3 hover:border-line-2"
-                )}
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <span>Update Existing</span>
-                </div>
-                <p className="text-[11px] text-ink-3 font-normal mt-0.5">
-                  Merge missing fields into existing records
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDuplicateStrategy("create_all")}
-                className={cn(
-                  "p-2.5 rounded-lg border text-left transition cursor-pointer",
-                  duplicateStrategy === "create_all"
-                    ? "border-primary bg-primary/5 text-primary font-semibold"
-                    : "border-line bg-surface-1 text-ink-3 hover:border-line-2"
-                )}
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <span>Import All</span>
-                </div>
-                <p className="text-[11px] text-ink-3 font-normal mt-0.5">
-                  Add all records without deduplication
-                </p>
-              </button>
-            </div>
+        {/* Preview table */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[12.5px] font-medium text-ink-2">Preview Sample</p>
+            <p className="text-[12px] tabular-nums text-ink-3">Showing first {preview.length} of {total}</p>
           </div>
-
-          {/* Preview table */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-semibold text-ink">Preview Sample</p>
-              <p className="text-[11px] text-ink-3">Showing first {preview.length} of {total}</p>
-            </div>
-            <div className="border border-line rounded-xl overflow-hidden">
-              <div className="overflow-x-auto max-h-56 overflow-y-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-surface-2 text-[11px] font-semibold text-ink-3 border-b border-line sticky top-0">
-                    <tr>
-                      <th className="text-left px-3 py-2 whitespace-nowrap">Company Name</th>
-                      <th className="text-left px-3 py-2 whitespace-nowrap">Phone</th>
-                      <th className="text-left px-3 py-2 whitespace-nowrap">Email</th>
-                      <th className="text-left px-3 py-2 whitespace-nowrap">Website</th>
-                      <th className="text-left px-3 py-2 whitespace-nowrap">Industry</th>
-                      <th className="text-left px-3 py-2 whitespace-nowrap">Location</th>
+          <div className="overflow-hidden rounded-xl border border-line">
+            <div className="max-h-56 overflow-auto">
+              <table className="w-full text-[13px]">
+                <thead className="sticky top-0 border-b border-line bg-surface-2 text-[12px] text-ink-3">
+                  <tr>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Company Name</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Phone</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Email</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Website</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Industry</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">Location</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {preview.map((c, i) => (
+                    <tr key={i}>
+                      <td className="whitespace-nowrap px-3 py-2 font-medium text-ink">
+                        {c.name || "Unnamed Company"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-ink-3">
+                        {c.phone || c.business_phone || "—"}
+                      </td>
+                      <td className="max-w-[150px] truncate whitespace-nowrap px-3 py-2 text-ink-3">
+                        {c.email || c.business_email || "—"}
+                      </td>
+                      <td className="max-w-[130px] truncate whitespace-nowrap px-3 py-2 text-ink-3">
+                        {c.website || "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {c.industry ? (
+                          <StatusPill dot={false}>{c.industry}</StatusPill>
+                        ) : (
+                          <span className="text-ink-4">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-ink-3">
+                        {[c.city, c.state, c.country].filter(Boolean).join(", ") || "—"}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60 bg-surface-1">
-                    {preview.map((c, i) => (
-                      <tr key={i} className="hover:bg-surface-2/60">
-                        <td className="px-3 py-2 text-ink font-semibold whitespace-nowrap">
-                          {c.name || "Unnamed Company"}
-                        </td>
-                        <td className="px-3 py-2 text-ink-3 whitespace-nowrap">
-                          {c.phone || c.business_phone || "—"}
-                        </td>
-                        <td className="px-3 py-2 text-ink-3 whitespace-nowrap truncate max-w-[150px]">
-                          {c.email || c.business_email || "—"}
-                        </td>
-                        <td className="px-3 py-2 text-ink-3 whitespace-nowrap truncate max-w-[130px]">
-                          {c.website || "—"}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          {c.industry ? (
-                            <span className="text-[11px] px-2 py-0.5 rounded bg-surface-3 text-ink-3 font-medium">
-                              {c.industry}
-                            </span>
-                          ) : (
-                            <span className="text-ink-4">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-ink-3 whitespace-nowrap">
-                          {[c.city, c.state, c.country].filter(Boolean).join(", ") || "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-t border-line bg-surface-1 rounded-b-2xl flex-shrink-0">
-          <p className="text-[11px] text-ink-3 flex items-center gap-1.5">
-            <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 text-emerald-500" />
-            {total} record{total !== 1 ? "s" : ""} ready for import
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={importing}
-              className="px-3.5 py-1.5 text-xs font-medium border border-line rounded-lg hover:bg-surface-3 disabled:opacity-50 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => onConfirm(duplicateStrategy)}
-              disabled={importing}
-              className={cn(
-                "px-4 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-[#3b76f6] disabled:opacity-60 flex items-center gap-1.5 cursor-pointer"
-              )}
-            >
-              {importing ? (
-                <>
-                  <div className="w-3.5 h-3.5 border-2 border-line/40 border-t-line rounded-full animate-spin" />
-                  Importing…
-                </>
-              ) : (
-                <>Confirm & Import {total}</>
-              )}
-            </button>
           </div>
         </div>
       </div>
-    </div>
+    </FormDialog>
   );
 }

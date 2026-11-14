@@ -35,6 +35,7 @@ import { auth, db, functions } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";
 import { toast } from "sonner";
+import { confirmAction } from "@/components/app/confirm";
 
 const STATUS_TONES = {
   draft: "neutral",
@@ -479,7 +480,7 @@ export default function CampaignsManagementView({
                           )}
                           <button aria-label="Delete Campaign"
                             type="button"
-                            onClick={() => { if (camp.status === "sending") { toast.error("This campaign is being sent right now."); return; } if (window.confirm(`Delete campaign "${camp.name}"? Its statistics are removed from the totals.`)) handleDeleteCampaign(camp.id); }}
+                            onClick={async () => { if (camp.status === "sending") { toast.error("This campaign is being sent right now."); return; } if (await confirmAction({ title: `Delete campaign "${camp.name}"?`, description: "The campaign is deleted and its statistics are removed from the totals.", confirmText: "Delete Campaign" })) handleDeleteCampaign(camp.id); }}
                             className="p-1.5 text-ink-3 hover:text-red-300 hover:bg-red-500/10 rounded-md transition-colors"
                             title="Delete Campaign"
                           >

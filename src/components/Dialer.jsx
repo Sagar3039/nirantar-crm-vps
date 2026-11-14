@@ -176,12 +176,15 @@ import CallRecordingControl from "@/components/recordings/CallRecordingControl";
 import { assignTwilioNumber } from "@/lib/twilioCredentialsService";
 import {
   Phone, PhoneOff, X, Delete, ChevronDown,
-  Clock, Users, Grid3X3, Voicemail, List, GripHorizontal,
+  GripHorizontal,
   Pin, Maximize2, Minimize2, Check, MessageSquare, FileText,
   ArrowRightLeft, Pause, Play, Mic, MicOff, BookOpen, Hash, Loader2, AlertCircle,
   Send, Settings, ExternalLink, Plus, PhoneCall
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Segmented, StatusPill, Field, NativeSelect, fieldClass } from "@/components/app/kit";
 import { httpsCallable } from "firebase/functions";
 
 const KEYS = [
@@ -192,12 +195,63 @@ const KEYS = [
 ];
 
 const TABS = [
-  { id: "recents", label: "Recents", icon: Clock },
-  { id: "contacts", label: "Contacts", icon: Users },
-  { id: "keypad", label: "Keypad", icon: Grid3X3 },
-  { id: "voicemail", label: "Voicemail", icon: Voicemail },
-  { id: "queue", label: "Queue", icon: List },
+  { id: "keypad", label: "Keypad" },
+  { id: "recents", label: "Recents" },
+  { id: "contacts", label: "Contacts" },
+  { id: "voicemail", label: "Voicemail" },
+  { id: "queue", label: "Queue" },
 ];
+
+/* 28px ghost icon button used in the dialer header and menus. */
+const headerIconBtn =
+  "grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+
+/* Small neutral chip (note tags, quick transfer picks). */
+const chipCls =
+  "max-w-[120px] truncate whitespace-nowrap rounded-md border border-line bg-surface-1 px-1.5 py-0.5 text-[11.5px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+
+/** One quiet keypad key: surface-2, hover surface-3, press scale. */
+function KeypadKey({ digit, letters, onPress, size = "md" }) {
+  const h = size === "lg" ? "h-14" : size === "sm" ? "h-10" : "h-12";
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      aria-label={letters ? `${digit} ${letters}` : digit === "*" ? "Star" : digit === "#" ? "Pound" : digit}
+      className={cn(
+        "flex w-full flex-col items-center justify-center rounded-lg border border-line bg-surface-2 text-ink transition-[background-color,border-color,transform] duration-100 hover:border-line-2 hover:bg-surface-3 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+        h
+      )}
+    >
+      <span aria-hidden="true" className={cn("font-medium leading-none tabular-nums", size === "sm" ? "text-[15px]" : "text-[18px]")}>
+        {digit}
+      </span>
+      {size !== "sm" && (
+        <span aria-hidden="true" className="mt-1 h-2.5 text-[9.5px] font-medium leading-none tracking-[0.12em] text-ink-4">
+          {letters}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** In-call drawer shell: title row with close button, then content. */
+function InCallDrawer({ title, description, onClose, children, className }) {
+  return (
+    <div className={cn("space-y-2.5 border-y border-line bg-surface-2 px-4 py-3", className)}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h4 className="text-[13px] font-semibold text-ink">{title}</h4>
+          {description && <p className="mt-0.5 text-[12px] text-ink-3">{description}</p>}
+        </div>
+        <button aria-label={`Close ${title.toLowerCase()}`} type="button" onClick={onClose} className={cn(headerIconBtn, "-mr-1 -mt-0.5")}>
+          <X aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {children}
+    </div>
+  );
+}
 
 function useCallTimer(active, onTick) {
   const [seconds, setSeconds] = useState(0);
@@ -263,7 +317,6 @@ function InCallView({
   const now = new Date();
   const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const stateLabel = held ? "On Hold" : callState === "connected" ? "Connected" : callState === "ringing" ? "Ringing…" : "Dialing…";
-  const stateDot = held ? "bg-amber-500" : callState === "connected" ? "bg-green-500" : "bg-yellow-400";
 
   const sendDigit = (k) => {
     playDTMF(k);
@@ -337,116 +390,91 @@ function InCallView({
     setShowDtmf(false);
   };
 
-  const actionBtns = [
-    { label: "Message", icon: MessageSquare, active: activeDrawer === "message", onClick: () => toggleDrawer("message") },
-    { label: "Notes", icon: FileText, active: activeDrawer === "notes", onClick: () => toggleDrawer("notes") },
-    { label: "Blind Transfer", icon: ArrowRightLeft, active: activeDrawer === "blind_transfer", onClick: () => toggleDrawer("blind_transfer") },
-    { label: "Warm Transfer", icon: PhoneCall, active: activeDrawer === "warm_transfer", onClick: () => toggleDrawer("warm_transfer") },
+  const stateTone = held ? "amber" : callState === "connected" ? "green" : "amber";
+
+  const controls = [
+    { key: "mute", label: muted ? "Unmute" : "Mute", icon: muted ? MicOff : Mic, active: muted, onClick: () => onToggleMute(!muted) },
+    { key: "hold", label: held ? "Resume" : "Hold", icon: held ? Play : Pause, active: held, onClick: () => onHold(!held) },
+    { key: "keypad", label: "Keypad", icon: Hash, active: showDtmf, onClick: () => { setShowDtmf(s => !s); setActiveDrawer(null); } },
+    { key: "scripts", label: "Scripts", icon: BookOpen, active: activeDrawer === "scripts", onClick: () => toggleDrawer("scripts") },
+    { key: "notes", label: "Notes", icon: FileText, active: activeDrawer === "notes", onClick: () => toggleDrawer("notes") },
+    { key: "message", label: "Message", icon: MessageSquare, active: activeDrawer === "message", onClick: () => toggleDrawer("message") },
+    { key: "blind", label: "Transfer", icon: ArrowRightLeft, active: activeDrawer === "blind_transfer", onClick: () => toggleDrawer("blind_transfer") },
+    { key: "warm", label: "Warm Transfer", icon: PhoneCall, active: activeDrawer === "warm_transfer", onClick: () => toggleDrawer("warm_transfer") },
   ];
 
-  const controlBtns = [
-    { label: held ? "Resume" : "Hold", icon: held ? Play : Pause, active: held, onClick: () => onHold(!held) },
-    { label: muted ? "Unmute" : "Mute", icon: muted ? MicOff : Mic, active: muted, onClick: () => onToggleMute(!muted) },
-    { label: "Scripts", icon: BookOpen, active: activeDrawer === "scripts", onClick: () => toggleDrawer("scripts") },
-    { label: "Dial", icon: Hash, active: showDtmf, onClick: () => { setShowDtmf(s => !s); setActiveDrawer(null); } },
-  ];
+  const quickContactChips = quickContacts.length > 0 && !transferNum && (
+    <div className="flex items-center gap-1 overflow-x-auto pt-0.5">
+      <span className="whitespace-nowrap text-[11.5px] text-ink-4">Quick pick</span>
+      {quickContacts.slice(0, 3).map((c) => (
+        <button key={c.id} type="button" onClick={() => setTransferNum(c.phone)} className={chipCls}>
+          {c.first_name || c.phone}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
-    <div className={cn("flex flex-col bg-surface-1", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
-      {/* Header bar */}
-      <div className="px-4 py-2.5 border-b border-border/50 bg-surface-1">
-        <div className="flex items-center gap-2">
-          <div className={`w-4 h-4 rounded-full ${stateDot} flex items-center justify-center flex-shrink-0`}>
-            {callState === "ringing" ? <Loader2 aria-hidden="true" className="w-2.5 h-2.5 text-white animate-spin" /> : <Phone aria-hidden="true" className="w-2.5 h-2.5 text-white" />}
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-foreground">{stateLabel}</p>
-            <p className="text-[10px] text-muted-foreground font-mono">{callee} • {callingFrom}</p>
-          </div>
-        </div>
+    <div className={cn("flex flex-col", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
+      {/* Status row */}
+      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
+        <StatusPill tone={stateTone}>
+          <span role="status">{stateLabel}</span>
+        </StatusPill>
+        <span className="truncate text-[12px] text-ink-4">
+          From <span className="tabular-nums text-ink-3">{callingFrom}</span> · <span className="tabular-nums">{timeStr}</span>
+        </span>
       </div>
 
-      <div className="flex items-center gap-1.5 px-4 py-1.5 bg-orange-500/10 border-b border-orange-500/30">
-        <Clock aria-hidden="true" className="w-3 h-3 text-orange-400" />
-        <span className="text-[10px] text-orange-400">{timeStr} Local Time</span>
-      </div>
-
-      {/* Held Banner */}
+      {/* Held banner */}
       {held && (
-        <div className="mx-4 mt-3 px-3 py-2 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between animate-pulse">
-          <div className="flex items-center gap-2">
-            <Pause aria-hidden="true" className="w-4 h-4 text-amber-400 flex-shrink-0" />
-            <div>
-              <p className="text-xs font-semibold text-amber-300 leading-tight">CALL ON HOLD</p>
-              <p className="text-[10px] text-amber-400">Playing hold announcement to caller</p>
+        <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Pause aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" />
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium text-amber-300">Call on hold</p>
+              <p className="truncate text-[12px] text-ink-3">The caller hears the hold announcement.</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onHold(false)}
-            className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-          >
-            Resume
-          </button>
+          <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={() => onHold(false)}>
+            Resume Call
+          </Button>
         </div>
       )}
 
-      {/* Callee Center Info */}
-      <div className="flex flex-col items-center pt-4 pb-3 px-4">
-        <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center mb-2">
-          <span className="text-white text-base font-semibold">{initials}</span>
+      {/* Callee */}
+      <div className="flex flex-col items-center px-4 pb-4 pt-5">
+        <div aria-hidden="true" className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-surface-3 text-[15px] font-semibold tabular-nums text-ink ring-1 ring-line-2">
+          {initials}
         </div>
-        <div className="flex items-center gap-1.5 mb-0.5">
-          <Users aria-hidden="true" className="w-3.5 h-3.5 text-muted-foreground" />
-          <p className="text-sm font-semibold text-foreground">{callee}</p>
-        </div>
-        <p className="text-[11px] text-muted-foreground font-mono mb-1">{callee}</p>
-        {callState === "connected" ? (
-          <p className="text-xs text-green-400 font-mono font-semibold">{timer}</p>
-        ) : (
-          <p className="text-xs text-yellow-400 font-medium animate-pulse">{stateLabel}</p>
-        )}
+        <p className="text-[20px] font-semibold leading-7 tracking-[-0.01em] tabular-nums text-ink">{callee}</p>
+        <p className={cn("mt-0.5 text-[13px] tabular-nums", callState === "connected" ? "text-ink-2" : "text-ink-3")}>
+          {callState === "connected" ? <span aria-label={`Call time ${timer}`}>{timer}</span> : stateLabel}
+        </p>
       </div>
 
-      {/* Action Buttons Row */}
-      <div className="grid grid-cols-4 gap-1 px-4 pb-2">
-        {actionBtns.map(({ label, icon: Icon, active, onClick }) => (
+      {/* Controls: labelled icon buttons */}
+      <div className="grid grid-cols-4 gap-x-1 gap-y-2 px-3 pb-3">
+        {controls.map(({ key, label, icon: Icon, active, onClick }) => (
           <button
-            key={label}
+            key={key}
             type="button"
             onClick={onClick}
-            className={cn(
-              "flex flex-col items-center gap-1 py-1.5 rounded-xl transition-colors cursor-pointer",
-              active ? "bg-blue-500/10 text-blue-400 font-semibold" : "hover:bg-muted text-muted-foreground"
-            )}
+            aria-pressed={active}
+            className="group flex flex-col items-center gap-1.5 rounded-lg py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
-            <div className={cn(
-              "w-8 h-8 rounded-full border flex items-center justify-center transition-[color,background-color,border-color,box-shadow]",
-              active ? "bg-blue-600 text-white border-blue-600" : "border-border/60 bg-surface-1"
-            )}>
-              <Icon aria-hidden="true" className={cn("w-3.5 h-3.5", active ? "text-white" : "text-muted-foreground")} />
-            </div>
-            <span className="text-[9px] leading-tight text-center">{label}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Control Buttons Row */}
-      <div className="grid grid-cols-4 gap-1 px-4 pb-3">
-        {controlBtns.map(({ label, icon: Icon, active, onClick }) => (
-          <button
-            key={label}
-            type="button"
-            onClick={onClick}
-            className="flex flex-col items-center gap-1 py-1.5 hover:bg-muted rounded-xl transition-colors cursor-pointer"
-          >
-            <div className={cn(
-              "w-8 h-8 rounded-full border flex items-center justify-center transition-colors",
-              active ? "bg-primary/10 border-primary text-primary" : "border-border/60 bg-surface-1"
-            )}>
-              <Icon aria-hidden="true" className={cn("w-3.5 h-3.5", active ? "text-primary" : "text-muted-foreground")} />
-            </div>
-            <span className="text-[9px] text-muted-foreground leading-tight text-center">{label}</span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "grid h-10 w-10 place-items-center rounded-lg border transition-[background-color,border-color,color,transform] group-active:scale-[0.96]",
+                active
+                  ? "border-line-2 bg-surface-4 text-ink"
+                  : "border-line bg-surface-2 text-ink-3 group-hover:bg-surface-3 group-hover:text-ink"
+              )}
+            >
+              <Icon className="h-4 w-4" />
+            </span>
+            <span className={cn("text-[11.5px] leading-tight", active ? "text-ink" : "text-ink-3")}>{label}</span>
           </button>
         ))}
       </div>
@@ -459,61 +487,42 @@ function InCallView({
         onStateChange={onRecordingStateChange}
       />
 
-      {/* Drawer: In-Call Notes */}
+      {/* Drawer: In-call notes */}
       {activeDrawer === "notes" && (
-        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
-              <FileText aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> In-Call Notes
-            </span>
-            <button aria-label="Close" type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-surface-4 rounded-md cursor-pointer">
-              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
-            </button>
-          </div>
-          <textarea
-            value={callNotes}
-            onChange={(e) => setCallNotes(e.target.value)}
-            placeholder="Type notes for this call (auto-saves to summary)…"
-            rows={isExpanded ? 5 : 3}
-            className="w-full text-xs p-2 bg-surface-1 border border-line rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
-          />
-          <div className="flex items-center justify-between gap-1 flex-wrap">
-            <div className="flex gap-1">
+        <InCallDrawer title="Call Notes" onClose={() => setActiveDrawer(null)}>
+          <Field label="Notes for this call" className="[&>label]:sr-only">
+            <Textarea
+              value={callNotes}
+              onChange={(e) => setCallNotes(e.target.value)}
+              placeholder="Type notes for this call. They carry over to the summary…"
+              rows={isExpanded ? 5 : 3}
+              className="min-h-0 resize-none text-[13px] md:text-[13px]"
+            />
+          </Field>
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap gap-1">
               {["Interested", "Follow up", "Callback", "Voicemail"].map((tag) => (
                 <button
                   key={tag}
                   type="button"
                   onClick={() => setCallNotes((prev) => (prev ? prev + " | " + tag : tag))}
-                  className="text-[10px] px-1.5 py-0.5 bg-surface-4/80 hover:bg-line-2 text-ink-2 rounded-md transition-colors cursor-pointer"
+                  className={chipCls}
                 >
-                  +{tag}
+                  + {tag}
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={handleSaveQuickNote}
-              disabled={!callNotes.trim() || savingNote}
-              className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-            >
+            <Button type="button" size="sm" className="h-7 px-2.5 text-[12px]" onClick={handleSaveQuickNote} disabled={!callNotes.trim() || savingNote}>
               {savingNote ? "Saving…" : "Save Note"}
-            </button>
+            </Button>
           </div>
-        </div>
+        </InCallDrawer>
       )}
 
-      {/* Drawer: In-Call Quick SMS */}
+      {/* Drawer: Quick SMS */}
       {activeDrawer === "message" && (
-        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
-              <MessageSquare aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Quick SMS to {callee}
-            </span>
-            <button aria-label="Close" type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-surface-4 rounded-md cursor-pointer">
-              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
-            </button>
-          </div>
-          <div className="flex flex-col gap-1 max-h-24 overflow-y-auto pr-1">
+        <InCallDrawer title="Send SMS" description={`To ${callee}`} onClose={() => setActiveDrawer(null)}>
+          <div className="flex max-h-24 flex-col gap-1 overflow-y-auto">
             {[
               "Calling you right now, please pick up.",
               "Could you please call me back when free?",
@@ -524,269 +533,166 @@ function InCallView({
                 key={tmpl}
                 type="button"
                 onClick={() => setSmsText(tmpl)}
-                className="text-[10px] px-2 py-1 bg-surface-1 border border-line hover:bg-blue-500/10 text-ink-2 rounded-md transition-colors text-left cursor-pointer truncate"
+                className="truncate rounded-md border border-line bg-surface-1 px-2 py-1 text-left text-[12px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
               >
                 {tmpl}
               </button>
             ))}
           </div>
-          <textarea
-            value={smsText}
-            onChange={(e) => setSmsText(e.target.value)}
-            placeholder="Type SMS text…"
-            rows={2}
-            className="w-full text-xs p-2 bg-surface-1 border border-line rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
-          />
+          <Field label="Message" className="[&>label]:sr-only">
+            <Textarea
+              value={smsText}
+              onChange={(e) => setSmsText(e.target.value)}
+              placeholder="Type a message…"
+              rows={2}
+              className="min-h-0 resize-none text-[13px] md:text-[13px]"
+            />
+          </Field>
           <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={handleSendQuickSms}
-              disabled={!smsText.trim() || sendingSms}
-              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              <Send aria-hidden="true" className="w-3 h-3" />
+            <Button type="button" size="sm" className="h-7 px-2.5 text-[12px]" onClick={handleSendQuickSms} disabled={!smsText.trim() || sendingSms}>
+              <Send aria-hidden="true" className="!size-3.5" />
               {sendingSms ? "Sending…" : "Send SMS"}
-            </button>
+            </Button>
           </div>
-        </div>
+        </InCallDrawer>
       )}
 
-      {/* Drawer: In-Call Scripts */}
+      {/* Drawer: Scripts */}
       {activeDrawer === "scripts" && (
-        <div className={cn("px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2 overflow-y-auto", isExpanded ? "max-h-72" : "max-h-52")}>
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
-              <BookOpen aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Call Scripts & Prompts
-            </span>
-            <button aria-label="Close" type="button" onClick={() => setActiveDrawer(null)} className="p-1 hover:bg-surface-4 rounded-md cursor-pointer">
-              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
-            </button>
-          </div>
-          <div className="flex gap-1 border-b border-line pb-1">
-            {["intro", "discovery", "objections", "closing"].map((tabKey) => (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => setScriptTab(tabKey)}
-                className={cn(
-                  "text-[10px] px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer",
-                  scriptTab === tabKey ? "bg-blue-600 text-white font-semibold" : "text-ink-2 hover:bg-surface-4"
-                )}
-              >
-                {tabKey}
-              </button>
-            ))}
-          </div>
-          <div className="text-[11px] text-ink-2 leading-relaxed bg-surface-1 p-2.5 rounded-lg border border-line space-y-1.5">
+        <InCallDrawer title="Call Scripts" onClose={() => setActiveDrawer(null)} className={cn("overflow-y-auto", isExpanded ? "max-h-72" : "max-h-56")}>
+          <Segmented
+            aria-label="Script section"
+            value={scriptTab}
+            onChange={setScriptTab}
+            className="flex w-full [&>button]:flex-1 [&>button]:px-1.5"
+            items={[
+              { key: "intro", label: "Intro" },
+              { key: "discovery", label: "Discovery" },
+              { key: "objections", label: "Objections" },
+              { key: "closing", label: "Closing" },
+            ]}
+          />
+          <div className="space-y-1.5 rounded-lg border border-line bg-surface-1 p-2.5 text-[12.5px] leading-5 text-ink-2">
             {SCRIPTS[scriptTab]?.map((line, idx) => (
               <p key={idx}>{line}</p>
             ))}
           </div>
-        </div>
+        </InCallDrawer>
       )}
 
-      {/* Drawer: Blind Transfer */}
+      {/* Drawer: Blind transfer */}
       {activeDrawer === "blind_transfer" && (
-        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                <ArrowRightLeft aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Blind Transfer
-              </span>
-              <p className="text-[10px] text-muted-foreground">
-                Redirects caller directly to the target destination and hangs up your line.
-              </p>
-            </div>
-            <button aria-label="Close"
-              type="button"
-              onClick={() => setActiveDrawer(null)}
-              className="p-1 hover:bg-surface-4 rounded-md cursor-pointer"
-            >
-              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
-            </button>
+        <InCallDrawer
+          title="Transfer Call"
+          description="Sends the caller straight to the number below and ends your side of the call."
+          onClose={() => setActiveDrawer(null)}
+        >
+          <div className="space-y-1">
+            <Field label="Destination number">
+              <input
+                type="tel"
+                autoComplete="off"
+                inputMode="tel"
+                value={transferNum}
+                onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
+                placeholder="+1 555 000 0000"
+                className={cn(fieldClass, "h-9 tabular-nums")}
+              />
+            </Field>
+            {quickContactChips}
+          </div>
+          <div className="flex gap-2 pt-1">
+            <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => setActiveDrawer(null)}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" className="flex-1" onClick={() => handleExecuteTransfer("blind")} disabled={!transferNum || transferring}>
+              <ArrowRightLeft aria-hidden="true" className="!size-3.5" />
+              {transferring ? "Transferring…" : "Transfer Call"}
+            </Button>
+          </div>
+        </InCallDrawer>
+      )}
+
+      {/* Drawer: Warm transfer */}
+      {activeDrawer === "warm_transfer" && (
+        <InCallDrawer
+          title="Warm Transfer"
+          description="Put the caller on hold, talk to the recipient, then connect them or resume."
+          onClose={() => setActiveDrawer(null)}
+        >
+          <div
+            className={cn(
+              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2",
+              held ? "border-amber-500/25 bg-amber-500/10" : "border-line bg-surface-1"
+            )}
+          >
+            <span className={cn("flex items-center gap-1.5 text-[12.5px] font-medium", held ? "text-amber-300" : "text-ink-2")}>
+              <Pause aria-hidden="true" className={cn("h-3.5 w-3.5", held ? "text-amber-300" : "text-ink-4")} />
+              {held ? "Caller is on hold" : "Caller is on the line"}
+            </span>
+            {!held && (
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={() => onHold(true)}>
+                Hold Caller
+              </Button>
+            )}
           </div>
 
           <div className="space-y-1">
-            <input
-              type="tel"
-              autoComplete="off"
-              value={transferNum}
-              onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
-              placeholder="Destination phone number"
-              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-surface-1 focus:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500"
-            />
-            {quickContacts.length > 0 && !transferNum && (
-              <div className="flex items-center gap-1 overflow-x-auto py-1">
-                <span className="text-[9px] text-muted-foreground whitespace-nowrap">Quick:</span>
-                {quickContacts.slice(0, 3).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setTransferNum(c.phone)}
-                    className="text-[10px] px-2 py-0.5 bg-surface-1 border border-line hover:border-blue-400 rounded-md text-ink-2 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
-                  >
-                    {c.first_name || c.phone}
-                  </button>
-                ))}
-              </div>
-            )}
+            <Field label="Destination number">
+              <input
+                type="tel"
+                autoComplete="off"
+                inputMode="tel"
+                value={transferNum}
+                onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
+                placeholder="+1 555 000 0000"
+                className={cn(fieldClass, "h-9 tabular-nums")}
+              />
+            </Field>
+            {quickContactChips}
           </div>
 
           <div className="flex gap-2 pt-1">
-            <button
+            <Button
               type="button"
-              onClick={() => setActiveDrawer(null)}
-              className="flex-1 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer"
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={() => {
+                if (held) onHold(false);
+                setActiveDrawer(null);
+              }}
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExecuteTransfer("blind")}
-              disabled={!transferNum || transferring}
-              className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
-            >
-              <ArrowRightLeft aria-hidden="true" className="w-3 h-3" />
-              {transferring ? "Transferring…" : "Transfer Now"}
-            </button>
+              {held ? "Resume Caller" : "Cancel"}
+            </Button>
+            <Button type="button" size="sm" className="flex-1" onClick={() => handleExecuteTransfer("warm")} disabled={!transferNum || transferring}>
+              <PhoneCall aria-hidden="true" className="!size-3.5" />
+              {transferring ? "Completing…" : "Complete Transfer"}
+            </Button>
           </div>
-        </div>
+          {held && (
+            <p className="text-center text-[12px] text-ink-4">Complete Transfer connects the held caller to the recipient.</p>
+          )}
+        </InCallDrawer>
       )}
 
-      {/* Drawer: Warm Transfer */}
-      {activeDrawer === "warm_transfer" && (
-        <div className="px-4 py-3 bg-surface-2 border-t border-b border-border/60 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                <PhoneCall aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" /> Warm Transfer (Attended)
-              </span>
-              <p className="text-[10px] text-muted-foreground">
-                Hold caller, consult with recipient, then bridge caller or resume.
-              </p>
-            </div>
-            <button aria-label="Close"
-              type="button"
-              onClick={() => setActiveDrawer(null)}
-              className="p-1 hover:bg-surface-4 rounded-md cursor-pointer"
-            >
-              <X aria-hidden="true" className="w-3 h-3 text-ink-3" />
-            </button>
-          </div>
-
-          {/* Hold Status Badge */}
-          <div
-            className={cn(
-              "p-2 rounded-lg text-xs flex items-center justify-between",
-              held ? "bg-amber-500/10 text-amber-300 border border-amber-500/30" : "bg-surface-3 text-ink-2"
-            )}
-          >
-            <div className="flex items-center gap-1.5">
-              <Pause aria-hidden="true" className={cn("w-3.5 h-3.5", held ? "text-amber-300 animate-pulse" : "text-ink-3")} />
-              <span className="text-[11px] font-semibold">
-                {held ? "Caller is on hold with announcement" : "Caller is active on line"}
-              </span>
-            </div>
-            {!held && (
-              <button
-                type="button"
-                onClick={() => onHold(true)}
-                className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-semibold rounded cursor-pointer"
-              >
-                Put on Hold
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">
-              Transfer Destination:
-            </label>
-            <input
-              type="tel"
-              autoComplete="off"
-              value={transferNum}
-              onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
-              placeholder="Enter destination phone number"
-              className="w-full px-3 py-1.5 text-xs border border-border rounded-lg outline-none font-mono bg-surface-1 focus:border-blue-500 focus-visible:ring-1 focus-visible:ring-blue-500"
-            />
-            {quickContacts.length > 0 && !transferNum && (
-              <div className="flex items-center gap-1 overflow-x-auto py-1">
-                <span className="text-[9px] text-muted-foreground whitespace-nowrap">Quick:</span>
-                {quickContacts.slice(0, 3).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setTransferNum(c.phone)}
-                    className="text-[10px] px-2 py-0.5 bg-surface-1 border border-line hover:border-blue-400 rounded-md text-ink-2 whitespace-nowrap truncate max-w-[110px] cursor-pointer"
-                  >
-                    {c.first_name || c.phone}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1.5 pt-1">
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (held) onHold(false);
-                  setActiveDrawer(null);
-                }}
-                className="flex-1 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer text-ink-2"
-              >
-                {held ? "Resume Caller" : "Cancel"}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExecuteTransfer("warm")}
-                disabled={!transferNum || transferring}
-                className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1"
-              >
-                <PhoneCall aria-hidden="true" className="w-3 h-3" />
-                {transferring ? "Completing…" : "Complete Transfer"}
-              </button>
-            </div>
-            {held && (
-              <p className="text-[10px] text-center text-ink-3">
-                Clicking Complete Transfer will redirect the held caller to the recipient.
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* DTMF Pad */}
+      {/* DTMF keypad */}
       {showDtmf && (
         <div className="px-4 pb-3">
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="mx-auto grid max-w-[240px] grid-cols-3 gap-1.5">
             {KEYS.map(([key, sub]) => (
-              <button
-                key={key + sub}
-                type="button"
-                onClick={() => sendDigit(key)}
-                className="flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-surface-4 active:scale-95 rounded-full transition-[background-color,transform] max-w-[44px] mx-auto cursor-pointer"
-              >
-                <span className="text-sm font-medium text-foreground leading-none">{key}</span>
-                {sub && <span className="text-[7px] text-muted-foreground mt-0.5 leading-none">{sub}</span>}
-              </button>
+              <KeypadKey key={key + sub} digit={key} letters={sub} onPress={() => sendDigit(key)} size="sm" />
             ))}
           </div>
         </div>
       )}
 
-      {/* Hangup Button */}
-      <div className="px-4 pb-4">
-        <button
-          type="button"
-          onClick={onHangup}
-          className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500 hover:bg-red-600 active:scale-95 rounded-xl text-white text-xs font-semibold transition-[background-color,transform] cursor-pointer"
-        >
-          <PhoneOff aria-hidden="true" className="w-4 h-4" />
+      {/* Hang up */}
+      <div className="mt-auto px-4 pb-4 pt-1">
+        <Button type="button" onClick={onHangup} className="h-10 w-full bg-red-600 text-white hover:bg-red-500 focus-visible:ring-red-400/60">
+          <PhoneOff aria-hidden="true" />
           End Call
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -803,110 +709,89 @@ function AfterCallView({ callee, callingFrom, duration, initialNotes, onDone, ha
   const [notes, setNotes] = useState(initialNotes || "");
 
   return (
-    <div className={cn("flex flex-col bg-surface-1", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
-      {/* Header */}
-      <div className="px-4 py-2.5 border-b border-border/50">
-        <div className="flex items-center gap-2">
-          <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center flex-shrink-0">
-            <Phone aria-hidden="true" className="w-3 h-3 text-white" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-foreground">Call Summary</p>
-            <p className="text-[10px] text-muted-foreground font-mono">{callingFrom} • {callee}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Contact Row */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-border/50">
-        <span className="text-xs font-semibold text-foreground truncate max-w-[120px]">{callee}</span>
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1 text-[10px] text-red-500 font-medium">
-            <PhoneOff aria-hidden="true" className="w-3 h-3" /> Call Ended
-          </span>
-          <span className="flex items-center gap-1 text-[10px] text-green-400 font-medium">
-            <Check aria-hidden="true" className="w-3 h-3" /> Completed
-          </span>
-        </div>
-      </div>
-
-      {/* Duration */}
-      <div className="flex flex-col items-center justify-center py-2.5 bg-surface-2 border-b border-border/40">
-        <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 mb-0.5">
-          Call Duration
+    <div className={cn("flex flex-col", isExpanded ? "min-h-[500px]" : "min-h-[440px]")}>
+      {/* Status row */}
+      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
+        <StatusPill tone="neutral">Call Ended</StatusPill>
+        <span className="truncate text-[12px] text-ink-4">
+          From <span className="tabular-nums text-ink-3">{callingFrom}</span>
         </span>
-        <div className="flex items-center gap-1.5">
-          <Clock aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-          <p className="text-xs font-semibold text-ink font-mono tracking-wide">
-            {formatCallDuration(duration)}
-          </p>
+      </div>
+
+      {/* Summary */}
+      <div className="flex items-end justify-between gap-3 px-4 pb-3 pt-4">
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-semibold text-ink">Call Summary</h3>
+          <p className="truncate text-[13px] tabular-nums text-ink-2">{callee}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[12px] text-ink-3">Duration</p>
+          <p className="text-[15px] font-semibold tabular-nums text-ink">{formatCallDuration(duration)}</p>
         </div>
       </div>
 
       {hadRecording && (
-        <div className="mx-4 mt-2 mb-1 px-3 py-2 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-red-300 flex items-center gap-1.5">
-            <Mic aria-hidden="true" className="w-3.5 h-3.5" /> This call was recorded
+        <div className="mx-4 mb-3 flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
+          <span className="flex items-center gap-1.5 text-[12.5px] text-ink-2">
+            <Mic aria-hidden="true" className="h-3.5 w-3.5 text-red-400" /> This call was recorded
           </span>
           {onViewRecordings && (
-            <button type="button" onClick={onViewRecordings} className="text-[11px] font-semibold text-blue-400 hover:underline cursor-pointer">
-              View recording
+            <button
+              type="button"
+              onClick={onViewRecordings}
+              className="rounded text-[12.5px] font-medium text-blue-300 hover:text-blue-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            >
+              View Recording
             </button>
           )}
         </div>
       )}
 
-      {/* In-Call Notes in Summary */}
-      <div className="px-4 pb-2">
-        <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 block mb-1">
-          Call Notes
-        </label>
-        <textarea
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Add notes for this call summary…"
-          rows={isExpanded ? 4 : 2}
-          className="w-full text-xs p-2 bg-surface-2 border border-line rounded-lg outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans"
-        />
+      {/* Notes */}
+      <div className="px-4 pb-3">
+        <Field label="Call notes">
+          <Textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Add notes for this call…"
+            rows={isExpanded ? 4 : 2}
+            className="min-h-0 resize-none text-[13px] md:text-[13px]"
+          />
+        </Field>
       </div>
 
       {/* Disposition */}
-      <div className="px-4 pb-2">
-        <div className="flex items-center gap-1.5 mb-1.5">
-          <p className="text-xs font-semibold text-foreground">Select Disposition</p>
+      <fieldset className="px-4 pb-3">
+        <legend className="mb-1.5 text-[12.5px] font-medium text-ink-2">Outcome</legend>
+        <div className="grid grid-cols-2 gap-1.5">
+          {DISPOSITIONS.flat().map((label) => {
+            const active = selected === label;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setSelected(label)}
+                aria-pressed={active}
+                className={cn(
+                  "flex h-8 items-center justify-between gap-1.5 truncate rounded-lg border px-2.5 text-left text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+                  active
+                    ? "border-primary/50 bg-primary/10 text-ink"
+                    : "border-line bg-surface-1 text-ink-2 hover:bg-surface-3 hover:text-ink"
+                )}
+              >
+                <span className="truncate">{label}</span>
+                {active && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-300" />}
+              </button>
+            );
+          })}
         </div>
-        <div className="space-y-1.5">
-          {DISPOSITIONS.map((row, ri) => (
-            <div key={ri} className="grid grid-cols-2 gap-1.5">
-              {row.map((label) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => setSelected(label)}
-                  className={cn(
-                    "py-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors text-left truncate cursor-pointer",
-                    selected === label
-                      ? "border-blue-600 bg-blue-500/10 text-blue-300 font-semibold"
-                      : "border-border bg-surface-1 text-foreground hover:bg-muted"
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
+      </fieldset>
 
       {/* Done */}
-      <div className="px-4 py-3 border-t border-border/40">
-        <button
-          type="button"
-          onClick={() => onDone(selected, notes)}
-          className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white rounded-xl transition-colors cursor-pointer"
-        >
-          Save & Log Call
-        </button>
+      <div className="mt-auto border-t border-line px-4 py-3">
+        <Button type="button" className="w-full" onClick={() => onDone(selected, notes)}>
+          Save and Log Call
+        </Button>
       </div>
     </div>
   );
@@ -1380,6 +1265,7 @@ export default function Dialer({ accountId: propAccountId }) {
   useEffect(() => {
     if (!open || isPinned || callState || afterCall) return;
     const handleOutsideClick = (e) => {
+      if (document.querySelector("[data-confirm-host]")) return; // a confirm/prompt dialog is open on top
       if (dialerRef.current && dialerRef.current.contains(e.target)) return;
       if (triggerBtnRef.current && triggerBtnRef.current.contains(e.target)) return;
       if (e.target.closest("[data-radix-popper-content-wrapper]") || e.target.closest(".dialer-dropdown")) return;
@@ -1644,25 +1530,38 @@ export default function Dialer({ accountId: propAccountId }) {
           zIndex: 9999,
         };
 
+  const activeNumber = selectedNumber || phoneNumbers[0];
+  const onDialFromTab = (n) => { setInput(n); setTab("keypad"); };
+  const headerStatus = callState
+    ? null
+    : loadingNumbers
+      ? { tone: "neutral", label: "Loading…" }
+      : phoneNumbers.length > 0
+        ? { tone: "green", label: "Ready" }
+        : { tone: "amber", label: "No Number" };
+
   return (
     <>
+      {/* Top bar trigger: 32px ghost icon button, same as the other top bar actions */}
       <button
         ref={triggerBtnRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={cn(
-          "w-9 h-9 rounded-xl border border-line/80 bg-surface-1 hover:bg-surface-2 flex items-center justify-center transition-[color,background-color,border-color,box-shadow] cursor-pointer relative",
-          open
-            ? "border-emerald-500 bg-emerald-500/7 text-emerald-400 ring-2 ring-emerald-500/20"
-            : "text-ink-3 hover:text-ink"
-        )}
+        aria-label={open ? "Close phone dialer" : "Open phone dialer"}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         title={open ? "Close phone dialer" : "Open phone dialer"}
+        className={cn(
+          "relative grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink",
+          open ? "bg-surface-3 text-ink" : "text-ink-3"
+        )}
       >
-        <Phone aria-hidden="true" className={cn("w-4 h-4", open ? "text-emerald-400" : "text-ink-2")} />
+        <Phone aria-hidden="true" className="h-4 w-4" />
         <span
+          aria-hidden="true"
           className={cn(
-            "absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-surface-1",
-            phoneNumbers.length > 0 ? "bg-emerald-500" : "bg-blue-400"
+            "absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full",
+            callState ? "bg-emerald-400" : phoneNumbers.length > 0 ? "bg-emerald-400/80" : "bg-ink-4"
           )}
         />
       </button>
@@ -1671,65 +1570,49 @@ export default function Dialer({ accountId: propAccountId }) {
         <div
           ref={dialerRef}
           style={dialerStyle}
+          role="dialog"
+          aria-label="Phone dialer"
           className={cn(
-            "bg-surface-1 border border-border rounded-xl shadow-2xl overflow-visible select-none transition-[width] duration-200 ease-out",
+            "select-none overflow-visible rounded-xl border border-line-2 bg-surface-1 text-ink shadow-[0_24px_64px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.04)] transition-[width] duration-200 ease-out",
             isExpanded ? "w-[440px]" : "w-[340px]"
           )}
         >
-          {/* Header / Drag Bar */}
+          {/* Header / drag bar */}
           <div
-            className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/50 cursor-grab active:cursor-grabbing rounded-t-2xl bg-surface-1 select-none"
+            className="flex cursor-grab select-none items-center justify-between gap-2 rounded-t-xl border-b border-line py-2 pl-3 pr-2 active:cursor-grabbing"
             onMouseDown={onMouseDown}
             onDoubleClick={() => setPosition({ x: null, y: null })}
-            title="Drag to reposition dialer • Double-click to reset position"
+            title="Drag to move. Double-click to reset position."
           >
-            <div className="flex items-center gap-2">
-              <GripHorizontal aria-hidden="true" className="w-4 h-4 text-muted-foreground/50 hover:text-muted-foreground transition-colors" />
-              <span className="text-[11px] font-semibold text-ink-2 tracking-wide">Phone</span>
-              {isPinned && (
-                <span className="text-[9px] font-semibold text-blue-400 bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/30">
-                  Pinned
-                </span>
-              )}
+            <div className="flex min-w-0 items-center gap-2">
+              <GripHorizontal aria-hidden="true" className="h-4 w-4 flex-shrink-0 text-ink-4" />
+              <h2 className="text-[13px] font-semibold text-ink">Phone</h2>
+              {headerStatus && <StatusPill tone={headerStatus.tone}>{headerStatus.label}</StatusPill>}
+              {isPinned && <StatusPill tone="blue" dot={false}>Pinned</StatusPill>}
             </div>
-            <div className="flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
-              <button aria-label={isPinned ? "Unpin dialer" : "Pin dialer"}
+            <div className="flex items-center gap-0.5" onMouseDown={(e) => e.stopPropagation()}>
+              <button
+                aria-label={isPinned ? "Unpin dialer" : "Pin dialer"}
+                aria-pressed={isPinned}
                 type="button"
                 onClick={togglePin}
-                className={cn(
-                  "p-1.5 rounded-lg transition-colors cursor-pointer",
-                  isPinned
-                    ? "bg-blue-500/15 text-blue-400 dark:bg-blue-900/50 dark:text-blue-300"
-                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
-                )}
-                title={isPinned ? "Unpin dialer (closes on outside click)" : "Pin dialer to stay open on screen"}
+                className={cn(headerIconBtn, isPinned && "bg-surface-3 text-ink")}
+                title={isPinned ? "Unpin dialer (closes on outside click)" : "Pin dialer so it stays open"}
               >
-                <Pin aria-hidden="true" className={cn("w-3.5 h-3.5 transition-transform", isPinned && "rotate-45 fill-current")} />
+                <Pin aria-hidden="true" className={cn("h-3.5 w-3.5 transition-transform", isPinned && "rotate-45 fill-current")} />
               </button>
-              <button aria-label={isExpanded ? "Collapse dialer" : "Expand dialer"}
+              <button
+                aria-label={isExpanded ? "Collapse dialer" : "Expand dialer"}
+                aria-pressed={isExpanded}
                 type="button"
                 onClick={toggleExpand}
-                className={cn(
-                  "p-1.5 rounded-lg transition-colors cursor-pointer",
-                  isExpanded
-                    ? "bg-blue-500/15 text-blue-400 dark:bg-blue-900/50 dark:text-blue-300"
-                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
-                )}
-                title={isExpanded ? "Collapse dialer (compact view)" : "Expand dialer (wide view)"}
+                className={cn(headerIconBtn, isExpanded && "bg-surface-3 text-ink")}
+                title={isExpanded ? "Collapse dialer" : "Expand dialer"}
               >
-                {isExpanded ? (
-                  <Minimize2 aria-hidden="true" className="w-3.5 h-3.5" />
-                ) : (
-                  <Maximize2 aria-hidden="true" className="w-3.5 h-3.5" />
-                )}
+                {isExpanded ? <Minimize2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />}
               </button>
-              <button aria-label="Close dialer"
-                type="button"
-                onClick={() => setOpen(false)}
-                className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer"
-                title="Close dialer"
-              >
-                <X aria-hidden="true" className="w-3.5 h-3.5" />
+              <button aria-label="Close dialer" type="button" onClick={() => setOpen(false)} className={headerIconBtn} title="Close dialer">
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
@@ -1774,198 +1657,196 @@ export default function Dialer({ accountId: propAccountId }) {
             />
           ) : (
             <>
-              {/* Calling From with Single Dropdown Selector */}
-              <div className="px-4 py-2.5 border-b border-border/50 relative bg-surface-2/50" ref={pickerRef}>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">Calling From</span>
-                  {phoneNumbers.length > 1 && (
-                    <span className="text-[10px] text-muted-foreground font-medium">
-                      {phoneNumbers.length} numbers
-                    </span>
-                  )}
-                </div>
-
+              {/* Calling from */}
+              <div className="relative border-b border-line px-3 py-2.5" ref={pickerRef}>
                 {phoneNumbers.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={redirectToAssignNumber}
-                    className="flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 font-medium transition-colors cursor-pointer"
-                  >
-                    <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 flex-shrink-0" />
-                    <span className="underline underline-offset-2">No number assigned — Click to set up</span>
-                  </button>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-amber-300">
+                      <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0" />
+                      <span className="truncate">No number assigned</span>
+                    </span>
+                    <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={redirectToAssignNumber}>
+                      Set Up Number
+                    </Button>
+                  </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setShowNumberPicker(p => !p)}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border/70 bg-surface-1 hover:bg-surface-2 hover:border-line-2 transition-colors cursor-pointer group text-left"
-                    title="Click to switch caller ID number"
+                    aria-haspopup="listbox"
+                    aria-expanded={showNumberPicker}
+                    aria-label={`Calling from ${activeNumber}. Change caller ID`}
+                    className={cn(fieldClass, "flex h-9 items-center justify-between gap-2 text-left")}
+                    title="Change caller ID"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
-                      <span className="text-xs font-mono font-semibold text-foreground group-hover:text-primary transition-colors truncate">
-                        {selectedNumber || phoneNumbers[0]}
-                      </span>
-                      {defaultNumber === (selectedNumber || phoneNumbers[0]) && (
-                        <span className="text-[9px] px-1.5 py-0.2 bg-surface-3 text-muted-foreground font-sans rounded border border-line/60 font-medium">Default</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex-shrink-0 text-[12px] text-ink-4">From</span>
+                      <span className="truncate text-[13px] font-medium tabular-nums text-ink">{activeNumber}</span>
+                      {defaultNumber === activeNumber && (
+                        <span className="flex-shrink-0 rounded-md bg-surface-3 px-1.5 text-[11px] leading-4 text-ink-3">Default</span>
                       )}
-                    </div>
-                    <ChevronDown aria-hidden="true" className={cn("w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-transform flex-shrink-0", showNumberPicker && "rotate-180")} />
+                    </span>
+                    <span className="flex flex-shrink-0 items-center gap-1.5">
+                      {phoneNumbers.length > 1 && (
+                        <span className="text-[11.5px] tabular-nums text-ink-4">{phoneNumbers.length} numbers</span>
+                      )}
+                      <ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 text-ink-4 transition-transform", showNumberPicker && "rotate-180")} />
+                    </span>
                   </button>
                 )}
 
-                {/* Popover / Dropdown Menu for Number Selection */}
+                {/* Caller ID menu */}
                 {showNumberPicker && (
-                  <div className="absolute left-2 right-2 top-full mt-1 bg-surface-1 border border-border rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col max-h-80">
-                    {/* Header */}
-                    <div className="px-3 py-2 bg-surface-2 border-b border-border/50 flex items-center justify-between">
-                      <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">
-                        Caller ID Settings
-                      </span>
-                      <button aria-label="Close number picker"
-                        type="button"
-                        onClick={() => setShowNumberPicker(false)}
-                        className="p-0.5 hover:bg-surface-4 rounded text-ink-3 cursor-pointer"
-                      >
-                        <X aria-hidden="true" className="w-3.5 h-3.5" />
+                  <div className="absolute left-2 right-2 top-full z-50 mt-1 flex max-h-80 flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.04)]">
+                    <div className="flex items-center justify-between border-b border-line px-3 py-2">
+                      <span className="text-[12.5px] font-semibold text-ink">Caller ID</span>
+                      <button aria-label="Close caller ID menu" type="button" onClick={() => setShowNumberPicker(false)} className={headerIconBtn}>
+                        <X aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
-                    {/* Account Switcher if multiple accounts */}
                     {agencySubAccounts.length > 1 && (
-                      <div className="px-3 py-2 bg-surface-2/60 border-b border-border/50 flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3">Account</span>
-                        <select
+                      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+                        <label htmlFor="dialer-account" className="text-[12px] font-medium text-ink-3">Account</label>
+                        <NativeSelect
+                          id="dialer-account"
+                          size="sm"
+                          className="w-[170px]"
                           value={accountId || ""}
                           onChange={(e) => {
                             setSelectedAccountId(e.target.value);
                             localStorage.setItem("nirantar_last_active_account", e.target.value);
                           }}
-                          className="bg-surface-1 border border-border text-xs font-semibold text-foreground rounded px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer max-w-[150px] truncate"
                         >
                           {agencySubAccounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
                               {acc.name || acc.id}
                             </option>
                           ))}
-                        </select>
+                        </NativeSelect>
                       </div>
                     )}
 
-                    <div className="overflow-y-auto divide-y divide-border/40 flex-1">
-                      {/* Section: Assigned Numbers */}
-                      <div>
-                        <div className="px-3 py-1 bg-surface-3/70 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 flex items-center justify-between">
-                          <span>Assigned Numbers ({phoneNumbers.length})</span>
-                          {phoneNumbers.length > 0 && <span className="text-[9px] text-ink-3 font-normal">Click to switch</span>}
-                        </div>
+                    <div className="flex-1 overflow-y-auto">
+                      {/* Assigned numbers */}
+                      <div className="py-1">
+                        <p className="eyebrow px-3 py-1.5">
+                          Assigned <span className="tabular-nums">({phoneNumbers.length})</span>
+                        </p>
                         {phoneNumbers.length === 0 ? (
-                          <div className="p-3 text-center text-xs text-muted-foreground">
-                            No numbers assigned to this account yet.
-                          </div>
+                          <p className="px-3 py-2 text-[12.5px] text-ink-3">No numbers assigned to this account yet.</p>
                         ) : (
-                          phoneNumbers.map((n) => (
-                            <button
-                              type="button"
-                              key={n}
-                              onClick={() => {
-                                setSelectedNumber(n);
-                                localStorage.setItem("nirantar_last_caller_number", n);
-                                setShowNumberPicker(false);
-                              }}
-                              className={cn(
-                                "w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/70 transition-colors cursor-pointer",
-                                (selectedNumber || phoneNumbers[0]) === n && "bg-primary/5"
-                              )}
-                            >
-                              <Phone aria-hidden="true" className={cn("w-3.5 h-3.5 flex-shrink-0", (selectedNumber || phoneNumbers[0]) === n ? "text-primary" : "text-muted-foreground")} />
-                              <div className="flex-1 min-w-0">
-                                <span className={cn("text-xs font-mono block truncate", (selectedNumber || phoneNumbers[0]) === n ? "font-semibold text-primary" : "text-foreground")}>
-                                  {n}
-                                </span>
-                                {defaultNumber === n && (
-                                  <span className="text-[9px] text-muted-foreground font-sans">Default caller ID</span>
-                                )}
-                              </div>
-                              {(selectedNumber || phoneNumbers[0]) === n && (
-                                <Check aria-hidden="true" className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-                              )}
-                            </button>
-                          ))
+                          <ul role="listbox" aria-label="Assigned numbers" className="px-1">
+                            {phoneNumbers.map((n) => {
+                              const isActive = activeNumber === n;
+                              return (
+                                <li key={n}>
+                                  <button
+                                    type="button"
+                                    role="option"
+                                    aria-selected={isActive}
+                                    onClick={() => {
+                                      setSelectedNumber(n);
+                                      localStorage.setItem("nirantar_last_caller_number", n);
+                                      setShowNumberPicker(false);
+                                    }}
+                                    className={cn(
+                                      "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+                                      isActive && "bg-surface-3"
+                                    )}
+                                  >
+                                    <span className="min-w-0 flex-1">
+                                      <span className={cn("block truncate text-[13px] tabular-nums", isActive ? "font-medium text-ink" : "text-ink-2")}>{n}</span>
+                                      {defaultNumber === n && <span className="block text-[11.5px] text-ink-4">Default caller ID</span>}
+                                    </span>
+                                    {isActive && <Check aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-blue-300" />}
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
                         )}
                       </div>
 
-                      {/* Section: Available Twilio Pool Numbers */}
+                      {/* Unassigned pool numbers */}
                       {availableNumbers && availableNumbers.length > 0 && (
-                        <div>
-                          <div className="px-3 py-1 bg-primary/10 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-3 flex items-center justify-between">
-                            <span>Twilio Pool ({availableNumbers.length})</span>
-                            <span className="text-[9px] text-blue-500 font-normal">Unassigned</span>
-                          </div>
-                          {availableNumbers.map((n) => (
-                            <div
-                              key={n}
-                              className="flex items-center justify-between gap-1.5 px-3 py-1.5 hover:bg-muted/40 transition-colors"
-                            >
-                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                                <Phone aria-hidden="true" className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                                <span className="text-xs font-mono text-muted-foreground truncate">{n}</span>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={assigningNumber === n}
-                                onClick={() => handleQuickAssign(n)}
-                                className="px-2 py-0.5 text-[10px] font-semibold bg-primary text-white hover:bg-primary/90 rounded transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1"
-                              >
-                                {assigningNumber === n ? (
-                                  <>
-                                    <Loader2 aria-hidden="true" className="w-2.5 h-2.5 animate-spin" />
-                                    <span>Assigning</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Plus aria-hidden="true" className="w-2.5 h-2.5" />
-                                    <span>Assign & Use</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          ))}
+                        <div className="border-t border-line py-1">
+                          <p className="eyebrow px-3 py-1.5">
+                            Unassigned <span className="tabular-nums">({availableNumbers.length})</span>
+                          </p>
+                          <ul className="px-1">
+                            {availableNumbers.map((n) => (
+                              <li key={n} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-surface-2">
+                                <span className="truncate text-[13px] tabular-nums text-ink-3">{n}</span>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 flex-shrink-0 px-2 text-[12px]"
+                                  disabled={assigningNumber === n}
+                                  onClick={() => handleQuickAssign(n)}
+                                >
+                                  {assigningNumber === n ? (
+                                    <>
+                                      <Loader2 aria-hidden="true" className="!size-3 animate-spin" />
+                                      Assigning…
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus aria-hidden="true" className="!size-3" />
+                                      Assign and Use
+                                    </>
+                                  )}
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
                       )}
 
-                      {/* Note if only 1 number and 0 available */}
                       {phoneNumbers.length === 1 && availableNumbers.length === 0 && (
-                        <div className="p-2.5 text-[11px] text-muted-foreground bg-surface-2/50">
-                          <p>Only 1 phone number is assigned to this account. You can assign or buy more numbers in Phone System Settings.</p>
-                        </div>
+                        <p className="border-t border-line px-3 py-2.5 text-[12px] text-ink-3">
+                          This account has 1 number. Assign or buy more in Phone System settings.
+                        </p>
                       )}
                     </div>
 
-                    {/* Footer: Manage in Phone System */}
-                    <div className="p-2 border-t border-border/50 bg-surface-2">
-                      <button
-                        type="button"
-                        onClick={goToPhoneSettings}
-                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-surface-1 hover:bg-surface-3 border border-line text-ink-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        <Settings aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                        <span>Manage Numbers in Phone System</span>
-                        <ExternalLink aria-hidden="true" className="w-3 h-3 text-ink-3" />
-                      </button>
+                    <div className="border-t border-line p-1.5">
+                      <Button type="button" variant="ghost" size="sm" className="w-full justify-between text-[12.5px]" onClick={goToPhoneSettings}>
+                        <span className="flex items-center gap-1.5">
+                          <Settings aria-hidden="true" className="!size-3.5 text-ink-4" />
+                          Manage Numbers
+                        </span>
+                        <ExternalLink aria-hidden="true" className="!size-3 text-ink-4" />
+                      </Button>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Keypad & Tab Content */}
-              <div className={cn("px-4 pt-3 pb-2 bg-surface-1 flex flex-col", isExpanded ? "h-[450px]" : "h-[390px]")}>
+              {/* View switch */}
+              <div className="px-3 pt-3">
+                <Segmented
+                  aria-label="Dialer view"
+                  value={tab}
+                  onChange={setTab}
+                  items={TABS.map(({ id, label }) => ({ key: id, label }))}
+                  className="flex w-full [&>button]:flex-1 [&>button]:px-1"
+                />
+              </div>
+
+              {/* Keypad and tab content */}
+              <div className={cn("flex flex-col px-3 pb-3 pt-3", isExpanded ? "h-[450px]" : "h-[390px]")}>
                 {tab === "keypad" && (
-                  <div className="h-full flex flex-col justify-between">
-                    <div className="flex items-center justify-center min-h-10 mb-2">
+                  <div className="flex h-full flex-col">
+                    {/* Number display */}
+                    <div className="flex h-14 items-center gap-1 px-1">
+                      <span aria-hidden="true" className="w-8 flex-shrink-0" />
                       <input
                         type="tel"
+                        inputMode="tel"
                         autoComplete="off"
+                        aria-label="Phone number to call"
                         value={input}
                         onChange={(e) => setInput(e.target.value.replace(/[^0-9+*#]/g, ""))}
                         onPaste={(e) => {
@@ -1974,64 +1855,45 @@ export default function Dialer({ accountId: propAccountId }) {
                           const digits = text.replace(/[^0-9+*#]/g, "");
                           if (digits) setInput(digits);
                         }}
-                        placeholder="Enter number"
+                        placeholder="Enter a number"
                         className={cn(
-                          "font-medium text-foreground tracking-widest font-mono text-center bg-transparent outline-none rounded-md focus-visible:ring-2 focus-visible:ring-ring w-full placeholder:text-muted-foreground/30 placeholder:text-base",
-                          isExpanded ? "text-[26px]" : "text-2xl"
+                          "min-w-0 flex-1 rounded-lg bg-transparent text-center font-medium tracking-[0.01em] tabular-nums text-ink placeholder:text-[15px] placeholder:font-normal placeholder:tracking-normal placeholder:text-ink-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                          isExpanded ? "text-[30px] leading-10" : "text-[26px] leading-9"
                         )}
                       />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 flex-1 items-center max-w-[280px] mx-auto w-full">
-                      {KEYS.map(([key, sub]) => (
-                        <button
-                          key={key + sub}
-                          type="button"
-                          onClick={() => pressKey(key)}
-                          className={cn(
-                            "flex flex-col items-center justify-center w-full aspect-square bg-muted hover:bg-surface-4 active:scale-95 rounded-full transition-[background-color,transform] mx-auto cursor-pointer",
-                            isExpanded ? "max-w-[64px]" : "max-w-[54px]"
-                          )}
-                        >
-                          <span className={cn("font-medium text-foreground leading-none", isExpanded ? "text-lg" : "text-base")}>{key}</span>
-                          {sub && <span className={cn("text-muted-foreground mt-0.5 leading-none", isExpanded ? "text-[9px]" : "text-[8px]")}>{sub}</span>}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex items-center justify-center gap-8 mt-2 mb-1">
-                      <div className={isExpanded ? "w-11 h-11" : "w-10 h-10"} />
-                      <button aria-label="Call"
-                        type="button"
-                        onClick={dial}
-                        disabled={!input}
-                        className={cn(
-                          "rounded-full flex items-center justify-center transition-[background-color,opacity,transform,width,height] shadow-md active:scale-95 cursor-pointer",
-                          isExpanded ? "w-14 h-14" : "w-12 h-12",
-                          input ? "bg-green-500 hover:bg-green-600" : "bg-muted cursor-not-allowed opacity-60"
-                        )}
-                      >
-                        <Phone aria-hidden="true" className={cn(isExpanded ? "w-6 h-6" : "w-5 h-5", input ? "text-white" : "text-muted-foreground")} />
-                      </button>
-                      <button aria-label="Backspace"
+                      <button
+                        aria-label="Delete last digit"
                         type="button"
                         onClick={backspace}
                         disabled={!input}
-                        className={cn(
-                          "flex items-center justify-center rounded-xl transition-colors cursor-pointer",
-                          isExpanded ? "w-11 h-11" : "w-10 h-10",
-                          input ? "hover:bg-muted" : "opacity-30 cursor-not-allowed"
-                        )}
+                        className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-ink-3 transition-[background-color,color,opacity] hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:pointer-events-none disabled:opacity-0"
                       >
-                        <Delete aria-hidden="true" className="w-4 h-4 text-muted-foreground" />
+                        <Delete aria-hidden="true" className="h-4 w-4" />
                       </button>
+                    </div>
+
+                    {/* Keypad */}
+                    <div className={cn("mx-auto mt-2 grid w-full grid-cols-3 gap-2", isExpanded ? "max-w-[300px]" : "max-w-[264px]")}>
+                      {KEYS.map(([key, sub]) => (
+                        <KeypadKey key={key + sub} digit={key} letters={sub} onPress={() => pressKey(key)} size={isExpanded ? "lg" : "md"} />
+                      ))}
+                    </div>
+
+                    {/* Call */}
+                    <div className={cn("mx-auto mt-auto w-full pt-3", isExpanded ? "max-w-[300px]" : "max-w-[264px]")}>
+                      <Button type="button" onClick={dial} disabled={!input} className="h-10 w-full">
+                        <Phone aria-hidden="true" />
+                        Start Call
+                      </Button>
                     </div>
                   </div>
                 )}
-                {tab === "recents" && <RecentsTab accountId={accountId} onDial={(n) => { setInput(n); setTab("keypad"); }} isExpanded={isExpanded} />}
-                {tab === "contacts" && <ContactsTab accountId={accountId} onDial={(n) => { setInput(n); setTab("keypad"); }} isExpanded={isExpanded} />}
+                {tab === "recents" && <RecentsTab accountId={accountId} onDial={onDialFromTab} isExpanded={isExpanded} />}
+                {tab === "contacts" && <ContactsTab accountId={accountId} onDial={onDialFromTab} isExpanded={isExpanded} />}
                 {tab === "voicemail" && (
                   <VoicemailTab
                     accountId={accountId}
-                    onDial={(n) => { setInput(n); setTab("keypad"); }}
+                    onDial={onDialFromTab}
                     onViewAll={() => { setOpen(false); navigate(`/account/${accountId}/recordings`); }}
                     isExpanded={isExpanded}
                   />
@@ -2047,24 +1909,6 @@ export default function Dialer({ accountId: propAccountId }) {
                     isExpanded={isExpanded}
                   />
                 )}
-              </div>
-
-              {/* Bottom Tabs */}
-              <div className="flex border-t border-border/50 bg-surface-1 rounded-b-2xl">
-                {TABS.map(({ id, label, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setTab(id)}
-                    className={cn(
-                      "flex-1 flex flex-col items-center gap-1 py-2.5 text-[10px] transition-colors cursor-pointer",
-                      tab === id ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <Icon aria-hidden="true" className="w-4 h-4" />
-                    {label}
-                  </button>
-                ))}
               </div>
             </>
           )}

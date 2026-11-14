@@ -13,6 +13,7 @@ import {
   syncCalendarNow,
   updateCalendarSettings
 } from "@/lib/calendarSyncApi";
+import { confirmAction } from "@/components/app/confirm";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never");
 
@@ -182,8 +183,8 @@ export default function CalendarIntegrations({ accountId, onSynced, onConnection
                       <button
                         type="button"
                         disabled={working}
-                        onClick={() => {
-                          if (confirm(`Disconnect ${p.label}? Already-synced appointments stay in the CRM but stop syncing.`))
+                        onClick={async () => {
+                          if (await confirmAction({ title: `Disconnect ${p.label}?`, description: "Already-synced appointments stay in the CRM but stop syncing.", confirmText: "Disconnect" }))
                             run(p.id, () => disconnectCalendar(accountId, p.id), () => `${p.label} disconnected`);
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-line rounded-xl text-ink-3 hover:text-destructive hover:border-destructive/40 cursor-pointer"

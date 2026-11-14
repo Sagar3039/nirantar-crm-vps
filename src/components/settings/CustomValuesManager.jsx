@@ -10,6 +10,7 @@ import {
   X, Check, Edit2, Folder as FolderIcon, Tag, Key, Type,
   FolderPlus
 } from "lucide-react";
+import { confirmAction } from "@/components/app/confirm";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -144,7 +145,7 @@ export default function CustomValuesManager() {
     }
   };
   const deleteValue = async (v) => {
-    if (!window.confirm(`Delete "${v.name}"?`)) return;
+    if (!(await confirmAction({ title: `Delete "${v.name}"?`, description: "The custom value is deleted. Anything that uses it will show it blank.", confirmText: "Delete Value" }))) return;
     try {
       await _deleteDoc("CustomValue", v.id);
       setValues(p => p.filter(x => x.id !== v.id));
@@ -172,10 +173,10 @@ export default function CustomValuesManager() {
     setShowFolderModal(false);
     setFolderName("");
   };
-  const deleteFolder = (name) => {
+  const deleteFolder = async (name) => {
     const count = values.filter(v => v.folder === name).length;
     if (count > 0) { toast.error(`Cannot delete folder with ${count} value(s). Move or delete values first.`); return; }
-    if (!window.confirm(`Delete folder "${name}"?`)) return;
+    if (!(await confirmAction({ title: `Delete folder "${name}"?`, description: "The empty folder is removed.", confirmText: "Delete Folder" }))) return;
     setEmptyFolders(p => p.filter(f => f !== name));
     toast.success("Folder deleted");
   };

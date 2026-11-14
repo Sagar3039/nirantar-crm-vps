@@ -20,6 +20,7 @@ import { httpsCallable } from "firebase/functions";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { confirmAction } from "@/components/app/confirm";
 
 const _listDocs = async (coll, sortField, limitNum, user) => {
   try {
@@ -275,7 +276,7 @@ export default function SubAccounts() {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Delete "${name || 'this account'}"?\n\nIts users are locked out right away. You can undo this for 24 hours; after that the sub-account and ALL its data (contacts, conversations, workflows, sites…) are permanently deleted.`)) return;
+    if (!(await confirmAction({ title: `Delete "${name || 'this account'}"?`, description: "Its users are locked out right away. You can undo this for 24 hours; after that the sub-account and all its data (contacts, conversations, workflows, sites…) are permanently deleted.", confirmText: "Delete Sub-Account", typeToConfirm: name || undefined }))) return;
     try {
       await lifecycleAction(id, "delete");
       toast.success("Sub-account scheduled for deletion", {
@@ -301,7 +302,7 @@ export default function SubAccounts() {
 
   const handlePauseToggle = async (a) => {
     const pausing = a.lifecycle_status !== "paused";
-    if (pausing && !window.confirm(`Pause "${a.name || 'this account'}"?\n\nIts users will not be able to log in and all its published workflows move to draft (they are not republished automatically when you resume). You can still open it as an agency admin.`)) return;
+    if (pausing && !(await confirmAction({ title: `Pause "${a.name || 'this account'}"?`, description: "Its users will not be able to log in and all its published workflows move to draft (they are not republished automatically when you resume). You can still open it as an agency admin.", confirmText: "Pause Sub-Account" }))) return;
     try {
       const r = await lifecycleAction(a.id, pausing ? "pause" : "resume");
       toast.success(pausing ? `Sub-account paused${r?.workflows_drafted ? ` · ${r.workflows_drafted} workflow(s) moved to draft` : ""}` : "Sub-account resumed");

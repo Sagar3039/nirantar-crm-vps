@@ -1,35 +1,25 @@
 import { useState, useEffect } from "react";
 import {
-  Settings,
   Plus,
   Trash2,
   ArrowUp,
   ArrowDown,
-  Palette,
   Check,
   Layers,
   AlertCircle,
   Loader2,
   FolderPlus
 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogDescription
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { PageTabs, Field } from "@/components/app/kit";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { STAGE_COLOR_PALETTE, DEFAULT_PIPELINE_STAGES } from "./pipelineConstants";
-import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 export default function PipelineManagerModal({
@@ -219,313 +209,230 @@ export default function PipelineManagerModal({
     }
   };
 
+  const iconBtn = "h-7 w-7 rounded-md text-ink-4 hover:bg-surface-3 hover:text-ink";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl z-50 p-6">
-        <DialogHeader>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <Settings aria-hidden="true" className="w-5 h-5" />
-            </div>
-            <div>
-              <DialogTitle className="text-lg font-semibold text-foreground">
-                Pipeline & Stage Manager
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                Configure stage sequence, names, and color tags
-              </DialogDescription>
-            </div>
-          </div>
-        </DialogHeader>
-
-        {/* Tab Switcher */}
-        <div className="flex items-center gap-2 border-b border-border/60 pb-3 pt-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab("edit")}
-            className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition",
-              activeTab === "edit"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted"
-            )}
-          >
-            <Layers aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>Edit Current Pipeline</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("create")}
-            className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition",
-              activeTab === "create"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted"
-            )}
-          >
-            <FolderPlus aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>+ Create New Pipeline</span>
-          </button>
+      <DialogContent className="flex max-h-[88vh] max-w-2xl flex-col gap-0 p-0">
+        <div className="border-b border-line px-5 pt-4 pr-12">
+          <DialogTitle className="text-[15px] font-semibold text-ink">Manage Pipelines</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
+            Set the stage order, names and colours, or create a new pipeline.
+          </DialogDescription>
+          <PageTabs
+            size="sm"
+            className="mt-3 border-b-0"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { key: "edit", label: "Edit Pipeline", icon: Layers },
+              { key: "create", label: "New Pipeline", icon: FolderPlus }
+            ]}
+          />
         </div>
 
         {activeTab === "edit" ? (
-          <form onSubmit={handleSaveCurrent} className="space-y-4 pt-1">
-            {/* Pipeline Name */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-foreground">Pipeline Name</Label>
-              <Input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Sales Pipeline"
-                className="rounded-xl text-sm font-semibold"
-              />
-            </div>
+          <form onSubmit={handleSaveCurrent} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+              <Field label="Pipeline Name" required>
+                <Input
+                  required
+                  autoComplete="off"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Sales Pipeline"
+                />
+              </Field>
 
-            {/* Stages List */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-foreground">
-                  Stages ({stages.length})
-                </Label>
-                <span className="text-[11px] text-muted-foreground">
-                  Deals progress left to right
-                </span>
-              </div>
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-[12.5px] font-medium text-ink-2">
+                    Stages <span className="tabular-nums text-ink-4">{stages.length}</span>
+                  </p>
+                  <p className="text-[12px] text-ink-3">Deals progress left to right on the board.</p>
+                </div>
 
-              <div className="space-y-2 border border-border/60 rounded-xl p-2 bg-muted/20 divide-y divide-border/40">
-                {stages.map((stage, idx) => (
-                  <div
-                    key={stage.id || idx}
-                    className="flex items-center gap-2 pt-2 first:pt-0 pb-1"
-                  >
-                    {/* Order index pill */}
-                    <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-semibold text-muted-foreground shrink-0">
-                      {idx + 1}
-                    </span>
+                <ol className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
+                  {stages.map((stage, idx) => (
+                    <li key={stage.id || idx} className="flex h-11 items-center gap-2 px-2.5">
+                      <span className="w-5 shrink-0 text-center text-[12px] tabular-nums text-ink-4">{idx + 1}</span>
 
-                    {/* Color picker dropdown */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button aria-label="Change stage color"
-                          type="button"
-                          className="w-7 h-7 rounded-lg border border-border/60 flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
-                          style={{ backgroundColor: stage.color }}
-                          title="Change stage color"
-                        >
-                          <Palette aria-hidden="true" className="w-3 h-3 text-white drop-shadow-sm opacity-80" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="p-2 grid grid-cols-4 gap-1.5 w-48 z-50">
-                        {STAGE_COLOR_PALETTE.map((c) => (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
                           <button
-                            key={c.value}
                             type="button"
-                            onClick={() => handleUpdateStageColor(idx, c.value)}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center border border-border/40 hover:scale-110 transition-transform"
-                            style={{ backgroundColor: c.value }}
-                            title={c.name}
+                            aria-label={`Change colour for ${stage.name || `stage ${idx + 1}`}`}
+                            title="Change stage colour"
+                            className="grid h-6 w-6 shrink-0 place-items-center rounded-md border border-line-2 transition-colors hover:border-ink-4"
                           >
-                            {stage.color === c.value && (
-                              <Check aria-hidden="true" className="w-4 h-4 text-white drop-shadow-sm" />
-                            )}
+                            <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: stage.color }} />
                           </button>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="grid w-44 grid-cols-4 gap-1 p-2">
+                          {STAGE_COLOR_PALETTE.map((c) => (
+                            <button
+                              key={c.value}
+                              type="button"
+                              aria-label={c.name}
+                              aria-pressed={stage.color === c.value}
+                              title={c.name}
+                              onClick={() => handleUpdateStageColor(idx, c.value)}
+                              className="grid h-8 w-8 place-items-center rounded-lg border border-line transition-colors hover:border-line-2 hover:bg-surface-3"
+                            >
+                              <span aria-hidden="true" className="grid h-4 w-4 place-items-center rounded-full" style={{ backgroundColor: c.value }}>
+                                {stage.color === c.value && <Check aria-hidden="true" className="h-3 w-3 text-white" />}
+                              </span>
+                            </button>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
 
-                    {/* Stage Name Input */}
-                    <Input
-                      value={stage.name}
-                      onChange={(e) => handleUpdateStageName(idx, e.target.value)}
-                      placeholder="Stage Name"
-                      className="rounded-lg text-xs font-medium h-8 flex-1"
-                    />
+                      <Input
+                        aria-label={`Stage ${idx + 1} name`}
+                        autoComplete="off"
+                        value={stage.name}
+                        onChange={(e) => handleUpdateStageName(idx, e.target.value)}
+                        placeholder="Stage name"
+                        className="h-8 flex-1"
+                      />
 
-                    {/* Move Up / Down Buttons */}
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <Button aria-label="Move stage up"
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveStage(idx, "up")}
-                        className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
-                        title="Move stage up"
-                      >
-                        <ArrowUp aria-hidden="true" className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button aria-label="Move stage down"
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        disabled={idx === stages.length - 1}
-                        onClick={() => handleMoveStage(idx, "down")}
-                        className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
-                        title="Move stage down"
-                      >
-                        <ArrowDown aria-hidden="true" className="w-3.5 h-3.5" />
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Move stage up"
+                          title="Move stage up"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveStage(idx, "up")}
+                          className={iconBtn}
+                        >
+                          <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Move stage down"
+                          title="Move stage down"
+                          disabled={idx === stages.length - 1}
+                          onClick={() => handleMoveStage(idx, "down")}
+                          className={iconBtn}
+                        >
+                          <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Delete stage"
+                          title="Delete stage"
+                          disabled={stages.length <= 1}
+                          onClick={() => handleDeleteStage(idx)}
+                          className="h-7 w-7 rounded-md text-ink-4 hover:bg-red-500/10 hover:text-red-300"
+                        >
+                          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
 
-                      {/* Delete button */}
-                      <Button aria-label="Delete stage"
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        disabled={stages.length <= 1}
-                        onClick={() => handleDeleteStage(idx)}
-                        className="h-7 w-7 rounded-md text-muted-foreground hover:text-destructive"
-                        title="Delete stage"
-                      >
-                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                <Button type="button" variant="ghost" size="sm" onClick={handleAddStage} className="text-ink-2">
+                  <Plus aria-hidden="true" />
+                  Add Stage
+                </Button>
               </div>
 
-              {/* Add Stage Button */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleAddStage}
-                className="w-full rounded-xl text-xs gap-1.5 border-dashed border-border hover:border-primary hover:text-primary"
-              >
-                <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Add Another Stage</span>
-              </Button>
+              {showDeleteConfirm && (
+                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-3">
+                  <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-red-400" />
+                  <p className="min-w-0 flex-1 text-[12.5px] text-red-200">
+                    Delete &ldquo;{name}&rdquo;? Its deals stay in the database.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setShowDeleteConfirm(false)}>
+                      Keep Pipeline
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleDeletePipeline}
+                      disabled={saving}
+                      className="bg-red-600 text-white hover:bg-red-500"
+                    >
+                      Delete Pipeline
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Delete Confirmation Box */}
-            {showDeleteConfirm && (
-              <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
-                  <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0" />
-                  <span>
-                    Are you sure you want to delete &ldquo;{name}&rdquo;? Active deals will remain in the database.
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    onClick={handleDeletePipeline}
-                    disabled={saving}
-                    className="rounded-lg h-7 text-xs"
-                  >
-                    Confirm Delete Pipeline
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="rounded-lg h-7 text-xs"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* Footer */}
-            <DialogFooter className="pt-4 flex-row justify-between items-center gap-2">
-              <div>
+            <div className="flex items-center gap-2 border-t border-line px-5 py-3">
+              <div className="mr-auto">
                 {pipelines.length > 1 && !showDeleteConfirm && (
                   <Button
                     type="button"
                     variant="ghost"
+                    size="sm"
                     onClick={() => setShowDeleteConfirm(true)}
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive rounded-xl text-xs gap-1.5"
+                    className="text-red-300 hover:bg-red-500/10 hover:text-red-300"
                   >
-                    <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Delete Pipeline</span>
+                    <Trash2 aria-hidden="true" />
+                    Delete Pipeline
                   </Button>
                 )}
               </div>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => onOpenChange?.(false)}
-                  className="rounded-xl text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={saving || !name.trim() || stages.length === 0}
-                  className="rounded-xl text-xs font-semibold gap-1.5"
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving…</span>
-                    </>
-                  ) : (
-                    <span>Save Pipeline Changes</span>
-                  )}
-                </Button>
-              </div>
-            </DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange?.(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving || !name.trim() || stages.length === 0}>
+                {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {saving ? "Saving…" : "Save Pipeline"}
+              </Button>
+            </div>
           </form>
         ) : (
-          /* Create New Pipeline Form */
-          <form onSubmit={handleCreateNew} className="space-y-4 pt-1">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-foreground">New Pipeline Name *</Label>
-              <Input
-                required
-                value={newPipelineName}
-                onChange={(e) => setNewPipelineName(e.target.value)}
-                placeholder="e.g. Client Onboarding or Renewals"
-                className="rounded-xl text-sm font-semibold"
-              />
-            </div>
+          <form onSubmit={handleCreateNew} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+              <Field label="Pipeline Name" required>
+                <Input
+                  required
+                  autoComplete="off"
+                  value={newPipelineName}
+                  onChange={(e) => setNewPipelineName(e.target.value)}
+                  placeholder="e.g. Client Onboarding or Renewals"
+                />
+              </Field>
 
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold text-foreground">
-                Default Stages ({newPipelineStages.length})
-              </Label>
-              <div className="space-y-1.5 border border-border/60 rounded-xl p-3 bg-muted/20">
-                {newPipelineStages.map((st, idx) => (
-                  <div key={idx} className="flex items-center gap-2 text-xs">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: st.color }}
-                    />
-                    <span className="font-semibold text-foreground">{st.name}</span>
-                  </div>
-                ))}
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-[12.5px] font-medium text-ink-2">
+                    Default Stages <span className="tabular-nums text-ink-4">{newPipelineStages.length}</span>
+                  </p>
+                  <p className="text-[12px] text-ink-3">Rename or reorder them after you create the pipeline.</p>
+                </div>
+                <ol className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
+                  {newPipelineStages.map((st, idx) => (
+                    <li key={idx} className="flex h-10 items-center gap-2.5 px-3 text-[13px]">
+                      <span className="w-5 shrink-0 text-center text-[12px] tabular-nums text-ink-4">{idx + 1}</span>
+                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: st.color }} />
+                      <span className="truncate text-ink-2">{st.name}</span>
+                    </li>
+                  ))}
+                </ol>
               </div>
             </div>
 
-            <DialogFooter className="pt-4 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setActiveTab("edit")}
-                className="rounded-xl text-xs"
-              >
+            <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
+              <Button type="button" variant="outline" onClick={() => setActiveTab("edit")}>
                 Back to Edit
               </Button>
-              <Button
-                type="submit"
-                disabled={saving || !newPipelineName.trim()}
-                className="rounded-xl text-xs font-semibold gap-1.5"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-                    <span>Creating…</span>
-                  </>
-                ) : (
-                  <span>Create Pipeline</span>
-                )}
+              <Button type="submit" disabled={saving || !newPipelineName.trim()}>
+                {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {saving ? "Creating…" : "Create Pipeline"}
               </Button>
-            </DialogFooter>
+            </div>
           </form>
         )}
       </DialogContent>

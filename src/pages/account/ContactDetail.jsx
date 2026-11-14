@@ -24,6 +24,7 @@ import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
+import { confirmAction, promptText } from "@/components/app/confirm";
 
 
 const _getDocs = async (coll, filters) => {
@@ -709,7 +710,7 @@ export default function ContactDetail() {
   };
 
   const handleDeleteContact = async () => {
-    if (!confirm("Delete this contact permanently?")) return;
+    if (!(await confirmAction({ title: "Delete this contact?", description: "The contact and its record are permanently deleted. This cannot be undone.", confirmText: "Delete Contact" }))) return;
     try {
       await _deleteDoc("Contact", contact.id);
       toast.success("Contact deleted");
@@ -720,7 +721,7 @@ export default function ContactDetail() {
   };
 
   const handleAddFollower = async () => {
-    const email = prompt("Enter follower email address:");
+    const email = await promptText({ title: "Add Follower", label: "Email address", description: "Followers are notified about activity on this contact.", inputType: "email", placeholder: "name@company.com", confirmText: "Add Follower" });
     if (email && email.trim()) {
       const current = contact.followers || [];
       const updatedFollowers = Array.from(new Set([...current, email.trim()]));
@@ -1058,7 +1059,7 @@ export default function ContactDetail() {
   };
 
   const handleDeleteNote = async (noteId) => {
-    if (confirm("Are you sure you want to delete this note?")) {
+    if (await confirmAction({ title: "Delete this note?", description: "The note is removed from this contact.", confirmText: "Delete Note" })) {
       try {
         await _deleteDoc("Activity", noteId);
         setActivities(prev => prev.filter(a => a.id !== noteId));
@@ -1165,7 +1166,7 @@ export default function ContactDetail() {
   };
 
   const handleDeleteAppt = async (apptId) => {
-    if (!confirm("Cancel & remove this appointment?")) return;
+    if (!(await confirmAction({ title: "Cancel this appointment?", description: "The appointment is canceled and removed from this contact.", confirmText: "Cancel Appointment", cancelText: "Keep Appointment" }))) return;
     try {
       await _deleteDoc("Appointment", apptId);
       setAppointments(prev => prev.filter(a => a.id !== apptId));
@@ -1221,7 +1222,7 @@ export default function ContactDetail() {
   };
 
   const handleDeleteDoc = async (docId) => {
-    if (!confirm("Delete this document?")) return;
+    if (!(await confirmAction({ title: "Delete this document?", description: "The document is removed from this contact.", confirmText: "Delete Document" }))) return;
     try {
       await _deleteDoc("Document", docId);
       setDocuments(prev => prev.filter(d => d.id !== docId));
@@ -1287,7 +1288,7 @@ export default function ContactDetail() {
   };
 
   const handleDeletePayment = async (payId) => {
-    if (!confirm("Delete this payment record?")) return;
+    if (!(await confirmAction({ title: "Delete this payment record?", description: "The payment record is removed from this contact. No money is refunded.", confirmText: "Delete Record" }))) return;
     try {
       await _deleteDoc("Payment", payId);
       setPayments(prev => prev.filter(p => p.id !== payId));

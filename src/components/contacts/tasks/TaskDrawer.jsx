@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  X, Plus, MinusCircle, PlusCircle, Calendar, Clock,
-  ChevronDown, Search, Info, Link as LinkIcon, List, ListOrdered,
-  Undo2, Redo2, Check, User, Briefcase, Building2,
-  AlertCircle
+  X, Plus, MinusCircle, PlusCircle,
+  ChevronDown, Info, Link as LinkIcon, List, ListOrdered,
+  Undo2, Redo2, Check, User, Briefcase, Building2, Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Field, NativeSelect, SearchInput, fieldClass } from "@/components/app/kit";
+import { promptText } from "@/components/app/confirm";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -230,8 +232,8 @@ export default function TaskDrawer({
     }, 50);
   };
 
-  const handleAddLink = () => {
-    const url = prompt("Enter URL:", "https://");
+  const handleAddLink = async () => {
+    const url = await promptText({ title: "Insert Link", label: "URL", defaultValue: "https://", inputType: "url", confirmText: "Insert Link" });
     if (!url) return;
     wrapSelection("[", `](${url})`);
   };
@@ -336,47 +338,31 @@ export default function TaskDrawer({
     }
   };
 
-  if (!isOpen) return null;
+  const sectionTitle = "text-[12px] font-medium text-ink-3";
+  const toolBtn = "grid h-7 w-7 place-items-center rounded-md text-[12px] text-ink-3 transition-colors hover:bg-surface-4 hover:text-ink disabled:pointer-events-none disabled:opacity-40";
+  const smallField = "h-8 rounded-lg border border-line-2 bg-surface-1 px-2 text-[13px] text-ink transition-[border-color,box-shadow] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25";
+  const pickerRow = "flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] transition-colors hover:bg-surface-3 focus-visible:bg-surface-3 focus-visible:outline-none";
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 animate-in fade-in duration-200">
-      <div className="absolute inset-0" onClick={onClose} />
+    <Sheet open={isOpen} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 border-line bg-surface-1 p-0 sm:max-w-lg">
+        {/* Header */}
+        <div className="border-b border-line px-5 py-4 pr-12">
+          <SheetTitle className="text-[15px] font-semibold text-ink">
+            {taskToEdit ? "Edit Task" : "New Task"}
+          </SheetTitle>
+          <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">
+            {taskToEdit ? "Update the details, schedule and links for this task." : "Add a task with a due date, assignee and linked records."}
+          </SheetDescription>
+        </div>
 
-      {/* Slide-over panel */}
-      <div
-        className="absolute inset-y-0 right-0 max-w-full flex pl-10"
-        role="dialog"
-        aria-modal="true"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="w-screen max-w-[500px] bg-surface-1 shadow-2xl flex flex-col h-full border-l border-line animate-in slide-in-from-right duration-300">
-          
-          {/* 1. Header */}
-          <div className="px-6 py-4 border-b border-line flex items-center justify-between bg-surface-1 flex-shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 flex items-center justify-center font-semibold text-sm">
-                <Plus aria-hidden="true" className="w-4 h-4" />
-              </div>
-              <h2 className="text-lg font-semibold text-ink tracking-tight">
-                {taskToEdit ? "Edit task" : "New task"}
-              </h2>
-            </div>
-            <button aria-label="Close"
-              onClick={onClose}
-              className="p-1.5 text-ink-3 hover:text-ink-2 rounded-lg hover:bg-surface-3 transition-colors"
-            >
-              <X aria-hidden="true" className="w-5 h-5" />
-            </button>
-          </div>
+        {/* Scrollable body */}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
 
-          {/* 2. Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-            
-            {/* Title field */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-ink-2">
-                Title <span className="text-red-500 font-semibold">*</span>
-              </label>
+          {/* Details */}
+          <div className="space-y-4">
+            <p className={sectionTitle}>Details</p>
+            <Field label="Title" required error={errors.title}>
               <Input
                 ref={titleInputRef}
                 value={title}
@@ -384,255 +370,185 @@ export default function TaskDrawer({
                   setTitle(e.target.value);
                   if (errors.title) setErrors(prev => ({ ...prev, title: null }));
                 }}
-                placeholder="Enter"
-                className={cn(
-                  "h-10 border-line text-sm focus-visible:ring-1 focus-visible:ring-[#2563eb] focus-visible:border-primary bg-surface-1",
-                  errors.title && "border-red-400 focus-visible:ring-red-400"
-                )}
+                placeholder="e.g. Call back about the proposal"
+                autoComplete="off"
+                className={cn(errors.title && "border-red-500/60")}
               />
-              {errors.title && (
-                <p className="text-xs text-red-500 flex items-center gap-1 mt-1">
-                  <AlertCircle aria-hidden="true" className="w-3.5 h-3.5" /> {errors.title}
-                </p>
-              )}
-            </div>
+            </Field>
 
-            {/* Description field */}
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <button
+                {hasDescription ? (
+                  <label htmlFor="task-description" className="block text-[12.5px] font-medium text-ink-2">Description</label>
+                ) : <span />}
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setHasDescription(!hasDescription)}
-                  className="flex items-center gap-1.5 text-xs font-semibold text-ink-2 hover:text-ink transition-colors"
+                  className="h-7 px-2 text-[12px] text-ink-3 hover:text-ink"
                 >
                   {hasDescription ? (
-                    <>
-                      <MinusCircle aria-hidden="true" className="w-4 h-4 text-ink-3" />
-                      <span>Remove description</span>
-                    </>
+                    <><MinusCircle aria-hidden="true" /> Remove Description</>
                   ) : (
-                    <>
-                      <PlusCircle aria-hidden="true" className="w-4 h-4 text-blue-400" />
-                      <span className="text-blue-400">Add description</span>
-                    </>
+                    <><PlusCircle aria-hidden="true" /> Add Description</>
                   )}
-                </button>
+                </Button>
               </div>
 
               {hasDescription && (
-                <div className="border border-line rounded-lg overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-[#2563eb] transition bg-surface-1">
-                  {/* Toolbar */}
-                  <div className="flex flex-wrap items-center gap-0.5 px-2.5 py-1.5 bg-surface-2 border-b border-line text-ink-2 select-none">
-                    <button
-                      type="button"
-                      title="Bold"
-                      onClick={() => wrapSelection("**")}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 font-semibold text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      B
-                    </button>
-                    <button
-                      type="button"
-                      title="Underline"
-                      onClick={() => wrapSelection("<u>", "</u>")}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center underline decoration-slate-700"
-                    >
-                      U
-                    </button>
-                    <button
-                      type="button"
-                      title="Italic"
-                      onClick={() => wrapSelection("*")}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 italic text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      I
-                    </button>
-                    <button
-                      type="button"
-                      title="Strikethrough"
-                      onClick={() => wrapSelection("~~")}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 line-through text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      S
-                    </button>
+                <div className="overflow-hidden rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
+                  {/* Formatting toolbar */}
+                  <div role="toolbar" aria-label="Formatting" className="flex select-none flex-wrap items-center gap-0.5 border-b border-line bg-surface-2 px-1.5 py-1">
+                    <button type="button" aria-label="Bold" title="Bold" onClick={() => wrapSelection("**")} className={cn(toolBtn, "font-semibold")}>B</button>
+                    <button type="button" aria-label="Underline" title="Underline" onClick={() => wrapSelection("<u>", "</u>")} className={cn(toolBtn, "underline")}>U</button>
+                    <button type="button" aria-label="Italic" title="Italic" onClick={() => wrapSelection("*")} className={cn(toolBtn, "italic")}>I</button>
+                    <button type="button" aria-label="Strikethrough" title="Strikethrough" onClick={() => wrapSelection("~~")} className={cn(toolBtn, "line-through")}>S</button>
 
-                    <div className="h-4 w-[1px] bg-line-2 mx-1" />
+                    <div aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />
 
-                    {/* Font Color dropdown */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          title="Text color"
-                          className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs flex flex-col items-center justify-center w-6 h-6 relative"
-                        >
-                          <span className="font-semibold text-[11px] leading-none">A</span>
-                          <span className="w-3.5 h-[2px] bg-red-500 rounded-full mt-0.5" />
+                        <button type="button" aria-label="Text color" title="Text color" className={cn(toolBtn, "flex flex-col gap-0.5")}>
+                          <span aria-hidden="true" className="text-[11px] font-semibold leading-none">A</span>
+                          <span aria-hidden="true" className="h-[2px] w-3.5 rounded-full bg-ink-3" />
                         </button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-36 p-1.5 bg-surface-1">
-                        <div className="text-[11px] font-semibold text-ink-3 px-2 py-1 uppercase">Colors</div>
+                      <DropdownMenuContent align="start" className="w-40">
+                        <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">Text Color</DropdownMenuLabel>
                         {TEXT_COLORS.map(c => (
                           <DropdownMenuItem
                             key={c.label}
                             onClick={() => {
                               if (c.value) wrapSelection(`<span style="color:${c.value}">`, `</span>`);
                             }}
-                            className="flex items-center gap-2 text-xs py-1.5 cursor-pointer"
+                            className="flex cursor-pointer items-center gap-2 text-[13px]"
                           >
-                            <span className="w-3.5 h-3.5 rounded-full border border-line" style={{ backgroundColor: c.value || "#334155" }} />
+                            <span aria-hidden="true" className="h-3 w-3 rounded-full border border-line-2" style={{ backgroundColor: c.value || "#62666d" }} />
                             <span>{c.label}</span>
                           </DropdownMenuItem>
                         ))}
                       </DropdownMenuContent>
                     </DropdownMenu>
 
-                    <button aria-label="Insert Link"
-                      type="button"
-                      title="Insert Link"
-                      onClick={handleAddLink}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      <LinkIcon aria-hidden="true" className="w-3.5 h-3.5" />
+                    <button type="button" aria-label="Insert link" title="Insert link" onClick={handleAddLink} className={toolBtn}>
+                      <LinkIcon aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
 
-                    <div className="h-4 w-[1px] bg-line-2 mx-1" />
+                    <div aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />
 
-                    <button aria-label="Bulleted list"
-                      type="button"
-                      title="Bulleted list"
-                      onClick={() => insertPrefixToLine("• ")}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      <List aria-hidden="true" className="w-3.5 h-3.5" />
+                    <button type="button" aria-label="Bulleted list" title="Bulleted list" onClick={() => insertPrefixToLine("• ")} className={toolBtn}>
+                      <List aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button aria-label="Numbered list"
-                      type="button"
-                      title="Numbered list"
-                      onClick={() => insertPrefixToLine("1. ")}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      <ListOrdered aria-hidden="true" className="w-3.5 h-3.5" />
+                    <button type="button" aria-label="Numbered list" title="Numbered list" onClick={() => insertPrefixToLine("1. ")} className={toolBtn}>
+                      <ListOrdered aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
 
-                    <div className="h-4 w-[1px] bg-line-2 mx-1" />
+                    <div aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />
 
-                    <button aria-label="Undo"
-                      type="button"
-                      title="Undo"
-                      onClick={handleUndo}
-                      disabled={historyIndex <= 0}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 disabled:opacity-40 text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      <Undo2 aria-hidden="true" className="w-3.5 h-3.5" />
+                    <button type="button" aria-label="Undo" title="Undo" onClick={handleUndo} disabled={historyIndex <= 0} className={toolBtn}>
+                      <Undo2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
-                    <button aria-label="Redo"
-                      type="button"
-                      title="Redo"
-                      onClick={handleRedo}
-                      disabled={historyIndex >= descHistory.length - 1}
-                      className="p-1 hover:bg-surface-4/80 rounded text-ink-2 disabled:opacity-40 text-xs w-6 h-6 flex items-center justify-center"
-                    >
-                      <Redo2 aria-hidden="true" className="w-3.5 h-3.5" />
+                    <button type="button" aria-label="Redo" title="Redo" onClick={handleRedo} disabled={historyIndex >= descHistory.length - 1} className={toolBtn}>
+                      <Redo2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  {/* Textarea */}
                   <textarea
+                    id="task-description"
                     ref={textareaRef}
                     rows={4}
                     value={description}
                     onChange={e => handleDescChange(e.target.value)}
-                    placeholder="Enter task description"
-                    className="w-full p-3 text-sm text-ink placeholder:text-ink-4 outline-none resize-y min-h-[110px]"
+                    placeholder="Add notes, context or next steps"
+                    aria-describedby="task-description-count"
+                    className="block min-h-[110px] w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
                   />
 
-                  {/* Character counter */}
-                  <div className="px-3 py-1.5 bg-surface-2 border-t border-line flex justify-end">
-                    <span className={cn(
-                      "text-[11px] font-medium",
-                      description.length >= 1950 ? "text-red-500 font-semibold" : "text-ink-3"
-                    )}>
-                      {description.length} / 2000 characters
+                  <div className="flex justify-end border-t border-line px-3 py-1.5">
+                    <span
+                      id="task-description-count"
+                      className={cn(
+                        "text-[11.5px] tabular-nums",
+                        description.length >= 1950 ? "font-medium text-red-400" : "text-ink-4"
+                      )}
+                    >
+                      {description.length} / 2000
                     </span>
                   </div>
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Due date and time */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-ink-2">
-                Due date and time ({timezone})
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                {/* Date Picker */}
-                <div className="relative">
-                  <Input
-                    type="date"
-                    value={dueDate}
-                    onChange={e => setDueDate(e.target.value)}
-                    className="h-10 border-line text-sm focus-visible:ring-1 focus-visible:ring-[#2563eb] focus-visible:border-primary bg-surface-1 pr-9"
-                  />
-                  <Calendar aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-3 top-3 pointer-events-none" />
-                </div>
-
-                {/* Time Picker */}
-                <div className="relative">
-                  <select
-                    value={dueTime}
-                    onChange={e => setDueTime(e.target.value)}
-                    className="w-full h-10 border border-line rounded-md text-sm text-ink px-3 pr-8 focus-visible:ring-1 focus-visible:ring-[#2563eb] focus:border-primary outline-none bg-surface-1 appearance-none cursor-pointer"
-                  >
-                    {TIME_OPTIONS.map(time => (
-                      <option key={time} value={time}>{time}</option>
-                    ))}
-                  </select>
-                  <Clock aria-hidden="true" className="w-4 h-4 text-ink-3 absolute right-3 top-3 pointer-events-none" />
-                </div>
-              </div>
+          {/* Schedule */}
+          <div className="space-y-4 border-t border-line pt-5">
+            <p className={sectionTitle}>Schedule</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={`Due Date (${timezone})`}>
+                <Input
+                  type="date"
+                  value={dueDate}
+                  onChange={e => setDueDate(e.target.value)}
+                  className="[color-scheme:dark] tabular-nums"
+                />
+              </Field>
+              <Field label="Due Time">
+                <NativeSelect
+                  value={dueTime}
+                  onChange={e => setDueTime(e.target.value)}
+                  className="tabular-nums"
+                >
+                  {TIME_OPTIONS.map(time => (
+                    <option key={time} value={time}>{time}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
             </div>
 
-            {/* Setup recurring tasks toggle */}
-            <div className="border border-line rounded-lg p-3.5 bg-surface-2/60 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-ink">
-                  Setup recurring tasks
-                </span>
+            <div className="rounded-xl border border-line bg-surface-2">
+              <div className="flex items-center justify-between gap-3 px-3.5 py-3">
+                <div>
+                  <label htmlFor="task-recurring" className="block text-[13px] font-medium text-ink">Repeat Task</label>
+                  <p className="text-[12px] text-ink-3">Create this task again on a schedule.</p>
+                </div>
                 <Switch
+                  id="task-recurring"
                   checked={isRecurring}
                   onCheckedChange={setIsRecurring}
-                  className="data-[state=checked]:bg-primary"
                 />
               </div>
 
               {isRecurring && (
-                <div className="pt-2 border-t border-line/70 space-y-3.5 animate-in fade-in duration-150">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-ink-2 font-medium">Repeat every</span>
+                <div className="space-y-4 border-t border-line px-3.5 py-3.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="task-repeat-interval" className="text-[13px] text-ink-2">Repeat every</label>
                     <input
+                      id="task-repeat-interval"
                       type="number"
                       min="1"
                       max="99"
                       value={repeatInterval}
                       onChange={e => setRepeatInterval(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-14 h-8 border border-line rounded px-2 text-xs font-semibold text-center focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                      className={cn(smallField, "w-16 text-center tabular-nums")}
                     />
-                    <select
+                    <NativeSelect
+                      size="sm"
+                      aria-label="Repeat unit"
                       value={repeatUnit}
                       onChange={e => setRepeatUnit(e.target.value)}
-                      className="h-8 border border-line rounded px-2 text-xs font-medium text-ink-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 bg-surface-1"
+                      className="w-[120px]"
                     >
                       <option value="days">Day(s)</option>
                       <option value="weeks">Week(s)</option>
                       <option value="months">Month(s)</option>
                       <option value="years">Year(s)</option>
-                    </select>
+                    </NativeSelect>
                   </div>
 
                   {repeatUnit === "weeks" && (
-                    <div className="space-y-1.5">
-                      <span className="text-[11px] font-semibold text-ink-3 uppercase">Repeat on</span>
+                    <fieldset>
+                      <legend className="mb-1.5 text-[12px] font-medium text-ink-3">Repeat On</legend>
                       <div className="flex items-center gap-1.5">
                         {WEEK_DAYS.map(day => {
                           const active = repeatDays.includes(day.key);
@@ -641,135 +557,137 @@ export default function TaskDrawer({
                               key={day.key}
                               type="button"
                               onClick={() => toggleRepeatDay(day.key)}
-                              className={cn(
-                                "w-7 h-7 rounded-full text-xs font-semibold transition border",
-                                active
-                                  ? "bg-primary text-white border-primary"
-                                  : "bg-surface-1 text-ink-2 border-line hover:border-line-2"
-                              )}
+                              aria-pressed={active}
+                              aria-label={day.label}
                               title={day.label}
+                              className={cn(
+                                "h-8 w-8 rounded-lg border text-[12px] font-medium transition-colors",
+                                active
+                                  ? "border-primary bg-primary text-white"
+                                  : "border-line-2 bg-surface-1 text-ink-3 hover:text-ink"
+                              )}
                             >
                               {day.display || day.key}
                             </button>
                           );
                         })}
                       </div>
-                    </div>
+                    </fieldset>
                   )}
 
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-semibold text-ink-3 uppercase">Ends</span>
-                    <div className="space-y-1.5">
-                      <label className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
+                  <fieldset>
+                    <legend className="mb-2 text-[12px] font-medium text-ink-3">Ends</legend>
+                    <div className="space-y-1">
+                      <label className="flex h-8 cursor-pointer items-center gap-2 text-[13px] text-ink-2">
                         <input
                           type="radio"
                           name="recurringEnds"
                           checked={recurringEnds === "never"}
                           onChange={() => setRecurringEnds("never")}
-                          className="text-blue-400 focus-visible:ring-[#2563eb]"
+                          className="accent-blue-500"
                         />
                         <span>Never</span>
                       </label>
-                      <label className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="recurringEnds"
-                          checked={recurringEnds === "date"}
-                          onChange={() => setRecurringEnds("date")}
-                          className="text-blue-400 focus-visible:ring-[#2563eb]"
-                        />
-                        <span>On date</span>
+                      <div className="flex h-8 items-center gap-2">
+                        <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
+                          <input
+                            type="radio"
+                            name="recurringEnds"
+                            checked={recurringEnds === "date"}
+                            onChange={() => setRecurringEnds("date")}
+                            className="accent-blue-500"
+                          />
+                          <span>On date</span>
+                        </label>
                         {recurringEnds === "date" && (
                           <input
                             type="date"
+                            aria-label="End date"
                             value={recurringEndsDate}
                             onChange={e => setRecurringEndsDate(e.target.value)}
-                            className="h-7 border border-line rounded px-2 text-xs ml-2 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                            className={cn(smallField, "ml-1 [color-scheme:dark] tabular-nums")}
                           />
                         )}
-                      </label>
-                      <label className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="recurringEnds"
-                          checked={recurringEnds === "count"}
-                          onChange={() => setRecurringEnds("count")}
-                          className="text-blue-400 focus-visible:ring-[#2563eb]"
-                        />
-                        <span>After</span>
+                      </div>
+                      <div className="flex h-8 items-center gap-2">
+                        <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
+                          <input
+                            type="radio"
+                            name="recurringEnds"
+                            checked={recurringEnds === "count"}
+                            onChange={() => setRecurringEnds("count")}
+                            className="accent-blue-500"
+                          />
+                          <span>After</span>
+                        </label>
                         {recurringEnds === "count" && (
-                          <div className="flex items-center gap-1.5 ml-2">
+                          <div className="ml-1 flex items-center gap-1.5">
                             <input
                               type="number"
                               min="1"
                               max="999"
+                              aria-label="Number of occurrences"
                               value={recurringEndsCount}
                               onChange={e => setRecurringEndsCount(Math.max(1, parseInt(e.target.value) || 1))}
-                              className="w-12 h-7 border border-line rounded px-2 text-xs text-center focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                              className={cn(smallField, "w-16 text-center tabular-nums")}
                             />
-                            <span className="text-xs text-ink-3">occurrences</span>
+                            <span className="text-[13px] text-ink-3">occurrences</span>
                           </div>
                         )}
-                      </label>
+                      </div>
                     </div>
-                  </div>
+                  </fieldset>
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Assign to field */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-ink-2">
-                Assign to
-              </label>
-              
+          {/* Assignment */}
+          <div className="space-y-4 border-t border-line pt-5">
+            <p className={sectionTitle}>Assignment</p>
+
+            <Field label="Assign To">
               <DropdownMenu open={assigneeDropdownOpen} onOpenChange={setAssigneeDropdownOpen}>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="w-full h-10 border border-line rounded-md px-3 text-sm flex items-center justify-between bg-surface-1 hover:border-line-2 transition-colors text-left focus-visible:ring-1 focus-visible:ring-[#2563eb]"
+                    className={cn(fieldClass, "flex h-9 items-center justify-between text-left")}
                   >
-                    <span className={selectedAssignee ? "text-ink font-medium" : "text-ink-3"}>
-                      {selectedAssignee ? (
-                        <div className="flex items-center gap-2">
-                          <div className="w-5 h-5 rounded-full bg-blue-500/15 text-blue-400 text-[11px] font-semibold flex items-center justify-center">
-                            {(selectedAssignee.name || selectedAssignee.email || "U")[0].toUpperCase()}
-                          </div>
-                          <span>{selectedAssignee.name || selectedAssignee.display_name || selectedAssignee.email}</span>
-                        </div>
-                      ) : (
-                        "Select assignee"
-                      )}
-                    </span>
-                    <ChevronDown aria-hidden="true" className="w-4 h-4 text-ink-3" />
+                    {selectedAssignee ? (
+                      <span className="flex min-w-0 items-center gap-2 text-ink">
+                        <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-surface-4 text-[11px] font-medium text-ink-2">
+                          {(selectedAssignee.name || selectedAssignee.email || "U")[0].toUpperCase()}
+                        </span>
+                        <span className="truncate">{selectedAssignee.name || selectedAssignee.display_name || selectedAssignee.email}</span>
+                      </span>
+                    ) : (
+                      <span className="text-ink-4">Select assignee</span>
+                    )}
+                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
                   </button>
                 </DropdownMenuTrigger>
-                
-                <DropdownMenuContent align="start" className="w-[450px] p-2 bg-surface-1 max-h-[300px] overflow-y-auto">
-                  {/* Search assignees */}
-                  <div className="relative mb-2">
-                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-2.5 pointer-events-none" />
-                    <input
-                      type="text"
-                      placeholder="Search assignee…"
-                      value={assigneeSearch}
-                      onChange={e => setAssigneeSearch(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs border border-line rounded focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
-                    />
-                  </div>
+
+                <DropdownMenuContent align="start" className="max-h-[300px] w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto p-1.5">
+                  <SearchInput
+                    value={assigneeSearch}
+                    onChange={setAssigneeSearch}
+                    placeholder="Search assignee…"
+                    className="mb-1.5"
+                    onKeyDown={e => e.stopPropagation()}
+                  />
 
                   <DropdownMenuItem
                     onClick={() => {
                       setAssigneeId("");
                       setAssigneeDropdownOpen(false);
                     }}
-                    className="flex items-center justify-between text-xs py-2 px-2.5 rounded cursor-pointer"
+                    className="flex cursor-pointer items-center justify-between text-[13px]"
                   >
-                    <span className="text-ink-3 font-medium">Unassigned</span>
-                    {!assigneeId && <Check aria-hidden="true" className="w-4 h-4 text-blue-400" />}
+                    <span className="text-ink-3">Unassigned</span>
+                    {!assigneeId && <Check aria-hidden="true" className="h-4 w-4 text-blue-400" />}
                   </DropdownMenuItem>
 
-                  <DropdownMenuSeparator className="my-1" />
+                  <DropdownMenuSeparator />
 
                   {teamMembers
                     .filter(m => {
@@ -787,109 +705,91 @@ export default function TaskDrawer({
                             setAssigneeId(id);
                             setAssigneeDropdownOpen(false);
                           }}
-                          className="flex items-center justify-between text-xs py-2 px-2.5 rounded cursor-pointer hover:bg-surface-2"
+                          className="flex cursor-pointer items-center justify-between gap-2 text-[13px]"
                         >
-                          <div className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-xs font-semibold flex items-center justify-center">
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-4 text-[11px] font-medium text-ink-2">
                               {initial}
-                            </div>
-                            <div>
-                              <p className="font-semibold text-ink">{m.name || m.display_name || m.email}</p>
-                              {m.email && m.name && <p className="text-[11px] text-ink-3">{m.email}</p>}
-                            </div>
-                          </div>
-                          {isSelected && <Check aria-hidden="true" className="w-4 h-4 text-blue-400" />}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-ink">{m.name || m.display_name || m.email}</span>
+                              {m.email && m.name && <span className="block truncate text-[12px] text-ink-3">{m.email}</span>}
+                            </span>
+                          </span>
+                          {isSelected && <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-400" />}
                         </DropdownMenuItem>
                       );
                     })}
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </Field>
 
-            {/* Associated objects */}
+            {/* Associated records */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-ink-2">Associated objects</span>
+                  <span className="text-[12.5px] font-medium text-ink-2">Associated Records</span>
                   <TooltipProvider>
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 cursor-pointer" />
+                        <button type="button" aria-label="About associated records" className="grid h-5 w-5 place-items-center rounded text-ink-4 transition-colors hover:text-ink-2">
+                          <Info aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
                       </TooltipTrigger>
-                      <TooltipContent className="text-xs bg-surface-2 text-white">
+                      <TooltipContent className="text-[12px]">
                         Link this task to contacts, opportunities, or companies.
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
                 </div>
 
-                {/* Associate to dropdown */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="text-xs font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1 transition-colors"
-                    >
-                      Associate to <ChevronDown aria-hidden="true" className="w-3.5 h-3.5" />
-                    </button>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[12px]">
+                      <Plus aria-hidden="true" /> Link Record <ChevronDown aria-hidden="true" className="text-ink-4" />
+                    </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48 p-1 bg-surface-1">
-                    <DropdownMenuLabel className="text-[11px] font-semibold text-ink-3 uppercase px-2 py-1">
-                      Other objects
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem
-                      onClick={() => setActiveAssociateType("contacts")}
-                      className="flex items-center gap-2 text-xs py-2 px-2.5 cursor-pointer"
-                    >
-                      <User aria-hidden="true" className="w-4 h-4 text-ink-3" />
+                  <DropdownMenuContent align="end" className="w-48">
+                    <DropdownMenuLabel className="text-[12px] font-medium text-ink-3">Record Type</DropdownMenuLabel>
+                    <DropdownMenuItem onClick={() => setActiveAssociateType("contacts")} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                      <User aria-hidden="true" className="h-4 w-4 text-ink-3" />
                       <span>Contacts</span>
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setActiveAssociateType("opportunities")}
-                      className="flex items-center gap-2 text-xs py-2 px-2.5 cursor-pointer"
-                    >
-                      <Briefcase aria-hidden="true" className="w-4 h-4 text-ink-3" />
+                    <DropdownMenuItem onClick={() => setActiveAssociateType("opportunities")} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                      <Briefcase aria-hidden="true" className="h-4 w-4 text-ink-3" />
                       <span>Opportunities</span>
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setActiveAssociateType("companies")}
-                      className="flex items-center gap-2 text-xs py-2 px-2.5 cursor-pointer"
-                    >
-                      <Building2 aria-hidden="true" className="w-4 h-4 text-ink-3" />
+                    <DropdownMenuItem onClick={() => setActiveAssociateType("companies")} className="flex cursor-pointer items-center gap-2 text-[13px]">
+                      <Building2 aria-hidden="true" className="h-4 w-4 text-ink-3" />
                       <span>Companies</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
 
-              {/* Selector Popover when user selects object type */}
+              {/* Record picker */}
               {activeAssociateType && (
-                <div className="p-3 border border-blue-500/30 rounded-lg bg-blue-500/5 space-y-2 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-ink capitalize">
-                      Select {activeAssociateType}
-                    </span>
-                    <button aria-label="Clear search"
-                      type="button"
-                      onClick={() => { setActiveAssociateType(null); setObjectSearch(""); }}
-                      className="text-ink-3 hover:text-ink-2"
-                    >
-                      <X aria-hidden="true" className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  
-                  <div className="relative">
-                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-2.5 pointer-events-none" />
-                    <input
-                      type="text"
-                      placeholder={`Search ${activeAssociateType}…`}
+                <div className="overflow-hidden rounded-xl border border-line-2 bg-surface-2">
+                  <div className="flex items-center gap-2 border-b border-line p-2">
+                    <SearchInput
                       value={objectSearch}
-                      onChange={e => setObjectSearch(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs border border-line rounded bg-surface-1 focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
+                      onChange={setObjectSearch}
+                      placeholder={`Search ${activeAssociateType}…`}
+                      className="flex-1"
                     />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Close record picker"
+                      onClick={() => { setActiveAssociateType(null); setObjectSearch(""); }}
+                      className="h-8 w-8"
+                    >
+                      <X aria-hidden="true" />
+                    </Button>
                   </div>
 
-                  <div className="max-h-36 overflow-y-auto divide-y divide-line bg-surface-1 rounded border border-line">
+                  <ul className="max-h-44 divide-y divide-line overflow-y-auto">
                     {activeAssociateType === "contacts" && (
                       contactsList
                         .filter(c => {
@@ -898,14 +798,12 @@ export default function TaskDrawer({
                         })
                         .slice(0, 20)
                         .map(c => (
-                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                            key={c.id}
-                            onClick={() => handleAddAssociation("contact", c)}
-                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-surface-2 cursor-pointer"
-                          >
-                            <span className="font-semibold text-ink">{c.first_name || c.name || "Contact"} {c.last_name || ""}</span>
-                            <span className="text-[11px] text-ink-3">{c.email || c.phone || ""}</span>
-                          </div>
+                          <li key={c.id}>
+                            <button type="button" onClick={() => handleAddAssociation("contact", c)} className={pickerRow}>
+                              <span className="truncate text-ink">{c.first_name || c.name || "Contact"} {c.last_name || ""}</span>
+                              <span className="truncate text-[12px] text-ink-3">{c.email || c.phone || ""}</span>
+                            </button>
+                          </li>
                         ))
                     )}
 
@@ -914,14 +812,12 @@ export default function TaskDrawer({
                         .filter(o => (o.name || o.title || "").toLowerCase().includes(objectSearch.toLowerCase()))
                         .slice(0, 20)
                         .map(o => (
-                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                            key={o.id}
-                            onClick={() => handleAddAssociation("opportunity", o)}
-                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-surface-2 cursor-pointer"
-                          >
-                            <span className="font-semibold text-ink">{o.name || o.title || "Deal"}</span>
-                            <span className="text-[11px] text-ink-3">{o.monetary_value ? `$${o.monetary_value}` : ""}</span>
-                          </div>
+                          <li key={o.id}>
+                            <button type="button" onClick={() => handleAddAssociation("opportunity", o)} className={pickerRow}>
+                              <span className="truncate text-ink">{o.name || o.title || "Deal"}</span>
+                              <span className="text-[12px] tabular-nums text-ink-3">{o.monetary_value ? `$${o.monetary_value}` : ""}</span>
+                            </button>
+                          </li>
                         ))
                     )}
 
@@ -930,86 +826,80 @@ export default function TaskDrawer({
                         .filter(co => (co.name || "").toLowerCase().includes(objectSearch.toLowerCase()))
                         .slice(0, 20)
                         .map(co => (
-                          <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                            key={co.id}
-                            onClick={() => handleAddAssociation("company", co)}
-                            className="px-3 py-2 text-xs flex items-center justify-between hover:bg-surface-2 cursor-pointer"
-                          >
-                            <span className="font-semibold text-ink">{co.name}</span>
-                            <span className="text-[11px] text-ink-3">{co.industry || co.phone || ""}</span>
-                          </div>
+                          <li key={co.id}>
+                            <button type="button" onClick={() => handleAddAssociation("company", co)} className={pickerRow}>
+                              <span className="truncate text-ink">{co.name}</span>
+                              <span className="truncate text-[12px] text-ink-3">{co.industry || co.phone || ""}</span>
+                            </button>
+                          </li>
                         ))
                     )}
-                  </div>
+                  </ul>
                 </div>
               )}
 
-              {/* Render associated objects badges */}
               {associatedObjects.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                <ul className="divide-y divide-line rounded-xl border border-line">
                   {associatedObjects.map(obj => (
-                    <div
+                    <li
                       key={`${obj.type}-${obj.id}`}
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-surface-3 text-ink-2 border border-line"
+                      className="flex h-10 items-center gap-2.5 px-3"
                     >
-                      {obj.type === "contact" && <User aria-hidden="true" className="w-3.5 h-3.5 text-blue-500" />}
-                      {obj.type === "opportunity" && <Briefcase aria-hidden="true" className="w-3.5 h-3.5 text-emerald-500" />}
-                      {obj.type === "company" && <Building2 aria-hidden="true" className="w-3.5 h-3.5 text-blue-500" />}
-                      <span className="truncate max-w-[200px]">{obj.name}</span>
-                      <button aria-label="Remove association"
+                      {obj.type === "contact" && <User aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />}
+                      {obj.type === "opportunity" && <Briefcase aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />}
+                      {obj.type === "company" && <Building2 aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />}
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-ink-2">{obj.name}</span>
+                      <span className="text-[12px] capitalize text-ink-4">{obj.type}</span>
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Remove ${obj.name}`}
                         onClick={() => handleRemoveAssociation(obj.type, obj.id)}
-                        className="text-ink-3 hover:text-ink-2 ml-0.5"
+                        className="h-7 w-7 text-ink-4 hover:text-ink"
                       >
-                        <X aria-hidden="true" className="w-3 h-3" />
-                      </button>
-                    </div>
+                        <X aria-hidden="true" />
+                      </Button>
+                    </li>
                   ))}
-                </div>
+                </ul>
               ) : (
-                <p className="text-[11px] text-ink-3 italic">No associated objects yet</p>
+                <p className="text-[12.5px] text-ink-4">No linked records yet. Use Link Record to add a contact, opportunity or company.</p>
               )}
             </div>
-
           </div>
+        </div>
 
-          {/* 3. Sticky Footer */}
-          <div className="px-6 py-4 border-t border-line bg-surface-1 flex items-center justify-between flex-shrink-0">
+        {/* Footer */}
+        <div className="flex items-center gap-2 border-t border-line px-5 py-3">
+          <div className="mr-auto" />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={isSaving}
+          >
+            Cancel
+          </Button>
+          {!taskToEdit && (
             <Button
               type="button"
               variant="outline"
-              onClick={onClose}
+              onClick={() => handleSubmit(true)}
               disabled={isSaving}
-              className="h-9 px-4 text-xs font-semibold text-ink-2 border-line hover:bg-surface-2"
             >
-              Cancel
+              Save and Add Another
             </Button>
-
-            <div className="flex items-center gap-2">
-              {!taskToEdit && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleSubmit(true)}
-                  disabled={isSaving}
-                  className="h-9 px-3.5 text-xs font-semibold text-ink-2 border-line hover:bg-surface-2"
-                >
-                  Save and add another
-                </Button>
-              )}
-              <Button
-                type="button"
-                onClick={() => handleSubmit(false)}
-                disabled={isSaving}
-                className="h-9 px-5 text-xs font-semibold bg-primary hover:bg-[#3b76f6] text-white"
-              >
-                {isSaving ? "Saving…" : "Save"}
-              </Button>
-            </div>
-          </div>
-
+          )}
+          <Button
+            type="button"
+            onClick={() => handleSubmit(false)}
+            disabled={isSaving}
+          >
+            {isSaving ? <><Loader2 aria-hidden="true" className="animate-spin" /> Saving…</> : "Save Task"}
+          </Button>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }

@@ -1,17 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { UserPlus, Loader2 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogDescription
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { FormDialog, Field } from "@/components/app/kit";
 import PhoneInput from "@/components/ui/phone-input";
 import { _addDoc } from "@/lib/firestoreCrud";
 
@@ -64,103 +54,75 @@ export default function QuickContactModal({
     }
   };
 
+  const set = (key) => (e) => setForm((p) => ({ ...p, [key]: e.target.value }));
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md rounded-xl z-50">
-        <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <UserPlus aria-hidden="true" className="w-5 h-5" />
-            </div>
-            <div>
-              <DialogTitle className="text-lg font-semibold">Quick Create Contact</DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                Add a new contact to attach to this opportunity
-              </DialogDescription>
-            </div>
-          </div>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="space-y-3.5 py-2">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">First Name *</Label>
-              <Input
-                required
-                placeholder="Jane"
-                value={form.first_name}
-                onChange={(e) => setForm((p) => ({ ...p, first_name: e.target.value }))}
-                className="rounded-xl text-sm"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Last Name</Label>
-              <Input
-                placeholder="Doe"
-                value={form.last_name}
-                onChange={(e) => setForm((p) => ({ ...p, last_name: e.target.value }))}
-                className="rounded-xl text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">Email Address</Label>
-            <Input spellCheck={false}
-              type="email"
-              placeholder="jane.doe@company.com"
-              value={form.email}
-              onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-              className="rounded-xl text-sm"
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Create Contact"
+      description="Add a contact and attach it to this opportunity."
+      size="sm"
+      onSubmit={handleSubmit}
+      submitText={saving ? "Creating…" : "Save Contact"}
+      submitting={saving}
+      submitDisabled={!form.first_name.trim()}
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="First Name" required>
+            <Input
+              required
+              name="given-name"
+              autoComplete="off"
+              placeholder="Jane"
+              value={form.first_name}
+              onChange={set("first_name")}
             />
-          </div>
+          </Field>
+          <Field label="Last Name">
+            <Input
+              name="family-name"
+              autoComplete="off"
+              placeholder="Doe"
+              value={form.last_name}
+              onChange={set("last_name")}
+            />
+          </Field>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Phone</Label>
-              <PhoneInput
-                placeholder="555 000-0000"
-                value={form.phone}
-                onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Company</Label>
-              <Input
-                placeholder="Acme Inc."
-                value={form.company}
-                onChange={(e) => setForm((p) => ({ ...p, company: e.target.value }))}
-                className="rounded-xl text-sm"
-              />
-            </div>
-          </div>
+        <Field label="Email">
+          <Input
+            type="email"
+            name="email"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="jane.doe@company.com"
+            value={form.email}
+            onChange={set("email")}
+          />
+        </Field>
 
-          <DialogFooter className="pt-3 gap-2 sm:gap-0">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange?.(false)}
-              className="rounded-xl"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={saving || !form.first_name.trim()}
-              className="rounded-xl gap-1.5"
-            >
-              {saving ? (
-                <>
-                  <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
-                  <span>Creating…</span>
-                </>
-              ) : (
-                <span>Save Contact</span>
-              )}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Phone" id="quick-contact-phone">
+            <PhoneInput
+              id="quick-contact-phone"
+              placeholder="555 000-0000"
+              value={form.phone}
+              onChange={set("phone")}
+            />
+          </Field>
+          <Field label="Company">
+            <Input
+              name="organization"
+              autoComplete="off"
+              placeholder="Acme Inc."
+              value={form.company}
+              onChange={set("company")}
+            />
+          </Field>
+        </div>
+      </div>
+    </FormDialog>
   );
 }

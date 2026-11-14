@@ -10,6 +10,7 @@ import {
   X, Check, Edit2, Folder as FolderIcon, MoreVertical, Lock, Columns,
   Filter, FolderPlus, ArrowUpDown, ArrowUp, ArrowDown
 } from "lucide-react";
+import { confirmAction, promptText } from "@/components/app/confirm";
 
 const OBJECT_TYPES = ["All", "Contact", "Opportunity", "Business"];
 const FIELD_TYPE_LABELS = {
@@ -317,7 +318,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
   };
   const deleteField = async (f) => {
     if (SYSTEM_FIELDS.has(f.field_name)) { toast.error("System fields cannot be deleted"); return; }
-    if (!window.confirm(`Delete field "${f.field_name}"?`)) return;
+    if (!(await confirmAction({ title: `Delete field "${f.field_name}"?`, description: "The field is removed from forms and records. Data stored in it is no longer shown.", confirmText: "Delete Field" }))) return;
     try {
       await _deleteDoc("CustomField", f.id);
       setFields(p => p.filter(x => x.id !== f.id));
@@ -327,7 +328,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
     }
   };
   const moveField = async (f) => {
-    const folderName = window.prompt("Move to folder:", f.folder || "");
+    const folderName = await promptText({ title: `Move "${f.name || f.label || "field"}"`, label: "Folder", description: "Leave empty to move it out of any folder.", defaultValue: f.folder || "", required: false, confirmText: "Move Field" });
     if (folderName === null) return;
     try {
       const updated = await _updateDoc("CustomField", f.id, { folder: folderName.trim() });
@@ -382,7 +383,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
       toast.error(`Cannot delete folder with ${count} field(s). Move or delete fields first.`);
       return;
     }
-    if (!window.confirm(`Delete folder "${f.name}"?`)) return;
+    if (!(await confirmAction({ title: `Delete folder "${f.name}"?`, description: "The empty folder is removed.", confirmText: "Delete Folder" }))) return;
     try {
       await _deleteDoc("Folder", f.id);
       setFolders(p => p.filter(x => x.id !== f.id));

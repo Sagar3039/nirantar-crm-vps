@@ -1,8 +1,7 @@
 import React from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { SlidersHorizontal } from "lucide-react";
+import { FormDialog } from "@/components/app/kit";
 
 export const ALL_COLUMNS = [
   { id: "status", label: "Status", alwaysVisible: true },
@@ -35,60 +34,45 @@ export default function ManageFieldsModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-sm bg-surface-1 rounded-xl shadow-xl border-line">
-        <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-ink flex items-center gap-2">
-            <SlidersHorizontal aria-hidden="true" className="w-4 h-4 text-blue-400" />
-            Manage Table Columns
-          </DialogTitle>
-        </DialogHeader>
-
-        <p className="text-xs text-ink-3">
-          Select which columns you want to display in the tasks table.
-        </p>
-
-        <div className="space-y-2.5 py-2">
-          {ALL_COLUMNS.map(col => {
-            const isChecked = visibleColumns.includes(col.id);
-            return (
+    <FormDialog
+      open={isOpen}
+      onOpenChange={(o) => !o && onClose()}
+      title="Manage Table Columns"
+      description="Choose which columns appear in the tasks table."
+      onSubmit={() => onClose()}
+      submitText="Apply Columns"
+      size="sm"
+      footerStart={
+        <Button type="button" variant="ghost" onClick={resetDefaults}>
+          Reset to Default
+        </Button>
+      }
+    >
+      <ul className="-mx-2 divide-y divide-line">
+        {ALL_COLUMNS.map(col => {
+          const isChecked = visibleColumns.includes(col.id);
+          const checkboxId = `task-col-${col.id}`;
+          return (
+            <li key={col.id}>
               <label
-                key={col.id}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-surface-2 cursor-pointer border border-transparent hover:border-line transition-colors"
+                htmlFor={checkboxId}
+                className={`flex h-10 items-center justify-between gap-3 rounded-lg px-2 transition-colors ${col.alwaysVisible ? "cursor-not-allowed" : "cursor-pointer hover:bg-surface-2"}`}
               >
-                <span className="text-xs font-semibold text-ink-2">
+                <span className="text-[13px] text-ink-2">
                   {col.label}
-                  {col.alwaysVisible && <span className="text-[11px] text-ink-3 font-normal ml-1.5">(Required)</span>}
+                  {col.alwaysVisible && <span className="ml-1.5 text-[12px] text-ink-4">Required</span>}
                 </span>
                 <Checkbox
+                  id={checkboxId}
                   checked={isChecked}
                   disabled={col.alwaysVisible}
                   onCheckedChange={() => toggleColumn(col.id)}
-                  className="data-[state=checked]:bg-primary"
                 />
               </label>
-            );
-          })}
-        </div>
-
-        <DialogFooter className="flex items-center justify-between sm:justify-between pt-2 border-t border-line">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={resetDefaults}
-            className="text-xs text-ink-3 hover:text-ink h-8 px-2"
-          >
-            Reset
-          </Button>
-          <Button
-            type="button"
-            onClick={onClose}
-            className="bg-primary text-white hover:bg-[#3b76f6] text-xs h-8 px-4"
-          >
-            Apply
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            </li>
+          );
+        })}
+      </ul>
+    </FormDialog>
   );
 }

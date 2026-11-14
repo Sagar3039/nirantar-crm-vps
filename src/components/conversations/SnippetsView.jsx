@@ -15,6 +15,7 @@ import { db } from "@/lib/firebase";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
 import CreateEmailSnippetModal from "@/components/snippets/CreateEmailSnippetModal";
 import { NewFolderModal, MoveToFolderModal } from "@/components/snippets/FolderManageModals";
+import { confirmAction } from "@/components/app/confirm";
 
 export default function SnippetsView({ accountId }) {
   const [snippets, setSnippets] = useState([]);
@@ -238,7 +239,7 @@ export default function SnippetsView({ accountId }) {
   };
 
   const handleDeleteSnippet = async (id, name = "Snippet") => {
-    if (!confirm(`Are you sure you want to delete '${name}'?`)) return;
+    if (!(await confirmAction({ title: `Delete "${name}"?`, description: "The snippet is permanently deleted.", confirmText: "Delete Snippet" }))) return;
     try {
       await deleteDoc(doc(db, "Snippet", id));
       setSelectedIds((prev) => prev.filter((x) => x !== id));
@@ -273,7 +274,7 @@ export default function SnippetsView({ accountId }) {
   // Bulk actions
   const handleBulkDelete = async () => {
     if (!selectedIds.length) return;
-    if (!confirm(`Delete ${selectedIds.length} selected snippet(s)?`)) return;
+    if (!(await confirmAction({ title: selectedIds.length === 1 ? "Delete 1 snippet?" : `Delete ${selectedIds.length} snippets?`, description: "The selected snippets are permanently deleted.", confirmText: "Delete Snippets" }))) return;
 
     toast.loading("Deleting snippets…", { id: "bulk-snippet-del" });
     try {

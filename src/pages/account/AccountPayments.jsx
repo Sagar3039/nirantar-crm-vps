@@ -15,6 +15,7 @@ import { pay, subTarget, bill } from "@/lib/billingApi";
 import { ConnectCard } from "@/components/billing/StripeConnectPanel";
 import { Panel, Loading, ErrorBox, Empty, StatusBadge, useAsync, fmtUsd, fmtDate, printInvoice, TH, TD, TR } from "@/components/billing/shared";
 import { Page, PageHeader, PageTabs, StatCard, StatGrid } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
 
 const payUrl = (type, token) => `${window.location.origin}/pay/${type}/${token}`;
 const copy = async (text, ok = "Link copied") => { try { await navigator.clipboard.writeText(text); toast.success(ok); } catch { toast.error("Could not copy. Select and copy manually."); } };
@@ -52,7 +53,7 @@ function TransactionsTab({ accountId, reloadStatus }) {
   const [busy, setBusy] = useState(false);
 
   const refund = async (t) => {
-    if (!window.confirm(`Refund ${fmtUsd(t.amount_cents)}?`)) return;
+    if (!(await confirmAction({ title: `Refund ${fmtUsd(t.amount_cents)}?`, description: "The full amount is returned to the customer's payment method.", confirmText: "Refund" }))) return;
     try { await pay(accountId, "refund", { id: t.id }); toast.success("Payment refunded"); reload(); reloadStatus(); } catch (e) { toast.error(e.message); }
   };
   const saveManual = async () => {
@@ -150,7 +151,7 @@ function InvoicesTab({ accountId, connected, reloadStatus }) {
   const act = async (inv, op, ok, payload) => {
     try { await pay(accountId, "invoice_action", { id: inv.id, op, payload }); toast.success(ok); reload(); reloadStatus(); if (op === "send") copy(payUrl("invoice", inv.public_token), "Invoice sent - payment link copied"); } catch (e) { toast.error(e.message); }
   };
-  const del = async (inv) => { if (!window.confirm(`Delete ${inv.number}?`)) return; try { await pay(accountId, "delete", { type: "invoice", id: inv.id }); toast.success("Invoice deleted"); reload(); } catch (e) { toast.error(e.message); } };
+  const del = async (inv) => { if (!(await confirmAction({ title: `Delete invoice ${inv.number}?`, description: "The invoice is permanently deleted.", confirmText: "Delete Invoice" }))) return; try { await pay(accountId, "delete", { type: "invoice", id: inv.id }); toast.success("Invoice deleted"); reload(); } catch (e) { toast.error(e.message); } };
   const today = new Date().toISOString().slice(0, 10);
   const newInvoice = () => setEdit({ customer_name: "", customer_email: "", title: "Invoice", due_date: "", discount_percent: 0, tax_percent: 0, notes: "", items: [{ name: "", qty: 1, price: "" }] });
 
@@ -226,7 +227,7 @@ function ProductsTab({ accountId }) {
     try { await pay(accountId, "save", { type: "product", id: edit.id || null, item: { ...edit, price_cents: Math.round(Number(edit.price) * 100) } }); toast.success("Product saved"); setEdit(null); reload(); }
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
-  const del = async (p) => { if (!window.confirm(`Delete ${p.name}?`)) return; try { await pay(accountId, "delete", { type: "product", id: p.id }); reload(); } catch (e) { toast.error(e.message); } };
+  const del = async (p) => { if (!(await confirmAction({ title: `Delete ${p.name}?`, description: "The product is permanently deleted.", confirmText: "Delete Product" }))) return; try { await pay(accountId, "delete", { type: "product", id: p.id }); reload(); } catch (e) { toast.error(e.message); } };
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   const items = data.items;
@@ -281,7 +282,7 @@ function LinksTab({ accountId, connected }) {
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
   const toggle = async (l) => { try { await pay(accountId, "save", { type: "link", id: l.id, item: { ...l, is_active: !l.is_active } }); reload(); } catch (e) { toast.error(e.message); } };
-  const del = async (l) => { if (!window.confirm(`Delete ${l.name}?`)) return; try { await pay(accountId, "delete", { type: "link", id: l.id }); reload(); } catch (e) { toast.error(e.message); } };
+  const del = async (l) => { if (!(await confirmAction({ title: `Delete ${l.name}?`, description: "The payment link is deleted and stops working.", confirmText: "Delete Link" }))) return; try { await pay(accountId, "delete", { type: "link", id: l.id }); reload(); } catch (e) { toast.error(e.message); } };
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (
@@ -316,7 +317,7 @@ function LinksTab({ accountId, connected }) {
 /* ========================================================== subscriptions */
 function SubscriptionsTab({ accountId }) {
   const { data, loading, error, reload } = useAsync(() => pay(accountId, "list", { type: "subscription" }), [accountId]);
-  const cancel = async (s) => { if (!window.confirm(`Cancel ${s.customer_name}'s ${s.product_name} subscription?`)) return; try { await pay(accountId, "cancel_subscription", { id: s.id }); toast.success("Subscription canceled"); reload(); } catch (e) { toast.error(e.message); } };
+  const cancel = async (s) => { if (!(await confirmAction({ title: `Cancel ${s.customer_name}'s subscription?`, description: `Their ${s.product_name} subscription is canceled and they are no longer charged.`, confirmText: "Cancel Subscription", cancelText: "Keep Subscription" }))) return; try { await pay(accountId, "cancel_subscription", { id: s.id }); toast.success("Subscription canceled"); reload(); } catch (e) { toast.error(e.message); } };
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   return (

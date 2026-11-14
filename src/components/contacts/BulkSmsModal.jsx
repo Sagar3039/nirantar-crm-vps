@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams } from "react-router-dom";
-import { MessageSquare, X, Send, Loader2, Eye, EyeOff, AlertTriangle, Link2 } from "lucide-react";
+import { Send, Loader2, Eye, EyeOff, AlertTriangle, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -9,13 +9,18 @@ import { renderTemplate } from "@/lib/templateRender";
 import { startBulkMessage } from "@/lib/bulkMessagingApi";
 import { SKIP_LABELS, buildDeliveryPayload, defaultDelivery, smsSegments, summarizeRecipients, validateDelivery, MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import BulkDeliveryOptions, { RecipientSummary } from "./BulkDeliveryOptions";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
+import { cn } from "@/lib/utils";
 
 const MERGE_TAGS = [
   { label: "First Name", tag: "first_name" }, { label: "Last Name", tag: "last_name" }, { label: "Full Name", tag: "full_name" },
   { label: "Email", tag: "email" }, { label: "Phone", tag: "phone" }, { label: "Company", tag: "company" }, { label: "Job Title", tag: "job_title" },
 ];
 const MAX_LEN = 1600;
-const control = "w-full rounded-lg border border-line bg-surface-1 px-3 py-2 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:ring-1 focus-visible:ring-primary/30";
 
 /**
  * Contacts → select → Send SMS. Creates a bulk job that the SERVER runs (so closing this window or the tab is safe):
@@ -96,7 +101,13 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
     if (problems.length) return toast.error(problems[0]);
     const n = summary.eligible.length;
     const when = delivery.mode === "scheduled" ? `on ${new Date(delivery.scheduledAt).toLocaleString()}` : delivery.mode === "drip" ? `in batches of ${delivery.batchQuantity}` : "now";
-    if (!window.confirm(`Send this SMS to ${n} contact${n === 1 ? "" : "s"} ${when}?${summary.skipped.length ? `\n${summary.skipped.length} will be skipped (Do Not Disturb, no number or duplicates).` : ""}`)) return;
+    const ok = await confirmAction({
+      title: `Send SMS to ${n} Contact${n === 1 ? "" : "s"}?`,
+      description: `The SMS goes out ${when}.${summary.skipped.length ? `\n${summary.skipped.length} will be skipped (Do Not Disturb, no number or duplicates).` : ""}`,
+      confirmText: "Send SMS",
+      tone: "default",
+    });
+    if (!ok) return;
     setSending(true);
     try {
       const res = await startBulkMessage({
@@ -117,77 +128,78 @@ export default function BulkSmsModal({ open, onClose, selectedContacts = [], acc
     }
   };
 
-  if (!open) return null;
+  const close = () => { if (!sending) onClose(); };
+  const sendLabel = `${delivery.mode === "scheduled" ? "Schedule SMS" : delivery.mode === "drip" ? "Start Drip" : "Send SMS"}${summary.eligible.length ? ` to ${summary.eligible.length}` : ""}`;
+  const tagChip = "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[12px] transition-colors";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Send bulk SMS">
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line bg-surface-1 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-line bg-surface-2 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400"><MessageSquare aria-hidden="true" className="h-5 w-5" /></div>
-            <div><h2 className="text-base font-semibold text-ink">Send Bulk SMS</h2><p className="text-xs text-ink-3">Text {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}</p></div>
-          </div>
-          <button type="button" onClick={onClose} disabled={sending} aria-label="Close" className="rounded-lg p-1.5 text-ink-3 hover:bg-surface-4 disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /></button>
+    <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
+      <DialogContent className="flex max-h-[88vh] max-w-2xl flex-col gap-0 p-0">
+        <div className="border-b border-line px-5 py-4 pr-12">
+          <DialogTitle className="text-[15px] font-semibold text-ink">Send Bulk SMS</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
+            Text {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}. The server sends it, so you can close this window.
+          </DialogDescription>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
           <RecipientSummary selected={selectedContacts.length} eligible={summary.eligible.length} counts={summary.counts} labels={SKIP_LABELS} channelLabel="SMS" />
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-ink">Action name
-              <input className={`${control} mt-1`} value={actionName} maxLength={100} placeholder="e.g. October promo" onChange={(e) => setActionName(e.target.value)} />
-              <span className="mt-0.5 block text-[11px] font-normal text-ink-3">Shows in the Bulk Actions log.</span>
-            </label>
-            <label className="text-xs font-semibold text-ink">From phone number
-              <select className={`${control} mt-1`} value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Action Name" hint="Shows in the Bulk Actions log.">
+              <Input value={actionName} maxLength={100} autoComplete="off" placeholder="e.g. October promo" onChange={(e) => setActionName(e.target.value)} />
+            </Field>
+            <Field label="From Phone Number">
+              <NativeSelect value={senderNumber} onChange={(e) => setSenderNumber(e.target.value)} disabled={!numbers.length}>
                 {numbers.length === 0 && <option value="">No number available</option>}
                 {numbers.map((n) => <option key={n.phone_number || n} value={n.phone_number || n}>{n.friendly_name && n.friendly_name !== n.phone_number ? `${n.friendly_name} (${n.phone_number})` : n.phone_number || n}</option>)}
-              </select>
-            </label>
+              </NativeSelect>
+            </Field>
           </div>
-          {numbersError && <p className="flex items-center gap-1.5 text-xs text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" /> {numbersError}</p>}
+          {numbersError && <p role="alert" className="flex items-center gap-1.5 text-[12px] text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> {numbersError}</p>}
 
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label htmlFor="bulk-sms-message" className="text-xs font-semibold text-ink">Message</label>
-              <select aria-label="Insert a snippet" className="rounded-md border border-line bg-surface-1 px-2 py-1 text-xs" value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) setMessage(t.body || ""); }}>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="bulk-sms-message" className="text-[12.5px] font-medium text-ink-2">Message<span aria-hidden="true" className="ml-0.5 text-red-400">*</span></label>
+              <NativeSelect size="sm" aria-label="Insert a snippet" className="w-[200px]" value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) setMessage(t.body || ""); }}>
                 <option value="">Use a snippet…</option>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
-              </select>
+              </NativeSelect>
             </div>
-            <textarea id="bulk-sms-message" ref={textareaRef} rows={5} className={`${control} resize-y`} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Hi {{first_name}}, …" />
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className="rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11px] hover:bg-surface-3">+ {t.label}</button>)}
-              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[11px] text-blue-300 hover:bg-blue-500/15"><Link2 aria-hidden="true" className="h-3 w-3" />{l.name}</button>)}
+            <textarea id="bulk-sms-message" ref={textareaRef} rows={5} aria-describedby="bulk-sms-count" aria-invalid={message.length > MAX_LEN || undefined} className={cn(fieldClass, "resize-y py-2")} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Hi {{first_name}}, …" />
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Insert merge tag">
+              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className={cn(tagChip, "border-line bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink")}>+ {t.label}</button>)}
+              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className={cn(tagChip, "border-primary/30 bg-primary/10 text-blue-300 hover:bg-primary/15")}><Link2 aria-hidden="true" className="h-3 w-3" />{l.name}</button>)}
             </div>
-            <p className={`mt-2 text-xs ${message.length > MAX_LEN ? "text-red-400" : "text-ink-3"}`} aria-live="polite">
+            <p id="bulk-sms-count" className={cn("text-[12px] tabular-nums", message.length > MAX_LEN ? "text-red-400" : "text-ink-3")} aria-live="polite">
               {seg.characters} character{seg.characters === 1 ? "" : "s"} · {seg.segments} message segment{seg.segments === 1 ? "" : "s"} ({seg.encoding}, {seg.perSegment} per segment)
               {seg.encoding === "Unicode" && " - an emoji or special character makes every segment hold fewer characters and costs more"}
               {summary.eligible.length > 0 && seg.segments > 0 && ` · about ${seg.segments * summary.eligible.length} segments in total (before merge tags are filled in)`}
             </p>
           </div>
 
-          <div className="rounded-xl border border-line">
-            <button type="button" onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-ink">
+          <div className="overflow-hidden rounded-xl border border-line">
+            <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[13px] font-medium text-ink transition-colors hover:bg-surface-2">
               <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.phone || "the first contact"}</span>
-              {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5" />}
+              {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
             </button>
-            {showPreview && <p className="whitespace-pre-wrap break-words border-t border-line bg-blue-500/5 px-3 py-2.5 text-sm text-ink">{preview}</p>}
+            {showPreview && <p className="whitespace-pre-wrap break-words border-t border-line bg-surface-2 px-3.5 py-2.5 text-[13.5px] text-ink-2">{preview}</p>}
           </div>
 
-          <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 border-t border-line bg-surface-2 px-6 py-3">
-          <p className="min-w-0 truncate text-xs text-red-400">{problems[0] && message.trim() ? problems[0] : ""}</p>
-          <div className="flex shrink-0 items-center gap-2">
-            <button type="button" onClick={onClose} disabled={sending} className="rounded-lg px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-4 disabled:opacity-50">Cancel</button>
-            <button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-[#3b76f6] disabled:opacity-50">
-              {sending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="h-4 w-4" />}
-              {delivery.mode === "scheduled" ? "Schedule SMS" : delivery.mode === "drip" ? "Start drip" : "Send SMS"}{summary.eligible.length ? ` to ${summary.eligible.length}` : ""}
-            </button>
+          <div className="border-t border-line pt-4">
+            <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
           </div>
         </div>
-      </div>
-    </div>
+
+        <div className="flex items-center gap-2 border-t border-line px-5 py-3">
+          <p role="status" className="mr-auto min-w-0 truncate text-[12px] text-red-400">{problems[0] && message.trim() ? problems[0] : ""}</p>
+          <Button type="button" variant="outline" onClick={close} disabled={sending} className="shrink-0">Cancel</Button>
+          <Button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="shrink-0">
+            {sending ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
+            {sendLabel}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from "react";
-import { X, Upload, Plus, Send, Info, Trash2, Loader2 } from "lucide-react";
+import { Upload, Plus, Send, Info, Trash2, Loader2, Paperclip } from "lucide-react";
 import { toast } from "sonner";
 import CustomValuesDropdown from "./CustomValuesDropdown";
 import EmojiPickerDropdown from "./EmojiPickerDropdown";
@@ -7,6 +7,10 @@ import DevicePhoneMockup from "./DevicePhoneMockup";
 import { sendSmsMessage } from "@/lib/smsService";
 import { renderTemplate } from "@/lib/templateRender";
 import { auth } from "@/lib/firebase";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, NativeSelect } from "@/components/app/kit";
 
 // Helper to calculate GSM segments
 function calculateSmsSegments(text = "") {
@@ -232,226 +236,191 @@ export default function CreateTextSnippetModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-in fade-in duration-150">
-      <div className="bg-surface-1 rounded-xl shadow-2xl border border-line w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="flex max-h-[88vh] max-w-4xl flex-col gap-0 p-0">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-line flex items-start justify-between shrink-0 bg-surface-1">
-          <div>
-            <h2 className="text-lg font-semibold text-ink leading-tight">
-              {snippet ? "Edit Text Snippet" : "Create Text Snippet"}
-            </h2>
-            <p className="text-xs text-ink-3 mt-1 leading-normal max-w-xl">
-              Create and reuse text snippets for quick access via shortcuts. Save your go-to phrases and speed up your workflow.
-            </p>
-          </div>
-          <button aria-label="Close"
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors"
-          >
-            <X aria-hidden="true" className="w-5 h-5" />
-          </button>
+        <div className="border-b border-line px-5 py-4 pr-12">
+          <DialogTitle className="text-[15px] font-semibold text-ink">
+            {snippet ? "Edit Text Snippet" : "Create Text Snippet"}
+          </DialogTitle>
+          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
+            Save go-to replies once and insert them anywhere with a shortcut.
+          </DialogDescription>
         </div>
 
-        {/* Modal Body: 2 Columns */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 grid grid-cols-1 md:grid-cols-12 gap-6 bg-surface-1">
-          {/* Left Column (Inputs) */}
-          <div className="md:col-span-7 space-y-4">
-            {/* Name */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Enter snippet name"
-                className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 focus-visible:ring-1 focus-visible:ring-blue-600 transition"
-                required
-              />
-            </div>
-
-            {/* Folder Select if folders exist */}
-            {folders.length > 0 && (
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Folder</label>
-                <select
-                  value={folder}
-                  onChange={(e) => setFolder(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 bg-surface-1"
-                >
-                  <option value="">No folder (Root)</option>
-                  {folders.map((f) => (
-                    <option key={f} value={f}>{f}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Snippet Body Box */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Snippets Body <span className="text-red-500">*</span>
-              </label>
-              <div className="border border-line-2 rounded-xl overflow-hidden focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition bg-surface-1">
-                {/* Internal Toolbar */}
-                <div className="flex items-center gap-1 px-3 py-1.5 border-b border-line bg-surface-1">
-                  <EmojiPickerDropdown onSelect={insertAtCursor} />
-                  <CustomValuesDropdown onSelect={insertAtCursor} />
-                </div>
-
-                {/* Textarea */}
-                <textarea
-                  ref={textareaRef}
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder="Create and reuse text snippets for quick access via shortcuts. Save your go-to phrases and speed up your workflow."
-                  rows={6}
-                  className="w-full p-3 text-sm outline-none resize-none bg-surface-1 text-ink placeholder:text-ink-4"
+        {/* Body: form left, phone preview right */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+            <div className="space-y-4 md:col-span-7">
+              <Field label="Name" required>
+                <Input
+                  type="text"
+                  name="snippetName"
+                  autoComplete="off"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Appointment Reminder"
+                  required
                 />
+              </Field>
 
-                {/* Internal Footer Bar */}
-                <div className="px-3 py-2 bg-surface-1 border-t border-line flex items-center justify-between text-[11px] text-ink-3 font-medium">
-                  <div className="flex items-center gap-1 text-ink-2">
-                    <span>Approximate Cost: ${cost}</span>
-                    <span title="Calculated based on standard SMS segment rate ($0.0083/segment). Actual carrier fees may vary.">
-                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 cursor-help" />
+              {folders.length > 0 && (
+                <Field label="Folder">
+                  <NativeSelect value={folder} onChange={(e) => setFolder(e.target.value)}>
+                    <option value="">No folder (Root)</option>
+                    {folders.map((f) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              )}
+
+              {/* Snippet body editor */}
+              <div className="space-y-1.5">
+                <label htmlFor="text-snippet-body" className="block text-[12.5px] font-medium text-ink-2">
+                  Message
+                  <span aria-hidden="true" className="ml-0.5 text-red-400">*</span>
+                </label>
+                <div className="rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
+                  <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+                    <EmojiPickerDropdown onSelect={insertAtCursor} />
+                    <CustomValuesDropdown onSelect={insertAtCursor} />
+                  </div>
+                  <textarea
+                    id="text-snippet-body"
+                    ref={textareaRef}
+                    value={body}
+                    onChange={(e) => setBody(e.target.value)}
+                    placeholder="Hi {{contact.first_name}}, just a reminder about…"
+                    rows={6}
+                    required
+                    aria-describedby="text-snippet-body-meta"
+                    className="block w-full resize-none bg-transparent p-3 text-[13.5px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
+                  />
+                  <div
+                    id="text-snippet-body-meta"
+                    className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-[12px] text-ink-3"
+                  >
+                    <span className="flex items-center gap-1 tabular-nums">
+                      Approximate cost: ${cost}
+                      <span title="Calculated based on standard SMS segment rate ($0.0083/segment). Actual carrier fees may vary.">
+                        <Info aria-hidden="true" className="h-3.5 w-3.5 cursor-help text-ink-4" />
+                      </span>
+                    </span>
+                    <span className="tabular-nums">
+                      {characters} characters · {words} words · {segments} segments
                     </span>
                   </div>
-                  <div>
-                    {characters} characters | {words} words | {segments} segs
-                  </div>
                 </div>
+              </div>
+
+              {/* Attachments */}
+              <div className="space-y-2">
+                <p className="text-[12.5px] font-medium text-ink-2">Attachments</p>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileUpload}
+                  multiple
+                  className="hidden"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                />
+                {attachments.length > 0 && (
+                  <ul className="divide-y divide-line rounded-lg border border-line">
+                    {attachments.map((att, idx) => (
+                      <li key={idx} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Paperclip aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+                          <span className="truncate text-ink-2">{att.name || att.url}</span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 shrink-0 text-ink-3 hover:text-red-400"
+                          aria-label={`Remove ${att.name || "attachment"}`}
+                          onClick={() => removeAttachment(idx)}
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                  <Upload aria-hidden="true" />
+                  Upload File
+                </Button>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="text-snippet-url" className="block text-[12.5px] font-medium text-ink-2">Add File From URL</label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="text-snippet-url"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    placeholder="https://example.com/image.png"
+                    className="flex-1"
+                  />
+                  <Button type="button" variant="outline" onClick={handleAddUrl}>
+                    <Plus aria-hidden="true" />
+                    Add URL
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="text-snippet-test-phone" className="block text-[12.5px] font-medium text-ink-2">Send a Test</label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="text-snippet-test-phone"
+                    aria-describedby="text-snippet-test-hint"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={testPhone}
+                    onChange={(e) => setTestPhone(e.target.value)}
+                    placeholder="+1 555 000 0000"
+                    className="flex-1"
+                  />
+                  <Button type="button" variant="outline" disabled={sendingTest} onClick={handleSendTest}>
+                    {sendingTest ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
+                    {sendingTest ? "Sending…" : "Send Test"}
+                  </Button>
+                </div>
+                <p id="text-snippet-test-hint" className="text-[12px] text-ink-3">Merge tags are filled with sample contact data.</p>
               </div>
             </div>
 
-            {/* Attachments Section */}
-            <div>
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileUpload}
-                multiple
-                className="hidden"
+            {/* Phone preview */}
+            <div className="flex items-center justify-center py-2 md:col-span-5">
+              <DevicePhoneMockup
+                type="text"
+                name={name}
+                body={previewBody}
+                attachments={attachments}
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-2 px-3.5 py-1.5 border border-blue-600 text-blue-400 rounded-lg text-xs font-semibold hover:bg-blue-500/10 transition-colors"
-              >
-                <Upload aria-hidden="true" className="w-3.5 h-3.5" />
-                Add Attachment
-              </button>
-
-              {/* Uploaded attachments chip list */}
-              {attachments.length > 0 && (
-                <div className="mt-2 space-y-1.5">
-                  {attachments.map((att, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between px-3 py-1.5 bg-surface-2 border border-line rounded-lg text-xs"
-                    >
-                      <span className="truncate max-w-[240px] font-medium text-ink-2">
-                        📎 {att.name || att.url}
-                      </span>
-                      <button aria-label="Remove attachment"
-                        type="button"
-                        onClick={() => removeAttachment(idx)}
-                        className="text-ink-3 hover:text-red-400 p-0.5 rounded"
-                      >
-                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
-
-            {/* Add File Through URL */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Add file through URL
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="url"
-                  value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="Enter URL"
-                  className="flex-1 px-3 py-1.5 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddUrl}
-                  className="flex items-center gap-1 px-3 py-1.5 border border-line-2 rounded-lg text-xs font-semibold text-ink-2 hover:bg-surface-2"
-                >
-                  <Plus aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
-                  Add
-                </button>
-              </div>
-            </div>
-
-            {/* Test Snippet */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Test Snippet
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="tel"
-                  value={testPhone}
-                  onChange={(e) => setTestPhone(e.target.value)}
-                  placeholder="Enter Phone Number"
-                  className="flex-1 px-3 py-1.5 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600"
-                />
-                <button
-                  type="button"
-                  disabled={sendingTest}
-                  onClick={handleSendTest}
-                  className="flex items-center gap-1.5 px-4 py-1.5 border border-blue-600 text-blue-400 rounded-lg text-xs font-semibold hover:bg-blue-500/10 transition-colors disabled:opacity-50"
-                >
-                  {sendingTest ? (
-                    <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Send aria-hidden="true" className="w-3.5 h-3.5" />
-                  )}
-                  Send
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column (iPhone Phone Mockup Preview) */}
-          <div className="md:col-span-5 flex justify-center items-center py-2">
-            <DevicePhoneMockup
-              type="text"
-              name={name}
-              body={previewBody}
-              attachments={attachments}
-            />
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-line bg-surface-1 flex items-center justify-end gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 border border-line-2 rounded-lg text-xs font-semibold text-ink-2 hover:bg-surface-2 transition-colors cursor-pointer"
-          >
+        <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSubmit}
-            className="px-5 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
+          </Button>
+          <Button type="button" disabled={saving} onClick={handleSubmit}>
+            {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+            {saving ? "Saving…" : "Save Snippet"}
+          </Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

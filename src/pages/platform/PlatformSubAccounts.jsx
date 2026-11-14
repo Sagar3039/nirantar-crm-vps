@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import { assignSubAccountOwnerAfterSave, prepareSubAccountDoc } from "@/lib/subAccountOwner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { confirmAction } from "@/components/app/confirm";
 
 const EMPTY_FORM = {
   name: "", business_type: "", first_name: "", last_name: "",
@@ -110,9 +111,7 @@ export default function PlatformSubAccounts() {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Delete sub-account "${name}"?
-
-It can be restored from the agency's Sub-Accounts page for 24 hours; after that it and all its data are permanently deleted.`)) return;
+    if (!(await confirmAction({ title: `Delete sub-account "${name}"?`, description: "It can be restored from the agency's Sub-Accounts page for 24 hours; after that it and all its data are permanently deleted.", confirmText: "Delete Sub-Account", typeToConfirm: name || undefined }))) return;
     try {
       // Same path agencies use: 24-hour undo window, then a full purge of the sub-account's data.
       await httpsCallable(functions, "subAccountLifecycle")({ accountId: id, action: "delete" });

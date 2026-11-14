@@ -17,6 +17,7 @@ import {
   deleteTwilioCredentials,
   setDefaultTwilioNumber,
 } from "@/lib/twilioCredentialsService";
+import { confirmAction } from "@/components/app/confirm";
 
 // Sub-accounts scoped to the current agency for Agency Owners (or all for Platform Admins)
 async function listSubAccounts(user, activeAgencyId) {
@@ -555,7 +556,7 @@ function CredentialsForm({ accountId, accountName, heading, description, initial
   };
 
   const remove = async () => {
-    if (!window.confirm("Are you sure you want to remove the Twilio integration? This will disconnect all phone features for this account.")) {
+    if (!(await confirmAction({ title: "Remove the Twilio integration?", description: "All phone features for this account are disconnected.", confirmText: "Remove Integration" }))) {
       return;
     }
     setRemoving(true);

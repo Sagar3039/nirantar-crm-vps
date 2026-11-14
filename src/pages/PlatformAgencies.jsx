@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 import { toast } from "sonner";
+import { confirmAction } from "@/components/app/confirm";
 
 export default function PlatformAgencies() {
   const navigate = useNavigate();
@@ -129,7 +130,7 @@ export default function PlatformAgencies() {
   };
 
   const handleDelete = async (agency) => {
-    if (!window.confirm(`Delete "${agency.name}"? This only works if it has no sub-accounts left.`)) return;
+    if (!(await confirmAction({ title: `Delete "${agency.name}"?`, description: "The agency is permanently deleted. This only works if it has no sub-accounts left.", confirmText: "Delete Agency", typeToConfirm: agency.name || undefined }))) return;
     try {
       await httpsCallable(functions, "deleteAgency")({ agencyId: agency.id });
       if (activeAgencyId === agency.id) {

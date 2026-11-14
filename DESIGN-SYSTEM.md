@@ -64,6 +64,18 @@ block (400/500/600). Numbers in tables and stats are `tabular-nums`.
 - `<EmptyState icon title body action>` - every empty list. Title says what is missing, body says what to do.
 - `<StatusPill tone>` - every status chip (neutral/blue/green/amber/red).
 - `<Toolbar>` - search left, filters/actions right, above every list.
+- `<SearchInput value onChange placeholder size="sm|md">` - every list search box (onChange gets the string).
+- `<Field label hint error required layout="stack|row">{control}</Field>` - every labelled form control
+  (wires id/aria automatically; `row` = settings layout, label left, control right).
+- `<NativeSelect>` - styled native select (plain onChange events). `fieldClass` styles any raw input.
+- `<Pagination page pageSize total onPageChange onPageSizeChange>` - every list footer.
+- `<FormDialog open onOpenChange title description onSubmit submitText submitting footerStart danger size>` -
+  every create/edit dialog (scrollable body, Cancel + primary footer, Enter submits).
+- `confirmAction({ title, description, confirmText, tone: "danger"|"default", typeToConfirm })` from
+  `src/components/app/confirm.jsx` - returns a Promise<boolean>. **Never use `window.confirm()`.**
+  Titles are questions naming the thing ("Delete 3 contacts?"), the description says what happens and
+  whether it can be undone, the button repeats the verb ("Delete Contacts"). Use `typeToConfirm` only
+  for irreversible, large-blast-radius actions (deleting an agency or sub-account).
 - Primitives in `src/components/ui` (Button, Input, Select, Tabs, Dialog, Sheet, Table, Badge, Card)
   are already restyled; prefer them to hand-rolled equivalents. Button variants: `default`
   (primary, one per region), `outline` (secondary), `ghost` (tertiary), `destructive`.

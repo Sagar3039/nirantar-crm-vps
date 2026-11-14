@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
 
 
 const _getDocs = async (coll, filters) => {
@@ -94,7 +95,7 @@ export default function AccountReputation() {
   };
 
   const handleDelete = async (id) => {
-    if (!confirm("Are you sure you want to delete this review?")) return;
+    if (!(await confirmAction({ title: "Delete this review?", description: "The review is permanently deleted.", confirmText: "Delete Review" }))) return;
     try {
       await _deleteDoc("Review", id);
       toast.success("Review deleted");

@@ -17,6 +17,7 @@ import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/app/kit";
 
+import { promptText } from "@/components/app/confirm";
 const US_STATES = [
   "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
   "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
@@ -630,11 +631,11 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      const domain = prompt("Enter branded domain to connect (e.g. portal.mybrand.com):", form.branded_domain || "");
+                    onClick={async () => {
+                      const domain = await promptText({ title: "Add Branded Domain", label: "Domain", description: "The address your clients will use, for example portal.mybrand.com.", placeholder: "portal.mybrand.com", defaultValue: form.branded_domain || "", confirmText: "Add Domain" });
                       if (domain) {
-                        handleChange("branded_domain", domain.trim());
-                        toast.success(`Connected domain: ${domain.trim()}`);
+                        handleChange("branded_domain", domain);
+                        toast.success(`Domain set to ${domain}. Save to apply it.`);
                       }
                     }}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer whitespace-nowrap"

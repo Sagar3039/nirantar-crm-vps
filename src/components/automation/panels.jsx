@@ -7,6 +7,7 @@ import {
 } from "./workflowModel";
 import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
 import ConditionsEditor from "./ConditionsEditor";
+import { confirmAction } from "@/components/app/confirm";
 
 export function PanelShell({ title, subtitle, onClose, children, footer }) {
   return (
@@ -199,7 +200,7 @@ function WebhookInfo({ workflowId, secret, baseUrl, onRotate }) {
       <p className="text-xs text-amber-300">The workflow must be Published for the URL to accept requests. Anyone with this URL can enroll contacts - treat it like a password.</p>
       <div className="flex flex-wrap gap-3 text-sm font-medium">
         <button type="button" onClick={() => copy(sample, "Example")} className="text-blue-400 hover:text-blue-300">Copy cURL example</button>
-        <button type="button" onClick={() => { if (window.confirm("Generate a new URL? The old one stops working immediately.")) onRotate(); }} className="inline-flex items-center gap-1 text-ink-2 hover:text-ink"><RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> Rotate secret</button>
+        <button type="button" onClick={async () => { if (await confirmAction({ title: "Generate a new URL?", description: "The old URL stops working immediately.", confirmText: "Generate New URL" })) onRotate(); }} className="inline-flex items-center gap-1 text-ink-2 hover:text-ink"><RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> Rotate secret</button>
       </div>
     </div>
   );

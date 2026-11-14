@@ -1,11 +1,15 @@
 import { useState, useEffect, useRef } from "react";
-import { StickyNote, X, Trash2, Edit3, Check, Plus, Copy, Search, Sparkles } from "lucide-react";
+import { StickyNote, X, Trash2, Edit3, Check, Plus, Copy, Search, Lock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { SearchInput, Field, EmptyState } from "@/components/app/kit";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 
+import { confirmAction } from "@/components/app/confirm";
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
   if (filters) {
@@ -28,6 +32,9 @@ const _deleteDoc = async (coll, id) => {
   await deleteDoc(doc(db, coll, id));
   return true;
 };
+
+const iconBtn =
+  "grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
 
 /**
  * QuickNotesWidget - Navbar-anchored scratchpad
@@ -84,11 +91,13 @@ export default function QuickNotesWidget({ user: propUser }) {
   useEffect(() => {
     if (!open) return;
     const onClick = (e) => {
+      if (document.querySelector("[data-confirm-host]")) return; // a confirm/prompt dialog is open on top
       if (panelRef.current && !panelRef.current.contains(e.target)) {
         setOpen(false);
       }
     };
     const onKey = (e) => {
+      if (document.querySelector("[data-confirm-host]")) return; // a confirm/prompt dialog is open on top
       if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("mousedown", onClick);
@@ -113,19 +122,20 @@ export default function QuickNotesWidget({ user: propUser }) {
       setNewText("");
       toast.success("Note saved");
     } catch (err) {
-      toast.error("Failed to save note");
+      toast.error("Couldn't save the note. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (id) => {
+    if (!(await confirmAction({ title: "Delete this note?", description: "The note is removed for good.", confirmText: "Delete Note" }))) return;
     try {
       await _deleteDoc("QuickNote", id);
       setNotes(prev => prev.filter(n => n.id !== id));
-      toast.success("Note removed");
+      toast.success("Note deleted");
     } catch (err) {
-      toast.error("Failed to delete note");
+      toast.error("Couldn't delete the note. Try again.");
     }
   };
 
@@ -143,14 +153,14 @@ export default function QuickNotesWidget({ user: propUser }) {
       setEditingText("");
       toast.success("Note updated");
     } catch (err) {
-      toast.error("Failed to update note");
+      toast.error("Couldn't update the note. Try again.");
     }
   };
 
   const copyNote = (note) => {
     navigator.clipboard.writeText(note.text);
     setCopiedId(note.id);
-    toast.success("Copied to clipboard!");
+    toast.success("Note copied");
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -162,204 +172,178 @@ export default function QuickNotesWidget({ user: propUser }) {
 
   return (
     <div className="relative" ref={panelRef}>
-      {/* Navbar Trigger Button */}
+      {/* Top bar trigger: 32px ghost icon button, same as the other top bar actions */}
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
-        title="Quick Notes (Private Scratchpad)"
+        aria-label={notes.length > 0 ? `Quick notes, ${notes.length} saved` : "Quick notes"}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title="Quick Notes"
         className={cn(
-          "w-9 h-9 rounded-xl border border-line/80 bg-surface-1 hover:bg-surface-2 flex items-center justify-center transition-[color,background-color,border-color,box-shadow] cursor-pointer relative",
-          open
-            ? "border-amber-400 bg-amber-500/8 text-amber-400 ring-2 ring-amber-400/20"
-            : "text-ink-3 hover:text-ink"
+          "relative grid h-8 w-8 place-items-center rounded-lg transition-colors hover:bg-surface-3 hover:text-ink",
+          open ? "bg-surface-3 text-ink" : "text-ink-3"
         )}
       >
-        <StickyNote aria-hidden="true" className={cn("w-4 h-4", open ? "text-amber-400" : "text-ink-2")} />
+        <StickyNote aria-hidden="true" className="h-4 w-4" />
         {notes.length > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-semibold flex items-center justify-center ring-1 ring-surface-1">
+          <span
+            aria-hidden="true"
+            className="absolute -right-0.5 -top-0.5 grid h-4 min-w-[16px] place-items-center rounded-full bg-surface-4 px-1 text-[10px] font-semibold leading-none tabular-nums text-ink-2 ring-2 ring-canvas"
+          >
             {notes.length > 9 ? "9+" : notes.length}
           </span>
         )}
       </button>
 
-      {/* Popover Dropdown Panel */}
+      {/* Popover */}
       {open && (
         <div
-          className="absolute right-0 top-full mt-2 w-80 sm:w-96 max-h-[32rem] bg-surface-1 border border-line rounded-xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150 z-50"
+          role="dialog"
+          aria-label="Quick notes"
+          className="absolute right-0 top-full z-50 mt-2 flex max-h-[34rem] w-[22rem] flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1 shadow-[0_24px_64px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.04)] animate-in fade-in slide-in-from-top-1 duration-150 sm:w-96"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-line/80 bg-surface-2/60 flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-300 flex items-center justify-center">
-                <StickyNote aria-hidden="true" className="w-3.5 h-3.5" />
-              </div>
-              <div>
-                <h3 className="text-xs font-semibold text-ink leading-none">Quick Notes</h3>
-                <p className="text-[10px] text-ink-3 mt-0.5">
-                  {notes.length} note{notes.length !== 1 ? "s" : ""} • Private scratchpad
-                </p>
-              </div>
+          <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
+            <div className="min-w-0">
+              <h3 className="text-[14px] font-semibold text-ink">Quick Notes</h3>
+              <p className="mt-0.5 text-[12px] text-ink-3">
+                <span className="tabular-nums">{notes.length}</span> note{notes.length !== 1 ? "s" : ""} · Private to you
+              </p>
             </div>
-            <button aria-label="Close quick notes"
-              type="button"
-              onClick={() => setOpen(false)}
-              className="p-1.5 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors cursor-pointer"
-            >
-              <X aria-hidden="true" className="w-3.5 h-3.5" />
+            <button aria-label="Close quick notes" type="button" onClick={() => setOpen(false)} className={iconBtn}>
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
 
           {/* Composer */}
-          <div className="p-3 border-b border-line/70 bg-surface-1 flex-shrink-0 space-y-2">
-            <textarea
-              ref={textareaRef}
-              value={newText}
-              onChange={e => setNewText(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  handleAdd();
-                }
-              }}
-              placeholder="Jot down a quick thought, phone number, deal note…"
-              rows={2}
-              className="w-full border border-line rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 resize-none bg-surface-2/50 hover:bg-surface-1 focus:bg-surface-1 transition-[color,background-color,border-color,box-shadow] text-ink placeholder:text-ink-4"
-            />
+          <div className="flex-shrink-0 space-y-2 border-b border-line p-3">
+            <Field label="New note" className="[&>label]:sr-only">
+              <Textarea
+                ref={textareaRef}
+                value={newText}
+                onChange={e => setNewText(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    handleAdd();
+                  }
+                }}
+                placeholder="Jot down a thought, number or deal note…"
+                rows={3}
+                className="min-h-[72px] resize-none bg-surface-2 text-[13px] md:text-[13px]"
+              />
+            </Field>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] text-ink-3">
-                Press <kbd className="font-mono bg-surface-3 border border-line px-1 py-0.5 rounded text-[9px]">Ctrl+Enter</kbd> to save
+              <span className="text-[12px] text-ink-4">
+                <kbd className="rounded border border-line bg-surface-3 px-1 py-0.5 font-mono text-[10.5px] text-ink-3">Ctrl</kbd>{" "}
+                <kbd className="rounded border border-line bg-surface-3 px-1 py-0.5 font-mono text-[10.5px] text-ink-3">Enter</kbd>{" "}
+                to save
               </span>
-              <button
-                type="button"
-                onClick={handleAdd}
-                disabled={!newText.trim() || saving}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
-              >
-                <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>{saving ? "Saving…" : "Add Note"}</span>
-              </button>
+              <Button type="button" size="sm" onClick={handleAdd} disabled={!newText.trim() || saving}>
+                {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Plus aria-hidden="true" />}
+                {saving ? "Saving…" : "Save Note"}
+              </Button>
             </div>
           </div>
 
-          {/* Search bar if multiple notes */}
+          {/* Search (once there is something to search) */}
           {notes.length > 2 && (
-            <div className="px-3 pt-2 pb-1 border-b border-line bg-surface-2/40">
-              <div className="relative">
-                <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-2" />
-                <input
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Filter notes…"
-                  className="w-full pl-8 pr-3 py-1 text-[11px] bg-surface-1 border border-line rounded-lg outline-none focus:border-amber-400 focus-visible:ring-1 focus-visible:ring-amber-500 text-ink-2 placeholder:text-ink-4"
-                />
-              </div>
+            <div className="flex-shrink-0 border-b border-line px-3 py-2">
+              <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search notes…" className="min-w-0" />
             </div>
           )}
 
-          {/* Notes List */}
-          <div className="flex-1 overflow-y-auto p-3 space-y-2 max-h-64">
+          {/* Notes list */}
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {loading ? (
-              <div className="py-8 text-center text-xs text-ink-3">Loading notes…</div>
+              <p role="status" className="py-10 text-center text-[13px] text-ink-3">Loading notes…</p>
             ) : filteredNotes.length === 0 ? (
-              <div className="py-8 text-center text-xs text-ink-3 space-y-1">
-                <StickyNote aria-hidden="true" className="w-6 h-6 text-ink-3 mx-auto mb-1" />
-                <p className="font-semibold text-ink-2">
-                  {searchQuery ? "No matching notes found" : "No quick notes yet"}
-                </p>
-                <p className="text-[10px] text-ink-3">
-                  {searchQuery ? "Try a different search term" : "Your notes are private and follow you on every page"}
-                </p>
-              </div>
+              <EmptyState
+                compact
+                icon={searchQuery ? Search : StickyNote}
+                title={searchQuery ? "No matching notes" : "No notes yet"}
+                body={searchQuery ? "Try a different word, or clear the search." : "Write a note above. Notes are private and follow you on every page."}
+              />
             ) : (
-              filteredNotes.map(n => (
-                <div
-                  key={n.id}
-                  className="border border-line/90 border-l-4 border-l-amber-400 rounded-xl p-2.5 bg-surface-1 hover:bg-amber-500/5 transition-colors space-y-1 group"
-                >
-                  {editingId === n.id ? (
-                    <div className="space-y-1.5">
-                      <textarea
-                        value={editingText}
-                        onChange={e => setEditingText(e.target.value)}
-                        rows={2}
-                        autoFocus
-                        className="w-full border border-amber-500/30 rounded-lg p-2 text-xs outline-none focus:ring-1 focus:ring-amber-500 resize-none bg-surface-1 text-ink"
-                      />
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="px-2.5 py-1 text-[11px] border border-line rounded-lg hover:bg-surface-2 font-medium text-ink-2"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => saveEdit(n.id)}
-                          className="flex items-center gap-1 px-2.5 py-1 text-[11px] bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-semibold"
-                        >
-                          <Check aria-hidden="true" className="w-3 h-3" /> Save
-                        </button>
+              <ul className="divide-y divide-line">
+                {filteredNotes.map(n => (
+                  <li key={n.id} className="group px-4 py-3 transition-colors hover:bg-surface-2">
+                    {editingId === n.id ? (
+                      <div className="space-y-2">
+                        <Field label="Edit note" className="[&>label]:sr-only">
+                          <Textarea
+                            value={editingText}
+                            onChange={e => setEditingText(e.target.value)}
+                            rows={3}
+                            autoFocus
+                            className="min-h-[72px] resize-none bg-surface-2 text-[13px] md:text-[13px]"
+                          />
+                        </Field>
+                        <div className="flex justify-end gap-1.5">
+                          <Button type="button" variant="ghost" size="sm" onClick={() => setEditingId(null)}>
+                            Cancel
+                          </Button>
+                          <Button type="button" size="sm" onClick={() => saveEdit(n.id)}>
+                            <Check aria-hidden="true" />
+                            Save Changes
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs text-ink whitespace-pre-wrap leading-relaxed flex-1 break-words">
-                          {n.text}
-                        </p>
-                        <div className="flex items-center gap-0.5 flex-shrink-0 opacity-80 group-hover:opacity-100 transition-opacity">
+                    ) : (
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="whitespace-pre-wrap break-words text-[13px] leading-5 text-ink-2">{n.text}</p>
+                          {n.created_date && (
+                            <time dateTime={n.created_date} className="mt-1 block text-[12px] tabular-nums text-ink-4">
+                              {new Date(n.created_date).toLocaleDateString([], {
+                                month: "short",
+                                day: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </time>
+                          )}
+                        </div>
+                        <div className="flex flex-shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                           <button
                             type="button"
                             onClick={() => copyNote(n)}
-                            className="p-1 text-ink-3 hover:text-ink-2 hover:bg-surface-3 rounded-md transition-colors cursor-pointer"
-                            title="Copy to clipboard"
+                            aria-label={copiedId === n.id ? "Note copied" : "Copy note"}
+                            title="Copy note"
+                            className={iconBtn}
                           >
                             {copiedId === n.id ? (
-                              <Check aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />
+                              <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />
                             ) : (
-                              <Copy aria-hidden="true" className="w-3.5 h-3.5" />
+                              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                             )}
+                          </button>
+                          <button type="button" onClick={() => startEdit(n)} aria-label="Edit note" title="Edit note" className={iconBtn}>
+                            <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => startEdit(n)}
-                            className="p-1 text-ink-3 hover:text-ink-2 hover:bg-surface-3 rounded-md transition-colors cursor-pointer"
-                            title="Edit note"
-                          >
-                            <Edit3 aria-hidden="true" className="w-3.5 h-3.5" />
-                          </button>
-                          <button aria-label="Delete note"
-                            type="button"
                             onClick={() => handleDelete(n.id)}
-                            className="p-1 text-ink-3 hover:text-red-400 hover:bg-red-500/10 rounded-md transition-colors cursor-pointer"
+                            aria-label="Delete note"
                             title="Delete note"
+                            className={cn(iconBtn, "hover:bg-red-500/10 hover:text-red-400")}
                           >
-                            <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
+                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
-                      {n.created_date && (
-                        <span className="text-[10px] text-ink-3 block">
-                          {new Date(n.created_date).toLocaleDateString([], {
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-              ))
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
 
-          {/* Footer note */}
-          <div className="px-3 py-2 bg-surface-2 border-t border-line/80 text-[10px] text-ink-3 text-center flex items-center justify-center gap-1">
-            <Sparkles aria-hidden="true" className="w-3 h-3 text-amber-500" />
-            <span>Private to your account • Synced across all pages</span>
+          {/* Footer */}
+          <div className="flex flex-shrink-0 items-center gap-1.5 border-t border-line px-4 py-2 text-[12px] text-ink-4">
+            <Lock aria-hidden="true" className="h-3 w-3" />
+            <span>Private to your account, synced across devices</span>
           </div>
         </div>
       )}

@@ -1,28 +1,46 @@
+/**
+ * Settings > Calendars: bookable calendars (with service menus, rooms, equipment), app and widget
+ * preferences, per-staff availability schedules, and calendar / video connections.
+ */
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import {
   CalendarDays,
+  CalendarX2,
   Plus,
   Copy,
   ExternalLink,
   Code,
   Trash2,
-  Clock,
-  Search,
-  Edit2,
-  MoreVertical,
+  Pencil,
+  MoreHorizontal,
   CheckCircle2,
-  Layers,
   DoorOpen,
   Wrench,
-  Check,
+  Power,
   Info,
   X,
   BookOpen,
-  Loader2
+  Loader2,
+  RotateCcw,
+  LayoutList
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PageHeader, PageTabs, Segmented, StatusPill } from "@/components/app/kit";
+import {
+  PageHeader,
+  PageTabs,
+  Segmented,
+  Section,
+  StatusPill,
+  Toolbar,
+  SearchInput,
+  EmptyState,
+  Field,
+  NativeSelect,
+  Pagination,
+  FormDialog
+} from "@/components/app/kit";
+import { confirmAction, promptText } from "@/components/app/confirm";
 import {
   collection,
   query,
@@ -41,23 +59,7 @@ import { useAuth } from "@/lib/AuthContext";
 import CalendarIntegrations from "@/components/calendar/CalendarIntegrations";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   DropdownMenu,
@@ -66,55 +68,56 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
+import { TIME_OPTIONS, TIMEZONES } from "./calendar/constants";
+import {
+  IconAction,
+  Th,
+  DataTable,
+  theadClass,
+  tdClass,
+  SaveFooter,
+  ToggleRow,
+  PrefixInput,
+  StaffPicker
+} from "./calendar/parts";
+import WeeklyHoursEditor from "./calendar/WeeklyHoursEditor";
+import ResourceList, { statusCell } from "./calendar/ResourceList";
 
-// Common time slots from 12:00 AM to 11:30 PM (every 30 mins)
-const TIME_OPTIONS = [
-  "12:00 AM", "12:30 AM", "01:00 AM", "01:30 AM", "02:00 AM", "02:30 AM",
-  "03:00 AM", "03:30 AM", "04:00 AM", "04:30 AM", "05:00 AM", "05:30 AM",
-  "06:00 AM", "06:30 AM", "07:00 AM", "07:30 AM", "08:00 AM", "08:30 AM",
-  "09:00 AM", "09:30 AM", "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM",
-  "12:00 PM", "12:30 PM", "01:00 PM", "01:30 PM", "02:00 PM", "02:30 PM",
-  "03:00 PM", "03:30 PM", "04:00 PM", "04:30 PM", "05:00 PM", "05:30 PM",
-  "06:00 PM", "06:30 PM", "07:00 PM", "07:30 PM", "08:00 PM", "08:30 PM",
-  "09:00 PM", "09:30 PM", "10:00 PM", "10:30 PM", "11:00 PM", "11:30 PM"
-];
-
-// GoHighLevel Timezones
-const GHL_TIMEZONES = [
-  { value: "GMT-05:00 America/New_York (EST)", label: "GMT-05:00 America/New_York (EST)" },
-  { value: "GMT-06:00 America/Chicago (CST)", label: "GMT-06:00 America/Chicago (CST)" },
-  { value: "GMT-07:00 America/Denver (MST)", label: "GMT-07:00 America/Denver (MST)" },
-  { value: "GMT-08:00 America/Los_Angeles (PST)", label: "GMT-08:00 America/Los_Angeles (PST)" },
-  { value: "GMT+00:00 Europe/London (GMT)", label: "GMT+00:00 Europe/London (GMT)" },
-  { value: "GMT+01:00 Europe/Paris (CET)", label: "GMT+01:00 Europe/Paris (CET)" },
-  { value: "GMT+02:00 Europe/Athens (EET)", label: "GMT+02:00 Europe/Athens (EET)" },
-  { value: "GMT+04:00 Asia/Dubai (GST)", label: "GMT+04:00 Asia/Dubai (GST)" },
-  { value: "GMT+05:30 Asia/Kolkata (IST)", label: "GMT+05:30 Asia/Kolkata (IST)" },
-  { value: "GMT+08:00 Asia/Singapore (SGT)", label: "GMT+08:00 Asia/Singapore (SGT)" },
-  { value: "GMT+09:00 Asia/Tokyo (JST)", label: "GMT+09:00 Asia/Tokyo (JST)" },
-  { value: "GMT+10:00 Australia/Sydney (AEST)", label: "GMT+10:00 Australia/Sydney (AEST)" },
-  { value: "GMT+00:00 UTC (UTC)", label: "GMT+00:00 UTC (UTC)" }
-];
-
-// Empty-state icon tile (matches the kit EmptyState icon).
-function CloudIllustration({ icon: Icon = Search, className }) {
-  return (
-    <div className={cn("mx-auto grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2", className)}>
-      <Icon aria-hidden="true" className="w-[18px] h-[18px] text-ink-3" />
-    </div>
-  );
+/** <option>s for a native select, plus the current value if it is not one of them (so it still shows). */
+function optionsWithCurrent(options, value, labelFor = (v) => v) {
+  const list = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
+  const has = value === undefined || value === null || value === "" || list.some((o) => o.value === String(value));
+  return [...(has ? [] : [{ value: String(value), label: labelFor(String(value)) }]), ...list].map((o) => (
+    <option key={o.value} value={o.value}>{o.label}</option>
+  ));
 }
+
+const EMPTY_CAL_FORM = () => ({
+  name: "",
+  slug: "",
+  description: "",
+  duration_minutes: 30,
+  appointment_type: "video",
+  type: "Personal",
+  location: "Google Meet / Video Call"
+});
+
+const navItemClass = (active) =>
+  cn(
+    "flex h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 text-left text-[13px] transition-colors",
+    active ? "bg-surface-3 font-medium text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink"
+  );
 
 export default function CalendarSettingsTab({ accountId }) {
   const { user } = useAuth();
 
-  // Primary Tabs (Row 1): 'calendars' | 'preferences' | 'availability' | 'connections'
+  // Top-level tab: 'calendars' | 'preferences' | 'availability' | 'connections'
   const [primaryTab, setPrimaryTab] = useState("calendars");
 
-  // Secondary Tabs under 'calendars' (Row 2): 'calendars' | 'service_menu' | 'rooms' | 'equipment'
+  // Resource switch under Calendars: 'calendars' | 'service_menu' | 'rooms' | 'equipment'
   const [secondaryTab, setSecondaryTab] = useState("calendars");
 
-  // Secondary Tabs under 'connections': 'calendars' | 'video' | 'google_organic'
+  // Sub-view under Connections: 'calendars' | 'video' | 'google_organic'
   const [connSubTab, setConnSubTab] = useState("calendars");
 
   // Staff members list
@@ -128,8 +131,10 @@ export default function CalendarSettingsTab({ accountId }) {
   const [typeFilter, setTypeFilter] = useState("all");
   const [ownedByFilter, setOwnedByFilter] = useState("anyone");
   const [searchQuery, setSearchQuery] = useState("");
+  const [calPage, setCalPage] = useState(1);
+  const [calPageSize, setCalPageSize] = useState(10);
 
-  // Calendars from Firestore (Zero Mock Data)
+  // Calendars from Firestore
   const [calendars, setCalendars] = useState([]);
   const [loadingCalendars, setLoadingCalendars] = useState(true);
 
@@ -265,7 +270,7 @@ export default function CalendarSettingsTab({ accountId }) {
     setLoadingStaff(false);
   }, [accountId, user, selectedStaffId]);
 
-  // ================= FETCH CALENDARS (NO MOCK DATA) =================
+  // ================= FETCH CALENDARS =================
   const fetchCalendars = useCallback(async () => {
     if (!accountId) return;
     setLoadingCalendars(true);
@@ -435,10 +440,10 @@ export default function CalendarSettingsTab({ accountId }) {
         },
         { merge: true }
       );
-      toast.success("Preferences saved successfully!");
+      toast.success("Preferences saved");
     } catch (err) {
       console.error("Failed to save preferences:", err);
-      toast.error("Failed to save preferences. Please try again.");
+      toast.error("Could not save preferences. Try again.");
     } finally {
       setSavingPrefs(false);
     }
@@ -460,27 +465,20 @@ export default function CalendarSettingsTab({ accountId }) {
         { merge: true }
       );
       setIsScheduleDirty(false);
-      toast.success("Schedule changes saved!");
+      toast.success("Schedule saved");
     } catch (err) {
       console.error("Failed to save schedule:", err);
-      toast.error("Failed to save schedule.");
+      toast.error("Could not save schedule. Try again.");
     } finally {
       setSavingSchedule(false);
     }
-  };
-
-  // Helper to get initials
-  const getInitials = (name = "") => {
-    const parts = name.trim().split(" ");
-    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-    return name.slice(0, 2).toUpperCase() || "SK";
   };
 
   // Selected staff object
   const currentStaff = useMemo(() => {
     return staffList.find((s) => s.id === selectedStaffId) || staffList[0] || {
       id: "default",
-      name: user?.name || "Sonju Jana",
+      name: user?.name || "You",
       email: user?.email || ""
     };
   }, [staffList, selectedStaffId, user]);
@@ -503,11 +501,19 @@ export default function CalendarSettingsTab({ accountId }) {
     });
   }, [calendars, selectedGroupFilter, statusFilter, typeFilter, searchQuery]);
 
+  // Client-side paging of the filtered list (back to page 1 whenever the filters change).
+  useEffect(() => {
+    setCalPage(1);
+  }, [selectedGroupFilter, statusFilter, typeFilter, searchQuery]);
+  const calPageCount = Math.max(1, Math.ceil(filteredCalendars.length / calPageSize));
+  const safeCalPage = Math.min(calPage, calPageCount);
+  const pagedCalendars = filteredCalendars.slice((safeCalPage - 1) * calPageSize, safeCalPage * calPageSize);
+
   // Handle Save Calendar Modal
   const handleSaveCalendar = async (e) => {
     e.preventDefault();
     if (!calForm.name.trim()) {
-      toast.error("Please enter a calendar name.");
+      toast.error("Enter a calendar name.");
       return;
     }
     const cleanSlug = (calForm.slug.trim() || calForm.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")).replace(/^-|-$/g, "");
@@ -530,13 +536,13 @@ export default function CalendarSettingsTab({ accountId }) {
 
       if (editingCalendar) {
         await updateDoc(doc(db, "BookingCalendar", editingCalendar.id), payload);
-        toast.success("Calendar updated successfully!");
+        toast.success("Calendar updated");
       } else {
         await addDoc(collection(db, "BookingCalendar"), {
           ...payload,
           created_at: new Date().toISOString()
         });
-        toast.success("New calendar created!");
+        toast.success("Calendar created");
       }
 
       setCreateCalModalOpen(false);
@@ -553,7 +559,7 @@ export default function CalendarSettingsTab({ accountId }) {
       fetchCalendars();
     } catch (err) {
       console.error("Failed to save calendar:", err);
-      toast.error("Failed to save calendar. Please check permissions.");
+      toast.error("Could not save the calendar. Check that you have permission to edit calendars.");
     } finally {
       setSavingCal(false);
     }
@@ -574,7 +580,13 @@ export default function CalendarSettingsTab({ accountId }) {
   };
 
   const handleDeleteCalendar = async (cal) => {
-    if (!confirm(`Delete calendar "${cal.title}" permanently?`)) return;
+    const ok = await confirmAction({
+      title: `Delete the “${cal.title}” calendar?`,
+      description: "Its booking link stops working and it is removed from any group. Existing appointments stay on your calendar. This can't be undone.",
+      confirmText: "Delete Calendar",
+      tone: "danger"
+    });
+    if (!ok) return;
     try {
       await deleteDoc(doc(db, "BookingCalendar", cal.id));
       toast.success("Calendar deleted");
@@ -586,6 +598,82 @@ export default function CalendarSettingsTab({ accountId }) {
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
+  const groupName = (id) => groups.find((g) => g.id === id)?.name || id;
+  const filtersActive = selectedGroupFilter !== "all" || statusFilter !== "all" || typeFilter !== "all" || searchQuery.trim() !== "";
+  const clearCalendarFilters = () => {
+    setSelectedGroupFilter("all");
+    setStatusFilter("all");
+    setTypeFilter("all");
+    setSearchQuery("");
+  };
+
+  const openNewCalendar = () => {
+    setEditingCalendar(null);
+    setCalForm(EMPTY_CAL_FORM());
+    setCreateCalModalOpen(true);
+  };
+
+  const openEditCalendar = (cal) => {
+    setEditingCalendar(cal);
+    setCalForm({
+      name: cal.title || cal.name,
+      slug: cal.slug || "",
+      description: cal.description || "",
+      duration_minutes: cal.duration || 30,
+      appointment_type: cal.appointment_type || "video",
+      type: cal.type || "Personal",
+      location: cal.location || "Google Meet / Video Call"
+    });
+    setCreateCalModalOpen(true);
+  };
+
+  const handleResetSchedule = async () => {
+    const ok = await confirmAction({
+      title: `Reset “${scheduleData.schedule_name}” to the default hours?`,
+      description:
+        "Weekly hours go back to Monday–Friday, 8:00 AM–5:00 PM, the time zone to New York, and all date-specific hours are cleared. Nothing is saved until you click Save Changes.",
+      confirmText: "Reset Schedule",
+      tone: "danger"
+    });
+    if (!ok) return;
+    setScheduleData({
+      schedule_name: "Work Hours",
+      is_default: true,
+      timezone: "GMT-05:00 America/New_York (EST)",
+      active_calendars_count: 1,
+      weekly_hours: {
+        Sun: { enabled: false, slots: [] },
+        Mon: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
+        Tue: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
+        Wed: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
+        Thu: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
+        Fri: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
+        Sat: { enabled: false, slots: [] }
+      },
+      date_specific_hours: []
+    });
+    setIsScheduleDirty(true);
+  };
+
+  const setInApp = (patch) => setPreferences({ ...preferences, in_app: { ...preferences.in_app, ...patch } });
+  const setService = (key, checked) =>
+    setPreferences({
+      ...preferences,
+      in_app: { ...preferences.in_app, services: { ...preferences.in_app.services, [key]: checked } }
+    });
+  const setWidget = (patch) => setPreferences({ ...preferences, widget: { ...preferences.widget, ...patch } });
+
+  const savePrefsButton = (
+    <Button size="sm" onClick={handleSavePreferences} disabled={savingPrefs}>
+      {savingPrefs && <Loader2 aria-hidden="true" className="animate-spin" />}
+      {savingPrefs ? "Saving…" : "Save Preferences"}
+    </Button>
+  );
+
+  const embedCode = selectedEmbedCal
+    ? `<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`
+    : "";
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Calendars" description="Bookable calendars, team availability and the calendar accounts they sync with.">
@@ -593,7 +681,7 @@ export default function CalendarSettingsTab({ accountId }) {
           value={primaryTab}
           onChange={setPrimaryTab}
           items={[
-            { key: "calendars", label: "Calendars" },
+            { key: "calendars", label: "Calendars", count: calendars.length || undefined },
             { key: "preferences", label: "Preferences" },
             { key: "availability", label: "Availability" },
             { key: "connections", label: "Connections" }
@@ -601,2055 +689,1104 @@ export default function CalendarSettingsTab({ accountId }) {
         />
       </PageHeader>
 
-      {/* ================= TAB 1: CALENDARS ================= */}
+      {/* ================= CALENDARS ================= */}
       {primaryTab === "calendars" && (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           <Segmented
+            aria-label="Calendar resources"
             value={secondaryTab}
             onChange={setSecondaryTab}
             items={[
               { key: "calendars", label: "Calendars" },
-              { key: "service_menu", label: "Service Menu" },
+              { key: "service_menu", label: "Service Menus" },
               { key: "rooms", label: "Rooms" },
               { key: "equipment", label: "Equipment" }
             ]}
           />
 
-          {/* SCREEN 1: CALENDARS (Live Data) */}
           {secondaryTab === "calendars" && (
-            <div className="flex flex-col lg:flex-row gap-6 pt-1 items-start">
-              {/* Left Sub-Panel: Groups & All Calendars */}
-              <div className="w-full lg:w-48 flex-shrink-0 space-y-3">
-                <button
-                  type="button"
-                  onClick={() => setSelectedGroupFilter("all")}
-                  className={cn(
-                    "w-full text-left h-8 px-2.5 rounded-md text-[13px] flex items-center justify-between cursor-pointer transition-colors",
-                    selectedGroupFilter === "all"
-                      ? "bg-surface-3 text-ink font-medium"
-                      : "text-ink-3 hover:bg-surface-2 hover:text-ink"
-                  )}
-                >
-                  <span>All calendars</span>
+            <div className="grid items-start gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
+              {/* Group filter */}
+              <nav aria-label="Calendar groups" className="flex flex-col gap-0.5">
+                <button type="button" aria-pressed={selectedGroupFilter === "all"} onClick={() => setSelectedGroupFilter("all")} className={navItemClass(selectedGroupFilter === "all")}>
+                  <span>All Calendars</span>
                   <span className="text-[12px] tabular-nums text-ink-3">{calendars.length}</span>
                 </button>
-
-                <div className="space-y-1 pt-1">
-                  <p className="eyebrow px-2.5 pt-2 pb-1">
-                    Groups
-                  </p>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedGroupFilter("not_grouped")}
-                    className={cn(
-                      "w-full text-left h-8 px-2.5 rounded-md text-[13px] flex items-center justify-between cursor-pointer transition-colors",
-                      selectedGroupFilter === "not_grouped"
-                        ? "bg-surface-3 text-ink font-medium"
-                        : "text-ink-3 hover:bg-surface-2 hover:text-ink"
-                    )}
-                  >
-                    <span>Not grouped</span>
-                    <span className="text-[12px] tabular-nums text-ink-3">
-                      {calendars.filter((c) => !c.group).length}
-                    </span>
+                <p className="eyebrow px-2.5 pb-1 pt-4">Groups</p>
+                <button type="button" aria-pressed={selectedGroupFilter === "not_grouped"} onClick={() => setSelectedGroupFilter("not_grouped")} className={navItemClass(selectedGroupFilter === "not_grouped")}>
+                  <span>Not Grouped</span>
+                  <span className="text-[12px] tabular-nums text-ink-3">{calendars.filter((c) => !c.group).length}</span>
+                </button>
+                {groups.map((grp) => (
+                  <button key={grp.id} type="button" aria-pressed={selectedGroupFilter === grp.id} onClick={() => setSelectedGroupFilter(grp.id)} className={navItemClass(selectedGroupFilter === grp.id)}>
+                    <span className="truncate">{grp.name}</span>
+                    <span className="text-[12px] tabular-nums text-ink-3">{calendars.filter((c) => c.group === grp.id).length}</span>
                   </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCreateGroupModalOpen(true)}
+                  className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-md px-2.5 text-left text-[13px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+                >
+                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                  New Group
+                </button>
+              </nav>
 
-                  {groups.map((grp) => (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      onClick={() => setSelectedGroupFilter(grp.id)}
-                      className={cn(
-                        "w-full text-left h-8 px-2.5 rounded-md text-[13px] flex items-center justify-between cursor-pointer transition-colors",
-                        selectedGroupFilter === grp.id
-                          ? "bg-surface-3 text-ink font-medium"
-                          : "text-ink-3 hover:bg-surface-2 hover:text-ink"
-                      )}
-                    >
-                      <span className="truncate">{grp.name}</span>
-                    </button>
-                  ))}
+              <Section flush className="min-w-0 overflow-hidden">
+                <Toolbar className="border-b border-line px-5 py-3">
+                  <SearchInput
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder="Search calendars…"
+                    className="w-full sm:w-60"
+                  />
+                  <NativeSelect size="sm" className="w-[132px]" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                    <option value="all">All statuses</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </NativeSelect>
+                  <NativeSelect size="sm" className="w-[132px]" aria-label="Filter by type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                    <option value="all">All types</option>
+                    <option value="personal">Personal</option>
+                    <option value="round_robin">Round robin</option>
+                  </NativeSelect>
+                  <NativeSelect size="sm" className="w-[172px]" aria-label="Filter by owner" value={ownedByFilter} onChange={(e) => setOwnedByFilter(e.target.value)}>
+                    <option value="anyone">Owned by anyone</option>
+                    {staffList.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </NativeSelect>
+                  <Button size="sm" className="ml-auto" onClick={openNewCalendar}>
+                    <Plus aria-hidden="true" />
+                    New Calendar
+                  </Button>
+                </Toolbar>
 
-                  <button
-                    type="button"
-                    onClick={() => setCreateGroupModalOpen(true)}
-                    className="w-full text-left h-8 px-2.5 rounded-md text-[13px] text-ink-3 hover:bg-surface-2 hover:text-ink transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>New Group</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Right Main Table Area */}
-              <div className="flex-1 w-full space-y-4 min-w-0">
-                {/* Filter Row */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    {/* Status Dropdown */}
-                    <Select value={statusFilter} onValueChange={setStatusFilter}>
-                      <SelectTrigger className="h-8 px-2.5 text-[12.5px] font-medium rounded-lg bg-surface-1 border-line w-28">
-                        <span className="text-ink-3 mr-1">Status:</span>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All</SelectItem>
-                        <SelectItem value="active">Active</SelectItem>
-                        <SelectItem value="inactive">Inactive</SelectItem>
-                      </SelectContent>
-                    </Select>
-
-                    {/* Type Dropdown */}
-                    <Select value={typeFilter} onValueChange={setTypeFilter}>
-                      <SelectTrigger className="h-8 px-2.5 text-[12.5px] font-medium rounded-lg bg-surface-1 border-line w-28">
-                        <span className="text-ink-3 mr-1">Type:</span>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All</SelectItem>
-                        <SelectItem value="personal">Personal</SelectItem>
-                        <SelectItem value="round_robin">Round robin</SelectItem>
-                      </SelectContent>
-                    </Select>
-
-                    {/* Owned by Dropdown */}
-                    <Select value={ownedByFilter} onValueChange={setOwnedByFilter}>
-                      <SelectTrigger className="h-8 px-2.5 text-[12.5px] font-medium rounded-lg bg-surface-1 border-line w-36">
-                        <span className="text-ink-3 mr-1">Owned by:</span>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="anyone">Anyone</SelectItem>
-                        {staffList.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            {s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                {loadingCalendars ? (
+                  <div aria-busy="true" aria-label="Loading calendars…" className="divide-y divide-line">
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="flex h-11 items-center gap-4 px-5">
+                        <div className="h-3 w-40 animate-pulse rounded bg-surface-3" />
+                        <div className="h-3 w-16 animate-pulse rounded bg-surface-3" />
+                        <div className="ml-auto h-3 w-24 animate-pulse rounded bg-surface-3" />
+                      </div>
+                    ))}
                   </div>
-
-                  <div className="flex items-center gap-2">
-                    {/* Search box: Q Calendar/group name */}
-                    <div className="relative w-56 sm:w-64">
-                      <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search calendars or groups"
-                        aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                      />
-                    </div>
-
-                    {/* + New calendar Blue Button */}
-                    <Button
-                      onClick={() => {
-                        setEditingCalendar(null);
-                        setCalForm({
-                          name: "",
-                          slug: "",
-                          description: "",
-                          duration_minutes: 30,
-                          appointment_type: "video",
-                          type: "Personal",
-                          location: "Google Meet / Video Call"
-                        });
-                        setCreateCalModalOpen(true);
-                      }}
-                      size="sm" className="shrink-0"
-                    >
-                      <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                      <span>New Calendar</span>
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Table */}
-                <div className="panel overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-[13px]">
-                      <thead className="border-b border-line text-ink-3 text-[12px]">
+                ) : calendars.length === 0 ? (
+                  <EmptyState
+                    icon={CalendarDays}
+                    title="No calendars yet"
+                    body="Create a calendar so contacts can book time with you or your team."
+                    action={
+                      <Button size="sm" onClick={openNewCalendar}>
+                        <Plus aria-hidden="true" />
+                        New Calendar
+                      </Button>
+                    }
+                  />
+                ) : filteredCalendars.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={CalendarDays}
+                    title="No calendars match these filters"
+                    body="Try another group, status or type, or clear the filters."
+                    action={
+                      filtersActive ? (
+                        <Button size="sm" variant="outline" onClick={clearCalendarFilters}>
+                          Clear Filters
+                        </Button>
+                      ) : null
+                    }
+                  />
+                ) : (
+                  <>
+                    <DataTable minWidth={760}>
+                      <thead className={theadClass}>
                         <tr>
-                          <th className="px-5 py-3 font-medium">Calendar name</th>
-                          <th className="px-4 py-3 font-medium">Group</th>
-                          <th className="px-4 py-3 font-medium">Duration</th>
-                          <th className="px-4 py-3 font-medium">Type</th>
-                          <th className="px-4 py-3 font-medium">Status</th>
-                          <th className="px-4 py-3 font-medium">Date updated</th>
-                          <th className="px-4 py-3 text-right font-medium">Actions</th>
+                          <Th>Name</Th>
+                          <Th>Group</Th>
+                          <Th align="right">Duration</Th>
+                          <Th>Type</Th>
+                          <Th>Status</Th>
+                          <Th>Updated</Th>
+                          <Th align="right"><span className="sr-only">Actions</span></Th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
-                        {loadingCalendars ? (
-                          <tr>
-                            <td colSpan={7} className="py-12 text-center text-ink-3">
-                              <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto text-ink-4 mb-2" />
-                              <span>Loading calendars…</span>
-                            </td>
-                          </tr>
-                        ) : filteredCalendars.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} className="py-16 text-center">
-                              <CloudIllustration icon={CalendarDays} className="mb-3" />
-                              <p className="text-[14px] font-semibold text-ink">No calendars yet</p>
-                              <p className="text-xs text-ink-3 mt-0.5">
-                                Create a calendar so contacts can book time with you or your team.
-                              </p>
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredCalendars.map((cal) => {
-                            const shareUrl = `${origin}/book/${accountId}/${cal.slug}`;
-                            const isActive = cal.status === "Active";
-
-                            return (
-                              <tr key={cal.id} className="hover:bg-surface-2 transition-colors group">
-                                <td className="px-5 py-3.5">
-                                  <div>
-                                    <p className="font-semibold text-ink">{cal.title}</p>
-                                    <div className="flex items-center gap-1 text-[11px] text-ink-3 font-mono mt-0.5">
-                                      <span>Id: {cal.id}</span>
-                                      <button aria-label="Copy Calendar ID"
-                                        type="button"
+                        {pagedCalendars.map((cal) => {
+                          const shareUrl = `${origin}/book/${accountId}/${cal.slug}`;
+                          const isActive = cal.status === "Active";
+                          return (
+                            <tr key={cal.id} className="transition-colors hover:bg-surface-2">
+                              <td className={cn(tdClass, "py-2")}>
+                                <p className="font-medium text-ink">{cal.title}</p>
+                                <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] text-ink-4">
+                                  <span className="truncate">{cal.id}</span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Copy ID of ${cal.title}`}
+                                    title="Copy calendar ID"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(cal.id);
+                                      toast.success("Calendar ID copied");
+                                    }}
+                                    className="grid h-5 w-5 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink"
+                                  >
+                                    <Copy aria-hidden="true" className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </td>
+                              <td className={cn(tdClass, "text-ink-3")}>{cal.group ? groupName(cal.group) : "—"}</td>
+                              <td className={cn(tdClass, "text-right tabular-nums text-ink-2")}>{cal.duration} min</td>
+                              <td className={cn(tdClass, "text-ink-3")}>{cal.type || "Personal"}</td>
+                              <td className={tdClass}>
+                                <StatusPill tone={isActive ? "green" : "neutral"}>{cal.status}</StatusPill>
+                              </td>
+                              <td className={cn(tdClass, "whitespace-nowrap text-[12.5px] text-ink-3")}>{cal.date_updated}</td>
+                              <td className={tdClass}>
+                                <div className="flex items-center justify-end gap-0.5">
+                                  <IconAction label={`Edit ${cal.title}`} icon={Pencil} onClick={() => openEditCalendar(cal)} />
+                                  <IconAction label={`Open booking page for ${cal.title}`} icon={ExternalLink} onClick={() => window.open(shareUrl, "_blank")} />
+                                  <IconAction
+                                    label={`Get embed code for ${cal.title}`}
+                                    icon={Code}
+                                    onClick={() => {
+                                      setSelectedEmbedCal({ ...cal, shareUrl });
+                                      setEmbedModalOpen(true);
+                                    }}
+                                  />
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <IconAction label={`More actions for ${cal.title}`} icon={MoreHorizontal} />
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" className="w-48">
+                                      <DropdownMenuItem
                                         onClick={() => {
-                                          navigator.clipboard.writeText(cal.id);
-                                          toast.success("Calendar ID copied!");
-                                        }}
-                                        className="hover:text-ink transition-colors cursor-pointer"
-                                        title="Copy Calendar ID"
-                                      >
-                                        <Copy aria-hidden="true" className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="px-4 py-3.5 text-ink-3">
-                                  {cal.group || "—"}
-                                </td>
-                                <td className="px-4 py-3.5 text-ink font-medium">
-                                  {cal.duration} min
-                                </td>
-                                <td className="px-4 py-3.5 text-ink-3">
-                                  {cal.type || "Personal"}
-                                </td>
-                                <td className="px-4 py-3.5">
-                                  <StatusPill tone={isActive ? "green" : "neutral"}>{cal.status}</StatusPill>
-                                </td>
-                                <td className="px-4 py-3.5 text-ink-3 text-[11px]">
-                                  {cal.date_updated}
-                                </td>
-                                <td className="px-4 py-3.5 text-right">
-                                  <div className="flex items-center justify-end gap-1.5 text-ink-3" onClick={(e) => e.stopPropagation()}>
-                                    {/* Edit icon */}
-                                    <button aria-label="Edit calendar"
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingCalendar(cal);
-                                        setCalForm({
-                                          name: cal.title || cal.name,
-                                          slug: cal.slug || "",
-                                          description: cal.description || "",
-                                          duration_minutes: cal.duration || 30,
-                                          appointment_type: cal.appointment_type || "video",
-                                          type: cal.type || "Personal",
-                                          location: cal.location || "Google Meet / Video Call"
-                                        });
-                                        setCreateCalModalOpen(true);
-                                      }}
-                                      className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                                      title="Edit calendar"
-                                    >
-                                      <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
-                                    </button>
-
-                                    {/* Share / Open link icon */}
-                                    <button aria-label="Open booking page in new tab"
-                                      type="button"
-                                      onClick={() => window.open(shareUrl, "_blank")}
-                                      className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                                      title="Open booking page in new tab"
-                                    >
-                                      <ExternalLink aria-hidden="true" className="w-3.5 h-3.5" />
-                                    </button>
-
-                                    {/* Embed Code icon */}
-                                    <button aria-label="Get embed code"
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedEmbedCal({ ...cal, shareUrl });
-                                        setEmbedModalOpen(true);
-                                      }}
-                                      className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                                      title="Get embed code"
-                                    >
-                                      <Code aria-hidden="true" className="w-3.5 h-3.5" />
-                                    </button>
-
-                                    {/* ⋮ Menu */}
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <button aria-label="More actions"
-                                          type="button"
-                                          className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                                        >
-                                          <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
-                                        </button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end" className="w-44 text-xs">
-                                        <DropdownMenuItem onClick={() => {
                                           navigator.clipboard.writeText(shareUrl);
-                                          toast.success("Public booking link copied!");
-                                        }}>
-                                          <Copy aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
-                                          <span>Copy link</span>
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem onClick={() => handleToggleStatus(cal)}>
-                                          <Check aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
-                                          <span>{isActive ? "Deactivate" : "Activate"}</span>
-                                        </DropdownMenuItem>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                          onClick={() => handleDeleteCalendar(cal)}
-                                          className="text-destructive font-medium cursor-pointer"
-                                        >
-                                          <Trash2 aria-hidden="true" className="w-3.5 h-3.5 mr-2" />
-                                          <span>Delete calendar</span>
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
+                                          toast.success("Booking link copied");
+                                        }}
+                                      >
+                                        <Copy aria-hidden="true" className="mr-2 h-3.5 w-3.5" />
+                                        Copy Booking Link
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem onClick={() => handleToggleStatus(cal)}>
+                                        <Power aria-hidden="true" className="mr-2 h-3.5 w-3.5" />
+                                        {isActive ? "Deactivate Calendar" : "Activate Calendar"}
+                                      </DropdownMenuItem>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem onClick={() => handleDeleteCalendar(cal)} className="text-red-400 focus:text-red-300">
+                                        <Trash2 aria-hidden="true" className="mr-2 h-3.5 w-3.5" />
+                                        Delete Calendar
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
-                    </table>
-                  </div>
-
-                  {/* Pagination Footer */}
-                  <div className="p-3 border-t border-line flex items-center justify-end gap-1.5 text-xs text-ink-3">
-                    <button
-                      type="button"
-                      disabled
-                      className="px-2.5 py-1 rounded border border-line text-ink-4 cursor-not-allowed text-[11px]"
-                    >
-                      Previous
-                    </button>
-                    <span aria-current="page" className="w-7 h-7 rounded-md bg-surface-4 text-ink font-medium flex items-center justify-center text-[12px] tabular-nums">
-                      1
-                    </span>
-                    <button
-                      type="button"
-                      disabled
-                      className="px-2.5 py-1 rounded border border-line text-ink-4 cursor-not-allowed text-[11px]"
-                    >
-                      Next
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SCREEN 2: SERVICE MENU */}
-          {secondaryTab === "service_menu" && (
-            <div className="space-y-4 pt-1">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-ink">Service menu</h2>
-                <div className="flex items-center gap-2">
-                  <div className="relative w-56 sm:w-64">
-                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={serviceSearch}
-                      onChange={(e) => setServiceSearch(e.target.value)}
-                      placeholder="Service menu name"
-                      aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    </DataTable>
+                    <Pagination
+                      page={safeCalPage}
+                      pageSize={calPageSize}
+                      total={filteredCalendars.length}
+                      onPageChange={setCalPage}
+                      onPageSizeChange={(n) => {
+                        setCalPageSize(n);
+                        setCalPage(1);
+                      }}
                     />
-                  </div>
-                  <Button
-                    onClick={() => setCreateServiceModalOpen(true)}
-                    size="sm"
-                  >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Create service menu</span>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="panel overflow-hidden">
-                <table className="w-full text-left text-[13px]">
-                  <thead className="border-b border-line text-ink-3 text-[12px]">
-                    <tr>
-                      <th className="px-5 py-3 font-medium">Service menu name</th>
-                      <th className="px-5 py-3 font-medium">Date updated</th>
-                      <th className="px-5 py-3 font-medium">Status</th>
-                      <th className="px-5 py-3 text-right font-medium">Action dropdown</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {serviceMenus.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="py-24 text-center">
-                          <div className="max-w-md mx-auto space-y-4">
-                            <CloudIllustration icon={CalendarDays} />
-                            <div className="space-y-1">
-                              <p className="text-[13.5px] font-semibold text-ink">Create your customized service menu</p>
-                              <p className="text-xs text-ink-3">Start by creating a new service menu and adding Groups to it</p>
-                            </div>
-                            <Button
-                              onClick={() => setCreateServiceModalOpen(true)}
-                              size="sm"
-                            >
-                              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                              <span>Add Service Menu</span>
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      serviceMenus.map((sm) => (
-                        <tr key={sm.id} className="hover:bg-surface-2">
-                          <td className="px-5 py-3.5 font-semibold text-ink">{sm.name}</td>
-                          <td className="px-5 py-3.5 text-ink-3">{sm.date_updated || "Recently"}</td>
-                          <td className="px-5 py-3.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                              {sm.status}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5 text-right text-ink-3">
-                            <button aria-label="Delete service menu"
-                              onClick={async () => {
-                                if (!confirm(`Delete service menu "${sm.name}"?`)) return;
-                                await deleteDoc(doc(db, "CalendarServiceMenu", sm.id));
-                                fetchSubServices();
-                                toast.success("Service menu deleted");
-                              }}
-                              className="p-1 hover:text-destructive"
-                            >
-                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* SCREEN 3: ROOMS */}
-          {secondaryTab === "rooms" && (
-            <div className="space-y-4 pt-1">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-ink">Rooms</h2>
-                <div className="flex items-center gap-2">
-                  <div className="relative w-56 sm:w-64">
-                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={roomSearch}
-                      onChange={(e) => setRoomSearch(e.target.value)}
-                      placeholder="Room name"
-                      aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                    />
-                  </div>
-                  <Button
-                    onClick={() => setCreateRoomModalOpen(true)}
-                    size="sm"
-                  >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Create room</span>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="panel overflow-hidden">
-                <table className="w-full text-left text-[13px]">
-                  <thead className="border-b border-line text-ink-3 text-[12px]">
-                    <tr>
-                      <th className="px-5 py-3 font-medium">Name</th>
-                      <th className="px-4 py-3 font-medium">Total capacity</th>
-                      <th className="px-4 py-3 font-medium">Services associated to</th>
-                      <th className="px-4 py-3 font-medium">Status</th>
-                      <th className="px-4 py-3 font-medium">Date updated</th>
-                      <th className="px-4 py-3 text-right font-medium">Action dropdown</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {rooms.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-24 text-center">
-                          <div className="max-w-md mx-auto space-y-4">
-                            <CloudIllustration icon={DoorOpen} />
-                            <div className="space-y-1">
-                              <p className="text-[13.5px] font-semibold text-ink">No rooms found</p>
-                              <p className="text-xs text-ink-3">No rooms found in this location</p>
-                            </div>
-                            <Button
-                              onClick={() => setCreateRoomModalOpen(true)}
-                              size="sm"
-                            >
-                              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                              <span>Add new room</span>
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      rooms.map((r) => (
-                        <tr key={r.id} className="hover:bg-surface-2">
-                          <td className="px-5 py-3.5 font-semibold text-ink">{r.name}</td>
-                          <td className="px-4 py-3.5 text-ink-3">{r.capacity}</td>
-                          <td className="px-4 py-3.5 text-ink-3">—</td>
-                          <td className="px-4 py-3.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                              {r.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5 text-ink-3">{r.date_updated || "Recently"}</td>
-                          <td className="px-4 py-3.5 text-right text-ink-3">
-                            <button aria-label="Delete room"
-                              onClick={async () => {
-                                if (!confirm(`Delete room "${r.name}"?`)) return;
-                                await deleteDoc(doc(db, "CalendarRoom", r.id));
-                                fetchSubServices();
-                                toast.success("Room deleted");
-                              }}
-                              className="p-1 hover:text-destructive"
-                            >
-                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* SCREEN 4: EQUIPMENT */}
-          {secondaryTab === "equipment" && (
-            <div className="space-y-4 pt-1">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-ink">Equipment</h2>
-                <div className="flex items-center gap-2">
-                  <div className="relative w-56 sm:w-64">
-                    <Search aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={equipmentSearch}
-                      onChange={(e) => setEquipmentSearch(e.target.value)}
-                      placeholder="Name"
-                      aria-label="Search calendars and groups" className="w-full h-8 bg-surface-1 border border-line rounded-lg pl-8 pr-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-line-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                    />
-                  </div>
-                  <Button
-                    onClick={() => setCreateEquipmentModalOpen(true)}
-                    size="sm"
-                  >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                    <span>Create equipment</span>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="panel overflow-hidden">
-                <table className="w-full text-left text-[13px]">
-                  <thead className="border-b border-line text-ink-3 text-[12px]">
-                    <tr>
-                      <th className="px-5 py-3 font-medium">Name</th>
-                      <th className="px-4 py-3 font-medium">Total quantity</th>
-                      <th className="px-4 py-3 font-medium">Services associated to</th>
-                      <th className="px-4 py-3 font-medium">Status</th>
-                      <th className="px-4 py-3 font-medium">Date updated</th>
-                      <th className="px-4 py-3 text-right font-medium">Action dropdown</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {equipmentList.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-24 text-center">
-                          <div className="max-w-md mx-auto space-y-4">
-                            <CloudIllustration icon={Wrench} />
-                            <div className="space-y-1">
-                              <p className="text-[13.5px] font-semibold text-ink">No equipment found</p>
-                              <p className="text-xs text-ink-3">No equipment found in this location</p>
-                            </div>
-                            <Button
-                              onClick={() => setCreateEquipmentModalOpen(true)}
-                              size="sm"
-                            >
-                              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                              <span>Add new equipment</span>
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      equipmentList.map((eq) => (
-                        <tr key={eq.id} className="hover:bg-surface-2">
-                          <td className="px-5 py-3.5 font-semibold text-ink">{eq.name}</td>
-                          <td className="px-4 py-3.5 text-ink-3">{eq.quantity}</td>
-                          <td className="px-4 py-3.5 text-ink-3">—</td>
-                          <td className="px-4 py-3.5">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                              {eq.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5 text-ink-3">{eq.date_updated || "Recently"}</td>
-                          <td className="px-4 py-3.5 text-right text-ink-3">
-                            <button aria-label="Delete equipment"
-                              onClick={async () => {
-                                if (!confirm(`Delete equipment "${eq.name}"?`)) return;
-                                await deleteDoc(doc(db, "CalendarEquipment", eq.id));
-                                fetchSubServices();
-                                toast.success("Equipment deleted");
-                              }}
-                              className="p-1 hover:text-destructive"
-                            >
-                              <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ================= TAB 2: PREFERENCES (Matching FranNest-LLC-11-05-2026_12_13_AM.png) ================= */}
-      {primaryTab === "preferences" && (
-        <div className="space-y-6 max-w-5xl pt-1">
-          {/* Header */}
-          <div>
-            <h2 className="text-[15px] font-semibold text-ink">Preferences</h2>
-            <div className="flex items-center gap-6 border-b border-line text-xs sm:text-sm font-medium mt-3">
-              <button
-                type="button"
-                className="pb-2.5 font-semibold text-blue-400 border-b-2 border-blue-600 -mb-[1px]"
-              >
-                Account preference
-              </button>
-            </div>
-          </div>
-
-          {/* Section 1: In app preferences */}
-          <div className="space-y-6 pt-2">
-            <div>
-              <h3 className="text-[13.5px] font-semibold text-ink">In app preferences</h3>
-              <p className="text-xs text-ink-3 mt-0.5">Set preferences like start day for the app</p>
-            </div>
-
-            <div className="border-t border-line pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-ink">
-                  View options
-                </div>
-                <div className="md:col-span-3 max-w-md space-y-1.5">
-                  <Label className="text-xs text-ink-3 font-normal">Week starts on</Label>
-                  <Select
-                    value={preferences.in_app.week_starts_on}
-                    onValueChange={(val) => setPreferences({
-                      ...preferences,
-                      in_app: { ...preferences.in_app, week_starts_on: val }
-                    })}
-                  >
-                    <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Sunday">Sunday</SelectItem>
-                      <SelectItem value="Monday">Monday</SelectItem>
-                      <SelectItem value="Saturday">Saturday</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-
-            <div className="border-t border-line pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-ink">
-                  Services
-                </div>
-                <div className="md:col-span-3 max-w-md space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-ink">Service menu</span>
-                    <Switch
-                      checked={preferences.in_app.services.service_menu}
-                      onCheckedChange={(checked) => setPreferences({
-                        ...preferences,
-                        in_app: {
-                          ...preferences.in_app,
-                          services: { ...preferences.in_app.services, service_menu: checked }
-                        }
-                      })}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-ink">Rooms</span>
-                    <Switch
-                      checked={preferences.in_app.services.rooms}
-                      onCheckedChange={(checked) => setPreferences({
-                        ...preferences,
-                        in_app: {
-                          ...preferences.in_app,
-                          services: { ...preferences.in_app.services, rooms: checked }
-                        }
-                      })}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-ink">Equipments</span>
-                    <Switch
-                      checked={preferences.in_app.services.equipments}
-                      onCheckedChange={(checked) => setPreferences({
-                        ...preferences,
-                        in_app: {
-                          ...preferences.in_app,
-                          services: { ...preferences.in_app.services, equipments: checked }
-                        }
-                      })}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: Widget preferences */}
-          <div className="space-y-6 pt-6 border-t border-line">
-            <div>
-              <h3 className="text-[13.5px] font-semibold text-ink">Widget preferences</h3>
-              <p className="text-xs text-ink-3 mt-0.5">Set preferences like language for widget</p>
-            </div>
-
-            <div className="border-t border-line pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-ink">
-                  Language and region
-                </div>
-                <div className="md:col-span-3 max-w-md space-y-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-ink-3 font-normal">Language</Label>
-                    <Select
-                      value={preferences.widget.language}
-                      onValueChange={(val) => setPreferences({
-                        ...preferences,
-                        widget: { ...preferences.widget, language: val }
-                      })}
-                    >
-                      <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="English">English</SelectItem>
-                        <SelectItem value="Spanish">Spanish</SelectItem>
-                        <SelectItem value="French">French</SelectItem>
-                        <SelectItem value="German">German</SelectItem>
-                        <SelectItem value="Portuguese">Portuguese</SelectItem>
-                        <SelectItem value="Hindi">Hindi</SelectItem>
-                        <SelectItem value="Japanese">Japanese</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-ink-3 font-normal">Time format</Label>
-                    <Select
-                      value={preferences.widget.time_format}
-                      onValueChange={(val) => setPreferences({
-                        ...preferences,
-                        widget: { ...preferences.widget, time_format: val }
-                      })}
-                    >
-                      <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="1:30 PM">1:30 PM</SelectItem>
-                        <SelectItem value="13:30">13:30</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="border-t border-line pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-                <div className="text-xs font-semibold text-ink">
-                  View options
-                </div>
-                <div className="md:col-span-3 max-w-md space-y-1.5">
-                  <Label className="text-xs text-ink-3 font-normal">Week starts on</Label>
-                  <Select
-                    value={preferences.widget.week_starts_on}
-                    onValueChange={(val) => setPreferences({
-                      ...preferences,
-                      widget: { ...preferences.widget, week_starts_on: val }
-                    })}
-                  >
-                    <SelectTrigger className="h-9 text-xs rounded-md bg-surface-1">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Sunday">Sunday</SelectItem>
-                      <SelectItem value="Monday">Monday</SelectItem>
-                      <SelectItem value="Saturday">Saturday</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Save preferences button bottom right */}
-          <div className="pt-6 flex justify-end">
-            <Button
-              onClick={handleSavePreferences}
-              disabled={savingPrefs}
-              className="h-9 px-5 rounded-md text-xs font-semibold bg-primary hover:bg-[#3b76f6] text-white cursor-pointer shadow-xs"
-            >
-              {savingPrefs ? "Saving…" : "Save preferences"}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* ================= TAB 3: AVAILABILITY (Matching FranNest-LLC-11-05-2026_12_14_AM.png) ================= */}
-      {primaryTab === "availability" && (
-        <div className="space-y-4 pt-1 max-w-6xl">
-          {/* Top Banner */}
-          {!bannerDismissed && (
-            <div className="p-3 bg-blue-500/7 border border-blue-500/30 dark:bg-blue-950/30 dark:border-blue-900 rounded-lg flex items-center justify-between text-xs text-ink">
-              <div className="flex items-center gap-2">
-                <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-300 dark:bg-amber-950 dark:text-amber-300">
-                  New
-                </span>
-                <span>Simplify your availability with schedules!</span>
-                <a href="#learn-more" onClick={(e) => { e.preventDefault(); toast.info("Schedules allow one-click availability assignment across multiple calendars."); }} className="text-blue-400 font-semibold hover:underline">
-                  Learn more
-                </a>
-              </div>
-              <button aria-label="Dismiss"
-                type="button"
-                onClick={() => setBannerDismissed(true)}
-                className="text-ink-3 hover:text-ink cursor-pointer"
-              >
-                <X aria-hidden="true" className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {/* Schedules Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-            <div>
-              <h2 className="text-[14px] font-semibold text-ink">Schedules</h2>
-              <p className="text-xs text-ink-3">
-                Schedules let you manage availability centrally and apply it across multiple calendars
-              </p>
-            </div>
-            <Button
-              onClick={handleSaveSchedule}
-              disabled={savingSchedule}
-              className={cn(
-                "h-8 px-4 rounded-md text-xs font-semibold cursor-pointer",
-                isScheduleDirty
-                  ? "bg-primary hover:bg-[#3b76f6] text-white shadow-xs"
-                  : "bg-blue-500/25 text-blue-300 dark:bg-blue-900 dark:text-blue-300 hover:bg-blue-300"
-              )}
-            >
-              {savingSchedule ? "Saving…" : "Save changes"}
-            </Button>
-          </div>
-
-          {/* User selector dropdown (SJ Sonju Jana ⌄) */}
-          <div className="w-64">
-            <Select value={selectedStaffId} onValueChange={(id) => setSelectedStaffId(id)}>
-              <SelectTrigger className="h-9 px-2.5 text-xs font-medium rounded-lg bg-surface-1 border-line">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-semibold flex items-center justify-center shrink-0">
-                    {getInitials(currentStaff.name)}
-                  </span>
-                  <span className="font-semibold text-ink truncate">{currentStaff.name}</span>
-                </div>
-              </SelectTrigger>
-              <SelectContent>
-                {staffList.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-blue-500/15 text-blue-300 text-[10px] font-semibold flex items-center justify-center">
-                        {getInitials(s.name)}
-                      </span>
-                      <span>{s.name}</span>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Schedules Tab Bar */}
-          <div className="flex items-center justify-between border-b border-line pt-2 text-xs">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="pb-2 font-semibold text-blue-400 border-b-2 border-blue-600 -mb-[1px] flex items-center gap-2"
-              >
-                <span>{scheduleData.schedule_name}</span>
-                {scheduleData.is_default && (
-                  <span className="text-[10px] font-normal text-ink-3">Default</span>
+                  </>
                 )}
-              </button>
+              </Section>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const name = prompt("Enter new schedule name:", "Evening Hours");
-                if (name?.trim()) {
-                  setScheduleData({ ...scheduleData, schedule_name: name.trim() });
-                  setIsScheduleDirty(true);
-                  toast.success(`Schedule "${name}" created!`);
-                }
+          )}
+
+          {secondaryTab === "service_menu" && (
+            <ResourceList
+              title="Service Menus"
+              description="Bundle calendar groups into a menu contacts pick a service from."
+              rows={serviceMenus}
+              search={serviceSearch}
+              onSearchChange={setServiceSearch}
+              searchPlaceholder="Search service menus…"
+              addLabel="New Service Menu"
+              onAdd={() => setCreateServiceModalOpen(true)}
+              columns={[
+                { key: "name", label: "Name", className: "font-medium text-ink" },
+                { key: "date_updated", label: "Updated", render: (r) => r.date_updated || "Recently" },
+                { key: "status", label: "Status", render: statusCell, className: "" }
+              ]}
+              emptyIcon={LayoutList}
+              emptyTitle="No service menus yet"
+              emptyBody="Create a service menu, then add calendar groups to it."
+              deleteLabel={(sm) => `Delete ${sm.name}`}
+              onDelete={async (sm) => {
+                const ok = await confirmAction({
+                  title: `Delete the “${sm.name}” service menu?`,
+                  description: "It disappears from your booking pages. The calendars in it are not deleted. This can't be undone.",
+                  confirmText: "Delete Service Menu",
+                  tone: "danger"
+                });
+                if (!ok) return;
+                await deleteDoc(doc(db, "CalendarServiceMenu", sm.id));
+                fetchSubServices();
+                toast.success("Service menu deleted");
               }}
-              className="text-xs font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1 cursor-pointer"
-            >
-              <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Create schedule</span>
-            </button>
-          </div>
+            />
+          )}
 
-          {/* Schedule Controls Bar: Active on ⓘ, Timezone ⓘ, Actions */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-            <div className="flex items-center gap-3">
-              {/* Active on */}
-              <div className="space-y-1">
-                <span className="text-[11px] text-ink-3 font-medium flex items-center gap-1">
-                  <span>Active on</span>
-                  <Info aria-hidden="true" className="w-3 h-3" />
-                </span>
-                <Select
-                  value={String(scheduleData.active_calendars_count)}
-                  onValueChange={(c) => {
-                    setScheduleData({ ...scheduleData, active_calendars_count: Number(c) });
-                    setIsScheduleDirty(true);
-                  }}
-                >
-                  <SelectTrigger className="h-8 px-2.5 text-xs rounded-md bg-surface-1 border-line w-36">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1">1 calendar</SelectItem>
-                    <SelectItem value="2">2 calendars</SelectItem>
-                    <SelectItem value="4">All calendars ({calendars.length})</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+          {secondaryTab === "rooms" && (
+            <ResourceList
+              title="Rooms"
+              description="Meeting and conference rooms that appointments can reserve."
+              rows={rooms}
+              search={roomSearch}
+              onSearchChange={setRoomSearch}
+              searchPlaceholder="Search rooms…"
+              addLabel="New Room"
+              onAdd={() => setCreateRoomModalOpen(true)}
+              columns={[
+                { key: "name", label: "Name", className: "font-medium text-ink" },
+                { key: "capacity", label: "Capacity", align: "right", className: "tabular-nums text-ink-2" },
+                { key: "services", label: "Used By", render: () => "—" },
+                { key: "status", label: "Status", render: statusCell, className: "" },
+                { key: "date_updated", label: "Updated", render: (r) => r.date_updated || "Recently" }
+              ]}
+              emptyIcon={DoorOpen}
+              emptyTitle="No rooms yet"
+              emptyBody="Add a room so appointments can reserve it."
+              deleteLabel={(r) => `Delete ${r.name}`}
+              onDelete={async (r) => {
+                const ok = await confirmAction({
+                  title: `Delete the room “${r.name}”?`,
+                  description: "It can no longer be reserved for appointments. This can't be undone.",
+                  confirmText: "Delete Room",
+                  tone: "danger"
+                });
+                if (!ok) return;
+                await deleteDoc(doc(db, "CalendarRoom", r.id));
+                fetchSubServices();
+                toast.success("Room deleted");
+              }}
+            />
+          )}
 
-              {/* Timezone */}
-              <div className="space-y-1">
-                <span className="text-[11px] text-ink-3 font-medium flex items-center gap-1">
-                  <span>Timezone</span>
-                  <Info aria-hidden="true" className="w-3 h-3" />
-                </span>
-                <Select
-                  value={scheduleData.timezone}
-                  onValueChange={(tz) => {
-                    setScheduleData({ ...scheduleData, timezone: tz });
-                    setIsScheduleDirty(true);
-                  }}
-                >
-                  <SelectTrigger className="h-8 px-2.5 text-xs rounded-md bg-surface-1 border-line w-64 truncate">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {GHL_TIMEZONES.map((tz) => (
-                      <SelectItem key={tz.value} value={tz.value}>
-                        {tz.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+          {secondaryTab === "equipment" && (
+            <ResourceList
+              title="Equipment"
+              description="Equipment that can be booked alongside appointments."
+              rows={equipmentList}
+              search={equipmentSearch}
+              onSearchChange={setEquipmentSearch}
+              searchPlaceholder="Search equipment…"
+              addLabel="New Equipment"
+              onAdd={() => setCreateEquipmentModalOpen(true)}
+              columns={[
+                { key: "name", label: "Name", className: "font-medium text-ink" },
+                { key: "quantity", label: "Quantity", align: "right", className: "tabular-nums text-ink-2" },
+                { key: "services", label: "Used By", render: () => "—" },
+                { key: "status", label: "Status", render: statusCell, className: "" },
+                { key: "date_updated", label: "Updated", render: (r) => r.date_updated || "Recently" }
+              ]}
+              emptyIcon={Wrench}
+              emptyTitle="No equipment yet"
+              emptyBody="Add equipment so appointments can book it."
+              deleteLabel={(eq) => `Delete ${eq.name}`}
+              onDelete={async (eq) => {
+                const ok = await confirmAction({
+                  title: `Delete “${eq.name}”?`,
+                  description: "This equipment can no longer be booked with appointments. This can't be undone.",
+                  confirmText: "Delete Equipment",
+                  tone: "danger"
+                });
+                if (!ok) return;
+                await deleteDoc(doc(db, "CalendarEquipment", eq.id));
+                fetchSubServices();
+                toast.success("Equipment deleted");
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* ================= PREFERENCES ================= */}
+      {primaryTab === "preferences" && (
+        <div className="flex max-w-[880px] flex-col gap-6">
+          <Section flush title="App Preferences" description="How calendars look in the app and which booking extras your team uses.">
+            <div className="border-t border-line px-5">
+              <Field layout="row" label="Week starts on" hint="First day shown in calendar views.">
+                <NativeSelect value={preferences.in_app.week_starts_on} onChange={(e) => setInApp({ week_starts_on: e.target.value })}>
+                  {optionsWithCurrent(["Sunday", "Monday", "Saturday"], preferences.in_app.week_starts_on)}
+                </NativeSelect>
+              </Field>
             </div>
+            <ul className="divide-y divide-line border-t border-line">
+              <ToggleRow
+                id="pref-service-menu"
+                title="Service menus"
+                description="Let contacts pick a service before choosing a time."
+                checked={preferences.in_app.services.service_menu}
+                onCheckedChange={(checked) => setService("service_menu", checked)}
+              />
+              <ToggleRow
+                id="pref-rooms"
+                title="Rooms"
+                description="Reserve a room with each appointment."
+                checked={preferences.in_app.services.rooms}
+                onCheckedChange={(checked) => setService("rooms", checked)}
+              />
+              <ToggleRow
+                id="pref-equipments"
+                title="Equipment"
+                description="Book equipment alongside appointments."
+                checked={preferences.in_app.services.equipments}
+                onCheckedChange={(checked) => setService("equipments", checked)}
+              />
+            </ul>
+            <SaveFooter>{savePrefsButton}</SaveFooter>
+          </Section>
 
-            {/* Actions: Edit, Copy, Delete, ⋮ */}
-            <div className="flex items-center gap-1 text-ink-3">
-              <button
-                type="button"
-                onClick={() => {
-                  const newName = prompt("Rename schedule:", scheduleData.schedule_name);
-                  if (newName?.trim()) {
-                    setScheduleData({ ...scheduleData, schedule_name: newName.trim() });
+          <Section flush title="Booking Widget" description="Language and formats contacts see on your booking pages.">
+            <div className="divide-y divide-line border-t border-line px-5">
+              <Field layout="row" label="Language">
+                <NativeSelect value={preferences.widget.language} onChange={(e) => setWidget({ language: e.target.value })}>
+                  {optionsWithCurrent(["English", "Spanish", "French", "German", "Portuguese", "Hindi", "Japanese"], preferences.widget.language)}
+                </NativeSelect>
+              </Field>
+              <Field layout="row" label="Time format">
+                <NativeSelect value={preferences.widget.time_format} onChange={(e) => setWidget({ time_format: e.target.value })}>
+                  {optionsWithCurrent(
+                    [
+                      { value: "1:30 PM", label: "12-hour (1:30 PM)" },
+                      { value: "13:30", label: "24-hour (13:30)" }
+                    ],
+                    preferences.widget.time_format
+                  )}
+                </NativeSelect>
+              </Field>
+              <Field layout="row" label="Week starts on">
+                <NativeSelect value={preferences.widget.week_starts_on} onChange={(e) => setWidget({ week_starts_on: e.target.value })}>
+                  {optionsWithCurrent(["Sunday", "Monday", "Saturday"], preferences.widget.week_starts_on)}
+                </NativeSelect>
+              </Field>
+            </div>
+            <SaveFooter>{savePrefsButton}</SaveFooter>
+          </Section>
+        </div>
+      )}
+
+      {/* ================= AVAILABILITY ================= */}
+      {primaryTab === "availability" && (
+        <div className="flex flex-col gap-6">
+          {!bannerDismissed && (
+            <div className="panel flex items-center gap-3 px-4 py-2.5 text-[13px] text-ink-2">
+              <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
+              <p className="min-w-0 flex-1">
+                Schedules let you set availability once and apply it to several calendars.{" "}
+                <button
+                  type="button"
+                  onClick={() => toast.info("Schedules allow one-click availability assignment across multiple calendars.")}
+                  className="font-medium text-blue-400 underline-offset-4 transition-colors hover:text-blue-300 hover:underline"
+                >
+                  Learn More
+                </button>
+              </p>
+              <IconAction label="Dismiss tip" icon={X} onClick={() => setBannerDismissed(true)} />
+            </div>
+          )}
+
+          <Section
+            flush
+            title="Schedule"
+            description="Pick a team member, then set when they can be booked."
+            actions={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  const name = await promptText({ title: "New Schedule", label: "Schedule name", placeholder: "e.g. Evening Hours", confirmText: "Create Schedule" });
+                  if (name) {
+                    setScheduleData({ ...scheduleData, schedule_name: name });
                     setIsScheduleDirty(true);
+                    toast.success(`Schedule "${name}" created`);
                   }
                 }}
-                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                title="Edit schedule name"
               >
-                <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setScheduleData({ ...scheduleData, schedule_name: `${scheduleData.schedule_name} (Copy)` });
-                  setIsScheduleDirty(true);
-                  toast.success("Schedule duplicated!");
-                }}
-                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                title="Duplicate schedule"
-              >
-                <Copy aria-hidden="true" className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm("Reset schedule to defaults?")) {
-                    setScheduleData({
-                      schedule_name: "Work Hours",
-                      is_default: true,
-                      timezone: "GMT-05:00 America/New_York (EST)",
-                      active_calendars_count: 1,
-                      weekly_hours: {
-                        Sun: { enabled: false, slots: [] },
-                        Mon: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-                        Tue: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-                        Wed: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-                        Thu: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-                        Fri: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-                        Sat: { enabled: false, slots: [] }
-                      },
-                      date_specific_hours: []
-                    });
-                    setIsScheduleDirty(true);
-                  }
-                }}
-                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-                title="Delete schedule"
-              >
-                <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-              </button>
-              <button aria-label="More actions"
-                type="button"
-                className="p-1.5 rounded-md hover:bg-surface-3 hover:text-ink transition-colors cursor-pointer"
-              >
-                <MoreVertical aria-hidden="true" className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* 2-Column Split Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-4">
-            {/* Left Column (Weekly working hours - 7 cols) */}
-            <div className="lg:col-span-7 space-y-4">
-              <div>
-                <h3 className="text-xs font-semibold text-ink">Weekly working hours</h3>
-                <p className="text-[11px] text-ink-3 mt-0.5">
-                  Set working days and hours here to determine when availability appears on calendars
-                </p>
-              </div>
-
-              <div className="divide-y divide-border/60 border-t border-b border-line">
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => {
-                  const dayData = scheduleData.weekly_hours[day] || { enabled: false, slots: [] };
-                  const isChecked = dayData.enabled;
-
-                  const handleToggleDay = (checked) => {
-                    const updated = { ...scheduleData.weekly_hours };
-                    updated[day] = {
-                      enabled: checked,
-                      slots: checked && (!dayData.slots || dayData.slots.length === 0)
-                        ? [{ start: "08:00 AM", end: "05:00 PM" }]
-                        : dayData.slots
-                    };
-                    setScheduleData({ ...scheduleData, weekly_hours: updated });
-                    setIsScheduleDirty(true);
-                  };
-
-                  const handleAddSlot = () => {
-                    const updated = { ...scheduleData.weekly_hours };
-                    const curSlots = [...(updated[day].slots || [])];
-                    curSlots.push({ start: "01:00 PM", end: "05:00 PM" });
-                    updated[day].slots = curSlots;
-                    setScheduleData({ ...scheduleData, weekly_hours: updated });
-                    setIsScheduleDirty(true);
-                  };
-
-                  const handleRemoveSlot = (index) => {
-                    const updated = { ...scheduleData.weekly_hours };
-                    const curSlots = updated[day].slots.filter((_, i) => i !== index);
-                    if (curSlots.length === 0) {
-                      updated[day].enabled = false;
-                    }
-                    updated[day].slots = curSlots;
-                    setScheduleData({ ...scheduleData, weekly_hours: updated });
-                    setIsScheduleDirty(true);
-                  };
-
-                  const handleSlotChange = (index, key, val) => {
-                    const updated = { ...scheduleData.weekly_hours };
-                    const curSlots = [...updated[day].slots];
-                    curSlots[index] = { ...curSlots[index], [key]: val };
-                    updated[day].slots = curSlots;
-                    setScheduleData({ ...scheduleData, weekly_hours: updated });
-                    setIsScheduleDirty(true);
-                  };
-
-                  const handleCopyToAllWeekdays = () => {
-                    const updated = { ...scheduleData.weekly_hours };
-                    const sourceSlots = dayData.slots || [{ start: "08:00 AM", end: "05:00 PM" }];
-                    ["Mon", "Tue", "Wed", "Thu", "Fri"].forEach((wDay) => {
-                      updated[wDay] = {
-                        enabled: true,
-                        slots: JSON.parse(JSON.stringify(sourceSlots))
-                      };
-                    });
-                    setScheduleData({ ...scheduleData, weekly_hours: updated });
-                    setIsScheduleDirty(true);
-                    toast.success(`Copied ${day} hours to Monday–Friday!`);
-                  };
-
-                  return (
-                    <div key={day} className="py-3 flex items-start gap-4">
-                      {/* Checkbox and Day label */}
-                      <div className="flex items-center gap-2.5 w-16 pt-1.5 shrink-0">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => handleToggleDay(e.target.checked)}
-                          className="w-4 h-4 rounded border-line-2 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
-                        />
-                        <span className={cn("text-xs font-semibold", isChecked ? "text-ink" : "text-ink-3")}>
-                          {day}
-                        </span>
-                      </div>
-
-                      {/* Time Slots or Unavailable */}
-                      <div className="flex-1 min-w-0">
-                        {!isChecked ? (
-                          <div className="pt-1.5 text-xs text-ink-3">
-                            Unavailable
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            {dayData.slots.map((slot, sIdx) => (
-                              <div key={sIdx} className="flex items-center gap-2 text-xs">
-                                <span className="text-[11px] text-ink-3 hidden sm:inline">Start time</span>
-                                <Select
-                                  value={slot.start}
-                                  onValueChange={(val) => handleSlotChange(sIdx, "start", val)}
-                                >
-                                  <SelectTrigger className="h-8 px-2 text-xs rounded-md bg-surface-1 border-line w-28">
-                                    <Clock aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 mr-1 shrink-0" />
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {TIME_OPTIONS.map((t) => (
-                                      <SelectItem key={t} value={t}>
-                                        {t}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-
-                                <span className="text-[11px] text-ink-3 hidden sm:inline">End time</span>
-                                <Select
-                                  value={slot.end}
-                                  onValueChange={(val) => handleSlotChange(sIdx, "end", val)}
-                                >
-                                  <SelectTrigger className="h-8 px-2 text-xs rounded-md bg-surface-1 border-line w-28">
-                                    <Clock aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 mr-1 shrink-0" />
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {TIME_OPTIONS.map((t) => (
-                                      <SelectItem key={t} value={t}>
-                                        {t}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-
-                                {/* Action icons */}
-                                <button aria-label="Add time interval"
-                                  type="button"
-                                  onClick={handleAddSlot}
-                                  className="p-1 hover:text-ink text-ink-3 cursor-pointer"
-                                  title="Add time interval"
-                                >
-                                  <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                                </button>
-                                <button aria-label="Remove time interval"
-                                  type="button"
-                                  onClick={() => handleRemoveSlot(sIdx)}
-                                  className="p-1 hover:text-destructive text-ink-3 cursor-pointer"
-                                  title="Remove time interval"
-                                >
-                                  <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                                </button>
-                                <button aria-label="Copy hours to weekdays"
-                                  type="button"
-                                  onClick={handleCopyToAllWeekdays}
-                                  className="p-1 hover:text-ink text-ink-3 cursor-pointer"
-                                  title="Copy hours to weekdays"
-                                >
-                                  <Copy aria-hidden="true" className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Right Column (Date specific hours - 5 cols) */}
-            <div className="lg:col-span-5 space-y-4">
-              <div>
-                <h3 className="text-xs font-semibold text-ink">Date specific hours</h3>
-                <p className="text-[11px] text-ink-3 mt-0.5">
-                  Override weekly hours by marking availability/unavailability for specific dates.
-                </p>
-              </div>
-
-              <div>
-                <Button
-                  variant="outline"
-                  onClick={() => setDateSpecificModalOpen(true)}
-                  className="h-8 px-3 rounded-md text-xs font-semibold gap-1.5 cursor-pointer"
-                >
-                  <Plus aria-hidden="true" className="w-3.5 h-3.5" />
-                  <span>Add Date-Specific Hours</span>
-                </Button>
-              </div>
-
-              {/* Date Specific Hours Content */}
-              {scheduleData.date_specific_hours.length === 0 ? (
-                <div className="py-16 text-center">
-                  <CloudIllustration icon={Search} className="mb-3" />
-                  <p className="text-xs font-semibold text-ink">No date specific time added</p>
-                  <p className="text-[11px] text-ink-3 mt-0.5">
-                    You can add/remove specific date and time to your availability.
-                  </p>
+                <Plus aria-hidden="true" />
+                New Schedule
+              </Button>
+            }
+          >
+            <div className="divide-y divide-line border-t border-line px-5">
+              <Field layout="row" label="Team member" hint="Each team member has their own schedule." id="avail-staff">
+                <StaffPicker
+                  value={selectedStaffId}
+                  onChange={(id) => setSelectedStaffId(id)}
+                  staffList={staffList}
+                  currentStaff={currentStaff}
+                />
+              </Field>
+              <div className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-6">
+                <div className="space-y-0.5">
+                  <p className="text-[12.5px] font-medium text-ink-2">Schedule name</p>
+                  <p className="text-[12px] text-ink-3">Shown when you assign this schedule to a calendar.</p>
                 </div>
+                <div className="flex min-h-9 flex-wrap items-center gap-2">
+                  <span className="text-[13.5px] font-medium text-ink">{scheduleData.schedule_name}</span>
+                  {scheduleData.is_default && <StatusPill tone="neutral" dot={false}>Default</StatusPill>}
+                  <div className="ml-auto flex items-center gap-0.5">
+                    <IconAction
+                      label="Rename schedule"
+                      icon={Pencil}
+                      onClick={async () => {
+                        const newName = await promptText({ title: "Rename Schedule", label: "Schedule name", defaultValue: scheduleData.schedule_name, confirmText: "Rename" });
+                        if (newName) {
+                          setScheduleData({ ...scheduleData, schedule_name: newName });
+                          setIsScheduleDirty(true);
+                        }
+                      }}
+                    />
+                    <IconAction
+                      label="Duplicate schedule"
+                      icon={Copy}
+                      onClick={() => {
+                        setScheduleData({ ...scheduleData, schedule_name: `${scheduleData.schedule_name} (Copy)` });
+                        setIsScheduleDirty(true);
+                        toast.success("Schedule duplicated");
+                      }}
+                    />
+                    <IconAction label="Reset schedule to default hours" icon={RotateCcw} tone="danger" onClick={handleResetSchedule} />
+                  </div>
+                </div>
+              </div>
+              <Field layout="row" label="Active on" hint="Calendars that use this schedule.">
+                <NativeSelect
+                  value={String(scheduleData.active_calendars_count)}
+                  onChange={(e) => {
+                    setScheduleData({ ...scheduleData, active_calendars_count: Number(e.target.value) });
+                    setIsScheduleDirty(true);
+                  }}
+                >
+                  {optionsWithCurrent(
+                    [
+                      { value: "1", label: "1 calendar" },
+                      { value: "2", label: "2 calendars" },
+                      { value: "4", label: `All calendars (${calendars.length})` }
+                    ],
+                    String(scheduleData.active_calendars_count),
+                    (v) => `${v} calendars`
+                  )}
+                </NativeSelect>
+              </Field>
+              <Field layout="row" label="Time zone" hint="Hours below are in this time zone.">
+                <NativeSelect
+                  value={scheduleData.timezone}
+                  onChange={(e) => {
+                    setScheduleData({ ...scheduleData, timezone: e.target.value });
+                    setIsScheduleDirty(true);
+                  }}
+                >
+                  {optionsWithCurrent(TIMEZONES, scheduleData.timezone)}
+                </NativeSelect>
+              </Field>
+            </div>
+          </Section>
+
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <Section flush title="Weekly Hours" description="Turn days on and set the hours when bookings can happen.">
+              <WeeklyHoursEditor
+                scheduleData={scheduleData}
+                setScheduleData={setScheduleData}
+                setIsScheduleDirty={setIsScheduleDirty}
+              />
+            </Section>
+
+            <Section
+              flush
+              title="Date-Specific Hours"
+              description="Override weekly hours for holidays or one-off dates."
+              actions={
+                <Button size="sm" variant="outline" onClick={() => setDateSpecificModalOpen(true)}>
+                  <Plus aria-hidden="true" />
+                  Add Date
+                </Button>
+              }
+            >
+              {scheduleData.date_specific_hours.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={CalendarX2}
+                  title="No date overrides"
+                  body="Add a date to block it off or give it different hours."
+                  className="border-t border-line"
+                />
               ) : (
-                <div className="space-y-2 pt-2">
+                <ul className="divide-y divide-line border-t border-line">
                   {scheduleData.date_specific_hours.map((dItem, idx) => (
-                    <div key={idx} className="p-3 rounded-lg border border-line bg-surface-1 flex items-center justify-between text-xs">
-                      <div>
-                        <p className="font-semibold text-ink">{dItem.date}</p>
-                        <p className="text-[11px] text-ink-3">
-                          {dItem.unavailable ? "Unavailable" : `${dItem.startTime} - ${dItem.endTime}`}
+                    <li key={idx} className="flex h-12 items-center gap-3 px-5">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-[12.5px] text-ink">{dItem.date}</p>
+                        <p className="text-[12px] text-ink-3">
+                          {dItem.unavailable ? "Unavailable all day" : `${dItem.startTime} – ${dItem.endTime}`}
                         </p>
                       </div>
-                      <button aria-label="Remove date-specific hours"
-                        type="button"
+                      <IconAction
+                        label={`Remove override for ${dItem.date}`}
+                        icon={Trash2}
+                        tone="danger"
                         onClick={() => {
                           const updated = scheduleData.date_specific_hours.filter((_, i) => i !== idx);
                           setScheduleData({ ...scheduleData, date_specific_hours: updated });
                           setIsScheduleDirty(true);
                           toast.success("Date override removed");
                         }}
-                        className="text-ink-3 hover:text-destructive cursor-pointer p-1"
-                      >
-                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                      />
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
+            </Section>
           </div>
-        </div>
-      )}
 
-      {/* ================= TAB 4: CONNECTIONS (Matching FranNest-LLC-11-05-2026_12_14_AM (1).png) ================= */}
-      {primaryTab === "connections" && (
-        <div className="space-y-4 pt-1 max-w-6xl">
-          {/* Top Row: My staff ⓘ & Activity log */}
-          <div className="flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-[11px] text-ink-3 font-medium flex items-center gap-1">
-                <span>My staff</span>
-                <Info aria-hidden="true" className="w-3 h-3" />
-              </span>
-              <Select value={selectedStaffId} onValueChange={(id) => setSelectedStaffId(id)}>
-                <SelectTrigger className="h-9 px-2.5 text-xs font-medium rounded-lg bg-surface-1 border-line w-64">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-semibold flex items-center justify-center shrink-0">
-                      {getInitials(currentStaff.name)}
-                    </span>
-                    <span className="font-semibold text-ink truncate">{currentStaff.name}</span>
-                  </div>
-                </SelectTrigger>
-                <SelectContent>
-                  {staffList.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-blue-500/15 text-blue-300 text-[10px] font-semibold flex items-center justify-center">
-                          {getInitials(s.name)}
-                        </span>
-                        <span>{s.name}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadActivityLogs}
-              className="h-8 px-3 rounded-md text-xs font-semibold gap-1.5 cursor-pointer"
-            >
-              <BookOpen aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Activity log</span>
+          <div className="panel sticky bottom-4 z-10 flex items-center gap-3 px-5 py-3">
+            <p className="mr-auto text-[12.5px] text-ink-3" aria-live="polite">
+              {isScheduleDirty ? "You have unsaved schedule changes." : "No unsaved changes."}
+            </p>
+            <Button size="sm" variant={isScheduleDirty ? "default" : "outline"} onClick={handleSaveSchedule} disabled={savingSchedule}>
+              {savingSchedule && <Loader2 aria-hidden="true" className="animate-spin" />}
+              {savingSchedule ? "Saving…" : "Save Changes"}
             </Button>
           </div>
+        </div>
+      )}
 
-          {/* Sub Navigation: Calendars | Video conferencing | Google organic booking */}
-          <div className="flex items-center gap-6 border-b border-line text-xs sm:text-sm font-medium pt-2">
-            {[
-              { id: "calendars", label: "Calendars" },
-              { id: "video", label: "Video conferencing" },
-              { id: "google_organic", label: "Google organic booking" }
-            ].map((sub) => (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => setConnSubTab(sub.id)}
-                className={cn(
-                  "pb-2.5 font-semibold transition cursor-pointer border-b-2 -mb-[1px]",
-                  connSubTab === sub.id
-                    ? "border-blue-600 text-ink font-medium"
-                    : "border-transparent text-ink-3 hover:text-ink"
-                )}
-              >
-                <span>{sub.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* 1. Calendars Sub-view */}
-          {connSubTab === "calendars" && (
-            <div className="p-6 rounded-xl border border-line bg-surface-1 shadow-xs space-y-4">
-              <h3 className="text-[13.5px] font-semibold text-ink">Connected calendars</h3>
-              <CalendarIntegrations
-                accountId={accountId}
-                onSynced={fetchCalendars}
+      {/* ================= CONNECTIONS ================= */}
+      {primaryTab === "connections" && (
+        <div className="flex flex-col gap-4">
+          <Toolbar className="justify-between">
+            <Segmented
+              aria-label="Connection type"
+              value={connSubTab}
+              onChange={setConnSubTab}
+              items={[
+                { key: "calendars", label: "Calendars" },
+                { key: "video", label: "Video Conferencing" },
+                { key: "google_organic", label: "Google Booking" }
+              ]}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="conn-staff" className="text-[12.5px] font-medium text-ink-3">Team member</label>
+              <StaffPicker
+                id="conn-staff"
+                value={selectedStaffId}
+                onChange={(id) => setSelectedStaffId(id)}
+                staffList={staffList}
+                currentStaff={currentStaff}
+                className="sm:w-60"
               />
+              <Button size="sm" variant="outline" onClick={loadActivityLogs}>
+                <BookOpen aria-hidden="true" />
+                View Activity Log
+              </Button>
             </div>
-          )}
+          </Toolbar>
 
-          {/* 2. Video Conferencing Sub-view */}
+          {connSubTab === "calendars" && <CalendarIntegrations accountId={accountId} onSynced={fetchCalendars} />}
+
           {connSubTab === "video" && (
-            <div className="p-6 rounded-xl border border-line bg-surface-1 shadow-xs space-y-6">
-              <div>
-                <h3 className="text-[13.5px] font-semibold text-ink">Video Conferencing Providers</h3>
-                <p className="text-xs text-ink-3 mt-0.5">
-                  Configure default video meeting links automatically created when appointments are scheduled.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl border border-line bg-surface-2 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-ink">Google Meet</span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                      Default
-                    </span>
+            <Section flush title="Video Conferencing" description="The meeting link added to video appointments when they are booked.">
+              <ul className="divide-y divide-line border-t border-line">
+                <li className="flex items-center gap-4 px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-ink">Google Meet</p>
+                    <p className="mt-0.5 text-[12.5px] text-ink-3">Links are created through your Google Calendar connection.</p>
                   </div>
-                  <p className="text-[11px] text-ink-3">
-                    Video links are generated via Google Calendar integration automatically.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl border border-line bg-surface-2 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-ink">Zoom</span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-6 text-[10px] px-2 rounded font-semibold"
-                      onClick={() => toast.info("Connect your Zoom account via Integrations tab.")}
-                    >
-                      Connect
-                    </Button>
+                  <StatusPill tone="green">Default</StatusPill>
+                </li>
+                <li className="flex items-center gap-4 px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-ink">Zoom</p>
+                    <p className="mt-0.5 text-[12.5px] text-ink-3">Host video meetings and webinars on Zoom.</p>
                   </div>
-                  <p className="text-[11px] text-ink-3">
-                    Connect Zoom to host webinars and video meetings directly.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl border border-line bg-surface-2 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-ink">Microsoft Teams</span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-6 text-[10px] px-2 rounded font-semibold"
-                      onClick={() => toast.info("Connect Microsoft 365 Outlook to enable Teams.")}
-                    >
-                      Connect
-                    </Button>
+                  <Button size="sm" variant="outline" onClick={() => toast.info("Connect your Zoom account via Integrations tab.")}>
+                    Connect Zoom
+                  </Button>
+                </li>
+                <li className="flex items-center gap-4 px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-ink">Microsoft Teams</p>
+                    <p className="mt-0.5 text-[12.5px] text-ink-3">Create Teams links through your Microsoft 365 connection.</p>
                   </div>
-                  <p className="text-[11px] text-ink-3">
-                    Generate Teams meeting URLs with Microsoft Office 365 synchronization.
-                  </p>
-                </div>
-              </div>
-            </div>
+                  <Button size="sm" variant="outline" onClick={() => toast.info("Connect Microsoft 365 Outlook to enable Teams.")}>
+                    Connect Teams
+                  </Button>
+                </li>
+              </ul>
+            </Section>
           )}
 
-          {/* 3. Google Organic Booking Sub-view */}
           {connSubTab === "google_organic" && (
-            <div className="p-6 rounded-xl border border-line bg-surface-1 shadow-xs space-y-4">
-              <div>
-                <h3 className="text-[13.5px] font-semibold text-ink">Google Organic Booking</h3>
-                <p className="text-xs text-ink-3 mt-0.5">
-                  Allow prospects searching your business on Google Search and Maps to book appointments instantly.
-                </p>
+            <Section
+              title="Google Organic Booking"
+              description="Let people who find your business on Google Search and Maps book an appointment from there."
+            >
+              <div className="flex items-start gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3">
+                <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
+                <div className="text-[13px]">
+                  <p className="font-medium text-ink">Reserve with Google</p>
+                  <p className="mt-0.5 text-ink-3">
+                    Connect your Google Business Profile to show your booking calendars on Google Maps and local search results.
+                  </p>
+                </div>
               </div>
-
-              <div className="p-4 rounded-lg bg-blue-500/10 border border-blue-500/30 dark:bg-blue-950/40 dark:border-blue-900 text-xs text-blue-300 dark:text-blue-300">
-                <p className="font-semibold">Reserve with Google Integration</p>
-                <p className="mt-1">
-                  Connect your Google Business Profile to publish your booking calendars directly on Google Maps and Local Search cards.
-                </p>
-              </div>
-            </div>
+            </Section>
           )}
         </div>
       )}
 
-      {/* ================= MODAL: CREATE / EDIT CALENDAR ================= */}
-      <Dialog open={createCalModalOpen} onOpenChange={setCreateCalModalOpen}>
-        <DialogContent className="sm:max-w-[500px] rounded-xl">
-          <form onSubmit={handleSaveCalendar}>
-            <DialogHeader>
-              <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
-                <CalendarDays aria-hidden="true" className="w-5 h-5 text-blue-400" />
-                <span>{editingCalendar ? "Edit Calendar" : "Create Calendar"}</span>
-              </DialogTitle>
-              <DialogDescription className="text-xs">
-                Configure calendar details, meeting duration, and shareable slug.
-              </DialogDescription>
-            </DialogHeader>
+      {/* ================= DIALOG: CREATE / EDIT CALENDAR ================= */}
+      <FormDialog
+        open={createCalModalOpen}
+        onOpenChange={setCreateCalModalOpen}
+        title={editingCalendar ? `Edit ${editingCalendar.title || "Calendar"}` : "New Calendar"}
+        description="Name, booking link and meeting details."
+        onSubmit={handleSaveCalendar}
+        submitting={savingCal}
+        submitText={savingCal ? "Saving…" : editingCalendar ? "Save Changes" : "Create Calendar"}
+      >
+        <div className="flex flex-col gap-6">
+          <fieldset className="flex flex-col gap-4">
+            <legend className="eyebrow mb-3">Details</legend>
+            <Field label="Calendar name" required>
+              <Input
+                required
+                autoComplete="off"
+                placeholder="e.g. Discovery Call"
+                value={calForm.name}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                  setCalForm({ ...calForm, name, slug: calForm.slug ? calForm.slug : slug });
+                }}
+              />
+            </Field>
+            <Field label="URL slug" required hint="Lowercase letters, numbers and dashes.">
+              <PrefixInput
+                prefix={`/book/${accountId}/`}
+                required
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="discovery-call"
+                value={calForm.slug}
+                onChange={(e) => setCalForm({ ...calForm, slug: e.target.value })}
+              />
+            </Field>
+            <Field label="Description">
+              <Textarea
+                rows={2}
+                placeholder="What is this calendar for?"
+                value={calForm.description}
+                onChange={(e) => setCalForm({ ...calForm, description: e.target.value })}
+                className="resize-none"
+              />
+            </Field>
+          </fieldset>
 
-            <div className="grid gap-4 py-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Calendar Name *</Label>
-                <Input
-                  required
-                  placeholder="e.g. Discovery Meeting"
-                  value={calForm.name}
-                  onChange={(e) => {
-                    const name = e.target.value;
-                    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                    setCalForm({ ...calForm, name, slug: calForm.slug ? calForm.slug : slug });
-                  }}
-                  className="h-8 text-xs rounded-md"
-                />
-              </div>
+          <fieldset className="flex flex-col gap-4">
+            <legend className="eyebrow mb-3">Meeting</legend>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Duration">
+                <NativeSelect value={String(calForm.duration_minutes)} onChange={(e) => setCalForm({ ...calForm, duration_minutes: Number(e.target.value) })}>
+                  {optionsWithCurrent(
+                    [
+                      { value: "15", label: "15 minutes" },
+                      { value: "30", label: "30 minutes" },
+                      { value: "45", label: "45 minutes" },
+                      { value: "60", label: "60 minutes" }
+                    ],
+                    String(calForm.duration_minutes),
+                    (v) => `${v} minutes`
+                  )}
+                </NativeSelect>
+              </Field>
+              <Field label="Calendar type">
+                <NativeSelect value={calForm.type} onChange={(e) => setCalForm({ ...calForm, type: e.target.value })}>
+                  {optionsWithCurrent(["Personal", "Round robin", "Collective"], calForm.type)}
+                </NativeSelect>
+              </Field>
+            </div>
+            <Field label="Meeting format" hint="Sets where the meeting happens.">
+              <NativeSelect
+                value={calForm.appointment_type}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  const loc = v === "phone" ? "Phone Call" : v === "in_person" ? "Office / In-Person" : "Google Meet / Video Call";
+                  setCalForm({ ...calForm, appointment_type: v, location: loc });
+                }}
+              >
+                <option value="video">Video call (Google Meet)</option>
+                <option value="phone">Phone call</option>
+                <option value="in_person">In person</option>
+              </NativeSelect>
+            </Field>
+          </fieldset>
+        </div>
+      </FormDialog>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">URL Slug *</Label>
-                <div className="flex items-center">
-                  <span className="h-8 px-2.5 rounded-l-md bg-surface-3 border border-r-0 border-line text-[11px] font-mono text-ink-3 flex items-center">
-                    /book/{accountId}/
-                  </span>
-                  <Input
-                    required
-                    placeholder="meeting-slug"
-                    value={calForm.slug}
-                    onChange={(e) => setCalForm({ ...calForm, slug: e.target.value })}
-                    className="h-8 text-xs rounded-none rounded-r-md font-mono"
-                  />
+      {/* ================= DIALOG: NEW GROUP ================= */}
+      <FormDialog
+        open={createGroupModalOpen}
+        onOpenChange={setCreateGroupModalOpen}
+        size="sm"
+        title="New Calendar Group"
+        description="Group calendars together under one shared booking link."
+        submitText="Create Group"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!groupForm.name.trim()) return;
+          try {
+            await addDoc(collection(db, "CalendarGroup"), {
+              name: groupForm.name.trim(),
+              slug: groupForm.slug.trim() || groupForm.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              description: groupForm.description.trim(),
+              sub_account_id: accountId,
+              created_at: new Date().toISOString()
+            });
+            toast.success(`Group "${groupForm.name.trim()}" created`);
+            setCreateGroupModalOpen(false);
+            setGroupForm({ name: "", slug: "", description: "" });
+            fetchGroups();
+          } catch (err) {
+            toast.error("Could not create group");
+          }
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <Field label="Group name" required>
+            <Input
+              required
+              autoComplete="off"
+              placeholder="e.g. Sales Team"
+              value={groupForm.name}
+              onChange={(e) => {
+                const name = e.target.value;
+                const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                setGroupForm({ ...groupForm, name, slug: groupForm.slug || slug });
+              }}
+            />
+          </Field>
+          <Field label="URL slug" hint="Filled in from the name. Lowercase letters, numbers and dashes.">
+            <Input
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="sales-team"
+              value={groupForm.slug}
+              onChange={(e) => setGroupForm({ ...groupForm, slug: e.target.value })}
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Description">
+            <Textarea
+              rows={2}
+              placeholder="Optional"
+              value={groupForm.description}
+              onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
+              className="resize-none"
+            />
+          </Field>
+        </div>
+      </FormDialog>
+
+      {/* ================= DIALOG: NEW SERVICE MENU ================= */}
+      <FormDialog
+        open={createServiceModalOpen}
+        onOpenChange={setCreateServiceModalOpen}
+        size="sm"
+        title="New Service Menu"
+        description="A menu contacts pick a service from before booking."
+        submitText="Create Service Menu"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!serviceForm.name.trim()) return;
+          try {
+            await addDoc(collection(db, "CalendarServiceMenu"), {
+              name: serviceForm.name.trim(),
+              status: serviceForm.status,
+              sub_account_id: accountId,
+              date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
+              created_at: new Date().toISOString()
+            });
+            toast.success("Service menu created");
+            setCreateServiceModalOpen(false);
+            setServiceForm({ name: "", status: "Active" });
+            fetchSubServices();
+          } catch (err) {
+            toast.error("Could not create service menu");
+          }
+        }}
+      >
+        <Field label="Name" required>
+          <Input
+            required
+            autoComplete="off"
+            placeholder="e.g. Consultations and Demos"
+            value={serviceForm.name}
+            onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
+          />
+        </Field>
+      </FormDialog>
+
+      {/* ================= DIALOG: NEW ROOM ================= */}
+      <FormDialog
+        open={createRoomModalOpen}
+        onOpenChange={setCreateRoomModalOpen}
+        size="sm"
+        title="New Room"
+        description="A meeting or conference room appointments can reserve."
+        submitText="Create Room"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!roomForm.name.trim()) return;
+          try {
+            await addDoc(collection(db, "CalendarRoom"), {
+              name: roomForm.name.trim(),
+              capacity: Number(roomForm.capacity) || 1,
+              status: roomForm.status,
+              sub_account_id: accountId,
+              date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
+              created_at: new Date().toISOString()
+            });
+            toast.success("Room created");
+            setCreateRoomModalOpen(false);
+            setRoomForm({ name: "", capacity: 10, status: "Active" });
+            fetchSubServices();
+          } catch (err) {
+            toast.error("Could not create room");
+          }
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <Field label="Room name" required>
+            <Input
+              required
+              autoComplete="off"
+              placeholder="e.g. Conference Room A"
+              value={roomForm.name}
+              onChange={(e) => setRoomForm({ ...roomForm, name: e.target.value })}
+            />
+          </Field>
+          <Field label="Capacity" hint="How many people the room holds.">
+            <Input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              value={roomForm.capacity}
+              onChange={(e) => setRoomForm({ ...roomForm, capacity: Number(e.target.value) })}
+              className="tabular-nums"
+            />
+          </Field>
+        </div>
+      </FormDialog>
+
+      {/* ================= DIALOG: NEW EQUIPMENT ================= */}
+      <FormDialog
+        open={createEquipmentModalOpen}
+        onOpenChange={setCreateEquipmentModalOpen}
+        size="sm"
+        title="New Equipment"
+        description="Equipment that can be booked alongside appointments."
+        submitText="Create Equipment"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!equipmentForm.name.trim()) return;
+          try {
+            await addDoc(collection(db, "CalendarEquipment"), {
+              name: equipmentForm.name.trim(),
+              quantity: Number(equipmentForm.quantity) || 1,
+              status: equipmentForm.status,
+              sub_account_id: accountId,
+              date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
+              created_at: new Date().toISOString()
+            });
+            toast.success("Equipment created");
+            setCreateEquipmentModalOpen(false);
+            setEquipmentForm({ name: "", quantity: 5, status: "Active" });
+            fetchSubServices();
+          } catch (err) {
+            toast.error("Could not create equipment");
+          }
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <Field label="Equipment name" required>
+            <Input
+              required
+              autoComplete="off"
+              placeholder="e.g. Projector and screen"
+              value={equipmentForm.name}
+              onChange={(e) => setEquipmentForm({ ...equipmentForm, name: e.target.value })}
+            />
+          </Field>
+          <Field label="Quantity" hint="How many units you have.">
+            <Input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              value={equipmentForm.quantity}
+              onChange={(e) => setEquipmentForm({ ...equipmentForm, quantity: Number(e.target.value) })}
+              className="tabular-nums"
+            />
+          </Field>
+        </div>
+      </FormDialog>
+
+      {/* ================= DIALOG: DATE-SPECIFIC HOURS ================= */}
+      <FormDialog
+        open={dateSpecificModalOpen}
+        onOpenChange={setDateSpecificModalOpen}
+        size="sm"
+        title="Add Date Override"
+        description="Block off a date or give it different hours than the weekly schedule."
+        submitText="Add Override"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!dateSpecificForm.date) {
+            toast.error("Pick a date first.");
+            return;
+          }
+          const updated = [...scheduleData.date_specific_hours, { ...dateSpecificForm }];
+          setScheduleData({ ...scheduleData, date_specific_hours: updated });
+          setIsScheduleDirty(true);
+          setDateSpecificModalOpen(false);
+          setDateSpecificForm({ date: "", unavailable: true, startTime: "09:00 AM", endTime: "05:00 PM" });
+          toast.success("Date override added");
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <Field label="Date" required>
+            <Input
+              type="date"
+              required
+              value={dateSpecificForm.date}
+              onChange={(e) => setDateSpecificForm({ ...dateSpecificForm, date: e.target.value })}
+              className="tabular-nums"
+            />
+          </Field>
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
+            <div>
+              <label htmlFor="override-unavailable" className="text-[13px] font-medium text-ink">Unavailable all day</label>
+              <p className="text-[12px] text-ink-3">Turn off to set custom hours instead.</p>
+            </div>
+            <Switch
+              id="override-unavailable"
+              checked={dateSpecificForm.unavailable}
+              onCheckedChange={(val) => setDateSpecificForm({ ...dateSpecificForm, unavailable: val })}
+            />
+          </div>
+          {!dateSpecificForm.unavailable && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Start time">
+                <NativeSelect value={dateSpecificForm.startTime} onChange={(e) => setDateSpecificForm({ ...dateSpecificForm, startTime: e.target.value })}>
+                  {optionsWithCurrent(TIME_OPTIONS, dateSpecificForm.startTime)}
+                </NativeSelect>
+              </Field>
+              <Field label="End time">
+                <NativeSelect value={dateSpecificForm.endTime} onChange={(e) => setDateSpecificForm({ ...dateSpecificForm, endTime: e.target.value })}>
+                  {optionsWithCurrent(TIME_OPTIONS, dateSpecificForm.endTime)}
+                </NativeSelect>
+              </Field>
+            </div>
+          )}
+        </div>
+      </FormDialog>
+
+      {/* ================= DIALOG: ACTIVITY LOG ================= */}
+      <FormDialog
+        open={activityModalOpen}
+        onOpenChange={setActivityModalOpen}
+        title="Calendar Activity Log"
+        description="Recent calendar sync and booking events for this account."
+        cancelText="Close"
+      >
+        {loadingLogs ? (
+          <div aria-busy="true" className="flex flex-col items-center py-12 text-[13px] text-ink-3">
+            <Loader2 aria-hidden="true" className="mb-2 h-5 w-5 animate-spin text-ink-4" />
+            Loading activity log…
+          </div>
+        ) : activityLogs.length === 0 ? (
+          <EmptyState
+            compact
+            icon={CheckCircle2}
+            title="No calendar activity yet"
+            body="Sync errors, conflicts and booking events will show up here."
+          />
+        ) : (
+          <ul className="-mx-5 divide-y divide-line">
+            {activityLogs.map((log) => (
+              <li key={log.id} className="px-5 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-[13px] font-medium text-ink">{log.title || "Calendar event"}</p>
+                  <time className="shrink-0 text-[12px] tabular-nums text-ink-3">
+                    {log.created_date ? new Date(log.created_date).toLocaleString() : "Recently"}
+                  </time>
                 </div>
-              </div>
+                {log.description && <p className="mt-0.5 text-[12.5px] text-ink-3">{log.description}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </FormDialog>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Duration (Minutes)</Label>
-                  <Select
-                    value={String(calForm.duration_minutes)}
-                    onValueChange={(v) => setCalForm({ ...calForm, duration_minutes: Number(v) })}
-                  >
-                    <SelectTrigger className="h-8 text-xs rounded-md">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="15">15 Minutes</SelectItem>
-                      <SelectItem value="30">30 Minutes</SelectItem>
-                      <SelectItem value="45">45 Minutes</SelectItem>
-                      <SelectItem value="60">60 Minutes</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Calendar Type</Label>
-                  <Select
-                    value={calForm.type}
-                    onValueChange={(v) => setCalForm({ ...calForm, type: v })}
-                  >
-                    <SelectTrigger className="h-8 text-xs rounded-md">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Personal">Personal</SelectItem>
-                      <SelectItem value="Round robin">Round robin</SelectItem>
-                      <SelectItem value="Collective">Collective</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Meeting Format</Label>
-                <Select
-                  value={calForm.appointment_type}
-                  onValueChange={(v) => {
-                    const loc = v === "phone" ? "Phone Call" : v === "in_person" ? "Office / In-Person" : "Google Meet / Video Call";
-                    setCalForm({ ...calForm, appointment_type: v, location: loc });
+      {/* ================= DIALOG: EMBED ================= */}
+      <FormDialog
+        open={embedModalOpen}
+        onOpenChange={setEmbedModalOpen}
+        title={selectedEmbedCal ? `Embed ${selectedEmbedCal.title}` : "Embed Calendar"}
+        description="Add this booking calendar to your website, landing page or funnel."
+        cancelText="Close"
+      >
+        {selectedEmbedCal && (
+          <div className="flex flex-col gap-5">
+            <Field label="Embed code" hint="Paste this where the calendar should appear on your page.">
+              <Textarea readOnly rows={3} value={embedCode} className="resize-none bg-surface-2 font-mono text-[12px] text-ink-2" />
+            </Field>
+            <div className="-mt-2 flex justify-end">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(embedCode);
+                  toast.success("Embed code copied");
+                }}
+              >
+                <Copy aria-hidden="true" />
+                Copy Embed Code
+              </Button>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="embed-share-url" className="block text-[12.5px] font-medium text-ink-2">Booking link</label>
+              <div className="flex items-center gap-2">
+                <Input id="embed-share-url" readOnly value={selectedEmbedCal.shareUrl} className="bg-surface-2 font-mono text-[12px] text-ink-2" />
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label="Copy booking link"
+                  className="h-9 w-9 shrink-0"
+                  onClick={() => {
+                    navigator.clipboard.writeText(selectedEmbedCal.shareUrl);
+                    toast.success("Booking link copied");
                   }}
                 >
-                  <SelectTrigger className="h-8 text-xs rounded-md">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="video">Google Meet / Video Call</SelectItem>
-                    <SelectItem value="phone">Phone Call</SelectItem>
-                    <SelectItem value="in_person">In-Person Meeting</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Description</Label>
-                <Textarea
-                  rows={2}
-                  placeholder="What is this calendar for?"
-                  value={calForm.description}
-                  onChange={(e) => setCalForm({ ...calForm, description: e.target.value })}
-                  className="text-xs rounded-md resize-none"
-                />
+                  <Copy aria-hidden="true" />
+                </Button>
               </div>
             </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setCreateCalModalOpen(false)}
-                className="rounded-md"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={savingCal}
-                className="rounded-md font-semibold bg-primary hover:bg-[#3b76f6] text-white"
-              >
-                {savingCal ? "Saving…" : editingCalendar ? "Save Changes" : "Create Calendar"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ================= MODAL: CREATE GROUP ================= */}
-      <Dialog open={createGroupModalOpen} onOpenChange={setCreateGroupModalOpen}>
-        <DialogContent className="sm:max-w-[450px] rounded-xl">
-          <form onSubmit={async (e) => {
-            e.preventDefault();
-            if (!groupForm.name.trim()) return;
-            try {
-              await addDoc(collection(db, "CalendarGroup"), {
-                name: groupForm.name.trim(),
-                slug: groupForm.slug.trim() || groupForm.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-                description: groupForm.description.trim(),
-                sub_account_id: accountId,
-                created_at: new Date().toISOString()
-              });
-              toast.success(`Group "${groupForm.name.trim()}" created!`);
-              setCreateGroupModalOpen(false);
-              setGroupForm({ name: "", slug: "", description: "" });
-              fetchGroups();
-            } catch (err) {
-              toast.error("Could not create group");
-            }
-          }}>
-            <DialogHeader>
-              <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
-                <Layers aria-hidden="true" className="w-5 h-5 text-blue-400" />
-                <span>New Calendar Group</span>
-              </DialogTitle>
-              <DialogDescription className="text-xs">
-                Group multiple calendars together under a shared link.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="grid gap-3 py-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Group Name *</Label>
-                <Input
-                  required
-                  placeholder="e.g. Sales Team"
-                  value={groupForm.name}
-                  onChange={(e) => {
-                    const name = e.target.value;
-                    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                    setGroupForm({ ...groupForm, name, slug: groupForm.slug || slug });
-                  }}
-                  className="h-8 text-xs rounded-md"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">URL Slug</Label>
-                <Input
-                  placeholder="sales-team"
-                  value={groupForm.slug}
-                  onChange={(e) => setGroupForm({ ...groupForm, slug: e.target.value })}
-                  className="h-8 text-xs rounded-md font-mono"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Description</Label>
-                <Textarea
-                  rows={2}
-                  placeholder="Optional group description"
-                  value={groupForm.description}
-                  onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
-                  className="text-xs rounded-md resize-none"
-                />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateGroupModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                Create Group
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ================= MODAL: CREATE SERVICE MENU ================= */}
-      <Dialog open={createServiceModalOpen} onOpenChange={setCreateServiceModalOpen}>
-        <DialogContent className="sm:max-w-[420px] rounded-xl">
-          <form onSubmit={async (e) => {
-            e.preventDefault();
-            if (!serviceForm.name.trim()) return;
-            try {
-              await addDoc(collection(db, "CalendarServiceMenu"), {
-                name: serviceForm.name.trim(),
-                status: serviceForm.status,
-                sub_account_id: accountId,
-                date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
-                created_at: new Date().toISOString()
-              });
-              toast.success("Service menu created!");
-              setCreateServiceModalOpen(false);
-              setServiceForm({ name: "", status: "Active" });
-              fetchSubServices();
-            } catch (err) {
-              toast.error("Could not create service menu");
-            }
-          }}>
-            <DialogHeader>
-              <DialogTitle className="text-[14px] font-semibold">New Service Menu</DialogTitle>
-              <DialogDescription className="text-xs">
-                Add a customized service menu to group services.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="grid gap-3 py-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Service Menu Name *</Label>
-                <Input
-                  required
-                  placeholder="e.g. Consultations & Demos"
-                  value={serviceForm.name}
-                  onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
-                  className="h-8 text-xs rounded-md"
-                />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateServiceModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                Save Service Menu
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ================= MODAL: CREATE ROOM ================= */}
-      <Dialog open={createRoomModalOpen} onOpenChange={setCreateRoomModalOpen}>
-        <DialogContent className="sm:max-w-[420px] rounded-xl">
-          <form onSubmit={async (e) => {
-            e.preventDefault();
-            if (!roomForm.name.trim()) return;
-            try {
-              await addDoc(collection(db, "CalendarRoom"), {
-                name: roomForm.name.trim(),
-                capacity: Number(roomForm.capacity) || 1,
-                status: roomForm.status,
-                sub_account_id: accountId,
-                date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
-                created_at: new Date().toISOString()
-              });
-              toast.success("Room registered!");
-              setCreateRoomModalOpen(false);
-              setRoomForm({ name: "", capacity: 10, status: "Active" });
-              fetchSubServices();
-            } catch (err) {
-              toast.error("Could not create room");
-            }
-          }}>
-            <DialogHeader>
-              <DialogTitle className="text-[14px] font-semibold">New Room</DialogTitle>
-              <DialogDescription className="text-xs">
-                Register a meeting or conference room.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="grid gap-3 py-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Room Name *</Label>
-                <Input
-                  required
-                  placeholder="e.g. Conference Room A"
-                  value={roomForm.name}
-                  onChange={(e) => setRoomForm({ ...roomForm, name: e.target.value })}
-                  className="h-8 text-xs rounded-md"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Total Capacity</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  value={roomForm.capacity}
-                  onChange={(e) => setRoomForm({ ...roomForm, capacity: Number(e.target.value) })}
-                  className="h-8 text-xs rounded-md"
-                />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateRoomModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                Save Room
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ================= MODAL: CREATE EQUIPMENT ================= */}
-      <Dialog open={createEquipmentModalOpen} onOpenChange={setCreateEquipmentModalOpen}>
-        <DialogContent className="sm:max-w-[420px] rounded-xl">
-          <form onSubmit={async (e) => {
-            e.preventDefault();
-            if (!equipmentForm.name.trim()) return;
-            try {
-              await addDoc(collection(db, "CalendarEquipment"), {
-                name: equipmentForm.name.trim(),
-                quantity: Number(equipmentForm.quantity) || 1,
-                status: equipmentForm.status,
-                sub_account_id: accountId,
-                date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
-                created_at: new Date().toISOString()
-              });
-              toast.success("Equipment registered!");
-              setCreateEquipmentModalOpen(false);
-              setEquipmentForm({ name: "", quantity: 5, status: "Active" });
-              fetchSubServices();
-            } catch (err) {
-              toast.error("Could not register equipment");
-            }
-          }}>
-            <DialogHeader>
-              <DialogTitle className="text-[14px] font-semibold">New Equipment</DialogTitle>
-              <DialogDescription className="text-xs">
-                Register equipment that can be booked alongside appointments.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="grid gap-3 py-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Equipment Name *</Label>
-                <Input
-                  required
-                  placeholder="e.g. 4K Projector & Screen"
-                  value={equipmentForm.name}
-                  onChange={(e) => setEquipmentForm({ ...equipmentForm, name: e.target.value })}
-                  className="h-8 text-xs rounded-md"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Total Quantity</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  value={equipmentForm.quantity}
-                  onChange={(e) => setEquipmentForm({ ...equipmentForm, quantity: Number(e.target.value) })}
-                  className="h-8 text-xs rounded-md"
-                />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateEquipmentModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                Save Equipment
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ================= MODAL: DATE SPECIFIC HOURS ================= */}
-      <Dialog open={dateSpecificModalOpen} onOpenChange={setDateSpecificModalOpen}>
-        <DialogContent className="sm:max-w-[420px] rounded-xl">
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            if (!dateSpecificForm.date) {
-              toast.error("Please pick a date");
-              return;
-            }
-            const updated = [...scheduleData.date_specific_hours, { ...dateSpecificForm }];
-            setScheduleData({ ...scheduleData, date_specific_hours: updated });
-            setIsScheduleDirty(true);
-            setDateSpecificModalOpen(false);
-            setDateSpecificForm({ date: "", unavailable: true, startTime: "09:00 AM", endTime: "05:00 PM" });
-            toast.success("Date override added!");
-          }}>
-            <DialogHeader>
-              <DialogTitle className="text-[14px] font-semibold">Add Date Specific Hours</DialogTitle>
-              <DialogDescription className="text-xs">
-                Override regular weekly hours for a specific date or holiday.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="grid gap-3 py-3 text-xs">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Date *</Label>
-                <Input
-                  type="date"
-                  required
-                  value={dateSpecificForm.date}
-                  onChange={(e) => setDateSpecificForm({ ...dateSpecificForm, date: e.target.value })}
-                  className="h-8 text-xs rounded-md font-mono"
-                />
-              </div>
-
-              <div className="flex items-center justify-between py-1">
-                <Label className="text-xs font-semibold">Mark as Unavailable</Label>
-                <Switch
-                  checked={dateSpecificForm.unavailable}
-                  onCheckedChange={(val) => setDateSpecificForm({ ...dateSpecificForm, unavailable: val })}
-                />
-              </div>
-
-              {!dateSpecificForm.unavailable && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Start Time</Label>
-                    <Select
-                      value={dateSpecificForm.startTime}
-                      onValueChange={(val) => setDateSpecificForm({ ...dateSpecificForm, startTime: val })}
-                    >
-                      <SelectTrigger className="h-8 text-xs rounded-md">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {TIME_OPTIONS.map((t) => (
-                          <SelectItem key={t} value={t}>
-                            {t}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs">End Time</Label>
-                    <Select
-                      value={dateSpecificForm.endTime}
-                      onValueChange={(val) => setDateSpecificForm({ ...dateSpecificForm, endTime: val })}
-                    >
-                      <SelectTrigger className="h-8 text-xs rounded-md">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {TIME_OPTIONS.map((t) => (
-                          <SelectItem key={t} value={t}>
-                            {t}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setDateSpecificModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                Add Override
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ================= MODAL: ACTIVITY LOG ================= */}
-      <Dialog open={activityModalOpen} onOpenChange={setActivityModalOpen}>
-        <DialogContent className="sm:max-w-[550px] rounded-xl max-h-[80vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
-              <BookOpen aria-hidden="true" className="w-5 h-5 text-blue-400" />
-              <span>Calendar Activity Log</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Audit trail of recent calendar synchronization and booking events.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex-1 overflow-y-auto py-2 space-y-3">
-            {loadingLogs ? (
-              <div className="py-12 text-center text-xs text-ink-3">
-                <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mx-auto text-ink-4 mb-2" />
-                <span>Loading activity log…</span>
-              </div>
-            ) : activityLogs.length === 0 ? (
-              <div className="py-12 text-center text-xs text-ink-3">
-                <CheckCircle2 aria-hidden="true" className="w-8 h-8 mx-auto text-emerald-500/60 mb-2" />
-                <p className="font-semibold text-ink">All sync operations normal</p>
-                <p className="text-[11px] mt-0.5">No conflict or error activities recorded in this sub-account.</p>
-              </div>
-            ) : (
-              activityLogs.map((log) => (
-                <div key={log.id} className="p-3 rounded-lg border border-line bg-surface-2 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-ink">{log.title || "Calendar Event"}</span>
-                    <span className="text-[11px] text-ink-3 font-mono">
-                      {log.created_date ? new Date(log.created_date).toLocaleString() : "Recently"}
-                    </span>
-                  </div>
-                  {log.description && <p className="text-ink-3 text-[11px]">{log.description}</p>}
-                </div>
-              ))
-            )}
           </div>
-
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setActivityModalOpen(false)}>
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ================= MODAL: EMBED CALENDAR WIDGET ================= */}
-      <Dialog open={embedModalOpen} onOpenChange={setEmbedModalOpen}>
-        <DialogContent className="sm:max-w-[550px] rounded-xl">
-          <DialogHeader>
-            <DialogTitle className="text-[14px] font-semibold flex items-center gap-2">
-              <Code aria-hidden="true" className="w-5 h-5 text-blue-400" />
-              <span>Embed Booking Calendar</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Embed <b>{selectedEmbedCal?.title}</b> into your website, landing page, or funnel.
-            </DialogDescription>
-          </DialogHeader>
-
-          {selectedEmbedCal && (
-            <div className="space-y-4 py-2">
-              <div className="space-y-2">
-                <Label className="text-xs font-semibold">1. Inline iFrame Embed Code</Label>
-                <div className="relative">
-                  <pre className="p-3 rounded-lg bg-surface-2 text-ink font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
-                    {`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`}
-                  </pre>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      navigator.clipboard.writeText(`<iframe src="${selectedEmbedCal.shareUrl}?embed=true" width="100%" height="700" frameborder="0"></iframe>`);
-                      toast.success("iFrame code copied to clipboard!");
-                    }}
-                    className="absolute top-2 right-2 h-7 px-2.5 rounded-md text-xs font-semibold gap-1"
-                  >
-                    <Copy aria-hidden="true" className="w-3 h-3" /> Copy
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-semibold">2. Direct Booking URL</Label>
-                <div className="flex items-center gap-2">
-                  <Input readOnly value={selectedEmbedCal.shareUrl} className="h-8 text-xs font-mono" />
-                  <Button aria-label="Copy booking URL"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      navigator.clipboard.writeText(selectedEmbedCal.shareUrl);
-                      toast.success("Link copied!");
-                    }}
-                    className="h-8 rounded-md text-xs font-semibold shrink-0"
-                  >
-                    <Copy aria-hidden="true" className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setEmbedModalOpen(false)} className="rounded-md">
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        )}
+      </FormDialog>
     </div>
   );
 }

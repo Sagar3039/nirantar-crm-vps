@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
 import { _getDocs, _deleteDoc } from "@/lib/firestoreCrud";
+import { confirmAction } from "@/components/app/confirm";
 
 function fmt(ts) {
   if (!ts) return "—";
@@ -48,7 +49,7 @@ export default function VersionHistory() {
 
   const handleRestore = async (snap) => {
     const label = scope === "settings" ? "settings" : "contacts";
-    if (!window.confirm(`Restore this ${label} snapshot from ${fmt(snap.created_date)}? This will overwrite the current state.`)) return;
+    if (!(await confirmAction({ title: `Restore this ${label} snapshot?`, description: `The current ${label} are overwritten with the snapshot from ${fmt(snap.created_date)}.`, confirmText: "Restore Snapshot", tone: "default" }))) return;
     setBusy(snap.id);
     try {
       if (scope === "settings") {
@@ -87,7 +88,7 @@ export default function VersionHistory() {
   };
 
   const handleDelete = async (snap) => {
-    if (!window.confirm("Delete this snapshot? This cannot be undone.")) return;
+    if (!(await confirmAction({ title: "Delete this snapshot?", description: "The snapshot is permanently deleted. This cannot be undone.", confirmText: "Delete Snapshot" }))) return;
     try {
       await _deleteDoc("VersionSnapshot", snap.id);
       setSnapshots(prev => prev.filter(s => s.id !== snap.id));

@@ -5,6 +5,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Section, EmptyState, Toolbar } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
 
 const ICON_BTN = "grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink";
 import { toast } from "sonner";
@@ -120,7 +121,7 @@ export default function SmartListsView({
       onDeleteList(id, name);
       return;
     }
-    if (!confirm(`Delete smart list '${name || ""}'?`)) return;
+    if (!(await confirmAction({ title: name ? `Delete smart list "${name}"?` : "Delete this smart list?", description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
     try {
       await _deleteDoc("SmartList", id);
       setInternalLists(p => p.filter(l => l.id !== id));

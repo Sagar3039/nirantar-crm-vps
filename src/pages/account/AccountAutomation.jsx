@@ -16,6 +16,7 @@ import {
   TRIGGER_BY_TYPE, TRIGGER_CATALOG, defaultSettings, activeEnrolled, cloneStep, emptyWorkflow, isPublished, statusLabel, totalEnrolled, triggerTypesOf,
   upgradeLegacyWorkflow, validateWorkflow, newId, newWebhookSecret,
 } from "@/components/automation/workflowModel";
+import { confirmAction } from "@/components/app/confirm";
 
 const PAGE_SIZES = [10, 20, 50];
 const th = "h-9 px-3 text-left text-[12px] font-medium text-ink-3";
@@ -157,7 +158,7 @@ export default function AccountAutomation() {
   });
 
   const softDelete = guard(async (ids) => {
-    if (!window.confirm(ids.length === 1 ? "Move this workflow to Deleted? It stops running immediately; contacts waiting in it are removed." : `Move ${ids.length} workflows to Deleted? They stop running immediately.`)) return;
+    if (!(await confirmAction({ title: ids.length === 1 ? "Delete this workflow?" : `Delete ${ids.length} workflows?`, description: (ids.length === 1 ? "It stops running immediately and contacts waiting in it are removed." : "They stop running immediately and contacts waiting in them are removed.") + " You can restore them from the Deleted tab.", confirmText: "Move to Deleted" }))) return;
     await Promise.all(ids.map((id) => updateDoc(doc(db, "Automation", id), { deleted_at: new Date().toISOString(), status: "draft", updated_at: new Date().toISOString() })));
     setSelectedIds(new Set());
     toast.success("Moved to Deleted");
@@ -171,7 +172,7 @@ export default function AccountAutomation() {
   });
 
   const hardDelete = guard(async (w) => {
-    if (!window.confirm(`Permanently delete "${w.name}"? This can't be undone.`)) return;
+    if (!(await confirmAction({ title: `Permanently delete "${w.name}"?`, description: "The workflow is gone for good. This cannot be undone.", confirmText: "Delete Forever" }))) return;
     await deleteDoc(doc(db, "Automation", w.id));
     toast.success("Deleted permanently");
     await load();
@@ -195,7 +196,7 @@ export default function AccountAutomation() {
 
   const deleteFolder = guard(async (f) => {
     const inside = workflows.filter((w) => w.folder_id === f.id);
-    if (!window.confirm(inside.length ? `Delete folder "${f.name}"? Its ${inside.length} workflow(s) move back to Home.` : `Delete folder "${f.name}"?`)) return;
+    if (!(await confirmAction({ title: `Delete folder "${f.name}"?`, description: inside.length ? `Its ${inside.length} workflow(s) move back to Home. No workflows are deleted.` : "The folder is empty and will be removed.", confirmText: "Delete Folder" }))) return;
     await Promise.all(inside.map((w) => updateDoc(doc(db, "Automation", w.id), { folder_id: null })));
     await deleteDoc(doc(db, "Folder", f.id));
     if (folderId === f.id) setFolderId(null);

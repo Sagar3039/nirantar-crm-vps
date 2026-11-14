@@ -26,6 +26,7 @@ import ImportWizard from "@/components/contacts/ImportWizard";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { auth } from "@/lib/firebase";
 import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { confirmAction, promptText } from "@/components/app/confirm";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -223,7 +224,7 @@ export default function ContactsTab() {
   const handleBulkDelete = async () => {
     if (!selected.length) return;
     const count = selected.length;
-    if (confirm(`Are you sure you want to delete ${count} contacts?`)) {
+    if (await confirmAction({ title: `Delete ${count} contacts?`, description: "These contacts are permanently deleted. This cannot be undone.", confirmText: "Delete Contacts" })) {
       toast.loading("Deleting contacts…", { id: "bulk-del" });
       try {
         await Promise.all(selected.map(id => _deleteDoc("Contact", id)));
@@ -258,7 +259,7 @@ export default function ContactsTab() {
 
   const handleBulkAddTag = async () => {
     if (!selected.length) return;
-    const tag = prompt("Enter tag to add (comma-separated for multiples):");
+    const tag = await promptText({ title: `Add tags to ${selected.length} contact${selected.length === 1 ? "" : "s"}`, label: "Tags", description: "Separate several tags with commas.", placeholder: "e.g. vip, follow-up", confirmText: "Add Tags" });
     if (!tag || !tag.trim()) return;
 
     const count = selected.length;
@@ -411,7 +412,7 @@ export default function ContactsTab() {
   };
 
   const handleDelete = async (id) => {
-    if (confirm("Are you sure you want to delete this contact?")) {
+    if (await confirmAction({ title: "Delete this contact?", description: "The contact is permanently deleted. This cannot be undone.", confirmText: "Delete Contact" })) {
       await _deleteDoc("Contact", id);
       toast.success("Contact deleted");
       load();
@@ -765,7 +766,7 @@ export default function ContactsTab() {
             setEditingSmartList(null);
           }}
           onDelete={editingSmartList ? async () => {
-            if (!confirm(`Delete smart list '${editingSmartList.name}'?`)) return;
+            if (!(await confirmAction({ title: `Delete smart list "${editingSmartList.name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
             await _deleteDoc("SmartList", editingSmartList.id);
             setSmartLists(p => p.filter(s => s.id !== editingSmartList.id));
             if (activeSmartList === editingSmartList.name) setActiveSmartList("All");

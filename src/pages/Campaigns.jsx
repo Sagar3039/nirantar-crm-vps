@@ -12,6 +12,7 @@ import { Page, PageHeader, Section, StatCard, StatGrid, EmptyState, StatusPill }
 import { httpsCallable } from "firebase/functions";
 import { _listDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 
+import { toast } from "sonner";
 const STATUS_TONE = {
   draft: "neutral",
   scheduled: "blue",
@@ -72,9 +73,9 @@ export default function Campaigns() {
         accountId,
       });
       const { sent, failed, total } = result.data;
-      window.alert(`Campaign dispatched. ${sent} sent, ${failed} failed, ${total} total.`);
+      toast.success(`Campaign sent: ${sent} delivered, ${failed} failed, ${total} total.`);
     } catch (error) {
-      window.alert(`Campaign dispatch failed: ${error.message}`);
+      toast.error(`Campaign could not be sent: ${error.message}`);
     } finally {
       load();
     }

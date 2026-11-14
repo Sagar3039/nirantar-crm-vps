@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Page, PageHeader, Section, EmptyState } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
 
 
 const _getDocs = async (coll, filters) => {
@@ -86,7 +87,7 @@ export default function AccountSites() {
   };
 
   const handleDelete = async (id) => {
-    if (!confirm("Are you sure you want to delete this site?")) return;
+    if (!(await confirmAction({ title: "Delete this site?", description: "The site is permanently deleted.", confirmText: "Delete Site" }))) return;
     try {
       await _deleteDoc("Site", id);
       toast.success("Site deleted");

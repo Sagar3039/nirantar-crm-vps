@@ -38,6 +38,7 @@ import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } f
 import { captureContactsSnapshot } from "@/utils/versionHistory";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
+import { confirmAction } from "@/components/app/confirm";
 
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
@@ -905,7 +906,7 @@ export default function AccountContacts() {
   };
 
   const handleDeleteSmartList = async (sl) => {
-    if (!confirm(`Delete smart list '${sl.name}'?`)) return;
+    if (!(await confirmAction({ title: `Delete smart list "${sl.name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
     try {
       await _deleteDoc("SmartList", sl.id);
       setCustomSmartLists(prev => prev.filter(x => x.id !== sl.id));
@@ -1271,7 +1272,7 @@ export default function AccountContacts() {
             setActiveTab("Contacts");
           }}
           onDeleteList={async (id, name) => {
-            if (!confirm(`Delete smart list '${name}'?`)) return;
+            if (!(await confirmAction({ title: `Delete smart list "${name}"?`, description: "Only the saved list is removed. The contacts in it are not deleted.", confirmText: "Delete List" }))) return;
             try {
               await _deleteDoc("SmartList", id);
               setCustomSmartLists(p => p.filter(l => l.id !== id));

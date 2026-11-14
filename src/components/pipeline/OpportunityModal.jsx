@@ -27,6 +27,7 @@ import {
 import QuickContactModal from "./QuickContactModal";
 import CustomizeCardDrawer from "./CustomizeCardDrawer";
 import { toast } from "sonner";
+import { confirmAction } from "@/components/app/confirm";
 
 export default function OpportunityModal({
   open,
@@ -552,8 +553,8 @@ export default function OpportunityModal({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => {
-                    if (confirm("Delete this opportunity? This cannot be undone.")) {
+                  onClick={async () => {
+                    if (await confirmAction({ title: "Delete this opportunity?", description: "The opportunity is permanently deleted. This cannot be undone.", confirmText: "Delete Opportunity" })) {
                       onDelete?.(deal.id);
                       onOpenChange(false);
                     }

@@ -36,6 +36,7 @@ import { EmptyState, StatusPill } from "@/components/app/kit";
 import TaskDrawer from "./TaskDrawer";
 import ManageFieldsModal from "./ManageFieldsModal";
 import AddListModal from "./AddListModal";
+import { confirmAction } from "@/components/app/confirm";
 
 // Helper functions for Firestore
 const _getDocs = async (coll, filters) => {
@@ -417,7 +418,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   // Handle delete task
   const handleDeleteTask = async (taskId, collSource, e) => {
     if (e) e.stopPropagation();
-    if (!confirm("Are you sure you want to delete this task?")) return;
+    if (!(await confirmAction({ title: "Delete this task?", description: "The task is permanently deleted.", confirmText: "Delete Task" }))) return;
 
     setTasks(prev => prev.filter(t => t.id !== taskId));
     setSelectedTaskIds(prev => prev.filter(id => id !== taskId));
@@ -528,7 +529,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
   };
 
   const handleBulkDelete = async () => {
-    if (!confirm(`Delete ${selectedTaskIds.length} selected tasks?`)) return;
+    if (!(await confirmAction({ title: selectedTaskIds.length === 1 ? "Delete 1 task?" : `Delete ${selectedTaskIds.length} tasks?`, description: "The selected tasks are permanently deleted.", confirmText: "Delete Tasks" }))) return;
     const toDelete = [...selectedTaskIds];
     setTasks(prev => prev.filter(t => !toDelete.includes(t.id)));
     setSelectedTaskIds([]);

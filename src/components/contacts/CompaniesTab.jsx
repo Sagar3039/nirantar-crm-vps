@@ -12,6 +12,7 @@ import {
   downloadCsvFile
 } from "@/utils/csvHelper";
 import { _listDocs, _addDoc, _deleteDoc } from "@/lib/firestoreCrud";
+import { confirmAction } from "@/components/app/confirm";
 
 export default function CompaniesTab() {
   const [companies, setCompanies] = useState([]);
@@ -49,7 +50,7 @@ export default function CompaniesTab() {
   };
 
   const handleDelete = async (id) => {
-    if (!confirm("Are you sure?")) return;
+    if (!(await confirmAction({ title: "Delete this company?", description: "The company is permanently deleted.", confirmText: "Delete Company" }))) return;
     try {
       await _deleteDoc("Company", id);
       toast.success("Company deleted");

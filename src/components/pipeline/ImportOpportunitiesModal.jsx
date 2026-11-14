@@ -4,20 +4,15 @@ import {
   FileSpreadsheet,
   Download,
   AlertCircle,
-  CheckCircle2,
+  Check,
   Loader2,
   X,
   FileText
 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { StatusPill } from "@/components/app/kit";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { addDoc, collection } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -224,6 +219,9 @@ export default function ImportOpportunitiesModal({
     }
   };
 
+  const steps = ["Upload File", "Review Rows", "Import"];
+  const currentStep = importing ? 2 : file ? 1 : 0;
+
   return (
     <Dialog
       open={open}
@@ -232,117 +230,121 @@ export default function ImportOpportunitiesModal({
         onOpenChange(val);
       }}
     >
-      <DialogContent className="max-w-xl rounded-xl p-6 bg-surface-1 z-50 shadow-2xl border-line">
-        <DialogHeader className="space-y-1.5 pb-2 border-b border-line">
-          <div className="flex items-center gap-2 text-ink">
-            <Upload aria-hidden="true" className="w-5 h-5 text-blue-400" />
-            <DialogTitle className="text-base font-semibold">Import Opportunities</DialogTitle>
-          </div>
-          <DialogDescription className="text-xs text-ink-3">
-            Upload a CSV file to bulk import deals into{" "}
-            <span className="font-semibold text-ink">{activePipeline?.name || "current pipeline"}</span>.
+      <DialogContent className="flex max-h-[88vh] max-w-xl flex-col gap-0 p-0">
+        <div className="border-b border-line px-5 py-4 pr-12">
+          <DialogTitle className="text-[15px] font-semibold text-ink">Import Opportunities</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
+            Upload a CSV file to add deals to{" "}
+            <span className="font-medium text-ink-2">{activePipeline?.name || "the current pipeline"}</span>.
           </DialogDescription>
-        </DialogHeader>
+          <ol className="mt-3 flex items-center gap-2" aria-label="Import progress">
+            {steps.map((label, i) => {
+              const done = i < currentStep;
+              const active = i === currentStep;
+              return (
+                <li key={label} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
+                  {i > 0 && <span aria-hidden="true" className="h-px w-6 bg-line-2" />}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-medium tabular-nums",
+                      active
+                        ? "bg-primary text-white"
+                        : done
+                          ? "bg-surface-4 text-ink-2"
+                          : "border border-line text-ink-3"
+                    )}
+                  >
+                    {done ? <Check className="h-3 w-3" /> : i + 1}
+                  </span>
+                  <span className={cn("text-[12px]", active ? "font-medium text-ink" : "text-ink-3")}>
+                    {label}
+                    {done && <span className="sr-only"> (done)</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
 
-        <div className="py-3 space-y-4">
-          {/* Sample template banner */}
-          <div className="flex items-center justify-between p-3 rounded-lg bg-primary/10 border border-primary/30 text-xs">
-            <div className="flex items-center gap-2 text-blue-300">
-              <FileSpreadsheet aria-hidden="true" className="w-4 h-4 text-blue-400" />
-              <span className="font-medium">Need the correct column format?</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleDownloadSample}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-400 hover:underline cursor-pointer"
-            >
-              <Download aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Download sample template</span>
-            </button>
-          </div>
-
-          {/* Upload Dropzone */}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {!file ? (
-            <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-line-2 hover:border-primary bg-surface-2/50 hover:bg-blue-500/5 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition duration-150"
-            >
+            <>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".csv"
                 onChange={handleFileChange}
                 className="hidden"
+                tabIndex={-1}
+                aria-hidden="true"
               />
-              <div className="w-12 h-12 rounded-full bg-surface-1 border border-line flex items-center justify-center mb-3 text-ink-3">
-                <Upload aria-hidden="true" className="w-5 h-5 text-blue-400" />
-              </div>
-              <p className="text-xs sm:text-sm font-semibold text-ink">
-                Click to browse or drop CSV file here
-              </p>
-              <p className="text-[11px] text-ink-3 mt-1">
-                Supports .CSV files with headers (Title, Contact, Value, Stage, etc.)
-              </p>
-            </div>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex w-full flex-col items-center justify-center rounded-xl border border-dashed border-line-2 bg-surface-1 px-6 py-10 text-center transition-colors hover:border-primary/60 hover:bg-surface-2"
+              >
+                <span className="mb-3 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2">
+                  <Upload aria-hidden="true" className="h-[18px] w-[18px] text-ink-3" />
+                </span>
+                <span className="text-[13.5px] font-medium text-ink">Choose a CSV File</span>
+                <span className="mt-1 text-[12px] text-ink-3">
+                  Include a header row: Opportunity Name, Contact Name, Value, Stage and so on.
+                </span>
+              </button>
+            </>
           ) : (
             <div className="space-y-3">
-              <div className="flex items-center justify-between p-3 rounded-lg border border-line bg-surface-2">
-                <div className="flex items-center gap-2.5">
-                  <FileText aria-hidden="true" className="w-5 h-5 text-blue-400" />
-                  <div>
-                    <p className="text-xs font-semibold text-ink truncate max-w-xs">{file.name}</p>
-                    <p className="text-[11px] text-ink-3">
-                      {(file.size / 1024).toFixed(1)} KB • {parsedRows.length} opportunities ready
-                    </p>
-                  </div>
+              <div className="flex h-12 items-center gap-3 rounded-xl border border-line bg-surface-1 px-3">
+                <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-ink">{file.name}</p>
+                  <p className="text-[12px] tabular-nums text-ink-3">
+                    {(file.size / 1024).toFixed(1)} KB · {parsedRows.length} opportunities ready
+                  </p>
                 </div>
-                <button aria-label="Remove file"
+                <Button
                   type="button"
-                  onClick={resetState}
-                  className="p-1 rounded-md text-ink-3 hover:text-ink-2 hover:bg-surface-4/60"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Remove file"
                   title="Remove file"
+                  onClick={resetState}
+                  disabled={importing}
+                  className="h-7 w-7 text-ink-4 hover:bg-surface-3 hover:text-ink"
                 >
-                  <X aria-hidden="true" className="w-4 h-4" />
-                </button>
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </Button>
               </div>
 
-              {/* Preview table */}
               {parsedRows.length > 0 && (
-                <div className="border border-line rounded-lg overflow-hidden max-h-48 overflow-y-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-surface-3/80 text-[10px] uppercase font-semibold text-ink-2 sticky top-0 border-b border-line">
+                <div className="max-h-56 overflow-auto rounded-xl border border-line">
+                  <table className="w-full text-left text-[12.5px]">
+                    <thead className="sticky top-0 border-b border-line bg-surface-2 text-[12px] text-ink-3">
                       <tr>
-                        <th className="px-3 py-2">Opportunity</th>
-                        <th className="px-3 py-2">Contact</th>
-                        <th className="px-3 py-2">Value</th>
-                        <th className="px-3 py-2">Stage</th>
+                        <th scope="col" className="h-9 px-3 font-medium">Opportunity</th>
+                        <th scope="col" className="h-9 px-3 font-medium">Contact</th>
+                        <th scope="col" className="h-9 px-3 text-right font-medium">Value</th>
+                        <th scope="col" className="h-9 px-3 font-medium">Stage</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
                       {parsedRows.slice(0, 10).map((row, idx) => (
-                        <tr key={idx} className="hover:bg-surface-2">
-                          <td className="px-3 py-2 font-medium text-ink truncate max-w-[140px]">
-                            {row.title}
-                          </td>
-                          <td className="px-3 py-2 text-ink-2 truncate max-w-[120px]">
-                            {row.contact_name || "—"}
-                          </td>
-                          <td className="px-3 py-2 font-mono font-semibold text-ink-2">
-                            ${row.value.toLocaleString()}
-                          </td>
-                          <td className="px-3 py-2 text-ink-2">
-                            <span className="px-1.5 py-0.5 rounded bg-surface-3 text-[10px] font-medium">
-                              {row.stage}
-                            </span>
+                        <tr key={idx} className="h-10 transition-colors hover:bg-surface-2">
+                          <td className="max-w-[160px] truncate px-3 font-medium text-ink">{row.title}</td>
+                          <td className="max-w-[130px] truncate px-3 text-ink-2">{row.contact_name || "—"}</td>
+                          <td className="px-3 text-right tabular-nums text-ink-2">${row.value.toLocaleString()}</td>
+                          <td className="px-3">
+                            <StatusPill dot={false}>{row.stage}</StatusPill>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                   {parsedRows.length > 10 && (
-                    <div className="p-2 text-center text-[11px] text-ink-3 bg-surface-2 border-t border-line">
-                      + {parsedRows.length - 10} more opportunities will be imported
-                    </div>
+                    <p className="border-t border-line bg-surface-1 px-3 py-2 text-center text-[12px] tabular-nums text-ink-3">
+                      {parsedRows.length - 10} more opportunities will be imported
+                    </p>
                   )}
                 </div>
               )}
@@ -350,45 +352,39 @@ export default function ImportOpportunitiesModal({
           )}
 
           {errorMsg && (
-            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-              <AlertCircle aria-hidden="true" className="w-4 h-4 flex-shrink-0" />
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2.5 text-[12.5px] text-red-300">
+              <AlertCircle aria-hidden="true" className="mt-px h-4 w-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
+
+          <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
+            <FileSpreadsheet aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+            <span>Not sure about the columns?</span>
+            <button
+              type="button"
+              onClick={handleDownloadSample}
+              className="inline-flex items-center gap-1 rounded font-medium text-blue-300 transition-colors hover:text-blue-400"
+            >
+              <Download aria-hidden="true" className="h-3.5 w-3.5" />
+              Download Template
+            </button>
+          </div>
         </div>
 
-        <DialogFooter className="pt-3 border-t border-line flex items-center justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-            disabled={importing}
-            className="text-xs cursor-pointer border-line"
-          >
+        <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={importing}>
             Cancel
           </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            disabled={parsedRows.length === 0 || importing}
-            onClick={handleExecuteImport}
-            className="bg-primary hover:bg-[#3b76f6] text-white text-xs font-medium cursor-pointer gap-1.5"
-          >
-            {importing ? (
-              <>
-                <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-                <span>Importing ({parsedRows.length})…</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Import {parsedRows.length} Opportunities</span>
-              </>
-            )}
+          <Button type="button" disabled={parsedRows.length === 0 || importing} onClick={handleExecuteImport}>
+            {importing && <Loader2 aria-hidden="true" className="animate-spin" />}
+            {importing
+              ? `Importing ${parsedRows.length}…`
+              : parsedRows.length > 0
+                ? `Import ${parsedRows.length} Opportunities`
+                : "Import Opportunities"}
           </Button>
-        </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

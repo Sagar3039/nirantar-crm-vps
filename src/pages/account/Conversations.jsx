@@ -56,6 +56,7 @@ import {
   onSnapshot
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
+import { confirmAction } from "@/components/app/confirm";
 
 /* ── Firestore helpers ─────────────────────────── */
 
@@ -955,7 +956,7 @@ export default function Conversations() {
   /* ── Delete Conversation ─────────────────────── */
 
   const deleteConversation = async () => {
-    if (!activeSelected || !confirm("Delete all messages in this conversation?")) return;
+    if (!activeSelected || !(await confirmAction({ title: "Delete this conversation?", description: "All messages in this conversation are permanently deleted. The contact is kept.", confirmText: "Delete Conversation" }))) return;
     const thread = canonicalMessages[activeSelected.id] || [];
     await Promise.all(
       thread.filter((m) => typeof m.id === "string").map((m) => _deleteDoc("Activity", m.id))
@@ -1129,7 +1130,7 @@ export default function Conversations() {
 
   const handleBulkDelete = async () => {
     if (checked.length === 0) return;
-    if (!confirm(`Are you sure you want to delete conversations for ${checked.length} selected contact(s)?`)) return;
+    if (!(await confirmAction({ title: checked.length === 1 ? "Delete 1 conversation?" : `Delete ${checked.length} conversations?`, description: "All messages with the selected contacts are permanently deleted. The contacts are kept.", confirmText: "Delete Conversations" }))) return;
 
     try {
       const deletePromises = [];

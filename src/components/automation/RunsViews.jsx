@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { db, functions } from "@/lib/firebase";
 import { TRIGGER_BY_TYPE } from "./workflowModel";
 import { NativeSelect, StatusPill, TextInput, formatDateTime } from "./ui";
+import { confirmAction } from "@/components/app/confirm";
 
 /** Runs of one workflow (AutomationRun docs = one contact's enrollment each). Refreshes every 20s. */
 export function useWorkflowRuns(accountId, workflowId, { max = 300 } = {}) {
@@ -85,7 +86,7 @@ export function EnrollmentHistory({ accountId, workflowId, workflow }) {
   }, [workflow]);
 
   const stop = async (run) => {
-    if (!window.confirm(`Remove ${run.contact_name || "this contact"} from the workflow? They will not receive the remaining steps.`)) return;
+    if (!(await confirmAction({ title: `Remove ${run.contact_name || "this contact"} from the workflow?`, description: "They will not receive the remaining steps.", confirmText: "Remove Contact" }))) return;
     setStopping(run.id);
     try {
       await httpsCallable(functions, "stopWorkflowEnrollment")({ accountId, runId: run.id });

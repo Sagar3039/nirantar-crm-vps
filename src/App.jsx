@@ -3,6 +3,7 @@ import lazyWithRetry from '@/lib/lazyWithRetry';
 import PageLoader from '@/components/PageLoader';
 import { Toaster } from "@/components/ui/toaster"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
+import { ConfirmHost } from "@/components/app/confirm"
 import BackgroundImportPopup from "@/components/contacts/BackgroundImportPopup"
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
@@ -277,6 +278,7 @@ function App() {
         <Toaster />
         <SonnerToaster richColors position="top-right" />
         <BackgroundImportPopup />
+        <ConfirmHost />
       </QueryClientProvider>
     </AuthProvider>
   )

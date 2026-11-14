@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
-import { Tag, X, Plus, Loader2, Search } from "lucide-react";
+import { Plus, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FormDialog, SearchInput } from "@/components/app/kit";
 import { toast } from "sonner";
 import { addTagsCaseInsensitive } from "@/utils/validation";
 import { captureContactsSnapshot } from "@/utils/versionHistory";
@@ -56,7 +56,6 @@ export default function BulkTagModal({
     setSearchTag("");
   }, [open, accountId, initialTagsMeta]);
 
-  if (!open) return null;
 
   // Toggle selecting an existing tag
   const toggleSelectTag = (tagName) => {
@@ -191,41 +190,25 @@ export default function BulkTagModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="bg-surface-1 rounded-xl w-full max-w-lg shadow-2xl border border-line p-6 animate-in zoom-in-95 duration-150 space-y-4 max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-2 border-b border-line">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl border border-line bg-surface-2 text-ink-3 flex items-center justify-center">
-              <Tag aria-hidden="true" className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-semibold text-ink">Add Tags to Contacts</h3>
-              <p className="text-xs text-ink-3">
-                Applying to <span className="font-semibold text-ink">{selectedCount}</span> contact{selectedCount !== 1 ? "s" : ""}
-              </p>
-            </div>
-          </div>
-          <button aria-label="Close"
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="p-1 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3"
-          >
-            <X aria-hidden="true" className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Selected Tags Preview */}
-        <div>
-          <Label className="text-xs font-semibold text-ink-2 block mb-1.5">
-            Tags to Apply ({selectedTagsToAdd.length})
-          </Label>
-          <div className="min-h-[44px] p-2 bg-surface-2 border border-line rounded-xl flex flex-wrap items-center gap-1.5">
+    <FormDialog
+      open={open}
+      onOpenChange={(v) => { if (!v && !saving) onClose(); }}
+      title="Add Tags to Contacts"
+      description={`Applying to ${selectedCount} contact${selectedCount !== 1 ? "s" : ""}. Existing tags on these contacts are kept.`}
+      onSubmit={handleSave}
+      submitText={saving ? "Adding…" : "Add Tags"}
+      submitting={saving}
+      submitDisabled={selectedTagsToAdd.length === 0 && !customTagInput.trim()}
+    >
+      <div className="space-y-5">
+        {/* Selected tags */}
+        <div className="space-y-1.5">
+          <p id="bulk-tag-selected" className="text-[12.5px] font-medium text-ink-2">
+            Tags to Apply <span className="tabular-nums text-ink-3">({selectedTagsToAdd.length})</span>
+          </p>
+          <div aria-labelledby="bulk-tag-selected" role="group" className="flex min-h-[44px] flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface-2 p-2">
             {selectedTagsToAdd.length === 0 ? (
-              <span className="text-xs text-ink-3 italic px-1">
-                Select from below or type custom tags…
-              </span>
+              <span className="px-1 text-[12.5px] text-ink-4">Select from below or type custom tags…</span>
             ) : (
               selectedTagsToAdd.map((tagName) => (
                 <TagBadge
@@ -241,15 +224,17 @@ export default function BulkTagModal({
           </div>
         </div>
 
-        {/* Custom Tag Input */}
-        <div>
-          <Label className="text-xs font-semibold text-ink-2">Add New / Custom Tag</Label>
-          <div className="flex items-center gap-2 mt-1">
+        {/* Custom tag input */}
+        <div className="space-y-1.5">
+          <label htmlFor="bulk-tag-custom" className="block text-[12.5px] font-medium text-ink-2">New or Custom Tag</label>
+          <div className="flex items-center gap-2">
             <Input
+              id="bulk-tag-custom"
               value={customTagInput}
               onChange={(e) => setCustomTagInput(e.target.value)}
-              placeholder="e.g. VIP, Follow-up (comma-separated)"
-              className="h-9 text-xs rounded-xl"
+              placeholder="e.g. VIP, Follow-up"
+              autoComplete="off"
+              aria-describedby="bulk-tag-custom-hint"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -260,47 +245,44 @@ export default function BulkTagModal({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={handleAddCustomTag}
               disabled={!customTagInput.trim()}
-              className="h-9 px-3 text-xs rounded-xl font-medium shrink-0"
+              className="shrink-0"
             >
-              <Plus aria-hidden="true" className="w-3.5 h-3.5 mr-1" />
-              Add
+              <Plus aria-hidden="true" />
+              Add Tag
             </Button>
           </div>
+          <p id="bulk-tag-custom-hint" className="text-[12px] text-ink-3">Separate several tags with commas, then press Enter.</p>
         </div>
 
-        {/* Existing Colored Tags with Hierarchy */}
-        <div className="flex-1 overflow-hidden flex flex-col pt-1">
-          <div className="flex items-center justify-between mb-2">
-            <Label className="text-xs font-semibold text-ink-2">
-              Pick from Existing Tags ({availableTags.length})
-            </Label>
+        {/* Existing tags */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-3">
+            <p id="bulk-tag-existing" className="text-[12.5px] font-medium text-ink-2">
+              Pick from Existing Tags <span className="tabular-nums text-ink-3">({availableTags.length})</span>
+            </p>
             {availableTags.length > 5 && (
-              <div className="relative w-40">
-                <Search aria-hidden="true" className="w-3 h-3 text-ink-3 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchTag}
-                  onChange={(e) => setSearchTag(e.target.value)}
-                  placeholder="Filter tags…"
-                  className="w-full pl-7 pr-2 py-1 text-[11px] border border-line rounded-lg focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 bg-surface-1"
-                />
-              </div>
+              <SearchInput
+                value={searchTag}
+                onChange={(v) => setSearchTag(v)}
+                placeholder="Filter tags…"
+                className="w-44 min-w-0"
+                onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+              />
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto max-h-[160px] p-2 bg-surface-2/50 rounded-xl border border-line">
+          <div role="group" aria-labelledby="bulk-tag-existing" className="max-h-[180px] overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
             {loadingTags ? (
-              <div className="flex items-center justify-center py-6 gap-2 text-xs text-ink-3">
-                <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-blue-400" />
+              <div className="flex items-center justify-center gap-2 py-6 text-[12.5px] text-ink-3">
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-ink-3" />
                 Loading tags…
               </div>
             ) : filteredAvailableTags.length === 0 ? (
-              <div className="text-center py-4 text-xs text-ink-3">
-                {searchTag ? "No matching tags" : "No existing tags found. Type above to add new tags."}
-              </div>
+              <p className="py-4 text-center text-[12.5px] text-ink-3">
+                {searchTag ? "No tags match your filter." : "No existing tags yet. Type above to add new tags."}
+              </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
                 {filteredAvailableTags.map((tagObj) => {
@@ -311,8 +293,9 @@ export default function BulkTagModal({
                     <button
                       key={tagObj.id || tagObj.name}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => toggleSelectTag(tagObj.name)}
-                      className="group transition-transform hover:scale-[1.03] text-left"
+                      className="rounded-full text-left"
                     >
                       <TagBadge
                         tag={tagObj.name}
@@ -321,8 +304,8 @@ export default function BulkTagModal({
                         showParent={Boolean(tagObj.parent_name)}
                         className={
                           isSelected
-                            ? "ring-2 ring-blue-600 ring-offset-1 font-semibold"
-                            : "opacity-80 hover:opacity-100"
+                            ? "ring-2 ring-primary/70 ring-offset-1 ring-offset-surface-2"
+                            : "opacity-75 transition-opacity hover:opacity-100"
                         }
                         size="sm"
                       />
@@ -333,28 +316,7 @@ export default function BulkTagModal({
             )}
           </div>
         </div>
-
-        {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-line">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="px-4 py-2 text-xs font-medium border border-line-2 rounded-xl hover:bg-surface-2 transition-colors"
-          >
-            Cancel
-          </button>
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={saving || (selectedTagsToAdd.length === 0 && !customTagInput.trim())}
-            className="rounded-xl text-xs gap-1.5 bg-[#1877F2] hover:bg-[#3b76f6] text-white font-semibold h-9 px-4"
-          >
-            {saving ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Plus aria-hidden="true" className="w-3.5 h-3.5" />}
-            {saving ? "Adding…" : "Add Tags"}
-          </Button>
-        </div>
       </div>
-    </div>
+    </FormDialog>
   );
 }

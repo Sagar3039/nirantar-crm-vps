@@ -14,6 +14,7 @@ import { ConnectCard } from "@/components/billing/StripeConnectPanel";
 import { Loading, ErrorBox, StatusBadge, CardDialog, useAsync, fmtUsd, fmtMicros, fmtDate } from "@/components/billing/shared";
 import { Page, PageHeader, PageTabs, Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { confirmAction } from "@/components/app/confirm";
 
 const FEATURE_LABEL = {
   conversations: "Conversations", calendars: "Calendars", contacts: "Contacts", opportunities: "Opportunities", payments: "Payments",
@@ -165,7 +166,7 @@ export default function Reselling() {
 
   const savePlan = async (input) => { await saas(target, "save_plan", { plan: input, planId: editing?.id || null }); toast.success("Plan saved"); await reload(); };
   const removePlan = async (p) => {
-    if (!window.confirm(`Delete the "${p.name}" plan?`)) return;
+    if (!(await confirmAction({ title: `Delete the "${p.name}" plan?`, description: "The plan is deleted and can no longer be offered.", confirmText: "Delete Plan" }))) return;
     try { await saas(target, "delete_plan", { planId: p.id }); toast.success("Plan deleted"); await reload(); } catch (e) { toast.error(e.message); }
   };
   const saveSettings = async (settings) => { try { await saas(target, "settings", { settings }); toast.success("SaaS settings saved"); await reload(); } catch (e) { toast.error(e.message); } };

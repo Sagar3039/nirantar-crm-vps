@@ -35,6 +35,7 @@ import { controlBulkAction } from "@/lib/bulkMessagingApi";
 import { downloadCsvFile } from "@/utils/csvHelper";
 import { Button } from "@/components/ui/button";
 import { Section, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
 
 // Format date in EDT format matching GoHighLevel screenshot: "Oct 30, 2026 03:07 PM"
 function formatDateTimeEDT(dateInput) {
@@ -332,7 +333,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
   const handleCancel = async (action) => {
     const label = action.action_name || action.name || "Action";
-    if (!window.confirm(`Cancel "${label}"? Messages not yet sent will not be sent.`)) return;
+    if (!(await confirmAction({ title: `Cancel "${label}"?`, description: "Messages not yet sent will not be sent. Messages already sent are not affected.", confirmText: "Cancel Action", cancelText: "Keep Running" }))) return;
     setProcessingActionId(action.id);
     setActiveMenuRowId(null);
     try {
@@ -347,7 +348,7 @@ export default function BulkActionsView({ contacts = [], onDone }) {
 
   const handleDelete = async (action) => {
     const label = action.action_name || action.name || "Action";
-    if (!window.confirm(`Remove "${label}" from the bulk action log?`)) return;
+    if (!(await confirmAction({ title: `Remove "${label}"?`, description: "It is removed from the bulk action log. Messages already sent are not affected.", confirmText: "Remove" }))) return;
     setActiveMenuRowId(null);
     try {
       await deleteDoc(doc(db, "BulkAction", action.id));

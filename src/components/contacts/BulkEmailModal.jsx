@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Mail, X, Send, Loader2, Eye, EyeOff, AlertTriangle, Link2, ShieldCheck } from "lucide-react";
+import { Mail, Send, Loader2, Eye, EyeOff, AlertTriangle, Link2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -9,12 +9,17 @@ import { useConnectedMailboxes } from "@/hooks/useConnectedMailboxes";
 import { sendBulkTestEmail, startBulkMessage } from "@/lib/bulkMessagingApi";
 import { SKIP_LABELS, buildDeliveryPayload, defaultDelivery, summarizeRecipients, validateDelivery, MAX_RECIPIENTS } from "@/lib/bulkMessagingModel";
 import BulkDeliveryOptions, { RecipientSummary } from "./BulkDeliveryOptions";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
+import { confirmAction } from "@/components/app/confirm";
+import { cn } from "@/lib/utils";
 
 const MERGE_TAGS = [
   { label: "First Name", tag: "first_name" }, { label: "Last Name", tag: "last_name" }, { label: "Full Name", tag: "full_name" },
   { label: "Email", tag: "email" }, { label: "Phone", tag: "phone" }, { label: "Company", tag: "company" }, { label: "Job Title", tag: "job_title" },
 ];
-const control = "w-full rounded-lg border border-line bg-surface-1 px-3 py-2 text-sm focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:ring-1 focus-visible:ring-primary/30";
 const looksLikeHtml = (s) => /<\/?(?:p|div|br|a|b|i|u|strong|em|ul|ol|li|table|tr|td|span|h[1-6]|img|html|body)\b[^>]*>/i.test(s || "");
 
 /**
@@ -102,7 +107,13 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
     if (problems.length) return toast.error(problems[0]);
     const n = summary.eligible.length;
     const when = delivery.mode === "scheduled" ? `on ${new Date(delivery.scheduledAt).toLocaleString()}` : delivery.mode === "drip" ? `in batches of ${delivery.batchQuantity}` : "now";
-    if (!window.confirm(`Send this email to ${n} contact${n === 1 ? "" : "s"} ${when}?${summary.skipped.length ? `\n${summary.skipped.length} will be skipped (unsubscribed, no email or duplicates).` : ""}`)) return;
+    const ok = await confirmAction({
+      title: `Send Email to ${n} Contact${n === 1 ? "" : "s"}?`,
+      description: `The email goes out ${when}.${summary.skipped.length ? `\n${summary.skipped.length} will be skipped (unsubscribed, no email or duplicates).` : ""}`,
+      confirmText: "Send Email",
+      tone: "default",
+    });
+    if (!ok) return;
     setSending(true);
     try {
       const res = await startBulkMessage({ ...payloadBase(), channel: "email", action_name: actionName.trim(), contactIds: selectedContacts.map((c) => c.id), delivery: buildDeliveryPayload(delivery) });
@@ -120,96 +131,103 @@ export default function BulkEmailModal({ open, onClose, selectedContacts = [], a
     }
   };
 
-  if (!open) return null;
+  const close = () => { if (!sending) onClose(); };
+  const sendLabel = `${delivery.mode === "scheduled" ? "Schedule Email" : delivery.mode === "drip" ? "Start Drip" : "Send Email"}${summary.eligible.length ? ` to ${summary.eligible.length}` : ""}`;
+  const tagChip = "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[12px] transition-colors";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Send bulk email">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-line bg-surface-1 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-line bg-surface-2 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400"><Mail aria-hidden="true" className="h-5 w-5" /></div>
-            <div><h2 className="text-base font-semibold text-ink">Send Bulk Email</h2><p className="text-xs text-ink-3">Email {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}</p></div>
-          </div>
-          <button type="button" onClick={onClose} disabled={sending} aria-label="Close" className="rounded-lg p-1.5 text-ink-3 hover:bg-surface-4 disabled:opacity-50"><X aria-hidden="true" className="h-4 w-4" /></button>
+    <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
+      <DialogContent className="flex max-h-[88vh] max-w-3xl flex-col gap-0 p-0">
+        <div className="border-b border-line px-5 py-4 pr-12">
+          <DialogTitle className="text-[15px] font-semibold text-ink">Send Bulk Email</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
+            Email {selectedContacts.length} selected contact{selectedContacts.length === 1 ? "" : "s"}. Unsubscribed and email-DND contacts are skipped.
+          </DialogDescription>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
           <RecipientSummary selected={selectedContacts.length} eligible={summary.eligible.length} counts={summary.counts} labels={SKIP_LABELS} channelLabel="email" />
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-ink">Action name
-              <input className={`${control} mt-1`} value={actionName} maxLength={100} placeholder="e.g. October newsletter" onChange={(e) => setActionName(e.target.value)} />
-            </label>
-            <label className="text-xs font-semibold text-ink">Send from
-              {mailboxes.connections.length > 1 ? (
-                <select className={`${control} mt-1`} value={mailboxes.selectedProvider || ""} onChange={(e) => mailboxes.setSelectedProvider(e.target.value)}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Action Name" hint="Shows in the Bulk Actions log.">
+              <Input value={actionName} maxLength={100} autoComplete="off" placeholder="e.g. October newsletter" onChange={(e) => setActionName(e.target.value)} />
+            </Field>
+            {mailboxes.connections.length > 1 ? (
+              <Field label="Send From">
+                <NativeSelect value={mailboxes.selectedProvider || ""} onChange={(e) => mailboxes.setSelectedProvider(e.target.value)}>
                   {mailboxes.connections.map((c) => <option key={c.provider} value={c.provider}>{c.email} ({c.label || c.provider})</option>)}
-                </select>
-              ) : (
-                <p className={`${control} mt-1 flex items-center gap-1.5 bg-surface-2 text-ink-3`}>{mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />{senderLine}</> : <span className="text-amber-300">No mailbox connected</span>}</p>
-              )}
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-ink">From name <span className="font-normal text-ink-3">(optional)</span>
-              <input className={`${control} mt-1`} value={fromName} maxLength={100} placeholder="Your name or company" onChange={(e) => setFromName(e.target.value)} />
-            </label>
-            <label className="text-xs font-semibold text-ink">Template
-              <select className={`${control} mt-1`} value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) { setSubject(t.subject || ""); setBody(t.body || ""); } }}>
+                </NativeSelect>
+              </Field>
+            ) : (
+              <div className="space-y-1.5">
+                <p className="text-[12.5px] font-medium text-ink-2">Send From</p>
+                <p className="flex h-9 items-center gap-1.5 truncate rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-ink-3">
+                  {mailboxes.loading ? "Loading…" : senderLine ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-400" /><span className="truncate">{senderLine}</span></> : <span className="text-amber-300">No mailbox connected</span>}
+                </p>
+              </div>
+            )}
+            <Field label="From Name" hint="Optional.">
+              <Input value={fromName} maxLength={100} autoComplete="organization" placeholder="Your name or company" onChange={(e) => setFromName(e.target.value)} />
+            </Field>
+            <Field label="Template">
+              <NativeSelect value={templateId} onChange={(e) => { const t = templates.find((x) => x.id === e.target.value); setTemplateId(e.target.value); if (t) { setSubject(t.subject || ""); setBody(t.body || ""); } }}>
                 <option value="">Start from scratch…</option>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>)}
-              </select>
-            </label>
+              </NativeSelect>
+            </Field>
           </div>
 
-          <label className="block text-xs font-semibold text-ink">Subject
-            <input ref={subjectRef} className={`${control} mt-1`} value={subject} maxLength={300} onFocus={() => setActiveField("subject")} onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
-          </label>
-          <label className="block text-xs font-semibold text-ink">Preview text <span className="font-normal text-ink-3">(optional - the grey line after the subject in the inbox)</span>
-            <input className={`${control} mt-1`} value={previewText} maxLength={200} onChange={(e) => setPreviewText(e.target.value)} />
-          </label>
+          <Field label="Subject" required>
+            <Input ref={subjectRef} value={subject} maxLength={300} autoComplete="off" onFocus={() => setActiveField("subject")} onChange={(e) => setSubject(e.target.value)} placeholder="Hello {{first_name}}" />
+          </Field>
+          <Field label="Preview Text" hint="Optional. The grey line after the subject in the inbox.">
+            <Input value={previewText} maxLength={200} autoComplete="off" onChange={(e) => setPreviewText(e.target.value)} />
+          </Field>
 
-          <div>
-            <label htmlFor="bulk-email-body" className="mb-1 block text-xs font-semibold text-ink">Email</label>
-            <textarea id="bulk-email-body" ref={bodyRef} rows={9} className={`${control} resize-y font-mono text-[13px]`} value={body} onFocus={() => setActiveField("body")} onChange={(e) => setBody(e.target.value)} placeholder="Write plain text, or paste HTML." />
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className="rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11px] hover:bg-surface-3">+ {t.label}</button>)}
-              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className="flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[11px] text-blue-300 hover:bg-blue-500/15"><Link2 aria-hidden="true" className="h-3 w-3" />{l.name}</button>)}
+          <div className="space-y-1.5">
+            <Field label="Email" required id="bulk-email-body">
+              <textarea ref={bodyRef} rows={9} className={cn(fieldClass, "resize-y py-2 font-mono text-[13px]")} value={body} onFocus={() => setActiveField("body")} onChange={(e) => setBody(e.target.value)} placeholder="Write plain text, or paste HTML." />
+            </Field>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Insert merge tag">
+              {MERGE_TAGS.map((t) => <button key={t.tag} type="button" onClick={() => insertTag(t.tag)} className={cn(tagChip, "border-line bg-surface-2 text-ink-2 hover:bg-surface-3 hover:text-ink")}>+ {t.label}</button>)}
+              {triggerLinks.map((l) => <button key={l.id} type="button" onClick={() => insertTag(`trigger_link.${l.key}`)} className={cn(tagChip, "border-primary/30 bg-primary/10 text-blue-300 hover:bg-primary/15")}><Link2 aria-hidden="true" className="h-3 w-3" />{l.name}</button>)}
             </div>
-            <p className="mt-2 text-[11px] text-ink-3">An unsubscribe link is added to every email (or use {"{{unsubscribe_link}}"} where you want it), and opens and clicks are tracked.</p>
+            <p className="text-[12px] text-ink-3">An unsubscribe link is added to every email (or use {"{{unsubscribe_link}}"} where you want it), and opens and clicks are tracked.</p>
           </div>
 
-          <div className="rounded-xl border border-line">
-            <button type="button" onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-ink">
+          <div className="overflow-hidden rounded-xl border border-line">
+            <button type="button" aria-expanded={showPreview} onClick={() => setShowPreview((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[13px] font-medium text-ink transition-colors hover:bg-surface-2">
               <span>Preview for {`${sample.first_name || ""} ${sample.last_name || ""}`.trim() || sample.email || "the first contact"}</span>
-              {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5" />}
+              {showPreview ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
             </button>
             {showPreview && (
               <div className="border-t border-line">
-                <p className="border-b border-line bg-surface-2 px-3 py-1.5 text-xs"><span className="text-ink-3">Subject: </span><strong>{renderedSubject}</strong></p>
+                <p className="border-b border-line bg-surface-2 px-3.5 py-2 text-[12.5px]"><span className="text-ink-3">Subject: </span><span className="font-medium text-ink">{renderedSubject}</span></p>
                 {looksLikeHtml(renderedBody)
                   ? <iframe title="Email preview" sandbox="" srcDoc={renderedBody} className="h-56 w-full bg-surface-1" />
-                  : <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-3 py-2.5 text-sm">{renderedBody || "(empty email)"}</p>}
+                  : <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words px-3.5 py-2.5 text-[13.5px] text-ink-2">{renderedBody || "(empty email)"}</p>}
               </div>
             )}
           </div>
 
-          <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
-          {problems[0] && subject.trim() && body.trim() && <p className="flex items-center gap-1.5 text-xs text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />{problems[0]}</p>}
+          <div className="border-t border-line pt-4">
+            <BulkDeliveryOptions value={delivery} onChange={setDelivery} recipientCount={summary.eligible.length} disabled={sending} />
+          </div>
+          {problems[0] && subject.trim() && body.trim() && <p role="alert" className="flex items-center gap-1.5 text-[12px] text-amber-300"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />{problems[0]}</p>}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-line bg-surface-2 px-6 py-3">
-          <button type="button" onClick={handleTest} disabled={testing || sending} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-1 px-3 py-2 text-sm font-medium text-ink hover:bg-surface-2 disabled:opacity-50">
-            {testing ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="h-4 w-4" />} Send test to me
-          </button>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} disabled={sending} className="rounded-lg px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-4 disabled:opacity-50">Cancel</button>
-            <button type="button" onClick={handleSend} disabled={sending || problems.length > 0} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-[#3b76f6] disabled:opacity-50">
-              {sending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Mail aria-hidden="true" className="h-4 w-4" />}
-              {delivery.mode === "scheduled" ? "Schedule email" : delivery.mode === "drip" ? "Start drip" : "Send email"}{summary.eligible.length ? ` to ${summary.eligible.length}` : ""}
-            </button>
-          </div>
+        <div className="flex items-center gap-2 border-t border-line px-5 py-3">
+          <Button type="button" variant="ghost" onClick={handleTest} disabled={testing || sending} className="mr-auto">
+            {testing ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
+            {testing ? "Sending Test…" : "Send Test to Me"}
+          </Button>
+          <Button type="button" variant="outline" onClick={close} disabled={sending}>Cancel</Button>
+          <Button type="button" onClick={handleSend} disabled={sending || problems.length > 0}>
+            {sending ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Mail aria-hidden="true" />}
+            {sendLabel}
+          </Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

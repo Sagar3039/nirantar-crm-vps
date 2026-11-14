@@ -3,7 +3,7 @@ import {
   X, Upload, Send, Trash2, Undo, Redo, Bold, Italic, Underline,
   Strikethrough, AlignLeft, AlignCenter,
   List, ListOrdered, Quote, Link2, Image, RemoveFormatting,
-  Superscript, Subscript, Code2, Loader2
+  Superscript, Subscript, Code2, Loader2, Paperclip
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -13,6 +13,10 @@ import DevicePhoneMockup from "./DevicePhoneMockup";
 import { sendEmail } from "@/lib/emailService";
 import { renderTemplate } from "@/lib/templateRender";
 import { auth } from "@/lib/firebase";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, NativeSelect } from "@/components/app/kit";
+import { promptText } from "@/components/app/confirm";
 
 export default function CreateEmailSnippetModal({
   open,
@@ -117,14 +121,35 @@ export default function CreateEmailSnippetModal({
     }
   };
 
-  const handleLink = () => {
-    const url = prompt("Enter URL:", "https://");
-    if (url) execCmd("createLink", url);
+  // The in-app prompt takes focus from the editor, so keep the caret/selection and put it back before the command runs.
+  const saveEditorRange = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editorRef.current) return null;
+    const range = sel.getRangeAt(0);
+    return editorRef.current.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
+  };
+  const restoreEditorRange = (range) => {
+    if (!range || !editorRef.current) return;
+    editorRef.current.focus();
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
   };
 
-  const handleImage = () => {
-    const url = prompt("Enter Image URL:", "https://");
-    if (url) execCmd("insertImage", url);
+  const handleLink = async () => {
+    const range = saveEditorRange();
+    const url = await promptText({ title: "Insert Link", label: "URL", defaultValue: "https://", inputType: "url", confirmText: "Insert Link" });
+    if (!url) return;
+    restoreEditorRange(range);
+    execCmd("createLink", url);
+  };
+
+  const handleImage = async () => {
+    const range = saveEditorRange();
+    const url = await promptText({ title: "Insert Image", label: "Image URL", defaultValue: "https://", inputType: "url", confirmText: "Insert Image" });
+    if (!url) return;
+    restoreEditorRange(range);
+    execCmd("insertImage", url);
   };
 
   const handleHeadingChange = (format) => {
@@ -268,458 +293,364 @@ export default function CreateEmailSnippetModal({
 
   if (!open) return null;
 
+  const toolBtn = "grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink";
+  const divider = <div aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />;
+
+  // Rendered in-tree (not portalled) so the editor ref exists when the open effect seeds its content.
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-in fade-in duration-150">
-      <div className="bg-surface-1 rounded-xl shadow-2xl border border-line w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 animate-in fade-in duration-150">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="email-snippet-title"
+        aria-describedby="email-snippet-desc"
+        className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-line-2 bg-surface-1"
+      >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-line flex items-start justify-between shrink-0 bg-surface-1">
-          <div>
-            <h2 className="text-lg font-semibold text-ink leading-tight">
-              {snippet ? "Edit Email Snippet" : "Create Email Snippet"}
-            </h2>
-            <p className="text-xs text-ink-3 mt-1 leading-normal max-w-xl">
-              Create and reuse email snippets for quick access via shortcuts. Save your go-to phrases and speed up your workflow.
-            </p>
-          </div>
-          <button aria-label="Close"
+        <div className="relative border-b border-line px-5 py-4 pr-12">
+          <h2 id="email-snippet-title" className="text-[15px] font-semibold text-ink">
+            {snippet ? "Edit Email Snippet" : "Create Email Snippet"}
+          </h2>
+          <p id="email-snippet-desc" className="mt-0.5 text-[12.5px] text-ink-3">
+            Save go-to emails once and insert them anywhere with a shortcut.
+          </p>
+          <button
             type="button"
+            aria-label="Close"
             onClick={onClose}
-            className="p-1 rounded-lg text-ink-3 hover:text-ink-2 hover:bg-surface-3 transition-colors"
+            className="absolute right-3 top-3.5 grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
           >
-            <X aria-hidden="true" className="w-5 h-5" />
+            <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Modal Body: 2 Columns */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 grid grid-cols-1 md:grid-cols-12 gap-6 bg-surface-1">
-          {/* Left Column (Inputs & Rich Editor) */}
-          <div className="md:col-span-7 space-y-4">
-            {/* Name */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Enter snippet name"
-                className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 focus-visible:ring-1 focus-visible:ring-blue-600"
-                required
-              />
-            </div>
-
-            {/* Subject */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Subject <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Enter email subject"
-                className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 focus-visible:ring-1 focus-visible:ring-blue-600"
-                required
-              />
-            </div>
-
-            {/* Folder Select if folders exist */}
-            {folders.length > 0 && (
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Folder</label>
-                <select
-                  value={folder}
-                  onChange={(e) => setFolder(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-line-2 rounded-lg outline-none focus:border-blue-600 bg-surface-1"
-                >
-                  <option value="">No folder (Root)</option>
-                  {folders.map((f) => (
-                    <option key={f} value={f}>{f}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Rich Editor Box */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Snippets Body <span className="text-red-500">*</span>
-              </label>
-
-              <div className="border border-line-2 rounded-xl overflow-hidden focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition bg-surface-1">
-                {/* Toolbar Row 1 */}
-                <div className="flex items-center flex-wrap gap-0.5 p-1.5 border-b border-line bg-surface-2/60 text-ink-2">
-                  <button aria-label="Undo"
-                    type="button"
-                    onClick={() => execCmd("undo")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Undo"
-                  >
-                    <Undo aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Redo"
-                    type="button"
-                    onClick={() => execCmd("redo")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Redo"
-                  >
-                    <Redo aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-
-                  <div className="h-4 w-px bg-line-2 mx-1" />
-
-                  <EmojiPickerDropdown onSelect={insertHtmlAtCursor} />
-                  <CustomValuesDropdown onSelect={insertHtmlAtCursor} />
-
-                  <div className="h-4 w-px bg-line-2 mx-1" />
-
-                  <button aria-label="Bold"
-                    type="button"
-                    onClick={() => execCmd("bold")}
-                    className="p-1 rounded hover:bg-surface-4 font-semibold text-ink-2 text-xs px-1.5"
-                    title="Bold"
-                  >
-                    <Bold aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Italic"
-                    type="button"
-                    onClick={() => execCmd("italic")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2 text-xs px-1.5"
-                    title="Italic"
-                  >
-                    <Italic aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Underline"
-                    type="button"
-                    onClick={() => execCmd("underline")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2 text-xs px-1.5"
-                    title="Underline"
-                  >
-                    <Underline aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Strikethrough"
-                    type="button"
-                    onClick={() => execCmd("strikeThrough")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Strikethrough"
-                  >
-                    <Strikethrough aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-
-                  <div className="h-4 w-px bg-line-2 mx-1" />
-
-                  {/* Text Color Picker */}
-                  <label className="relative p-1 rounded hover:bg-surface-4 cursor-pointer" title="Text Color">
-                    <span className="text-xs font-semibold underline" style={{ color: textColor }}>A</span>
-                    <input
-                      type="color"
-                      ref={colorPickerRef}
-                      value={textColor}
-                      onChange={(e) => {
-                        setTextColor(e.target.value);
-                        execCmd("foreColor", e.target.value);
-                      }}
-                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                    />
-                  </label>
-
-                  <button aria-label="Bullet List"
-                    type="button"
-                    onClick={() => execCmd("insertUnorderedList")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Bullet List"
-                  >
-                    <List aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Numbered List"
-                    type="button"
-                    onClick={() => execCmd("insertOrderedList")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Numbered List"
-                  >
-                    <ListOrdered aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-
-                  <button aria-label="Align Left"
-                    type="button"
-                    onClick={() => execCmd("justifyLeft")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Align Left"
-                  >
-                    <AlignLeft aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Align Center"
-                    type="button"
-                    onClick={() => execCmd("justifyCenter")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Align Center"
-                  >
-                    <AlignCenter aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-
-                  <button aria-label="Superscript"
-                    type="button"
-                    onClick={() => execCmd("superscript")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Superscript"
-                  >
-                    <Superscript aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Subscript"
-                    type="button"
-                    onClick={() => execCmd("subscript")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Subscript"
-                  >
-                    <Subscript aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Blockquote"
-                    type="button"
-                    onClick={() => execCmd("formatBlock", "<blockquote>")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Blockquote"
-                  >
-                    <Quote aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Clear Formatting"
-                    type="button"
-                    onClick={() => execCmd("removeFormat")}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Clear Formatting"
-                  >
-                    <RemoveFormatting aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Insert Link"
-                    type="button"
-                    onClick={handleLink}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Insert Link"
-                  >
-                    <Link2 aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="Insert Image"
-                    type="button"
-                    onClick={handleImage}
-                    className="p-1 rounded hover:bg-surface-4 text-ink-2"
-                    title="Insert Image"
-                  >
-                    <Image aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                  <button aria-label="HTML Source"
-                    type="button"
-                    onClick={() => setShowHtmlSource(!showHtmlSource)}
-                    className={cn(
-                      "p-1 rounded hover:bg-surface-4 text-ink-2",
-                      showHtmlSource && "bg-blue-500/15 text-blue-300"
-                    )}
-                    title="HTML Source"
-                  >
-                    <Code2 aria-hidden="true" className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {/* Toolbar Row 2: Selectors */}
-                <div className="flex items-center flex-wrap gap-2 px-2.5 py-1.5 border-b border-line bg-surface-1 text-xs">
-                  {/* Paragraph / Heading */}
-                  <select
-                    value={headingFormat}
-                    onChange={(e) => handleHeadingChange(e.target.value)}
-                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <option value="p">Paragraph</option>
-                    <option value="h1">Heading 1</option>
-                    <option value="h2">Heading 2</option>
-                    <option value="h3">Heading 3</option>
-                    <option value="pre">Code Block</option>
-                  </select>
-
-                  {/* Font Size */}
-                  <select
-                    value={fontSize}
-                    onChange={(e) => {
-                      setFontSize(e.target.value);
-                      execCmd("fontSize", e.target.value === "12px" ? "2" : e.target.value === "14px" ? "3" : e.target.value === "18px" ? "4" : "5");
-                    }}
-                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <option value="12px">12px</option>
-                    <option value="14px">14px</option>
-                    <option value="16px">16px</option>
-                    <option value="18px">18px</option>
-                    <option value="24px">24px</option>
-                  </select>
-
-                  {/* Line Height */}
-                  <select
-                    value={lineHeight}
-                    onChange={(e) => setLineHeight(e.target.value)}
-                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <option value="1.0">1.0</option>
-                    <option value="1.2">1.2</option>
-                    <option value="1.5">1.5</option>
-                    <option value="2.0">2.0</option>
-                  </select>
-
-                  {/* Font Family */}
-                  <select
-                    value={fontFamily}
-                    onChange={(e) => {
-                      setFontFamily(e.target.value);
-                      execCmd("fontName", e.target.value);
-                    }}
-                    className="border border-line rounded px-2 py-1 bg-surface-1 text-ink-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <option value="Inter">Inter</option>
-                    <option value="Arial">Arial</option>
-                    <option value="Roboto">Roboto</option>
-                    <option value="Georgia">Georgia</option>
-                    <option value="Courier New">Courier</option>
-                  </select>
-                </div>
-
-                {/* Editable Area OR Raw HTML textarea */}
-                {showHtmlSource ? (
-                  <textarea
-                    value={bodyHtml}
-                    onChange={(e) => setBodyHtml(e.target.value)}
-                    rows={8}
-                    className="w-full p-3 font-mono text-xs bg-surface-2 text-ink outline-none resize-none"
+        {/* Body: form + editor left, phone preview right */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+            <div className="space-y-4 md:col-span-7">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Name" required>
+                  <Input
+                    type="text"
+                    name="snippetName"
+                    autoComplete="off"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Welcome Email"
+                    required
                   />
-                ) : (
-                  <div
-                    ref={editorRef}
-                    contentEditable
-                    onInput={handleEditorInput}
-                    style={{
-                      fontFamily,
-                      lineHeight,
-                      minHeight: "160px"
-                    }}
-                    className="p-3 text-sm outline-none text-ink bg-surface-1 overflow-y-auto max-h-56 prose prose-xs max-w-none focus:outline-none"
-                  />
+                </Field>
+
+                {folders.length > 0 && (
+                  <Field label="Folder">
+                    <NativeSelect value={folder} onChange={(e) => setFolder(e.target.value)}>
+                      <option value="">No folder (Root)</option>
+                      {folders.map((f) => (
+                        <option key={f} value={f}>{f}</option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
                 )}
-
-                {/* Editor Footer: Character / word count */}
-                <div className="px-3 py-2 bg-surface-1 border-t border-line flex items-center justify-end text-[11px] text-ink-3 font-medium">
-                  {characters} characters | {words} words
-                </div>
               </div>
-            </div>
 
-            {/* Attachments Section */}
-            <div>
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileUpload}
-                multiple
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-2 px-3.5 py-1.5 border border-blue-600 text-blue-400 rounded-lg text-xs font-semibold hover:bg-blue-500/10 transition-colors"
-              >
-                <Upload aria-hidden="true" className="w-3.5 h-3.5" />
-                Add Attachment
-              </button>
+              <Field label="Subject" required>
+                <Input
+                  type="text"
+                  name="subject"
+                  autoComplete="off"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  placeholder="e.g. Thanks for reaching out, {{contact.first_name}}"
+                  required
+                />
+              </Field>
 
-              {attachments.length > 0 && (
-                <div className="mt-2 space-y-1.5">
-                  {attachments.map((att, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between px-3 py-1.5 bg-surface-2 border border-line rounded-lg text-xs"
+              {/* Rich editor */}
+              <div className="space-y-1.5">
+                <p id="email-snippet-body-label" className="text-[12.5px] font-medium text-ink-2">
+                  Message
+                  <span aria-hidden="true" className="ml-0.5 text-red-400">*</span>
+                </p>
+
+                <div className="overflow-visible rounded-lg border border-line-2 bg-surface-1 transition-[border-color,box-shadow] focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25">
+                  {/* Toolbar row 1: actions */}
+                  <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5 border-b border-line px-1.5 py-1">
+                    <button type="button" aria-label="Undo" title="Undo" onClick={() => execCmd("undo")} className={toolBtn}>
+                      <Undo aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Redo" title="Redo" onClick={() => execCmd("redo")} className={toolBtn}>
+                      <Redo aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+
+                    {divider}
+
+                    <EmojiPickerDropdown onSelect={insertHtmlAtCursor} />
+                    <CustomValuesDropdown onSelect={insertHtmlAtCursor} />
+
+                    {divider}
+
+                    <button type="button" aria-label="Bold" title="Bold" onClick={() => execCmd("bold")} className={toolBtn}>
+                      <Bold aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Italic" title="Italic" onClick={() => execCmd("italic")} className={toolBtn}>
+                      <Italic aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Underline" title="Underline" onClick={() => execCmd("underline")} className={toolBtn}>
+                      <Underline aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Strikethrough" title="Strikethrough" onClick={() => execCmd("strikeThrough")} className={toolBtn}>
+                      <Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+
+                    {divider}
+
+                    {/* Text colour picker */}
+                    <label className={cn(toolBtn, "relative cursor-pointer")} title="Text Color">
+                      <span aria-hidden="true" className="text-[12px] font-semibold underline" style={{ color: textColor }}>A</span>
+                      <input
+                        type="color"
+                        aria-label="Text color"
+                        ref={colorPickerRef}
+                        value={textColor}
+                        onChange={(e) => {
+                          setTextColor(e.target.value);
+                          execCmd("foreColor", e.target.value);
+                        }}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      />
+                    </label>
+
+                    <button type="button" aria-label="Bullet List" title="Bullet List" onClick={() => execCmd("insertUnorderedList")} className={toolBtn}>
+                      <List aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Numbered List" title="Numbered List" onClick={() => execCmd("insertOrderedList")} className={toolBtn}>
+                      <ListOrdered aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Align Left" title="Align Left" onClick={() => execCmd("justifyLeft")} className={toolBtn}>
+                      <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Align Center" title="Align Center" onClick={() => execCmd("justifyCenter")} className={toolBtn}>
+                      <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Superscript" title="Superscript" onClick={() => execCmd("superscript")} className={toolBtn}>
+                      <Superscript aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Subscript" title="Subscript" onClick={() => execCmd("subscript")} className={toolBtn}>
+                      <Subscript aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Blockquote" title="Blockquote" onClick={() => execCmd("formatBlock", "<blockquote>")} className={toolBtn}>
+                      <Quote aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Clear Formatting" title="Clear Formatting" onClick={() => execCmd("removeFormat")} className={toolBtn}>
+                      <RemoveFormatting aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Insert Link" title="Insert Link" onClick={handleLink} className={toolBtn}>
+                      <Link2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label="Insert Image" title="Insert Image" onClick={handleImage} className={toolBtn}>
+                      <Image aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="HTML Source"
+                      aria-pressed={showHtmlSource}
+                      title="HTML Source"
+                      onClick={() => setShowHtmlSource(!showHtmlSource)}
+                      className={cn(toolBtn, showHtmlSource && "bg-primary/15 text-blue-300 hover:bg-primary/20 hover:text-blue-300")}
                     >
-                      <span className="truncate max-w-[240px] font-medium text-ink-2">
-                        📎 {att.name || att.url}
-                      </span>
-                      <button aria-label="Remove attachment"
-                        type="button"
-                        onClick={() => removeAttachment(idx)}
-                        className="text-ink-3 hover:text-red-400 p-0.5 rounded"
-                      >
-                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                      <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
 
-            {/* Test Email Snippet */}
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Test Email Snippet
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input spellCheck={false}
-                  type="email"
-                  value={fromEmail}
-                  onChange={(e) => setFromEmail(e.target.value)}
-                  placeholder="From Email Address"
-                  className="px-3 py-1.5 text-xs border border-line-2 rounded-lg outline-none focus:border-blue-600"
-                />
-                <input spellCheck={false}
-                  type="email"
-                  value={toEmail}
-                  onChange={(e) => setToEmail(e.target.value)}
-                  placeholder="To Email Address"
-                  className="px-3 py-1.5 text-xs border border-line-2 rounded-lg outline-none focus:border-blue-600"
-                />
-              </div>
-              <div className="flex justify-end mt-2">
-                <button
-                  type="button"
-                  disabled={sendingTest}
-                  onClick={handleSendTest}
-                  className="flex items-center gap-1.5 px-4 py-1.5 border border-blue-600 text-blue-400 rounded-lg text-xs font-semibold hover:bg-blue-500/10 transition-colors disabled:opacity-50"
-                >
-                  {sendingTest ? (
-                    <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
+                  {/* Toolbar row 2: block, size, line height, font */}
+                  <div className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1.5">
+                    <NativeSelect size="sm" aria-label="Block format" className="w-[124px]" value={headingFormat} onChange={(e) => handleHeadingChange(e.target.value)}>
+                      <option value="p">Paragraph</option>
+                      <option value="h1">Heading 1</option>
+                      <option value="h2">Heading 2</option>
+                      <option value="h3">Heading 3</option>
+                      <option value="pre">Code Block</option>
+                    </NativeSelect>
+
+                    <NativeSelect
+                      size="sm"
+                      aria-label="Font size"
+                      className="w-[84px]"
+                      value={fontSize}
+                      onChange={(e) => {
+                        setFontSize(e.target.value);
+                        execCmd("fontSize", e.target.value === "12px" ? "2" : e.target.value === "14px" ? "3" : e.target.value === "18px" ? "4" : "5");
+                      }}
+                    >
+                      <option value="12px">12px</option>
+                      <option value="14px">14px</option>
+                      <option value="16px">16px</option>
+                      <option value="18px">18px</option>
+                      <option value="24px">24px</option>
+                    </NativeSelect>
+
+                    <NativeSelect size="sm" aria-label="Line height" className="w-[76px]" value={lineHeight} onChange={(e) => setLineHeight(e.target.value)}>
+                      <option value="1.0">1.0</option>
+                      <option value="1.2">1.2</option>
+                      <option value="1.5">1.5</option>
+                      <option value="2.0">2.0</option>
+                    </NativeSelect>
+
+                    <NativeSelect
+                      size="sm"
+                      aria-label="Font family"
+                      className="w-[116px]"
+                      value={fontFamily}
+                      onChange={(e) => {
+                        setFontFamily(e.target.value);
+                        execCmd("fontName", e.target.value);
+                      }}
+                    >
+                      <option value="Inter">Inter</option>
+                      <option value="Arial">Arial</option>
+                      <option value="Roboto">Roboto</option>
+                      <option value="Georgia">Georgia</option>
+                      <option value="Courier New">Courier</option>
+                    </NativeSelect>
+                  </div>
+
+                  {/* Editable area or raw HTML */}
+                  {showHtmlSource ? (
+                    <textarea
+                      aria-labelledby="email-snippet-body-label"
+                      spellCheck={false}
+                      value={bodyHtml}
+                      onChange={(e) => setBodyHtml(e.target.value)}
+                      rows={8}
+                      className="block w-full resize-none bg-surface-2 p-3 font-mono text-[12px] text-ink focus-visible:outline-none"
+                    />
                   ) : (
-                    <Send aria-hidden="true" className="w-3.5 h-3.5" />
+                    <div
+                      ref={editorRef}
+                      contentEditable
+                      role="textbox"
+                      aria-multiline="true"
+                      aria-labelledby="email-snippet-body-label"
+                      onInput={handleEditorInput}
+                      style={{
+                        fontFamily,
+                        lineHeight,
+                        minHeight: "160px"
+                      }}
+                      className="prose prose-xs max-h-56 max-w-none overflow-y-auto bg-surface-1 p-3 text-[13.5px] text-ink focus:outline-none"
+                    />
                   )}
-                  Send Test
-                </button>
+
+                  <div className="flex items-center justify-end border-t border-line px-3 py-2 text-[12px] tabular-nums text-ink-3">
+                    {characters} characters · {words} words
+                  </div>
+                </div>
+              </div>
+
+              {/* Attachments */}
+              <div className="space-y-2">
+                <p className="text-[12.5px] font-medium text-ink-2">Attachments</p>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileUpload}
+                  multiple
+                  className="hidden"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                />
+                {attachments.length > 0 && (
+                  <ul className="divide-y divide-line rounded-lg border border-line">
+                    {attachments.map((att, idx) => (
+                      <li key={idx} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Paperclip aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+                          <span className="truncate text-ink-2">{att.name || att.url}</span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 shrink-0 text-ink-3 hover:text-red-400"
+                          aria-label={`Remove ${att.name || "attachment"}`}
+                          onClick={() => removeAttachment(idx)}
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                  <Upload aria-hidden="true" />
+                  Upload File
+                </Button>
+              </div>
+
+              {/* Test email */}
+              <div className="space-y-3 rounded-xl border border-line p-4">
+                <div>
+                  <p className="text-[13px] font-semibold text-ink">Send a Test</p>
+                  <p className="mt-0.5 text-[12px] text-ink-3">Merge tags are filled with sample contact data.</p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="From">
+                    <Input
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      spellCheck={false}
+                      value={fromEmail}
+                      onChange={(e) => setFromEmail(e.target.value)}
+                      placeholder="you@yourcompany.com"
+                    />
+                  </Field>
+                  <Field label="To">
+                    <Input
+                      type="email"
+                      inputMode="email"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={toEmail}
+                      onChange={(e) => setToEmail(e.target.value)}
+                      placeholder="name@example.com"
+                    />
+                  </Field>
+                </div>
+                <div className="flex justify-end">
+                  <Button type="button" variant="outline" size="sm" disabled={sendingTest} onClick={handleSendTest}>
+                    {sendingTest ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />}
+                    {sendingTest ? "Sending…" : "Send Test Email"}
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Right Column (iPhone Phone Mockup Preview) */}
-          <div className="md:col-span-5 flex justify-center items-center py-2">
-            <DevicePhoneMockup
-              type="email"
-              name={name}
-              subject={previewSubject}
-              body={previewBody}
-              attachments={attachments}
-              businessName={businessName}
-              businessEmail={fromEmail || businessEmail}
-              recipientEmail={toEmail || "customer@email.com"}
-            />
+            {/* Phone preview */}
+            <div className="flex items-center justify-center py-2 md:col-span-5">
+              <DevicePhoneMockup
+                type="email"
+                name={name}
+                subject={previewSubject}
+                body={previewBody}
+                attachments={attachments}
+                businessName={businessName}
+                businessEmail={fromEmail || businessEmail}
+                recipientEmail={toEmail || "customer@email.com"}
+              />
+            </div>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-line bg-surface-1 flex items-center justify-end gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 border border-line-2 rounded-lg text-xs font-semibold text-ink-2 hover:bg-surface-2 transition-colors cursor-pointer"
-          >
+        <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSubmit}
-            className="px-5 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
+          </Button>
+          <Button type="button" disabled={saving} onClick={handleSubmit}>
+            {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+            {saving ? "Saving…" : "Save Snippet"}
+          </Button>
         </div>
       </div>
     </div>

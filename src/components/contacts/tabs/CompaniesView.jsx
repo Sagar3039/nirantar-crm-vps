@@ -35,6 +35,7 @@ import {
   batchImportCompanies,
   downloadCsvFile
 } from "@/utils/csvHelper";
+import { confirmAction } from "@/components/app/confirm";
 
 export default function CompaniesView({
   accountId,
@@ -326,7 +327,7 @@ export default function CompaniesView({
   // Delete Company
   const handleDeleteCompany = async (business) => {
     if (!business) return;
-    if (!window.confirm(`Are you sure you want to delete company "${business.name}"?`)) return;
+    if (!(await confirmAction({ title: `Delete company "${business.name}"?`, description: "The company is permanently deleted.", confirmText: "Delete Company" }))) return;
     toast.loading(`Deleting "${business.name}"...`, { id: "del-company" });
     try {
       if (business.id) {

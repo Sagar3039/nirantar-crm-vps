@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { PanelShell } from "./panels";
 import { Field, NativeSelect, StepIcon, TextInput, formatDateTime } from "./ui";
 import { STEP_BY_TYPE, TRIGGER_BY_TYPE, flattenSteps, isValidTimeZone, stepLabel, describeStep } from "./workflowModel";
+import { confirmAction } from "@/components/app/confirm";
 
 export const COMMON_TIME_ZONES = [
   "Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Berlin", "Europe/Rome",
@@ -121,7 +122,7 @@ export function VersionPanel({ accountId, workflow, onClose, onRestore, refreshK
   };
 
   const remove = async (v) => {
-    if (!window.confirm("Delete this saved version?")) return;
+    if (!(await confirmAction({ title: "Delete this saved version?", description: "The saved version is permanently deleted. The current workflow is not affected.", confirmText: "Delete Version" }))) return;
     try { await deleteDoc(doc(db, "AutomationVersion", v.id)); await load(); } catch { toast.error("Could not delete the version."); }
   };
 
@@ -138,7 +139,7 @@ export function VersionPanel({ accountId, workflow, onClose, onRestore, refreshK
               <p className="text-sm font-medium text-ink">{v.label}</p>
               <p className="text-xs text-ink-3">{formatDateTime(v.created_at)}{v.created_by ? ` · ${v.created_by}` : ""} · {(v.steps || []).length} top-level step{(v.steps || []).length === 1 ? "" : "s"}</p>
               <div className="mt-2 flex gap-3 text-sm font-medium">
-                <button type="button" onClick={() => { if (window.confirm("Replace the current workflow with this version? You can undo it with Ctrl+Z.")) onRestore(v); }} className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300"><RotateCcw aria-hidden="true" className="h-3.5 w-3.5" /> Restore</button>
+                <button type="button" onClick={async () => { if (await confirmAction({ title: "Restore this version?", description: "The current workflow is replaced with this version. You can undo it with Ctrl+Z.", confirmText: "Restore Version", tone: "default" })) onRestore(v); }} className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300"><RotateCcw aria-hidden="true" className="h-3.5 w-3.5" /> Restore</button>
                 <button type="button" onClick={() => remove(v)} className="inline-flex items-center gap-1 text-ink-3 hover:text-red-400"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Delete</button>
               </div>
             </li>

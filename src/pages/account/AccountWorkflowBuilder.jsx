@@ -19,6 +19,7 @@ import {
   cloneStep, countSteps, createStep, createTrigger, findStep, flattenSteps, insertStep, isPublished, locateStep, moveStep, removeStep, statusLabel, stepLabel,
   triggerTypesOf, updateStep, upgradeLegacyWorkflow, validateWorkflow,
 } from "@/components/automation/workflowModel";
+import { confirmAction } from "@/components/app/confirm";
 
 const AUTOSAVE_MS = 1000;
 const HISTORY_LIMIT = 60;
@@ -217,9 +218,9 @@ export default function AccountWorkflowBuilder() {
     setSelected({ kind: "step", id: step.id });
   };
 
-  const deleteStep = (id) => {
+  const deleteStep = async (id) => {
     const found = findStep(workflowRef.current.steps, id)?.step;
-    if (found?.kind === "if_else" && countSteps([found]) > 1 && !window.confirm("Delete this If / Else and every step inside its branches?")) return;
+    if (found?.kind === "if_else" && countSteps([found]) > 1 && !(await confirmAction({ title: "Delete this If / Else?", description: "Every step inside its branches is deleted too. You can undo it with Ctrl+Z.", confirmText: "Delete Branch" }))) return;
     commit((w) => ({ ...w, steps: removeStep(w.steps, id) }));
     if (selected?.id === id) setSelected(null);
   };

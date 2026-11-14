@@ -4,8 +4,12 @@
  * Rules (see DESIGN-SYSTEM.md): one page header per screen, one tab style, stat cards without coloured
  * icon tiles, panels at most two boxes deep, empty states that say what to do next.
  */
+import { forwardRef, useId, cloneElement, isValidElement } from "react";
 import { Link } from "react-router-dom";
+import { Search, X, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 /** Page container: same edges and rhythm on every screen. */
 export function Page({ children, className, width = "wide" }) {
@@ -190,4 +194,177 @@ export function StatusPill({ tone = "neutral", children, dot = true, className }
 /** Toolbar row above lists: search left, filters/actions right. */
 export function Toolbar({ children, className }) {
   return <div className={cn("flex flex-wrap items-center gap-2", className)}>{children}</div>;
+}
+
+/* ------------------------------------------------------------------ forms + lists ------------------------------------------------------------------ */
+
+/** Shared look for raw <input>/<select>/<textarea> when the ui primitives don't fit. */
+export const fieldClass =
+  "w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50";
+
+/** Search box: icon, clear button, 32px (sm) or 36px (md). onChange receives the string value. */
+export const SearchInput = forwardRef(function SearchInput(
+  { value, onChange, placeholder = "Search…", className, size = "sm", "aria-label": ariaLabel, ...props },
+  ref
+) {
+  const h = size === "md" ? "h-9" : "h-8";
+  return (
+    <div className={cn("relative min-w-[180px]", className)}>
+      <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+      <input
+        ref={ref}
+        type="search"
+        value={value}
+        onChange={(e) => onChange?.(e.target.value, e)}
+        placeholder={placeholder}
+        aria-label={ariaLabel || placeholder.replace(/…$/, "")}
+        autoComplete="off"
+        spellCheck={false}
+        className={cn(fieldClass, h, "pl-8 pr-7 [&::-webkit-search-cancel-button]:hidden")}
+        {...props}
+      />
+      {value ? (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => onChange?.("", null)}
+          className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink"
+        >
+          <X aria-hidden="true" className="h-3 w-3" />
+        </button>
+      ) : null}
+    </div>
+  );
+});
+
+/**
+ * Labelled form field. Pass one control as the child; it receives id / aria wiring automatically.
+ *   <Field label="Email" hint="We never share it" error={err}><Input type="email" /></Field>
+ * layout="row" puts label + hint on the left and the control on the right (settings pages).
+ */
+export function Field({ label, hint, error, required, children, className, layout = "stack", id: idProp }) {
+  const auto = useId();
+  const id = idProp || children?.props?.id || `f-${auto}`;
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errId = error ? `${id}-err` : undefined;
+  const control = isValidElement(children)
+    ? cloneElement(children, {
+        id,
+        "aria-invalid": error ? true : children.props["aria-invalid"],
+        "aria-describedby": [children.props["aria-describedby"], hintId, errId].filter(Boolean).join(" ") || undefined,
+      })
+    : children;
+  const labelEl = label ? (
+    <label htmlFor={id} className="block text-[12.5px] font-medium text-ink-2">
+      {label}
+      {required ? <span aria-hidden="true" className="ml-0.5 text-red-400">*</span> : null}
+    </label>
+  ) : null;
+  const hintEl = hint ? <p id={hintId} className="text-[12px] text-ink-3">{hint}</p> : null;
+  const errEl = error ? <p id={errId} role="alert" className="text-[12px] text-red-400">{error}</p> : null;
+  if (layout === "row") {
+    return (
+      <div className={cn("grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-6", className)}>
+        <div className="space-y-0.5">{labelEl}{hintEl}</div>
+        <div className="space-y-1.5">{control}{errEl}</div>
+      </div>
+    );
+  }
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      {labelEl}
+      {control}
+      {hintEl}
+      {errEl}
+    </div>
+  );
+}
+
+/** Native <select> styled like Input (keeps plain onChange events). */
+export const NativeSelect = forwardRef(function NativeSelect({ className, children, size = "md", ...props }, ref) {
+  return (
+    <div className={cn("relative", className)}>
+      <select ref={ref} className={cn(fieldClass, size === "sm" ? "h-8" : "h-9", "appearance-none pr-8")} {...props}>
+        {children}
+      </select>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+    </div>
+  );
+});
+
+/** List footer: "Showing x–y of N", rows per page, prev / next. page is 1-based. */
+export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChange, pageSizes = [10, 20, 50, 100], className }) {
+  const pages = Math.max(1, Math.ceil((total || 0) / (pageSize || 1)));
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(total || 0, page * pageSize);
+  return (
+    <div className={cn("flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[12.5px] text-ink-3", className)}>
+      <p className="tabular-nums">
+        Showing <span className="text-ink-2">{from}–{to}</span> of <span className="text-ink-2">{total || 0}</span>
+      </p>
+      <div className="flex items-center gap-3">
+        {onPageSizeChange ? (
+          <label className="flex items-center gap-2">
+            Rows per page
+            <NativeSelect size="sm" className="w-[72px]" value={pageSize} onChange={(e) => onPageSizeChange(Number(e.target.value))}>
+              {pageSizes.map((n) => <option key={n} value={n}>{n}</option>)}
+            </NativeSelect>
+          </label>
+        ) : null}
+        <span className="tabular-nums">Page {page} of {pages}</span>
+        <div className="flex items-center gap-1">
+          <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Previous page" disabled={page <= 1} onClick={() => onPageChange?.(page - 1)}>
+            <ChevronLeft aria-hidden="true" />
+          </Button>
+          <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Next page" disabled={page >= pages} onClick={() => onPageChange?.(page + 1)}>
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Standard dialog shell: title, optional description, scrollable body, footer with Cancel + primary action.
+ * With onSubmit the body is a <form> and the primary button submits it (Enter works).
+ */
+export function FormDialog({
+  open, onOpenChange, title, description, children, onSubmit, submitText = "Save", submitting = false,
+  submitDisabled = false, cancelText = "Cancel", footerStart, danger = false, size = "md", hideFooter = false, className,
+}) {
+  const width = size === "sm" ? "max-w-md" : size === "lg" ? "max-w-2xl" : size === "xl" ? "max-w-4xl" : "max-w-lg";
+  const Body = onSubmit ? "form" : "div";
+  const formProps = onSubmit
+    ? { onSubmit: (e) => { e.preventDefault(); if (!submitting && !submitDisabled) onSubmit(e); } }
+    : {};
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className={cn("flex max-h-[88vh] flex-col gap-0 p-0", width, className)}>
+        <Body className="flex min-h-0 flex-1 flex-col" {...formProps}>
+          <div className="border-b border-line px-5 py-4 pr-12">
+            <DialogTitle className="text-[15px] font-semibold text-ink">{title}</DialogTitle>
+            {description ? (
+              <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">{description}</DialogDescription>
+            ) : (
+              <DialogDescription className="sr-only">{title}</DialogDescription>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          {hideFooter ? null : (
+            <div className="flex items-center gap-2 border-t border-line px-5 py-3">
+              <div className="mr-auto flex items-center gap-2">{footerStart}</div>
+              <Button type="button" variant="outline" onClick={() => onOpenChange?.(false)}>{cancelText}</Button>
+              {onSubmit ? (
+                <Button type="submit" disabled={submitting || submitDisabled} className={danger ? "bg-red-600 text-white hover:bg-red-500" : undefined}>
+                  {submitting ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+                  {submitText}
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </Body>
+      </DialogContent>
+    </Dialog>
+  );
 }

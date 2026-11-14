@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import Team from "@/pages/Team";
 import AgencyBilling from "@/components/billing/AgencyBilling";
 import StripeConnectPanel from "@/components/billing/StripeConnectPanel";
+import { confirmAction } from "@/components/app/confirm";
 
 const navItems = [
   { id: "my-profile", label: "My Profile" },
@@ -627,7 +628,7 @@ function APIKeys() {
   };
 
   const handleRevoke = async (keyId) => {
-    if (!window.confirm("Revoke this API key? Apps using it will stop working. This cannot be undone.")) return;
+    if (!(await confirmAction({ title: "Revoke this API key?", description: "Apps using it will stop working. This cannot be undone.", confirmText: "Revoke Key" }))) return;
     try {
       await bill(target, "api_keys_revoke", { keyId });
       toast.success("API key revoked");
