@@ -795,6 +795,14 @@ const listSubAccountStaff = onCall(async (request) => {
       first_name: data.first_name || null,
       last_name: data.last_name || null,
       photo_url: data.photo_url || null,
+      // The editor's other tabs need these; without them, saving an edit reset them to defaults.
+      extension: data.extension || "",
+      signature: data.signature || "",
+      restrict_assigned_data: Boolean(data.restrict_assigned_data || data.only_assigned_data),
+      call_settings: data.call_settings || null,
+      availability: data.availability || null,
+      notifications: data.notifications || null,
+      invite_sent_at: data.invite_sent_at || null,
       status: data.status || "active",
       role: subRole,
       assigned_subaccounts: assigned,
@@ -812,8 +820,92 @@ const listSubAccountStaff = onCall(async (request) => {
  * Invites / assigns a staff member to a specific sub-account.
  * Callable by: platform_admin, agency_owner, or sub_account_admin (of this accountId).
  */
+/**
+ * Cleans the profile fields an admin sets on the staff editor (User Info, Call & Voicemail, Availability,
+ * Notifications). Unknown keys are dropped, strings are trimmed and capped, objects must be small, and the
+ * avatar must be a small image data URL or an https URL (the client resizes photos to ~256px before sending).
+ */
+const MAX_PROFILE_OBJECT_BYTES = 20000;
+const MAX_AVATAR_CHARS = 200000;
+function sanitizeStaffProfile(profile) {
+  const out = {};
+  if (!profile || typeof profile !== "object") return out;
+  for (const key of PROFILE_FIELDS) {
+    const v = profile[key];
+    if (v === undefined) continue;
+    if (key === "avatar_url" || key === "photo_url") {
+      const s = String(v || "");
+      if (!s) { out[key] = ""; continue; }
+      const ok = (/^data:image\/(png|jpe?g|webp);base64,/i.test(s) || /^https:\/\//i.test(s)) && s.length <= MAX_AVATAR_CHARS;
+      if (!ok) throw new HttpsError("invalid-argument", "The profile photo is too large or not an image. Pick a smaller JPG or PNG.");
+      out[key] = s;
+    } else if (key === "restrict_assigned_data") {
+      out[key] = Boolean(v);
+    } else if (["call_settings", "availability", "notifications"].includes(key)) {
+      if (v === null || typeof v !== "object") continue;
+      if (JSON.stringify(v).length > MAX_PROFILE_OBJECT_BYTES) throw new HttpsError("invalid-argument", `The ${key.replace("_", " ")} settings are too large.`);
+      out[key] = v;
+    } else if (key === "signature") {
+      out[key] = String(v || "").slice(0, 5000);
+    } else {
+      out[key] = String(v ?? "").trim().slice(0, 200);
+    }
+  }
+  return out;
+}
+
+const STAFF_ROLE_LABELS = { sub_account_admin: "Sub-Account Admin", staff: "Staff Member", viewer: "Viewer (Read Only)" };
+
+function staffLoginUrl() {
+  const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
+  return `https://${project}.web.app/login`;
+}
+
+/**
+ * Emails a team member about their access. kind "new" includes a one-time set-password link (never a password);
+ * kind "added" tells an existing user they now have access to another sub-account.
+ * Returns { sent, error }. Never throws.
+ */
+async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullName, role, kind, setupLink }) {
+  if (!email) return { sent: false, error: "No email address." };
+  const subAccountName = (subAccount && (subAccount.name || subAccount.business_name)) || "your workspace";
+  const roleDisplay = STAFF_ROLE_LABELS[role] || role;
+  const loginUrl = staffLoginUrl();
+  const actionHtml = setupLink
+    ? `<p><a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link), then <a href="${escapeHtml(loginUrl)}">log in</a> with ${escapeHtml(email)}.</p>`
+    : `<p><a href="${escapeHtml(loginUrl)}">Log in</a> with ${escapeHtml(email)} to open it.</p>`;
+  const actionText = setupLink
+    ? `Set your password (one-time link): ${setupLink}\nThen log in: ${loginUrl}`
+    : `Log in: ${loginUrl}`;
+  const intro = kind === "added"
+    ? `You now have access to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.`
+    : `You've been added to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.`;
+  try {
+    const mail = await buildSystemEmail(db, agencyId, "invite", {
+      invitee_name: fullName,
+      sub_account_name: subAccountName,
+      role: roleDisplay,
+      link: setupLink || loginUrl,
+      login_details: actionHtml,
+    }, {
+      subject: kind === "added" ? `You now have access to ${subAccountName}` : `You've been added to ${subAccountName}`,
+      html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
+          <p>Hello ${escapeHtml(fullName)},</p>
+          <p>${intro}</p>
+          ${actionHtml}
+        </div>`,
+      text: `Hello ${fullName},\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${actionText}`,
+    });
+    await sendEmailInternal({ to: email, subject: mail.subject, html: mail.html, text: mail.text, subAccountId: accId, senderName: subAccountName });
+    return { sent: true, error: null };
+  } catch (err) {
+    console.warn("Could not send staff access email:", err.message);
+    return { sent: false, error: err.message };
+  }
+}
+
 const inviteSubAccountStaff = onCall(async (request) => {
-  const { accountId, email, phoneNumber, firstName, lastName, role = ROLES.STAFF, permissions = {} } = request.data || {};
+  const { accountId, email, phoneNumber, firstName, lastName, role = ROLES.STAFF, permissions = {}, profile } = request.data || {};
   const accId = requireString(accountId, "accountId");
   const caller = await requireSubAccountAdmin(request, accId);
   const subAccount = await loadSubAccount(accId);
@@ -827,10 +919,8 @@ const inviteSubAccountStaff = onCall(async (request) => {
   const cleanEmail = email ? String(email).trim().toLowerCase() : null;
   const rawPhone = phoneNumber ? String(phoneNumber).trim() : null;
   const cleanPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
-
-  if (!cleanEmail && !cleanPhone) {
-    throw new HttpsError("invalid-argument", "Either email or phone number is required to invite a staff member.");
-  }
+  if (!cleanEmail) throw new HttpsError("invalid-argument", "An email address is required to add a team member.");
+  const cleanProfile = sanitizeStaffProfile(profile);
 
   const now = new Date().toISOString();
   const agencyId = subAccount.agency_id || caller.profile.agency_id;
@@ -838,15 +928,12 @@ const inviteSubAccountStaff = onCall(async (request) => {
   let targetDoc = null;
   let targetUid = null;
 
-  // 1. Check if user already exists in Firestore Users collection
-  if (cleanEmail) {
-    const snap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
-    if (!snap.empty) {
-      targetDoc = snap.docs[0].data();
-      targetUid = snap.docs[0].id;
-    }
+  // 1. Existing Users doc by email, then by phone.
+  const snap = await db.collection("Users").where("email", "==", cleanEmail).limit(1).get();
+  if (!snap.empty) {
+    targetDoc = snap.docs[0].data();
+    targetUid = snap.docs[0].id;
   }
-
   if (!targetUid && cleanPhone) {
     const phoneMatch = await findUserDocByPhone(cleanPhone);
     if (phoneMatch) {
@@ -855,221 +942,175 @@ const inviteSubAccountStaff = onCall(async (request) => {
     }
   }
 
-  // 2. Check if user exists in Firebase Auth
+  // 2. Existing Firebase Auth account without a Users doc.
   let authUser = null;
   if (!targetUid) {
-    if (cleanEmail) {
-      try {
-        authUser = await admin.auth().getUserByEmail(cleanEmail);
-      } catch {}
-    }
+    try { authUser = await admin.auth().getUserByEmail(cleanEmail); } catch { /* not found */ }
     if (!authUser && cleanPhone) {
-      try {
-        authUser = await admin.auth().getUserByPhoneNumber(cleanPhone);
-      } catch {}
+      try { authUser = await admin.auth().getUserByPhoneNumber(cleanPhone); } catch { /* not found */ }
     }
     if (authUser) {
       targetUid = authUser.uid;
       const userSnap = await db.collection("Users").doc(targetUid).get();
-      if (userSnap.exists) {
-        targetDoc = userSnap.data();
-      }
+      if (userSnap.exists) targetDoc = userSnap.data();
     }
   }
 
-  const fullName = firstName || lastName
-    ? `${firstName || ""} ${lastName || ""}`.trim()
-    : (cleanEmail ? cleanEmail.split("@")[0] : `Staff ${cleanPhone ? cleanPhone.slice(-4) : ""}`);
+  const fullName = firstName || lastName ? `${firstName || ""} ${lastName || ""}`.trim() : cleanEmail.split("@")[0];
 
-  // 3. If user exists in Firestore / Auth, update and assign to this sub-account
+  // 3. Existing person: give them access to THIS sub-account (role + permissions are per sub-account).
   if (targetUid && targetDoc) {
     if (targetDoc.agency_id && targetDoc.agency_id !== agencyId && !isPlatformAdmin(caller.profile)) {
-      throw new HttpsError("permission-denied", "This user is already registered under another agency.");
+      throw new HttpsError("permission-denied", "This email belongs to a user in another agency, so it can't be added here.");
     }
     if (targetDoc.role === ROLES.PLATFORM_ADMIN || targetDoc.role === ROLES.AGENCY_OWNER) {
-      throw new HttpsError("failed-precondition", "That user is an owner/admin and already has access.");
+      throw new HttpsError("failed-precondition", "That person is an agency owner or platform admin and already has access to every sub-account.");
     }
-
     if (["suspended", "removed", "disabled"].includes(targetDoc.status)) {
-      throw new HttpsError("failed-precondition", "That user is suspended. Reactivate them from Team first.");
+      throw new HttpsError("failed-precondition", "That user is suspended. Ask the agency owner to reactivate them under Settings > Team.");
     }
     const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
+    if (currentAssigned.includes(accId)) {
+      const who = targetDoc.display_name || targetDoc.email || cleanEmail;
+      throw new HttpsError("already-exists", `${who} is already on this sub-account's team. Open them from the list to change their role or permissions.`);
+    }
     const nextAssigned = Array.from(new Set([...currentAssigned, accId]));
-    // Role and permissions apply to THIS sub-account only (GHL: per-location access). Before, inviting
-    // someone as staff with delete rights here also gave them delete rights in every other sub-account.
-    const mergedPerms = permissions || {};
-
     const patch = {
       agency_id: agencyId,
       assigned_subaccounts: nextAssigned,
       subaccount_access: {
         ...(targetDoc.subaccount_access || {}),
-        [accId]: { role, permissions: mergedPerms, assigned_at: now },
+        [accId]: { role, permissions: permissions || {}, assigned_at: now },
       },
       updated_at: now,
     };
-    if (cleanEmail && !targetDoc.email) patch.email = cleanEmail;
-    if (cleanPhone) {
-      patch.phone_number = cleanPhone;
-      patch.phone = cleanPhone;
-    }
+    if (!targetDoc.email) patch.email = cleanEmail;
+    if (cleanPhone && !targetDoc.phone_number) { patch.phone_number = cleanPhone; patch.phone = cleanPhone; }
     if (firstName && !targetDoc.first_name) patch.first_name = firstName.trim();
     if (lastName && !targetDoc.last_name) patch.last_name = lastName.trim();
-    if ((firstName || lastName) && !targetDoc.display_name) {
-      patch.display_name = `${firstName || ""} ${lastName || ""}`.trim();
+    if ((firstName || lastName) && !targetDoc.display_name) patch.display_name = fullName;
+    // Personal settings belong to the person: only fill in what they haven't set themselves.
+    for (const [k, v] of Object.entries(cleanProfile)) {
+      if (targetDoc[k] === undefined || targetDoc[k] === null || targetDoc[k] === "") patch[k] = v;
     }
 
     await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+    const notice = await sendStaffAccessEmail({
+      agencyId, accId, subAccount, email: targetDoc.email || cleanEmail, fullName: targetDoc.display_name || fullName, role, kind: "added",
+    });
     await writeAudit({
       agencyId, subAccountId: accId, actor: caller, action: "team.staff_assigned", targetType: "user", targetId: targetUid,
-      summary: `Added ${targetDoc.email || cleanEmail || cleanPhone} to the sub-account as ${role}`, metadata: { role },
+      summary: `Added ${targetDoc.email || cleanEmail} to the sub-account as ${role}`, metadata: { role, email_sent: notice.sent },
     });
-
     return {
       success: true,
       isNew: false,
+      emailSent: notice.sent,
+      emailError: notice.error,
       member: {
-        id: targetUid,
-        uid: targetUid,
-        email: targetDoc.email || cleanEmail,
-        phone_number: targetDoc.phone_number || cleanPhone,
-        display_name: patch.display_name || targetDoc.display_name,
-        role,
-        status: targetDoc.status || "active",
-        assigned_subaccounts: nextAssigned,
-        permissions: mergedPerms,
+        id: targetUid, uid: targetUid, email: targetDoc.email || cleanEmail,
+        phone_number: targetDoc.phone_number || cleanPhone, display_name: patch.display_name || targetDoc.display_name,
+        role, status: targetDoc.status || "active", assigned_subaccounts: nextAssigned, permissions: permissions || {},
       },
     };
   }
 
-  // 4. Truly new user: Create a real Firebase Auth user immediately, WITH a
-  // password, so they can actually sign in. Creating an Auth user with no
-  // password (the old behavior) leaves a permanent, unusable account - the
-  // person shows up in the staff list but can never log in.
-  let tempPassword = null;
+  // 4. New person (or an Auth account with no profile yet). New accounts get a random password nobody ever sees;
+  //    the person sets their own through the one-time link in the email.
   if (!targetUid) {
     await require("./billing/hooks").checkLimit(agencyId, "users"); // plan seat limit (new people only)
-    tempPassword = generateTempPassword();
-    const createPayload = {
-      displayName: fullName,
-      password: tempPassword,
-    };
-    if (cleanEmail) createPayload.email = cleanEmail;
+    const createPayload = { email: cleanEmail, displayName: fullName, password: generateTempPassword() };
     if (cleanPhone) createPayload.phoneNumber = cleanPhone;
-
     try {
       authUser = await admin.auth().createUser(createPayload);
-      targetUid = authUser.uid;
     } catch (authErr) {
-      console.warn("Could not create auth user with both email & phone, trying fallback:", authErr.message);
+      if (!cleanPhone) throw new HttpsError("invalid-argument", `Could not create the account: ${authErr.message}`);
+      console.warn("Could not create auth user with email + phone, retrying with email only:", authErr.message);
       try {
-        if (cleanEmail) {
-          authUser = await admin.auth().createUser({ email: cleanEmail, displayName: fullName, password: tempPassword });
-          targetUid = authUser.uid;
-        } else if (cleanPhone) {
-          authUser = await admin.auth().createUser({ phoneNumber: cleanPhone, displayName: fullName, password: tempPassword });
-          targetUid = authUser.uid;
-        }
+        authUser = await admin.auth().createUser({ email: cleanEmail, displayName: fullName, password: createPayload.password });
       } catch (err2) {
-        throw new HttpsError("invalid-argument", `Could not create authentication user: ${err2.message}`);
+        throw new HttpsError("invalid-argument", `Could not create the account: ${err2.message}`);
       }
     }
+    targetUid = authUser.uid;
   }
 
   const newUserData = {
+    ...cleanProfile,
     email: cleanEmail,
     phone_number: cleanPhone,
     phone: cleanPhone,
     first_name: firstName ? firstName.trim() : null,
     last_name: lastName ? lastName.trim() : null,
     display_name: fullName,
+    full_name: fullName,
     status: "active",
-    role: role,
+    role,
     agency_id: agencyId,
     assigned_subaccounts: [accId],
     subaccount_access: { [accId]: { role, permissions: permissions || {}, assigned_at: now } },
     permissions: permissions || {},
     onboarding_completed: true,
-    must_change_password: Boolean(tempPassword),
+    // Cleared once the welcome email (with its set-password link) has actually gone out.
+    must_change_password: true,
+    invite_sent_at: null,
     created_at: now,
     updated_at: now,
   };
-
   await db.collection("Users").doc(targetUid).set(newUserData, { merge: true });
 
-  // Send the new team member their login credentials by email. Without
-  // this, a brand-new user has no way to ever learn their password.
-  let emailSent = false;
-  let emailError = null;
-  if (cleanEmail && tempPassword) {
-    let subAccountName = "your workspace";
-    try {
-      subAccountName = subAccount.name || subAccount.business_name || subAccountName;
-    } catch {}
-    const roleLabels = {
-      sub_account_admin: "Sub-Account Admin",
-      staff: "Staff Member",
-      viewer: "Viewer (Read Only)",
-    };
-    const roleDisplay = roleLabels[role] || role;
-    const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
-    const loginUrl = `https://${project}.web.app/login`;
-    const setupLink = await passwordSetupLink(cleanEmail, loginUrl);
-    if (setupLink) await db.collection("Users").doc(targetUid).set({ must_change_password: false }, { merge: true });
-    const passwordHtml = setupLink ? `<a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link)` : `<code>${escapeHtml(tempPassword)}</code>`;
-    const passwordText = setupLink ? `Set your password (one-time link): ${setupLink}` : `Temporary password: ${tempPassword}`;
-    try {
-      const mail = await buildSystemEmail(db, agencyId, "invite", {
-        invitee_name: fullName,
-        sub_account_name: subAccountName,
-        role: roleDisplay,
-        link: setupLink || loginUrl,
-        login_details: `<p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
-      }, {
-        subject: `You've been added to ${subAccountName}`,
-        html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;">
-            <p>Hello ${escapeHtml(fullName)},</p>
-            <p>You've been added to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.</p>
-            <p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/>
-            <strong>Password:</strong> ${passwordHtml}</p>
-            <p><a href="${loginUrl}">Log in to your account</a> and change your password from Settings once you're in.</p>
-          </div>`,
-          text: `Hello ${fullName},\n\nYou've been added to ${subAccountName} as a ${roleDisplay}.\n\nEmail: ${cleanEmail}\n${passwordText}\nLogin: ${loginUrl}\n\nPlease change your password after logging in.`,
-      });
-      await sendEmailInternal({
-        to: cleanEmail,
-        subject: mail.subject,
-        html: mail.html,
-        text: mail.text,
-        subAccountId: accId,
-        senderName: subAccountName,
-      });
-      emailSent = true;
-    } catch (err) {
-      console.warn("Could not dispatch staff invite email:", err.message);
-      emailError = err.message;
-    }
+  const setupLink = await passwordSetupLink(cleanEmail, staffLoginUrl());
+  const welcome = setupLink
+    ? await sendStaffAccessEmail({ agencyId, accId, subAccount, email: cleanEmail, fullName, role, kind: "new", setupLink })
+    : { sent: false, error: "Could not create a set-password link." };
+  if (welcome.sent) {
+    await db.collection("Users").doc(targetUid).set({ must_change_password: false, invite_sent_at: new Date().toISOString() }, { merge: true });
   }
 
   await writeAudit({
     agencyId, subAccountId: accId, actor: caller, action: "team.invite", targetType: "user", targetId: targetUid,
-    summary: `Invited ${cleanEmail || cleanPhone} as ${role}`, metadata: { role, email_sent: emailSent },
+    summary: `Invited ${cleanEmail} as ${role}`, metadata: { role, email_sent: welcome.sent },
   });
 
   return {
     success: true,
     isNew: true,
-    emailSent,
-    emailError,
-    // Only returned when the email failed to send, so the admin can share
-    // the credentials with the new staff member themselves.
-    tempPassword: !emailSent ? tempPassword : undefined,
-    member: {
-      id: targetUid,
-      uid: targetUid,
-      ...newUserData,
-    },
+    emailSent: welcome.sent,
+    emailError: welcome.error,
+    member: { id: targetUid, uid: targetUid, ...newUserData },
   };
+});
+
+/**
+ * Re-sends the welcome email with a fresh one-time set-password link (GHL "Resend invite").
+ * Sub-account admins only, for members of this sub-account; rate limited per member.
+ */
+const resendStaffInvite = onCall(async (request) => {
+  const { accountId, uid } = request.data || {};
+  const accId = requireString(accountId, "accountId");
+  const targetUid = requireString(uid, "uid");
+  const caller = await requireSubAccountAdmin(request, accId);
+  const targetDoc = await loadManageableStaff(caller, accId, targetUid);
+  const email = String(targetDoc.email || "").trim().toLowerCase();
+  if (!email) throw new HttpsError("failed-precondition", "This team member has no email address. Add one under User Info first.");
+  const last = Date.parse(targetDoc.invite_sent_at || "") || 0;
+  if (Date.now() - last < 60 * 1000) throw new HttpsError("resource-exhausted", "An invite was just sent. Wait a minute before sending another.");
+
+  const subAccount = await loadSubAccount(accId);
+  const role = targetDoc.subaccount_access?.[accId]?.role || targetDoc.role || ROLES.STAFF;
+  const setupLink = await passwordSetupLink(email, staffLoginUrl());
+  if (!setupLink) throw new HttpsError("internal", "Could not create a set-password link. Try again in a moment.");
+  const res = await sendStaffAccessEmail({
+    agencyId: subAccount?.agency_id || targetDoc.agency_id, accId, subAccount, email,
+    fullName: targetDoc.display_name || email.split("@")[0], role, kind: "new", setupLink,
+  });
+  if (!res.sent) throw new HttpsError("failed-precondition", `Couldn't send the invite email. ${String(res.error || "Check Email Services in settings").replace(/\.+$/, "")}.`);
+  await db.collection("Users").doc(targetUid).set({ invite_sent_at: new Date().toISOString(), must_change_password: false }, { merge: true });
+  await writeAudit({
+    agencyId: subAccount?.agency_id || targetDoc.agency_id, subAccountId: accId, actor: caller, action: "team.invite_resent",
+    targetType: "user", targetId: targetUid, summary: `Resent the invite to ${email}`,
+  });
+  return { success: true, email };
 });
 
 /**
@@ -1452,9 +1493,7 @@ const updateSubAccountStaff = onCall(async (request) => {
     patch.assigned_subaccounts = status === "suspended" ? assigned.filter((id) => id !== accId) : Array.from(new Set([...assigned, accId]));
   }
   if (profile && typeof profile === "object") {
-    for (const key of PROFILE_FIELDS) {
-      if (profile[key] !== undefined) patch[key] = profile[key];
-    }
+    Object.assign(patch, sanitizeStaffProfile(profile));
     const rawP = patch.phone_number || patch.phone;
     if (rawP) {
       const cleanP = normalizePhoneNumber(rawP);
@@ -2296,6 +2335,8 @@ module.exports = {
   setUserStatus,
   listSubAccountStaff,
   inviteSubAccountStaff,
+  resendStaffInvite,
+  sanitizeStaffProfile,
   assignSubAccountOwner,
   provisionSubAccountOwnerInternal,
   updateSubAccountStaff,

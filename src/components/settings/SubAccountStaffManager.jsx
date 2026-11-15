@@ -22,7 +22,8 @@ import {
   Link2,
   Plus,
   Clock,
-  CheckCircle2
+  CheckCircle2,
+  Send
 } from "lucide-react";
 import { httpsCallable } from "@/lib/callable";
 import { sendPasswordResetEmail } from "firebase/auth";
@@ -49,6 +50,7 @@ import {
   DialogFooter
 } from "@/components/ui/dialog";
 import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
+import { COUNTRIES } from "@/utils/countries";
 
 const AVATAR_COLORS = [
   "bg-surface-4", "bg-surface-4", "bg-surface-4", "bg-surface-4"
@@ -95,6 +97,70 @@ const DEFAULT_NOTIFICATIONS = {
   new_deal: true,
   appointment_booked: true
 };
+
+/** Permission presets shared by "Add User" and invite links. */
+function buildPresetPermissions(presetName) {
+  const nextPerms = {};
+  const only = (allowed) => MODULE_PERMISSIONS_CONFIG.forEach((m) => {
+    const en = allowed.has(m.id);
+    nextPerms[m.id] = { enabled: en };
+    m.subPermissions.forEach((sp) => { nextPerms[m.id][sp.id] = en; });
+  });
+  if (presetName === "full") {
+    MODULE_PERMISSIONS_CONFIG.forEach((m) => {
+      nextPerms[m.id] = { enabled: true };
+      m.subPermissions.forEach((sp) => { nextPerms[m.id][sp.id] = true; });
+    });
+  } else if (presetName === "standard") {
+    only(new Set(["contacts", "conversations", "calendars", "opportunities", "tasks"]));
+  } else if (presetName === "support") {
+    only(new Set(["contacts", "conversations", "calendars"]));
+  } else if (presetName === "readonly") {
+    MODULE_PERMISSIONS_CONFIG.forEach((m) => {
+      nextPerms[m.id] = { enabled: true };
+      m.subPermissions.forEach((sp) => { nextPerms[m.id][sp.id] = sp.id.startsWith("view") || sp.id.startsWith("read"); });
+    });
+  }
+  return nextPerms;
+}
+
+/** Country of the sub-account (ISO code + dial code), used for phone numbers typed without a "+". */
+function accountCountry(subAccountDoc) {
+  const byName = (v) => COUNTRIES.find((c) => c.name.toLowerCase() === String(v || "").toLowerCase() || c.code.toLowerCase() === String(v || "").toLowerCase());
+  const byDial = (v) => COUNTRIES.find((c) => `+${c.dialCode}` === String(v || "").trim() || c.dialCode === String(v || "").replace(/\D/g, ""));
+  const c = byName(subAccountDoc?.country) || byDial(subAccountDoc?.phone_country_code) || COUNTRIES[0];
+  return { code: c.code, dial: c.dialCode };
+}
+
+/** "+<digits>" from what was typed; numbers without "+" get the sub-account's country code. */
+function normalizeStaffPhone(raw, dial) {
+  const v = String(raw || "").trim();
+  if (!v) return "";
+  if (v.startsWith("+")) return `+${v.slice(1).replace(/\D/g, "")}`;
+  return `+${dial}${v.replace(/\D/g, "").replace(/^0+/, "")}`;
+}
+
+/** Resizes a picked photo to a small square JPEG data URL (keeps the user record far below Firestore's 1 MB limit). */
+function resizeAvatar(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That file isn't an image we can read.")); };
+    img.src = url;
+  });
+}
+
+const cleanError = (err, fallback) => String(err?.message || fallback).replace(/^.*?:\s*(?=[A-Z])/, "").replace(/\s*\[\d{3}\]\s*$/, "");
 
 export default function SubAccountStaffManager({ accountId }) {
   const { user: currentAuthUser } = useAuth();
@@ -146,6 +212,8 @@ export default function SubAccountStaffManager({ accountId }) {
   const [deleteConfirmUser, setDeleteConfirmUser] = useState(null);
   const [deletingUser, setDeletingUser] = useState(false);
   const [subAccountDoc, setSubAccountDoc] = useState(null);
+  const country = useMemo(() => accountCountry(subAccountDoc), [subAccountDoc]);
+  const [resendingInvite, setResendingInvite] = useState(false);
 
   useEffect(() => {
     if (!accountId) return;
@@ -197,14 +265,8 @@ export default function SubAccountStaffManager({ accountId }) {
   }, [topTab, loadInvites]);
 
   const handleOpenCreateInvite = () => {
-    // Default all permissions enabled for Staff invite
-    const defaultPerms = {};
-    MODULE_PERMISSIONS_CONFIG.forEach(m => {
-      defaultPerms[m.id] = { enabled: true };
-      m.subPermissions.forEach(sp => {
-        defaultPerms[m.id][sp.id] = true;
-      });
-    });
+    // Same safe default as "Add User": Staff with the standard preset.
+    const defaultPerms = buildPresetPermissions("standard");
 
     setNewInviteForm({
       role: "staff",
@@ -219,34 +281,7 @@ export default function SubAccountStaffManager({ accountId }) {
   };
 
   const handleApplyInvitePreset = (presetName) => {
-    const nextPerms = {};
-    if (presetName === "full") {
-      MODULE_PERMISSIONS_CONFIG.forEach(m => {
-        nextPerms[m.id] = { enabled: true };
-        m.subPermissions.forEach(sp => { nextPerms[m.id][sp.id] = true; });
-      });
-    } else if (presetName === "standard") {
-      const allowed = new Set(["contacts", "conversations", "calendars", "opportunities", "tasks"]);
-      MODULE_PERMISSIONS_CONFIG.forEach(m => {
-        const en = allowed.has(m.id);
-        nextPerms[m.id] = { enabled: en };
-        m.subPermissions.forEach(sp => { nextPerms[m.id][sp.id] = en; });
-      });
-    } else if (presetName === "support") {
-      const allowed = new Set(["contacts", "conversations", "calendars"]);
-      MODULE_PERMISSIONS_CONFIG.forEach(m => {
-        const en = allowed.has(m.id);
-        nextPerms[m.id] = { enabled: en };
-        m.subPermissions.forEach(sp => { nextPerms[m.id][sp.id] = en; });
-      });
-    } else if (presetName === "readonly") {
-      MODULE_PERMISSIONS_CONFIG.forEach(m => {
-        nextPerms[m.id] = { enabled: true };
-        m.subPermissions.forEach(sp => {
-          nextPerms[m.id][sp.id] = sp.id.startsWith("view") || sp.id.startsWith("read");
-        });
-      });
-    }
+    const nextPerms = buildPresetPermissions(presetName);
     setNewInviteForm(p => ({ ...p, permissions: nextPerms }));
   };
 
@@ -374,14 +409,9 @@ export default function SubAccountStaffManager({ accountId }) {
 
   // Open editor for a new user
   const handleOpenNewUser = () => {
-    // Default all permissions enabled for new user
-    const defaultPerms = {};
-    MODULE_PERMISSIONS_CONFIG.forEach(m => {
-      defaultPerms[m.id] = { enabled: true };
-      m.subPermissions.forEach(sp => {
-        defaultPerms[m.id][sp.id] = true;
-      });
-    });
+    // New people start as Staff with the standard preset (contacts, conversations, calendars, opportunities,
+    // tasks). Admin access is a deliberate choice under Roles & Permissions, never the default.
+    const defaultPerms = buildPresetPermissions("standard");
 
     setEditingUserId(null);
     setUserForm({
@@ -391,8 +421,8 @@ export default function SubAccountStaffManager({ accountId }) {
       phone: "",
       extension: "",
       avatar_url: "",
-      role: "sub_account_admin",
-      user_type: "ACCOUNT-ADMIN",
+      role: "staff",
+      user_type: "ACCOUNT-USER",
       restrict_assigned_data: false,
       permissions: defaultPerms,
       call_settings: { ...DEFAULT_CALL_SETTINGS, inbound_number: twilioNumbers[0] || "" },
@@ -424,11 +454,7 @@ export default function SubAccountStaffManager({ accountId }) {
     const isAdm = member.role === "sub_account_admin" || member.role === "sub_account_owner" || member.role === "agency_owner" || member.role === "platform_admin";
 
     const existingRawPhone = (member.phone || member.phone_number || "").trim();
-    const cleanExistingPhone = existingRawPhone
-      ? (existingRawPhone.startsWith("+")
-          ? `+${existingRawPhone.slice(1).replace(/\D/g, "")}`
-          : `+91${existingRawPhone.replace(/\D/g, "")}`)
-      : "";
+    const cleanExistingPhone = normalizeStaffPhone(existingRawPhone, country.dial);
 
     setUserForm({
       first_name: member.first_name || (member.full_name || member.display_name || "").split(" ")[0] || "",
@@ -437,7 +463,7 @@ export default function SubAccountStaffManager({ accountId }) {
       phone: cleanExistingPhone,
       extension: member.extension || "",
       avatar_url: member.avatar_url || member.photo_url || "",
-      role: isAdm ? "sub_account_admin" : "staff",
+      role: isAdm ? "sub_account_admin" : member.role === "viewer" ? "viewer" : "staff",
       user_type: member.role === "agency_owner" ? "AGENCY-ADMIN" : isAdm ? "ACCOUNT-ADMIN" : "ACCOUNT-USER",
       restrict_assigned_data: Boolean(member.restrict_assigned_data || member.only_assigned_data),
       permissions: fullPerms,
@@ -453,24 +479,24 @@ export default function SubAccountStaffManager({ accountId }) {
   };
 
   // Avatar upload
-  const handleAvatarUpload = (e) => {
+  const handleAvatarUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-
-    if (file.size > 2.5 * 1024 * 1024) {
-      toast.error("Profile image size cannot exceed 2.5 MB");
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
+      toast.error("Pick a JPG, PNG or WebP image.");
       return;
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result;
-      if (dataUrl) {
-        setUserForm(p => ({ ...p, avatar_url: dataUrl }));
-        toast.success("Profile image updated");
-      }
-    };
-    reader.readAsDataURL(file);
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("That image is over 10 MB. Pick a smaller one.");
+      return;
+    }
+    try {
+      const dataUrl = await resizeAvatar(file);
+      setUserForm(p => ({ ...p, avatar_url: dataUrl }));
+    } catch (err) {
+      toast.error(cleanError(err, "Could not read that image."));
+    }
   };
 
   // Password reset trigger
@@ -482,8 +508,22 @@ export default function SubAccountStaffManager({ accountId }) {
     try {
       await sendPasswordResetEmail(auth, userForm.email);
       toast.success(`Password reset email sent to ${userForm.email}`);
-    } catch {
-      toast.info(`Password reset link dispatched to ${userForm.email}`);
+    } catch (err) {
+      toast.error(`Could not send the reset email: ${cleanError(err, "try again in a moment")}.`);
+    }
+  };
+
+  // Resend the welcome email with a fresh one-time set-password link
+  const resendInvite = async (uid, label) => {
+    if (!uid) return;
+    setResendingInvite(true);
+    try {
+      const res = await httpsCallable(functions, "resendStaffInvite")({ accountId, uid });
+      toast.success(`Invite sent to ${res.data?.email || label || "the team member"}.`);
+    } catch (err) {
+      toast.error(cleanError(err, "Could not resend the invite."));
+    } finally {
+      setResendingInvite(false);
     }
   };
 
@@ -552,11 +592,7 @@ export default function SubAccountStaffManager({ accountId }) {
     const lastName = (userForm.last_name || "").trim();
     const email = (userForm.email || "").trim().toLowerCase();
     const rawPhone = (userForm.phone || "").trim();
-    const cleanPhone = rawPhone
-      ? (rawPhone.startsWith("+")
-          ? `+${rawPhone.slice(1).replace(/\D/g, "")}`
-          : `+91${rawPhone.replace(/\D/g, "")}`)
-      : "";
+    const cleanPhone = normalizeStaffPhone(rawPhone, country.dial);
     const extension = (userForm.extension || "").trim();
 
     if (!firstName) {
@@ -569,6 +605,10 @@ export default function SubAccountStaffManager({ accountId }) {
     }
     if (!email) {
       toast.error("Email is required");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error("Enter a valid email address");
       return;
     }
 
@@ -632,17 +672,33 @@ export default function SubAccountStaffManager({ accountId }) {
           firstName: payload.first_name,
           lastName: payload.last_name,
           permissions: payload.permissions,
+          // Everything filled in on the other tabs is saved with the new user (it used to be dropped).
+          profile: {
+            extension: payload.extension,
+            photo_url: payload.photo_url,
+            avatar_url: payload.avatar_url,
+            restrict_assigned_data: payload.restrict_assigned_data,
+            call_settings: payload.call_settings,
+            availability: payload.availability,
+            notifications: payload.notifications,
+            signature: payload.signature,
+          },
         });
         if (!res.data?.success) throw new Error("Could not add this team member.");
-        if (res.data?.isNew && res.data?.emailSent === false) {
-          toast.success(`User ${fullName} created, but the invite email couldn't be sent.`);
-          if (res.data?.tempPassword) {
-            toast.info(`Share these credentials manually - Email: ${email} / Password: ${res.data.tempPassword}`, { duration: 15000 });
-          }
+        const newId = res.data?.member?.id;
+        if (res.data?.emailSent === false) {
+          toast.warning(
+            res.data?.isNew
+              ? `${fullName} was added, but the welcome email couldn't be sent. Check Email Services, then resend it.`
+              : `${fullName} now has access, but the notification email couldn't be sent.`,
+            res.data?.isNew && newId
+              ? { duration: 12000, action: { label: "Resend Invite", onClick: () => resendInvite(newId, email) } }
+              : { duration: 8000 }
+          );
         } else if (res.data?.isNew) {
-          toast.success(`User ${fullName} created - login details emailed to ${email}.`);
+          toast.success(`${fullName} was added. We emailed ${email} a link to set their password.`);
         } else {
-          toast.success(`User ${fullName} added to sub-account!`);
+          toast.success(`${fullName} already had an account. They now have access here and we let them know by email.`);
         }
       }
 
@@ -650,7 +706,7 @@ export default function SubAccountStaffManager({ accountId }) {
       setViewMode("table");
     } catch (err) {
       console.error("Failed to save user:", err);
-      toast.error(err.message || "Failed to save user");
+      toast.error(cleanError(err, "Failed to save user"));
     } finally {
       setSavingUser(false);
     }
@@ -1275,10 +1331,12 @@ export default function SubAccountStaffManager({ accountId }) {
                     {/* First Name & Last Name */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="text-xs font-semibold text-ink-2 block mb-1">
+                        <label htmlFor="staff-first-name" className="text-xs font-semibold text-ink-2 block mb-1">
                           First Name <span className="text-red-500">*</span>
                         </label>
                         <input
+                          id="staff-first-name"
+                          autoComplete="given-name"
                           type="text"
                           value={userForm.first_name}
                           onChange={(e) => setUserForm(p => ({ ...p, first_name: e.target.value }))}
@@ -1289,10 +1347,12 @@ export default function SubAccountStaffManager({ accountId }) {
                       </div>
 
                       <div>
-                        <label className="text-xs font-semibold text-ink-2 block mb-1">
+                        <label htmlFor="staff-last-name" className="text-xs font-semibold text-ink-2 block mb-1">
                           Last Name <span className="text-red-500">*</span>
                         </label>
                         <input
+                          id="staff-last-name"
+                          autoComplete="family-name"
                           type="text"
                           value={userForm.last_name}
                           onChange={(e) => setUserForm(p => ({ ...p, last_name: e.target.value }))}
@@ -1306,10 +1366,12 @@ export default function SubAccountStaffManager({ accountId }) {
                     {/* Email, Phone, Extension */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
-                        <label className="text-xs font-semibold text-ink-2 block mb-1">
+                        <label htmlFor="staff-email" className="text-xs font-semibold text-ink-2 block mb-1">
                           Email <span className="text-red-500">*</span>
                         </label>
-                        <input spellCheck={false}
+                        <input
+                          id="staff-email"
+                          autoComplete="email" spellCheck={false}
                           type="email"
                           value={userForm.email}
                           onChange={(e) => setUserForm(p => ({ ...p, email: e.target.value }))}
@@ -1328,15 +1390,17 @@ export default function SubAccountStaffManager({ accountId }) {
                           onChange={(e) => setUserForm(p => ({ ...p, phone: e.target.value }))}
                           placeholder="Phone"
                           size="sm"
-                          defaultCountry="IN"
+                          defaultCountry={country.code}
                         />
                       </div>
 
                       <div>
-                        <label className="text-xs font-semibold text-ink-2 block mb-1">
+                        <label htmlFor="staff-extension" className="text-xs font-semibold text-ink-2 block mb-1">
                           Extension
                         </label>
                         <input
+                          id="staff-extension"
+                          autoComplete="off"
                           type="text"
                           value={userForm.extension}
                           onChange={(e) => setUserForm(p => ({ ...p, extension: e.target.value }))}
@@ -1346,17 +1410,25 @@ export default function SubAccountStaffManager({ accountId }) {
                       </div>
                     </div>
 
-                    {/* Forgot Password Button */}
-                    <div>
-                      <button
-                        type="button"
-                        onClick={handleForgotPassword}
-                        className="px-4 py-2 bg-primary hover:bg-[#3b76f6] text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
-                      >
-                        <Lock aria-hidden="true" className="w-3.5 h-3.5" />
-                        <span>Forgot Password</span>
-                      </button>
-                    </div>
+                    {/* Sign-in access */}
+                    {editingUserId ? (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
+                        <p className="mr-auto text-[12.5px] text-ink-3">
+                          Locked out, or never got the welcome email? Send them a fresh link.
+                        </p>
+                        <Button type="button" variant="outline" size="sm" onClick={handleForgotPassword}>
+                          <Lock aria-hidden="true" /> Send Password Reset
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" disabled={resendingInvite} onClick={() => resendInvite(editingUserId, userForm.email)}>
+                          {resendingInvite ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Send aria-hidden="true" />} Resend Invite
+                        </Button>
+                      </div>
+                    ) : (
+                      <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
+                        <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        When you save, we email {userForm.email || "this person"} a one-time link to set their own password. If they already have an account, they're given access here and notified.
+                      </p>
+                    )}
 
                     {/* Advanced Settings Collapsible */}
                     <div className="pt-2">
@@ -1415,10 +1487,45 @@ export default function SubAccountStaffManager({ accountId }) {
                         }}
                         className="w-full border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 focus:border-blue-600 outline-none bg-surface-1 text-ink"
                       >
-                        <option value="sub_account_admin">Admin</option>
                         <option value="staff">User</option>
+                        <option value="viewer">Viewer (read only)</option>
+                        <option value="sub_account_admin">Admin</option>
                       </select>
+                      <p className="mt-1.5 text-[12px] text-ink-3">
+                        {userForm.role === "sub_account_admin"
+                          ? "Admins can use everything in this sub-account and manage its team and settings. The permissions below don't limit them."
+                          : userForm.role === "viewer"
+                            ? "Viewers can look but not change anything."
+                            : "Users can only use what's switched on below."}
+                      </p>
                     </div>
+
+                    {userForm.role === "staff" && (
+                      <div>
+                        <p className="text-xs font-semibold text-ink-2 mb-1.5">Quick presets</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            { id: "standard", label: "Standard Staff" },
+                            { id: "support", label: "Support Only" },
+                            { id: "readonly", label: "Read-Only" },
+                            { id: "full", label: "Everything" },
+                          ].map((preset) => (
+                            <Button
+                              key={preset.id}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setUserForm(p => ({ ...p, permissions: buildPresetPermissions(preset.id) }));
+                                toast.success(`${preset.label} permissions applied`);
+                              }}
+                            >
+                              {preset.label}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Restrict data visibility to only assigned data */}
                     <div className="flex items-center gap-2 pt-1">

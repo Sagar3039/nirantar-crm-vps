@@ -56,6 +56,7 @@ module.exports = {
   setUserStatus: authUsers.setUserStatus,
   listSubAccountStaff: authUsers.listSubAccountStaff,
   inviteSubAccountStaff: authUsers.inviteSubAccountStaff,
+  resendStaffInvite: authUsers.resendStaffInvite,
   createSubAccountInvite: authUsers.createSubAccountInvite,
   getSubAccountInvite: authUsers.getSubAccountInvite,
   acceptSubAccountInvite: authUsers.acceptSubAccountInvite,
