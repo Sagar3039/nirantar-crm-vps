@@ -6,12 +6,17 @@
  * TwiML, ...) must hit the function URL itself - see voiceWebhooks.js.
  */
 // The region a function is deployed to (functionRegions.json): the TARGET's region, not the caller's.
-let EAST = null;
+let REGION_OF = null;
 function regionOf(funcName) {
-  if (!EAST) {
-    try { EAST = new Set(require("../functionRegions.json")["us-east1"] || []); } catch { EAST = new Set(); }
+  if (!REGION_OF) {
+    REGION_OF = new Map();
+    try {
+      for (const [region, names] of Object.entries(require("../functionRegions.json"))) {
+        if (!region.startsWith("_") && Array.isArray(names)) for (const n of names) REGION_OF.set(n, region);
+      }
+    } catch { /* default region only */ }
   }
-  return EAST.has(funcName) ? "us-east1" : "us-central1";
+  return REGION_OF.get(funcName) || "us-central1";
 }
 
 function directFunctionUrl(funcName, query) {

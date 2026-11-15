@@ -226,13 +226,16 @@ for (const name of HOT_FUNCTIONS) {
   if (ep && (ep.maxInstances == null || ep.maxInstances < 5)) ep.maxInstances = 5;
 }
 
-// ---- Regions: the regional Cloud Run CPU quota (20 vCPU on this project) is per region, so low-traffic callables and
-// scheduled jobs run in us-east1. Webhooks, onRequest endpoints, Firestore triggers and hot callables stay in
-// us-central1. The same list drives client routing in src/lib/callable.js.
+// ---- Regions: the Cloud Run CPU quota is per region, so callables and scheduled jobs are spread over us-east1 and
+// us-west1 (src/functionRegions.json). us-central1 keeps only what must stay there: webhooks / onRequest endpoints
+// and Firestore triggers. The same file drives client routing (src/lib/callable.js) and lib/functionUrl.js.
 const FUNCTION_REGIONS = require("./src/functionRegions.json");
+const placed = new Map();
 for (const [region, names] of Object.entries(FUNCTION_REGIONS)) {
   if (region.startsWith("_")) continue;
   for (const name of names) {
+    if (placed.has(name)) throw new Error(`functionRegions.json lists "${name}" under both ${placed.get(name)} and ${region}`);
+    placed.set(name, region);
     const fn = module.exports[name];
     if (!fn || !fn.__endpoint) throw new Error(`functionRegions.json lists unknown function "${name}"`);
     const ep = fn.__endpoint;

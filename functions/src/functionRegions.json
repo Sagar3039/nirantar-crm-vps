@@ -1,5 +1,5 @@
 {
-  "_comment": "Functions deployed to us-east1 (separate regional Cloud Run CPU quota). Everything else is us-central1. Read by functions/index.js (deploy region) and src/lib/callable.js (client routing). Webhooks, onRequest and Firestore triggers must stay in us-central1.",
+  "_comment": "Callables and scheduled jobs are split across regions because the Cloud Run CPU quota is per region. Listed functions deploy to that region; everything else is us-central1, which keeps only what must stay there: webhooks / onRequest endpoints (Twilio, Stripe, SendGrid and hosting rewrites point at them) and Firestore triggers (they run next to the database). Read by functions/index.js (deploy region), src/lib/callable.js (client routing) and functions/src/lib/functionUrl.js. To move a callable, add its name to a region list.",
   "us-east1": [
     "acceptSubAccountInvite",
     "addTeamMember",
@@ -101,5 +101,39 @@
     "validateTwilioCredentials"
   ],
   "_transition": false,
-  "_transition_comment": "While true, us-east1 functions are ALSO kept in us-central1 so clients on the previous site build keep working. Set to false (or remove) after the new hosting build is live, then redeploy those functions to delete the us-central1 copies."
+  "_transition_comment": "While true, us-east1 functions are ALSO kept in us-central1 so clients on the previous site build keep working. Set to false (or remove) after the new hosting build is live, then redeploy those functions to delete the us-central1 copies.",
+  "us-west1": [
+    "access",
+    "authConfig",
+    "bootstrapFirstAdmin",
+    "cancelAppointment",
+    "createPublicBooking",
+    "crmListAssignees",
+    "enrollContactsInWorkflow",
+    "ensureUserProfile",
+    "getAppointmentByToken",
+    "getPlatformStatus",
+    "getPublicBookingAvailability",
+    "getPublicBookingCalendar",
+    "getRescheduleAvailability",
+    "getTwilioVoiceToken",
+    "invoke",
+    "linkPhoneNumber",
+    "listSubAccountStaff",
+    "memberClaimFreeOffer",
+    "memberMarkLessonComplete",
+    "memberPortalInfo",
+    "memberPortalSession",
+    "paymentsPublic",
+    "publicPayments",
+    "requestPasswordReset",
+    "rescheduleAppointment",
+    "resendStaffInvite",
+    "scheduleMessage",
+    "sendEmail",
+    "sendOtp",
+    "sendSms",
+    "startBulkMessage",
+    "verifyOtp"
+  ]
 }
