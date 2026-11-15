@@ -12,12 +12,7 @@ import {
   Camera,
   Info,
   ChevronRight,
-  UserCheck,
   Ban,
-  Phone,
-  Calendar,
-  Bell,
-  Sliders,
   ShieldCheck,
   Link2,
   Plus,
@@ -45,6 +40,7 @@ import {
   DialogFooter
 } from "@/components/ui/dialog";
 import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
+import { confirmAction } from "@/components/app/confirm";
 import { COUNTRIES } from "@/utils/countries";
 
 const AVATAR_COLORS = [
@@ -157,6 +153,16 @@ function resizeAvatar(file, size = 256) {
 
 const cleanError = (err, fallback) => String(err?.message || fallback).replace(/^.*?:\s*(?=[A-Z])/, "").replace(/\s*\[\d{3}\]\s*$/, "");
 
+/** The user editor is a guided flow: one step at a time, Save & Next until the last step. */
+const EDITOR_STEPS = [
+  { id: "user_info", label: "User Info", hint: "Name, email and phone. Saving creates the account and emails the invite." },
+  { id: "roles_permissions", label: "Roles & Permissions", hint: "Choose what this person can see and do." },
+  { id: "call_settings", label: "Call & Voicemail", hint: "How calls reach them." },
+  { id: "availability", label: "Availability", hint: "The hours people can book them." },
+  { id: "calendar", label: "Calendar", hint: "Calendars they take bookings on." },
+  { id: "notifications", label: "Notifications", hint: "Which alerts they receive." },
+];
+
 export default function SubAccountStaffManager({ accountId }) {
   const { user: currentAuthUser } = useAuth();
   const fileInputRef = useRef(null);
@@ -199,6 +205,8 @@ export default function SubAccountStaffManager({ accountId }) {
   const [savingUser, setSavingUser] = useState(false);
   // Only a changed availability tab is saved: otherwise editing a name would overwrite the person's real schedule.
   const [availabilityDirty, setAvailabilityDirty] = useState(false);
+  const savedSnapshotRef = useRef("");
+  const [savedSteps, setSavedSteps] = useState(() => new Set());
   const setAvail = (patch) => { setAvailabilityDirty(true); setUserForm((p) => ({ ...p, availability: { ...p.availability, ...patch } })); };
   const [showAdvancedUserInfo, setShowAdvancedUserInfo] = useState(false);
 
@@ -440,6 +448,8 @@ export default function SubAccountStaffManager({ accountId }) {
     });
     setAvailabilityDirty(false);
     setEditorSubTab("user_info");
+    setSavedSteps(new Set());
+    savedSnapshotRef.current = "";
     setViewMode("editor");
   };
 
@@ -484,6 +494,8 @@ export default function SubAccountStaffManager({ accountId }) {
 
     setAvailabilityDirty(false);
     setEditorSubTab("user_info");
+    setSavedSteps(new Set(EDITOR_STEPS.map((st) => st.id)));
+    savedSnapshotRef.current = "__fill__";
     setViewMode("editor");
   };
 
@@ -599,7 +611,7 @@ export default function SubAccountStaffManager({ accountId }) {
   };
 
   // Save / Update User
-  const handleSaveUser = async () => {
+  const handleSaveUser = async ({ advance = false, exit = false } = {}) => {
     const firstName = (userForm.first_name || "").trim();
     const lastName = (userForm.last_name || "").trim();
     const email = (userForm.email || "").trim().toLowerCase();
@@ -608,31 +620,35 @@ export default function SubAccountStaffManager({ accountId }) {
     const extension = (userForm.extension || "").trim();
 
     if (!firstName) {
-      toast.error("First Name is required");
-      return;
+      toast.error("Add a first name to continue.");
+      setEditorSubTab("user_info");
+      return false;
     }
     if (!lastName) {
-      toast.error("Last Name is required");
-      return;
+      toast.error("Add a last name to continue.");
+      setEditorSubTab("user_info");
+      return false;
     }
     if (!email) {
-      toast.error("Email is required");
-      return;
+      toast.error("Add an email address to continue.");
+      setEditorSubTab("user_info");
+      return false;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      toast.error("Enter a valid email address");
-      return;
+      toast.error("That email address doesn't look right.");
+      setEditorSubTab("user_info");
+      return false;
     }
     if (rawPhone && !/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
       toast.error("Enter a valid phone number, or leave it empty");
       setEditorSubTab("user_info");
-      return;
+      return false;
     }
     const avail = userForm.availability || DEFAULT_AVAILABILITY;
     if (availabilityDirty && avail.start_time && avail.end_time && avail.start_time >= avail.end_time) {
       toast.error("Availability: the end time must be after the start time");
       setEditorSubTab("availability");
-      return;
+      return false;
     }
 
     setSavingUser(true);
@@ -685,7 +701,7 @@ export default function SubAccountStaffManager({ accountId }) {
             signature: payload.signature,
           },
         });
-        toast.success("Team member updated successfully");
+        if (!advance) toast.success("Changes saved");
       } else {
         const res = await httpsCallable(functions, "inviteSubAccountStaff")({
           accountId,
@@ -709,6 +725,8 @@ export default function SubAccountStaffManager({ accountId }) {
         });
         if (!res.data?.success) throw new Error("Could not add this team member.");
         const newId = res.data?.member?.id;
+        // From now on the editor updates this person instead of creating them again.
+        if (newId) setEditingUserId(newId);
         if (res.data?.emailSent === false) {
           toast.warning(
             res.data?.isNew
@@ -725,14 +743,45 @@ export default function SubAccountStaffManager({ accountId }) {
         }
       }
 
-      await loadData();
-      setViewMode("table");
+      setAvailabilityDirty(false);
+      savedSnapshotRef.current = JSON.stringify(userForm);
+      setSavedSteps((prev) => new Set([...prev, editorSubTab]));
+      loadData();
+      if (exit) {
+        setViewMode("table");
+      } else if (advance) {
+        const i = EDITOR_STEPS.findIndex((st) => st.id === editorSubTab);
+        const nextStep = EDITOR_STEPS[i + 1];
+        if (nextStep) setEditorSubTab(nextStep.id);
+      }
+      return true;
     } catch (err) {
       console.error("Failed to save user:", err);
       toast.error(cleanError(err, "Failed to save user"));
+      return false;
     } finally {
       setSavingUser(false);
     }
+  };
+
+  useEffect(() => {
+    if (viewMode === "editor" && savedSnapshotRef.current === "__fill__") savedSnapshotRef.current = JSON.stringify(userForm);
+  }, [viewMode, userForm]);
+
+  // Leaving the editor asks first when something hasn't been saved.
+  const isDirty = () => {
+    if (savedSnapshotRef.current === "__fill__") return false;
+    if (savedSnapshotRef.current === "") return Boolean(userForm.first_name || userForm.last_name || userForm.email);
+    return savedSnapshotRef.current !== JSON.stringify(userForm);
+  };
+  const leaveEditor = async () => {
+    if (isDirty() && !(await confirmAction({
+      title: "Leave without saving?",
+      description: "Changes on this step haven't been saved yet. Leave anyway and lose them?",
+      confirmText: "Leave Without Saving",
+      cancelText: "Keep Editing",
+    }))) return;
+    setViewMode("table");
   };
 
   // Delete user from sub-account
@@ -1205,65 +1254,45 @@ export default function SubAccountStaffManager({ accountId }) {
            ========================================================================= */}
         {viewMode === "editor" && (
           <div className="space-y-4 animate-in fade-in duration-150">
-            {/* Header with My Staff Tab & Persistent Action Buttons */}
-            <div className="border-b border-line flex items-center justify-between pb-2">
-              <div className="inline-block border-b-2 border-blue-600 pb-1.5 px-1 font-semibold text-sm text-blue-400 tracking-tight">
-                My Staff
-              </div>
-              <div className="flex items-center gap-2">
-                {editorSubTab === "roles_permissions" && (
-                  <button
-                    type="button"
-                    onClick={() => setCopyPermModalOpen(true)}
-                    className="px-3 py-1.5 border border-line bg-surface-1 hover:bg-surface-2 text-ink-2 text-xs font-semibold rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>Copy Permission</span>
-                    <Users aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleSaveUser}
-                  disabled={savingUser}
-                  className="px-4 py-1.5 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {savingUser && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Save Changes</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Back Button & Subheading */}
-            <div className="flex items-center justify-between">
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("table")}
-                  className="flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300 cursor-pointer hover:underline"
-                >
-                  <ChevronLeft aria-hidden="true" className="w-4 h-4" />
-                  <span>Back</span>
-                </button>
-                <h2 className="text-[14px] font-semibold text-ink tracking-tight">
-                  Edit or manage your team
-                </h2>
-              </div>
-            </div>
+            {/* Header: where you are + Save & Exit */}
+            {(() => {
+              const i = Math.max(0, EDITOR_STEPS.findIndex((st) => st.id === editorSubTab));
+              const step = EDITOR_STEPS[i];
+              return (
+                <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
+                  <div className="min-w-0">
+                    <button type="button" onClick={leaveEditor} className="mb-2 inline-flex items-center gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink">
+                      <ChevronLeft aria-hidden="true" className="h-4 w-4" /> Back to Staff List
+                    </button>
+                    <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">
+                      {editingUserId ? `Edit ${[userForm.first_name, userForm.last_name].filter(Boolean).join(" ") || "team member"}` : "Add a team member"}
+                    </h2>
+                    <p className="mt-0.5 text-[13px] text-ink-3">
+                      <span className="font-medium text-ink-2">Step {i + 1} of {EDITOR_STEPS.length}: {step.label}.</span> {step.hint}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {editorSubTab === "roles_permissions" && (
+                      <Button type="button" variant="outline" size="sm" onClick={() => setCopyPermModalOpen(true)}>
+                        <Users aria-hidden="true" /> Copy From Another User
+                      </Button>
+                    )}
+                    <Button type="button" variant="outline" size="sm" disabled={savingUser} onClick={() => handleSaveUser({ exit: true })}>
+                      Save &amp; Exit
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* 2-Column Editor Layout (Vertical Menu + Content Card) */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start pt-1">
 
               {/* Left Sub-Tabs Menu (Sticky) */}
               <div className="md:col-span-3 space-y-1 bg-surface-1 border border-line rounded-xl p-2 shadow-2xs sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
-                {[
-                  { id: "user_info", label: "User Info", icon: UserCheck },
-                  { id: "roles_permissions", label: "Roles & Permissions", icon: ShieldCheck },
-                  { id: "call_settings", label: "Call & Voicemail Settings", icon: Phone },
-                  { id: "availability", label: "User Availability", icon: Sliders },
-                  { id: "calendar", label: "Calendar Configuration", icon: Calendar },
-                  { id: "notifications", label: "Notification Settings", icon: Bell },
-                ].map(tab => {
+                {EDITOR_STEPS.map((tab, stepIndex) => {
                   const isActive = editorSubTab === tab.id;
+                  const isDone = savedSteps.has(tab.id);
                   return (
                     <div key={tab.id}>
                       <button
@@ -1276,7 +1305,19 @@ export default function SubAccountStaffManager({ accountId }) {
                             : "text-ink-2 hover:bg-surface-2 hover:text-ink"
                         )}
                       >
-                        <span>{tab.label}</span>
+                        <span className="flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "grid h-5 w-5 shrink-0 place-items-center rounded-full border text-[10.5px] tabular-nums",
+                              isActive ? "border-primary bg-primary text-white" : isDone ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "border-line-2 text-ink-3"
+                            )}
+                          >
+                            {isDone && !isActive ? <Check className="h-3 w-3" /> : stepIndex + 1}
+                          </span>
+                          <span>{tab.label}</span>
+                          <span className="sr-only">{isActive ? "(current step)" : isDone ? "(saved)" : ""}</span>
+                        </span>
                         {tab.id === "roles_permissions" && isActive && (
                           <ChevronRight aria-hidden="true" className="w-3.5 h-3.5 text-blue-400" />
                         )}
@@ -1861,25 +1902,40 @@ export default function SubAccountStaffManager({ accountId }) {
                   </div>
                 )}
 
-                {/* Bottom Action Buttons (Cancel / Save or Next) */}
-                <div className="pt-6 mt-6 border-t border-line flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("table")}
-                    className="px-4 py-2 border border-line-2 bg-surface-1 hover:bg-surface-2 text-ink-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveUser}
-                    disabled={savingUser}
-                    className="px-5 py-2 bg-primary hover:bg-[#3b76f6] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {savingUser && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                    <span>Save</span>
-                  </button>
-                </div>
+                {/* Step footer: Back / Save & Exit / Save & Next */}
+                {(() => {
+                  const i = Math.max(0, EDITOR_STEPS.findIndex((st) => st.id === editorSubTab));
+                  const prev = EDITOR_STEPS[i - 1];
+                  const next = EDITOR_STEPS[i + 1];
+                  return (
+                    <div className="mt-6 border-t border-line pt-5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {prev ? (
+                          <Button type="button" variant="ghost" onClick={() => setEditorSubTab(prev.id)}>
+                            <ChevronLeft aria-hidden="true" /> Back
+                          </Button>
+                        ) : (
+                          <Button type="button" variant="ghost" onClick={leaveEditor}>Cancel</Button>
+                        )}
+                        <span className="mr-auto" />
+                        {next && (
+                          <Button type="button" variant="outline" disabled={savingUser} onClick={() => handleSaveUser({ exit: true })}>
+                            Save &amp; Exit
+                          </Button>
+                        )}
+                        <Button type="button" disabled={savingUser} onClick={() => handleSaveUser(next ? { advance: true } : { exit: true })}>
+                          {savingUser && <Loader2 aria-hidden="true" className="animate-spin" />}
+                          {next ? <>Save &amp; Next: {next.label} <ChevronRight aria-hidden="true" /></> : "Save & Finish"}
+                        </Button>
+                      </div>
+                      {!editingUserId && i === 0 && (
+                        <p className="mt-2 text-right text-[12px] text-ink-3">
+                          Saving this step creates the account and emails the invite. You can adjust the rest afterwards.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
               </div>
 
