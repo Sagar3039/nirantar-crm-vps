@@ -101,7 +101,7 @@
     "validateTwilioCredentials"
   ],
   "_transition": false,
-  "_transition_comment": "While true, us-east1 functions are ALSO kept in us-central1 so clients on the previous site build keep working. Set to false (or remove) after the new hosting build is live, then redeploy those functions to delete the us-central1 copies.",
+  "_transition_comment": "Set to a list of regions (or true) while moving functions so clients on the previous site build keep working; those functions are then ALSO kept in us-central1. Set back to false after the new hosting build is live and redeploy them to delete the us-central1 copies.",
   "us-west1": [
     "access",
     "authConfig",

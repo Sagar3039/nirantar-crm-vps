@@ -199,6 +199,7 @@ module.exports = {
 for (const name of ["crm", "conversations", "calendars", "payments", "growth", "sites", "agency"]) {
   const mod = require(`./src/wave/${name}`);
   for (const [k, v] of Object.entries(mod)) {
+    if (!v || !v.__endpoint) continue; // helpers shared between modules are not Cloud Functions
     if (module.exports[k]) throw new Error(`Duplicate Cloud Function export "${k}" from wave/${name}.js`);
     module.exports[k] = v;
   }
@@ -240,7 +241,11 @@ for (const [region, names] of Object.entries(FUNCTION_REGIONS)) {
     if (!fn || !fn.__endpoint) throw new Error(`functionRegions.json lists unknown function "${name}"`);
     const ep = fn.__endpoint;
     if (ep.httpsTrigger || ep.eventTrigger || ep.blockingTrigger) throw new Error(`"${name}" must stay in us-central1 (webhook/trigger)`);
-    ep.region = FUNCTION_REGIONS._transition ? ["us-central1", region] : [region];
+    // _transition: true (all moved regions) or a list of regions whose functions also stay in us-central1 while
+    // clients on the previous site build still call them there.
+    const tr = FUNCTION_REGIONS._transition;
+    const keepCentral = tr === true || (Array.isArray(tr) && tr.includes(region));
+    ep.region = keepCentral ? ["us-central1", region] : [region];
   }
 }
 
