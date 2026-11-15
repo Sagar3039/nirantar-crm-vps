@@ -3,7 +3,7 @@ import { useEffect, useState, useRef } from "react";
 import { toast } from "sonner";
 import { MoreVertical, Link2, SlidersHorizontal, Check, Loader2, LogIn, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 
 /**
  * Real app-user connector card.

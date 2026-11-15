@@ -2,7 +2,7 @@
  * Client wrappers for the agency Cloud Functions (functions/src/wave/agency.js).
  * Contracts: integration-proposals/agency.md.
  */
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { functions, db } from "@/lib/firebase";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";

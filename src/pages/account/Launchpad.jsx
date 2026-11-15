@@ -28,7 +28,7 @@ import {
   updateDoc,
   addDoc,
 } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";

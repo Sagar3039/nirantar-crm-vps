@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { Star, Send, Plus, Trash2, Edit2, MessageSquare, Reply, Copy, RefreshCw, Inbox, Percent } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
 import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
 import { cn } from "@/lib/utils";

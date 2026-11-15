@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { Bot, KeyRound, Loader2, MessageSquare, Plus, RefreshCw, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { db, functions } from "@/lib/firebase";

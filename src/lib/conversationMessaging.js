@@ -7,7 +7,7 @@
  *   scheduleConversationMessage({ accountId, op, ... })                            -> { id, status, send_at }
  *   uploadConversationAttachment(accountId, contactId, file)                      -> { path, url, name, content_type, size }
  */
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { functions, getStorageInstance } from "@/lib/firebase";
 
 const call = async (name, payload) => (await httpsCallable(functions, name)(payload)).data;

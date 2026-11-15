@@ -3,7 +3,7 @@ import { useParams } from "react-router-dom";
 import { Send, Loader2, Eye, EyeOff, AlertTriangle, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { functions, db } from "@/lib/firebase";
 import { renderTemplate } from "@/lib/templateRender";
 import { startBulkMessage } from "@/lib/bulkMessagingApi";

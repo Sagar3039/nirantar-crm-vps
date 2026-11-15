@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import {
   AlertTriangle, ArrowLeft, Check, Cloud, CloudOff, FlaskConical, Loader2, Minus, Pencil, Redo2, Undo2,
 } from "lucide-react";

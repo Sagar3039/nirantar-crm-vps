@@ -20,7 +20,9 @@ const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const functions = getFunctions(app);
+export const functions = getFunctions(app); // us-central1 (default)
+// Low-traffic callables run in us-east1 (separate regional Cloud Run quota); see src/lib/callable.js.
+export const functionsEast = getFunctions(app, 'us-east1');
 
 // Firebase Storage (~130 KB) is only needed when someone attaches a file, so it is loaded on first use
 // instead of on every page load.
@@ -44,6 +46,7 @@ if (useEmulator) {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+    connectFunctionsEmulator(functionsEast, '127.0.0.1', 5001);
   } catch (err) {
     console.warn("Could not connect to Firebase emulators:", err);
   }

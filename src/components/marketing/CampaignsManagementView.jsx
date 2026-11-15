@@ -32,7 +32,7 @@ import {
   deleteDoc,
   doc,
 } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { auth, db, functions } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Section, StatGrid, StatCard, EmptyState, StatusPill, Toolbar, Segmented } from "@/components/app/kit";

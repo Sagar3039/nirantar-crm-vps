@@ -3,7 +3,7 @@
  * plus small Firestore helpers for fields stored on the SubAccount doc.
  * Kept local to this folder so it never collides with the agency-level src/lib/agencyApi.js.
  */
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 

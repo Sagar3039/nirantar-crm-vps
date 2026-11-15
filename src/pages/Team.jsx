@@ -20,7 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, StatCard, StatGrid, EmptyState, StatusPill, Toolbar } from "@/components/app/kit";
 import { functions, db } from "@/lib/firebase";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
 

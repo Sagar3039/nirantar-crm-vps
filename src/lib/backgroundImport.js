@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { collection, addDoc, query, where, getDocs } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { db, auth, functions } from "@/lib/firebase";
 import { toast } from "sonner";
 import { batchImportContacts } from "@/utils/csvHelper";

@@ -185,7 +185,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Segmented, StatusPill, Field, NativeSelect, fieldClass } from "@/components/app/kit";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 
 const KEYS = [
   ["1", ""], ["2", "ABC"], ["3", "DEF"],

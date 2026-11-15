@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, AlertCircle, Phone, Trash2, Star } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import { assignTwilioNumber, unassignTwilioNumber, setDefaultTwilioNumber, syncTwilioNumberWebhooks } from "@/lib/twilioCredentialsService";
 import { Button } from "@/components/ui/button";

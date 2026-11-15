@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { Bot, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { functions } from "@/lib/firebase";

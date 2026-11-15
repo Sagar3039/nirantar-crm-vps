@@ -2,7 +2,7 @@
  * Snapshots & Templates Client API.
  * Wraps the Firebase Cloud Function 'snapshots' to manage prebuilt and custom snapshots.
  */
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 
 const callable = (name) => httpsCallable(functions, name);

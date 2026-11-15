@@ -1,4 +1,4 @@
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 

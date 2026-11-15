@@ -6,7 +6,7 @@
  * A "target" identifies whose billing we operate on:
  *   { scope: "agency", agencyId }      or      { scope: "subaccount", accountId }
  */
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 
 const callable = (name) => httpsCallable(functions, name);

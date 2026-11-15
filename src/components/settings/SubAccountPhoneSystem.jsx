@@ -11,7 +11,7 @@ import {
   setDefaultTwilioNumber,
   setDefaultCountryCode,
 } from "@/lib/twilioCredentialsService";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 
 const COUNTRY_OPTIONS = [

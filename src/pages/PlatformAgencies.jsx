@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { functions, db } from "@/lib/firebase";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { collection, getDocs } from "firebase/firestore";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";

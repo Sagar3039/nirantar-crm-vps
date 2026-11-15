@@ -1,5 +1,5 @@
 import { functions } from "@/lib/firebase";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 
 /**
  * Every Twilio settings screen used to define its own copy of

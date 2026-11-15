@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { toast } from "sonner";
 import { PauseCircle, Trash2 } from "lucide-react";
 import { functions } from "@/lib/firebase";

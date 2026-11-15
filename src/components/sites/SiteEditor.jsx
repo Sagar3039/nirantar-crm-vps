@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, ExternalLink, GripVertical, Loader2, Monitor, Plus, Rocket, Save, Settings2, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { db, functions } from "@/lib/firebase";

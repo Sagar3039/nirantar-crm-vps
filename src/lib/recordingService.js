@@ -1,6 +1,6 @@
 import app, { auth, db, functions } from "@/lib/firebase";
 import { collection, query, where, orderBy, limit, onSnapshot, doc, getDoc, updateDoc } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 
 /**
  * Client side of call recording.

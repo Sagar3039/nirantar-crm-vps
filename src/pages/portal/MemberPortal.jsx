@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { onAuthStateChanged, sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, signOut } from "firebase/auth";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { ArrowLeft, Check, CheckCircle2, Circle, FileText, Lock, LogOut, Mail, Paperclip, PlayCircle, Loader2, BookOpen } from "lucide-react";
 import { auth, functions } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";

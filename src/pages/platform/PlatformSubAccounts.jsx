@@ -6,7 +6,7 @@ import {
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 import { createSubAccountApi } from "@/lib/billingApi";
 import { db, functions } from "@/lib/firebase";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

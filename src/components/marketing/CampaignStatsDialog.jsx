@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { Loader2, AlertCircle } from "lucide-react";
 import { functions } from "@/lib/firebase";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";

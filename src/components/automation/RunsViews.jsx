@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, getDocs, limit, orderBy, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { db, functions } from "@/lib/firebase";

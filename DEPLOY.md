@@ -213,3 +213,20 @@ Platform Settings -> maintenance mode now (a) makes `ensureUserProfile` / OTP si
 admins (they are signed out with the configured message), and (b) blocks **browser** writes in `firestore.rules` for
 everyone except platform admins. Cloud Functions (Admin SDK) keep working, so webhooks and scheduled jobs continue.
 "Allow self registration = off" refuses new agencies from password, Google and phone sign-up.
+
+## Function regions (Cloud Run CPU quota)
+
+The project's Cloud Run "Total CPU allocation" quota is 20 vCPU **per region** (Google declined an increase in
+Nov 2026: not enough usage history - retry later via IAM & Admin -> Quotas, quota `CpuAllocPerProjectRegion`).
+To fit, functions are split across two regions:
+
+- `us-central1` (79): every `onRequest` endpoint (Twilio/SendGrid/Stripe webhooks, OAuth callbacks, hosting
+  rewrites, public forms/sites/API), every Firestore trigger, and the hot callables.
+- `us-east1` (98): the other callables and all scheduled jobs. The list lives in
+  `functions/src/functionRegions.json`; `functions/index.js` applies it and `src/lib/callable.js` routes the
+  web app's `httpsCallable` calls by the same list.
+
+Moving a callable between regions: add it to the list with `"_transition": true`, deploy those functions (they
+then exist in both regions), deploy hosting, set `_transition` to false and deploy them again (deletes the old
+copies). Deploy functions in batches of about 10 (`--only functions:a,functions:b,...`); a full deploy of 177
+functions hits Google's API rate limits.

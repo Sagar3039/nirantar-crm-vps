@@ -1,6 +1,6 @@
 import { functions } from "@/lib/firebase";
 import { useState, useEffect, useCallback } from "react";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 
 /**
  * Loads phone numbers for an account via the getTwilioNumbers Cloud

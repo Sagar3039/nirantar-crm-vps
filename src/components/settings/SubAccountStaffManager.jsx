@@ -24,7 +24,7 @@ import {
   Clock,
   CheckCircle2
 } from "lucide-react";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { sendPasswordResetEmail } from "firebase/auth";
 import PhoneInput from "@/components/ui/phone-input";
 import { functions, auth, db } from "@/lib/firebase";

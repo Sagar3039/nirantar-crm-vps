@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import {
   Users, Search, Shield, RefreshCw
 } from "lucide-react";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";

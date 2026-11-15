@@ -4,7 +4,7 @@
  * through the member* callables (functions/src/growth/memberships.js).
  */
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, writeBatch } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
 
 export async function listDocs(coll, filters) {
