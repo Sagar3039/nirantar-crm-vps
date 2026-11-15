@@ -39,6 +39,8 @@ function writtenHandler(detect) {
     try {
       const events = detect(docId, before, after).map((e) => ({ ...e, record: after ? { id: docId, ...after } : null }));
       await processEvents(events, event.id);
+      // My Staff > Notification Settings for the assigned team member (never fails the workflow run).
+      await require("./staffNotify").notifyStaff(events);
     } catch (err) {
       console.error(`[automation] failed processing ${event.document || docId}:`, err);
     }

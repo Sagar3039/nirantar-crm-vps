@@ -35,12 +35,7 @@ import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageTabs, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -74,23 +69,23 @@ function getInitials(name = "") {
     .toUpperCase();
 }
 
+const BROWSER_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } })();
+const TIME_ZONES = (() => { try { return Intl.supportedValuesOf("timeZone"); } catch { return [BROWSER_TZ, "UTC"]; } })();
+
+/** The person's booking hours (their CalendarSchedule; the booking engine reads the same doc). */
 const DEFAULT_AVAILABILITY = {
   days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
   start_time: "09:00",
   end_time: "17:00",
-  timezone: "America/New_York",
-  buffer_mins: "15"
+  timezone: BROWSER_TZ,
 };
 
 const DEFAULT_CALL_SETTINGS = {
   inbound_number: "",
-  forward_calls_to: ["my_phone"],
-  ring_all_channel: "web_app",
-  ivr_channel: "web_app"
+  forward_calls_to: ["web_app"],
 };
 
 const DEFAULT_NOTIFICATIONS = {
-  in_app: true,
   email: true,
   sms: false,
   new_lead: true,
@@ -202,6 +197,9 @@ export default function SubAccountStaffManager({ accountId }) {
   });
 
   const [savingUser, setSavingUser] = useState(false);
+  // Only a changed availability tab is saved: otherwise editing a name would overwrite the person's real schedule.
+  const [availabilityDirty, setAvailabilityDirty] = useState(false);
+  const setAvail = (patch) => { setAvailabilityDirty(true); setUserForm((p) => ({ ...p, availability: { ...p.availability, ...patch } })); };
   const [showAdvancedUserInfo, setShowAdvancedUserInfo] = useState(false);
 
   // Copy permissions modal
@@ -434,12 +432,13 @@ export default function SubAccountStaffManager({ accountId }) {
       user_type: "ACCOUNT-USER",
       restrict_assigned_data: false,
       permissions: defaultPerms,
-      call_settings: { ...DEFAULT_CALL_SETTINGS, inbound_number: twilioNumbers[0] || "" },
+      call_settings: { ...DEFAULT_CALL_SETTINGS },
       availability: DEFAULT_AVAILABILITY,
       notifications: DEFAULT_NOTIFICATIONS,
       signature: "",
       status: "active"
     });
+    setAvailabilityDirty(false);
     setEditorSubTab("user_info");
     setViewMode("editor");
   };
@@ -476,13 +475,14 @@ export default function SubAccountStaffManager({ accountId }) {
       user_type: member.role === "agency_owner" ? "AGENCY-ADMIN" : isAdm ? "ACCOUNT-ADMIN" : "ACCOUNT-USER",
       restrict_assigned_data: Boolean(member.restrict_assigned_data || member.only_assigned_data),
       permissions: fullPerms,
-      call_settings: member.call_settings || { ...DEFAULT_CALL_SETTINGS, inbound_number: twilioNumbers[0] || "" },
-      availability: member.availability || DEFAULT_AVAILABILITY,
+      call_settings: member.call_settings || { ...DEFAULT_CALL_SETTINGS },
+      availability: member.availability ? { ...DEFAULT_AVAILABILITY, ...member.availability, timezone: member.availability.timezone || BROWSER_TZ } : DEFAULT_AVAILABILITY,
       notifications: member.notifications || DEFAULT_NOTIFICATIONS,
       signature: member.signature || "",
       status: member.status || "active"
     });
 
+    setAvailabilityDirty(false);
     setEditorSubTab("user_info");
     setViewMode("editor");
   };
@@ -629,7 +629,7 @@ export default function SubAccountStaffManager({ accountId }) {
       return;
     }
     const avail = userForm.availability || DEFAULT_AVAILABILITY;
-    if (avail.start_time && avail.end_time && avail.start_time >= avail.end_time) {
+    if (availabilityDirty && avail.start_time && avail.end_time && avail.start_time >= avail.end_time) {
       toast.error("Availability: the end time must be after the start time");
       setEditorSubTab("availability");
       return;
@@ -653,7 +653,7 @@ export default function SubAccountStaffManager({ accountId }) {
         restrict_assigned_data: Boolean(userForm.restrict_assigned_data),
         permissions: userForm.permissions || {},
         call_settings: userForm.call_settings || {},
-        availability: userForm.availability || DEFAULT_AVAILABILITY,
+        availability: availabilityDirty && !userForm.availability?.split ? userForm.availability : undefined,
         notifications: userForm.notifications || {},
         signature: userForm.signature || "",
         status: userForm.status || "active",
@@ -1555,28 +1555,6 @@ export default function SubAccountStaffManager({ accountId }) {
                       </div>
                     )}
 
-                    {/* Restrict data visibility to only assigned data */}
-                    <div className="flex items-center gap-2 pt-1">
-                      <input
-                        type="checkbox"
-                        id="restrict-assigned-data"
-                        checked={userForm.restrict_assigned_data}
-                        onChange={(e) => setUserForm(p => ({ ...p, restrict_assigned_data: e.target.checked }))}
-                        className="w-4 h-4 rounded text-blue-400 border-line-2 focus-visible:ring-blue-500 cursor-pointer"
-                      />
-                      <label htmlFor="restrict-assigned-data" className="text-xs text-ink-2 flex items-center gap-1 cursor-pointer select-none">
-                        <span>Restrict data visibility to only assigned data</span>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 hover:text-ink-2 cursor-pointer" />
-                          </TooltipTrigger>
-                          <TooltipContent className="bg-surface-2 text-white text-[11px] rounded-lg">
-                            When checked, this staff member only sees records assigned to them
-                          </TooltipContent>
-                        </Tooltip>
-                      </label>
-                    </div>
-
                     {/* Search Permissions */}
                     <div className="relative max-w-sm pt-2">
                       <Search aria-hidden="true" className="w-4 h-4 text-ink-3 absolute left-3 top-5 pointer-events-none" />
@@ -1699,99 +1677,46 @@ export default function SubAccountStaffManager({ accountId }) {
                         ))}
                       </select>
                       <p className="text-[11px] text-ink-3 mt-1 leading-relaxed">
-                        This is only required if the users needs a dedicated number. Not required for voicemail or for routing the call to the assigned user.
+                        Optional. Calls to this number ring only this person (and anyone else it's assigned to). Leave empty to ring with the rest of the team.
                       </p>
                     </div>
 
                     {/* Forward Calls to (Checkboxes) */}
                     <div className="space-y-2">
-                      <label className="text-xs font-semibold text-ink-2 block">
-                        Forward Calls to
-                      </label>
+                      <span className="text-xs font-semibold text-ink-2 block">Forward Calls to</span>
                       <div className="flex flex-wrap items-center gap-6">
                         {[
-                          { id: "web_app", label: "Web App" },
-                          { id: "mobile_app", label: "Mobile App" },
-                          { id: "my_phone", label: "My Phone Number" },
-                          { id: "deskphone", label: "Deskphone (SIP)" },
+                          { id: "web_app", label: "Web App", hint: "Rings in the browser while they're signed in" },
+                          { id: "my_phone", label: "My Phone Number", hint: "Also rings the phone number under User Info" },
                         ].map(target => {
-                          const currentFwd = userForm.call_settings?.forward_calls_to || [];
+                          const currentFwd = userForm.call_settings?.forward_calls_to?.length ? userForm.call_settings.forward_calls_to : ["web_app"];
                           const isChecked = currentFwd.includes(target.id);
                           return (
-                            <label key={target.id} className="flex items-center gap-2 cursor-pointer select-none">
+                            <label key={target.id} className="flex items-center gap-2 cursor-pointer select-none" title={target.hint}>
                               <input
                                 type="checkbox"
                                 checked={isChecked}
                                 onChange={(e) => {
                                   const updated = e.target.checked
-                                    ? [...currentFwd, target.id]
+                                    ? [...currentFwd.filter((x) => x === "web_app" || x === "my_phone"), target.id]
                                     : currentFwd.filter(x => x !== target.id);
                                   setUserForm(p => ({
                                     ...p,
-                                    call_settings: { ...p.call_settings, forward_calls_to: updated }
+                                    call_settings: { ...p.call_settings, forward_calls_to: Array.from(new Set(updated)) }
                                   }));
                                 }}
                                 className="w-4 h-4 rounded text-blue-400 border-line-2 focus-visible:ring-blue-500 cursor-pointer"
-                              />
-                              <span className="text-xs text-ink-2 flex items-center gap-1">
-                                <span>{target.label}</span>
-                                <Info aria-hidden="true" className="w-3 h-3 text-ink-3" />
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Default Channel for Ring All */}
-                    <div className="space-y-2 pt-2 border-t border-line">
-                      <label className="text-xs font-semibold text-ink-2 block">
-                        Default Channel for Ring All
-                      </label>
-                      <div className="flex flex-wrap items-center gap-6">
-                        {[
-                          { id: "web_app", label: "Web App" },
-                          { id: "mobile_app", label: "Mobile App" },
-                          { id: "my_phone", label: "My Phone Number" },
-                          { id: "deskphone", label: "Deskphone (SIP)" },
-                        ].map(target => {
-                          return (
-                            <label key={target.id} className="flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="ring_all"
-                                checked={userForm.call_settings?.ring_all_channel === target.id}
-                                onChange={() => setUserForm(p => ({
-                                  ...p,
-                                  call_settings: { ...p.call_settings, ring_all_channel: target.id }
-                                }))}
-                                className="w-4 h-4 text-blue-400 focus-visible:ring-blue-500 cursor-pointer"
                               />
                               <span className="text-xs text-ink-2">{target.label}</span>
                             </label>
                           );
                         })}
                       </div>
-                    </div>
-
-                    {/* Default Channel for IVR */}
-                    <div className="space-y-2 pt-2 border-t border-line">
-                      <label className="text-xs font-semibold text-ink-2 block">
-                        Default Channel for IVR
-                      </label>
-                      <select
-                        value={userForm.call_settings?.ivr_channel || "web_app"}
-                        onChange={(e) => setUserForm(p => ({
-                          ...p,
-                          call_settings: { ...p.call_settings, ivr_channel: e.target.value }
-                        }))}
-                        className="w-full max-w-xs border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 outline-none bg-surface-1 text-ink"
-                      >
-                        <option value="web_app">Web App</option>
-                        <option value="mobile_app">Mobile App</option>
-                        <option value="my_phone">My Phone Number</option>
-                        <option value="deskphone">Deskphone (SIP)</option>
-                      </select>
+                      <p className="text-[11px] text-ink-3 leading-relaxed">
+                        Both can ring at the same time; whoever answers first takes the call. {(userForm.call_settings?.forward_calls_to || []).includes("my_phone") && !userForm.phone
+                          ? "Add a phone number under User Info, or calls only ring in the browser."
+                          : "Unanswered calls go to voicemail after 20 seconds."}
+                      </p>
                     </div>
                   </div>
                 )}
@@ -1803,12 +1728,20 @@ export default function SubAccountStaffManager({ accountId }) {
                   <div className="space-y-5">
                     <h3 className="text-[14px] font-semibold text-ink">User Availability</h3>
                     <p className="text-xs text-ink-3">
-                      Set working days and hours for appointment booking and automatic lead assignment.
+                      The hours this person can be booked on calendars that use team members' schedules. The same hours are in{" "}
+                      <a href={`/account/${accountId}/settings-account?tab=calendars`} className="font-medium text-blue-400 hover:underline">Settings &gt; Calendars</a>
+                      {" "}(Availability), where you can also set split hours and days off.
                     </p>
-
+                    {userForm.availability?.split ? (
+                      <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
+                        <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        This person has different hours on different days, or split hours. Edit them in Settings &gt; Calendars &gt; Availability so they aren't flattened here.
+                      </p>
+                    ) : (
+                    <>
                     {/* Days Selection */}
                     <div className="space-y-2">
-                      <label className="text-xs font-semibold text-ink-2 block">Available Working Days</label>
+                      <span className="text-xs font-semibold text-ink-2 block">Available Working Days</span>
                       <div className="flex flex-wrap gap-2">
                         {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(day => {
                           const isChecked = (userForm.availability?.days || []).includes(day);
@@ -1816,10 +1749,10 @@ export default function SubAccountStaffManager({ accountId }) {
                             <button
                               key={day}
                               type="button"
+                              aria-pressed={isChecked}
                               onClick={() => {
                                 const current = userForm.availability?.days || [];
-                                const updated = isChecked ? current.filter(d => d !== day) : [...current, day];
-                                setUserForm(p => ({ ...p, availability: { ...p.availability, days: updated } }));
+                                setAvail({ days: isChecked ? current.filter(d => d !== day) : [...current, day] });
                               }}
                               className={cn(
                                 "px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer",
@@ -1835,27 +1768,42 @@ export default function SubAccountStaffManager({ accountId }) {
                       </div>
                     </div>
 
-                    {/* Hours */}
-                    <div className="grid grid-cols-2 gap-4 max-w-sm">
+                    {/* Hours + time zone */}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 max-w-xl">
                       <div>
-                        <label className="text-xs font-semibold text-ink-2 block mb-1">From</label>
+                        <label htmlFor="avail-from" className="text-xs font-semibold text-ink-2 block mb-1">From</label>
                         <input
+                          id="avail-from"
                           type="time"
                           value={userForm.availability?.start_time || "09:00"}
-                          onChange={(e) => setUserForm(p => ({ ...p, availability: { ...p.availability, start_time: e.target.value } }))}
-                          className="w-full border border-line rounded-lg px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
+                          onChange={(e) => setAvail({ start_time: e.target.value })}
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                         />
                       </div>
                       <div>
-                        <label className="text-xs font-semibold text-ink-2 block mb-1">To</label>
+                        <label htmlFor="avail-to" className="text-xs font-semibold text-ink-2 block mb-1">To</label>
                         <input
+                          id="avail-to"
                           type="time"
                           value={userForm.availability?.end_time || "17:00"}
-                          onChange={(e) => setUserForm(p => ({ ...p, availability: { ...p.availability, end_time: e.target.value } }))}
-                          className="w-full border border-line rounded-lg px-3 py-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
+                          onChange={(e) => setAvail({ end_time: e.target.value })}
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                         />
                       </div>
+                      <div>
+                        <label htmlFor="avail-tz" className="text-xs font-semibold text-ink-2 block mb-1">Time zone</label>
+                        <select
+                          id="avail-tz"
+                          value={userForm.availability?.timezone || BROWSER_TZ}
+                          onChange={(e) => setAvail({ timezone: e.target.value })}
+                          className="w-full border border-line rounded-lg px-3 py-2 text-xs bg-surface-1 text-ink outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
+                        >
+                          {TIME_ZONES.map((tz) => <option key={tz} value={tz}>{tz.replace(/_/g, " ")}</option>)}
+                        </select>
+                      </div>
                     </div>
+                    </>
+                    )}
                   </div>
                 )}
 
@@ -1887,22 +1835,21 @@ export default function SubAccountStaffManager({ accountId }) {
                   <div className="space-y-5">
                     <h3 className="text-[14px] font-semibold text-ink">Notification Settings</h3>
                     <p className="text-xs text-ink-3">
-                      Control how this team member receives alert dispatches.
+                      Notifications go to the team member a contact, opportunity or appointment is assigned to.
                     </p>
 
                     <div className="space-y-3">
                       {[
-                        { key: "in_app", label: "In-app pop-up notifications" },
-                        { key: "email", label: "Email notifications for assigned leads" },
-                        { key: "sms", label: "SMS text alert when a client replies" },
-                        { key: "new_lead", label: "Notify when a new contact is created" },
-                        { key: "new_deal", label: "Notify when a new opportunity is created" },
-                        { key: "appointment_booked", label: "Notify when an appointment is booked" },
+                        { key: "email", label: "Email notifications (master switch for the three below)" },
+                        { key: "new_lead", label: "Email when a new contact is assigned to them" },
+                        { key: "new_deal", label: "Email when a new opportunity is assigned to them" },
+                        { key: "appointment_booked", label: "Email when an appointment is booked with them" },
+                        { key: "sms", label: "Text their phone when one of their contacts replies", defaultOff: true },
                       ].map(item => (
                         <div key={item.key} className="flex items-center justify-between py-2 border-b border-line">
                           <span className="text-xs font-medium text-ink-2">{item.label}</span>
                           <Switch
-                            checked={userForm.notifications?.[item.key] !== false}
+                            checked={item.defaultOff ? userForm.notifications?.[item.key] === true : userForm.notifications?.[item.key] !== false}
                             onCheckedChange={(val) => setUserForm(p => ({
                               ...p,
                               notifications: { ...p.notifications, [item.key]: val }

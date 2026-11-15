@@ -786,6 +786,13 @@ const listSubAccountStaff = onCall(async (request) => {
     } catch {}
   }
 
+  // Each person's working hours come from their booking schedule (the same doc the booking engine reads).
+  let scheduleSnaps = [];
+  if (userDocsMap.size && typeof db.getAll === "function") {
+    try { scheduleSnaps = await db.getAll(...[...userDocsMap.keys()].map((uid) => db.collection("CalendarSchedule").doc(`${accountId}_${uid}`))); } catch { /* hours stay unknown */ }
+  }
+  const scheduleByUid = new Map(scheduleSnaps.filter((sn) => sn.exists).map((sn) => [sn.data().staff_id || sn.id.slice(accountId.length + 1), sn.data()]));
+
   const staff = [];
   for (const [docId, data] of userDocsMap.entries()) {
     const assigned = Array.isArray(data.assigned_subaccounts) ? data.assigned_subaccounts : [];
@@ -810,7 +817,7 @@ const listSubAccountStaff = onCall(async (request) => {
       signature: data.signature || "",
       restrict_assigned_data: Boolean(data.restrict_assigned_data || data.only_assigned_data),
       call_settings: data.call_settings || null,
-      availability: data.availability || null,
+      availability: scheduleToAvailability(scheduleByUid.get(docId)) || data.availability || null,
       notifications: data.notifications || null,
       invite_sent_at: data.invite_sent_at || null,
       status: data.subaccount_access?.[accountId]?.status === "suspended" ? "suspended" : (data.status || "active"),
@@ -851,7 +858,7 @@ function sanitizeStaffProfile(profile) {
       out[key] = s;
     } else if (key === "restrict_assigned_data") {
       out[key] = Boolean(v);
-    } else if (["call_settings", "availability", "notifications"].includes(key)) {
+    } else if (["call_settings", "notifications"].includes(key)) {
       if (v === null || typeof v !== "object") continue;
       if (JSON.stringify(v).length > MAX_PROFILE_OBJECT_BYTES) throw new HttpsError("invalid-argument", `The ${key.replace("_", " ")} settings are too large.`);
       out[key] = v;
@@ -920,6 +927,67 @@ function normalizeStaffPermissions(permissions) {
     out[moduleId] = mod;
   }
   return out;
+}
+
+
+// ---- My Staff "User Availability" <-> the booking engine's schedule (CalendarSchedule/{account}_{uid}) ----
+const DAY_KEYS = [["Monday", "Mon"], ["Tuesday", "Tue"], ["Wednesday", "Wed"], ["Thursday", "Thu"], ["Friday", "Fri"], ["Saturday", "Sat"], ["Sunday", "Sun"]];
+const to12h = (hhmm) => {
+  const [h, m] = String(hhmm || "").split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return `${String(((h + 11) % 12) + 1).padStart(2, "0")}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+const to24h = (v) => {
+  const x = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(String(v || "").trim());
+  if (!x) return null;
+  let h = Number(x[1]);
+  if (x[3]) h = (h % 12) + (x[3].toUpperCase() === "PM" ? 12 : 0);
+  return `${String(h).padStart(2, "0")}:${x[2]}`;
+};
+
+/** CalendarSchedule doc -> the editor's simple shape ({ days, start_time, end_time, timezone, split }). */
+function scheduleToAvailability(sched) {
+  if (!sched?.weekly_hours) return null;
+  const days = [];
+  let start = null;
+  let end = null;
+  let split = false;
+  for (const [full, short] of DAY_KEYS) {
+    const d = sched.weekly_hours[short];
+    if (!d?.enabled || !Array.isArray(d.slots) || !d.slots.length) continue;
+    days.push(full);
+    if (d.slots.length > 1) split = true;
+    const s = to24h(d.slots[0].start);
+    const e = to24h(d.slots[d.slots.length - 1].end);
+    if (start === null) { start = s; end = e; } else if (s !== start || e !== end) split = true;
+  }
+  const tz = (/([A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)/.exec(String(sched.timezone || "")) || [])[1] || "";
+  return { days, start_time: start || "09:00", end_time: end || "17:00", timezone: tz, split };
+}
+
+/** The editor's availability -> CalendarSchedule fields (same shape Settings > Calendars > Availability writes). */
+function availabilityToSchedule(av) {
+  const start = to12h(av?.start_time);
+  const end = to12h(av?.end_time);
+  if (!start || !end || String(av.start_time) >= String(av.end_time)) throw new HttpsError("invalid-argument", "Availability: the end time must be after the start time.");
+  const on = new Set(Array.isArray(av.days) ? av.days : []);
+  const weekly_hours = {};
+  for (const [full, short] of DAY_KEYS) weekly_hours[short] = on.has(full) ? { enabled: true, slots: [{ start, end }] } : { enabled: false, slots: [] };
+  const out = { weekly_hours };
+  const tz = String(av.timezone || "").trim();
+  if (tz) {
+    try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); out.timezone = tz; } catch { throw new HttpsError("invalid-argument", "Availability: unknown time zone."); }
+  }
+  return out;
+}
+
+async function saveStaffSchedule(accId, uid, availability, agencyId) {
+  if (!availability || typeof availability !== "object" || availability.split) return; // split hours: edited in Calendars
+  const fields = availabilityToSchedule(availability);
+  await db.collection("CalendarSchedule").doc(`${accId}_${uid}`).set({
+    ...fields, staff_id: uid, sub_account_id: accId, ...(agencyId ? { agency_id: agencyId } : {}),
+    schedule_name: "Work Hours", updated_at: new Date().toISOString(),
+  }, { merge: true });
 }
 
 const STAFF_ROLE_LABELS = { sub_account_admin: "Sub-Account Admin", staff: "Staff Member", viewer: "Viewer (Read Only)" };
@@ -1069,6 +1137,7 @@ const inviteSubAccountStaff = onCall(async (request) => {
     }
 
     await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+    await saveStaffSchedule(accId, targetUid, profile?.availability, agencyId);
     const notice = await sendStaffAccessEmail({
       agencyId, accId, subAccount, email: targetDoc.email || cleanEmail, fullName: targetDoc.display_name || fullName, role, kind: "added",
     });
@@ -1132,6 +1201,7 @@ const inviteSubAccountStaff = onCall(async (request) => {
     updated_at: now,
   };
   await db.collection("Users").doc(targetUid).set(newUserData, { merge: true });
+  await saveStaffSchedule(accId, targetUid, profile?.availability, agencyId);
 
   const setupLink = await passwordSetupLink(cleanEmail, staffLoginUrl());
   const welcome = setupLink
@@ -1564,7 +1634,8 @@ const assignSubAccountOwner = onCall(async (request) => {
  */
 const PROFILE_FIELDS = [
   "first_name", "last_name", "display_name", "full_name", "phone", "phone_number", "extension",
-  "avatar_url", "photo_url", "restrict_assigned_data", "call_settings", "availability",
+  // "availability" is not stored on the user: it is the person's booking schedule (saveStaffSchedule).
+  "avatar_url", "photo_url", "restrict_assigned_data", "call_settings",
   "notifications", "signature",
 ];
 
@@ -1639,6 +1710,7 @@ const updateSubAccountStaff = onCall(async (request) => {
     }
   }
 
+  if (profile?.availability) await saveStaffSchedule(accId, targetUid, profile.availability, caller.subAccount?.agency_id || targetDoc.agency_id);
   await db.collection("Users").doc(targetUid).set(patch, { merge: true });
   const prevRole = currentAccAccess.role || targetDoc.role;
   const permChanges = permissions !== undefined
@@ -2475,6 +2547,8 @@ module.exports = {
   inviteSubAccountStaff,
   resendStaffInvite,
   sanitizeStaffProfile,
+  scheduleToAvailability,
+  availabilityToSchedule,
   requestPasswordReset,
   normalizeStaffPermissions,
   assignSubAccountOwner,

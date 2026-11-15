@@ -627,3 +627,18 @@ test("voicemailRecorded: signed request stores a playable voicemail; forged requ
   assert.strictEqual(d.duration_seconds, 14);
   assert.strictEqual(store.Activity[`call_${vmCall}`].has_recording, true);
 });
+
+test("inbound ringing follows each person's Call & Voicemail settings", () => {
+  const { ringTargets } = require("../src/voiceWebhooks");
+  const users = [
+    { uid: "a", data: {} }, // defaults: browser only
+    { uid: "b", data: { phone_number: "+15550001111", call_settings: { forward_calls_to: ["web_app", "my_phone"] } } },
+    { uid: "c", data: { phone_number: "+15550002222", call_settings: { forward_calls_to: ["my_phone"], inbound_number: "+1 (555) 999-0000" } } },
+    { uid: "d", data: { call_settings: { forward_calls_to: ["my_phone"] } } }, // no phone on file: falls back to the browser
+  ];
+  assert.deepStrictEqual(ringTargets(users, "+15551230000"), { clients: ["a", "b", "d"], numbers: ["+15550001111", "+15550002222"] });
+  // c's dedicated number rings only c, on c's phone.
+  assert.deepStrictEqual(ringTargets(users, "+15559990000"), { clients: [], numbers: ["+15550002222"] });
+  // ...unless it is the sub-account's main number, which always rings everyone.
+  assert.deepStrictEqual(ringTargets(users, "+15559990000", "+15559990000").clients, ["a", "b", "d"]);
+});

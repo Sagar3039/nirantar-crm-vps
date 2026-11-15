@@ -1,0 +1,52 @@
+// Run with: cd functions && node --test test/staff-notify.test.js
+const test = require("node:test");
+const assert = require("node:assert");
+const { store, fakeDb, stub, stubFirestoreSdk } = require("./helpers/fakeFirestore");
+
+stubFirestoreSdk();
+stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
+const sent = { email: [], sms: [] };
+stub("../src/email.js", { sendEmailInternal: async (m) => { sent.email.push(m); } });
+stub("../src/twilioMessaging.js", { deliverSms: async (acc, m) => { sent.sms.push({ acc, ...m }); } });
+const { notifyStaff } = require("../src/automation/staffNotify");
+
+function seed(notifications = {}) {
+  store.clear();
+  sent.email.length = 0; sent.sms.length = 0;
+  store.set("SubAccount/s1", { name: "Client One", agency_id: "A" });
+  store.set("Users/u1", { email: "pat@team.test", status: "active", assigned_subaccounts: ["s1"], phone_number: "+15550001111", notifications });
+  store.set("Users/out", { email: "gone@team.test", status: "active", assigned_subaccounts: [] });
+}
+
+test("assigned contact / deal / appointment email the assignee; switches and imports are respected", async () => {
+  seed();
+  const r = await notifyStaff([
+    { type: "contact_created", subAccountId: "s1", contactId: "c1", record: { id: "c1", first_name: "Ann", assigned_to: "pat@team.test" } },
+    { type: "opportunity_created", subAccountId: "s1", record: { id: "d1", title: "Big deal", assigned_to: "u1" } },
+    { type: "appointment_created", subAccountId: "s1", record: { id: "ap1", title: "Call", owner_uid: "u1", start_time: "2026-12-01T10:00:00.000Z" } },
+    { type: "appointment_created", subAccountId: "s1", record: { id: "ap2", owner_uid: "u1", booking_calendar_id: "cal" } },
+    { type: "contact_created", subAccountId: "s1", record: { id: "c2", assigned_to: "u1", created_source: "import" } },
+    { type: "contact_created", subAccountId: "s1", record: { id: "c3", assigned_to: "gone@team.test" } },
+    { type: "contact_created", subAccountId: "s1", record: { id: "c4", assigned_to: "u1", created_by: "u1" } },
+  ]);
+  assert.deepStrictEqual(r, ["email", "email", "email", "calendar_notifies", "skipped", "no_assignee", "self"]);
+  assert.deepStrictEqual(sent.email.map((m) => m.subject), ["New contact: Ann", "New opportunity: Big deal", "Appointment booked: Call"]);
+  assert.ok(sent.email[0].text.includes("/account/s1/contacts/c1"));
+
+  seed({ new_deal: false });
+  assert.deepStrictEqual(await notifyStaff([{ type: "opportunity_created", subAccountId: "s1", record: { id: "d2", assigned_to: "u1" } }]), ["off"]);
+  seed({ email: false });
+  assert.deepStrictEqual(await notifyStaff([{ type: "contact_created", subAccountId: "s1", record: { id: "c5", assigned_to: "u1" } }]), ["off"]);
+});
+
+test("a reply texts the contact's assignee only when they switched SMS alerts on", async () => {
+  seed();
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
+  const reply = { type: "inbound_message_received", subAccountId: "s1", contactId: "c1", record: { id: "a1", type: "sms", description: "Can we move it to 3pm?" } };
+  assert.deepStrictEqual(await notifyStaff([reply]), ["off"]);
+  seed({ sms: true });
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
+  assert.deepStrictEqual(await notifyStaff([reply]), ["sms"]);
+  assert.equal(sent.sms[0].to, "+15550001111");
+  assert.match(sent.sms[0].message, /Ann replied by SMS: "Can we move it to 3pm\?"/);
+});

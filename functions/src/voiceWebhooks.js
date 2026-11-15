@@ -236,6 +236,34 @@ const outboundCallStatus = onRequest(async (req, res) => {
  * record immediately so a missed/unanswered inbound call is still
  * visible even before any voicemail is left.
  */
+/**
+ * Who an inbound call rings, from each person's My Staff > Call & Voicemail settings:
+ *  - "Inbound number": a person's dedicated number rings only the people it is assigned to;
+ *    other numbers ring everyone who may take calls.
+ *  - "Forward calls to": Web App (the browser) and/or My Phone Number (their own phone, rung at the same time).
+ * Pure; exported for tests. `users` = [{ uid, data }] already filtered to people allowed to take calls here.
+ */
+function ringTargets(users, to, mainNumber = null) {
+  const digits = (v) => String(v || "").replace(/\D/g, "");
+  const dialled = digits(to);
+  // The sub-account's main number always rings the whole team (people saved with it as their "dedicated"
+  // number by the old editor default must not capture every call).
+  const isMain = Boolean(mainNumber) && digits(mainNumber) === dialled;
+  const dedicated = dialled && !isMain ? users.filter((u) => digits(u.data?.call_settings?.inbound_number) === dialled) : [];
+  const ring = dedicated.length ? dedicated : users;
+  const clients = [];
+  const numbers = [];
+  for (const u of ring) {
+    const fw = Array.isArray(u.data?.call_settings?.forward_calls_to) && u.data.call_settings.forward_calls_to.length
+      ? u.data.call_settings.forward_calls_to : ["web_app"];
+    const phone = String(u.data?.phone_number || u.data?.phone || "").trim();
+    const canPhone = fw.includes("my_phone") && /^\+[1-9]\d{7,14}$/.test(phone);
+    if (fw.includes("web_app") || !canPhone) clients.push(u.uid);
+    if (canPhone && !numbers.includes(phone)) numbers.push(phone);
+  }
+  return { clients, numbers };
+}
+
 const voiceInbound = onRequest(async (req, res) => {
   const from = req.body.From;
   const to = req.body.To;
@@ -302,10 +330,12 @@ const voiceInbound = onRequest(async (req, res) => {
       if (user.subaccount_access?.[cred.sub_account_id]?.status === "suspended") return false;
       return staffCan({ ...user, uid: doc.id }, cred.sub_account_id, "conversations", "make_calls", subAccount.exists ? subAccount.data() : null);
     })
-    .map((doc) => doc.id);
+    .map((doc) => ({ uid: doc.id, data: doc.data() }));
+  const mainNumber = cred.default_number || (Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers[0] : null) || null;
+  const { clients, numbers } = ringTargets(identities, to, mainNumber);
   const voicemailUrl = getCallbackUrl(req, "/webhooks/voicemail-greeting", `accountId=${encodeURIComponent(cred.sub_account_id)}&from=${encodeURIComponent(from || "")}&callSid=${encodeURIComponent(callSid || "")}`);
 
-  if (identities.length === 0) {
+  if (clients.length === 0 && numbers.length === 0) {
     twiml.redirect(voicemailUrl);
   } else {
     if (autoRecord && recordingSettings.notice) twiml.say(recordingSettings.noticeText);
@@ -318,7 +348,9 @@ const voiceInbound = onRequest(async (req, res) => {
     }
     const dial = twiml.dial(dialAttrs);
     // Each browser rings with who is calling (shown on the incoming-call panel) and the logged call's id.
-    identities.forEach((uid) => {
+    // People who forward to their own phone ring there at the same time.
+    numbers.forEach((n) => dial.number(n));
+    clients.forEach((uid) => {
       const client = dial.client();
       client.identity(uid);
       if (callerContact?.id) client.parameter({ name: "contactId", value: callerContact.id });
@@ -481,4 +513,4 @@ const voicemailRecorded = onRequest(async (req, res) => {
   res.type("text/xml").send(new VoiceResponse().toString());
 });
 
-module.exports = { voiceOutbound, outboundCallStatus, voiceInbound, voicemailGreeting, voicemailRecorded };
+module.exports = { voiceOutbound, outboundCallStatus, voiceInbound, voicemailGreeting, voicemailRecorded, ringTargets };

@@ -468,7 +468,14 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
   if (cfg.notify_assigned_user) {
     const hostKind = kind === "confirmation" ? "host_new" : `host_${kind}`;
     const hostMsg = core.renderAppointmentMessage(hostKind, { ...base, when: core.formatWhen(appt.start_time, cfg.timezone) });
-    const recipients = [...new Set((cfg.mode === "collective" ? members : [owner]).map((m) => m?.email).filter((e) => core.EMAIL_RE.test(e || "")))];
+    // Each host's My Staff > Notification Settings (email + "appointment booked") applies too.
+    const hosts = (cfg.mode === "collective" ? members : [owner]).filter(Boolean);
+    const hostDocs = await Promise.all(hosts.map((m) => (m.uid ? db.collection("Users").doc(m.uid).get().catch(() => null) : null)));
+    const wants = (i) => {
+      const n = hostDocs[i]?.exists ? hostDocs[i].data().notifications || {} : {};
+      return n.email !== false && n.appointment_booked !== false;
+    };
+    const recipients = [...new Set(hosts.filter((m, i) => wants(i)).map((m) => m?.email).filter((e) => core.EMAIL_RE.test(e || "")))];
     if (recipients.length) {
       sent.host = await sendEmailSafe({ to: recipients, subject: hostMsg.subject, text: hostMsg.text, html: hostMsg.html, subAccountId: cfg.sub_account_id }, `host ${kind}`);
     }
