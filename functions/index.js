@@ -208,6 +208,14 @@ const HOT_FUNCTIONS = [
   "createPublicBooking", "getPublicBookingCalendar", "automationOnActivityWrite", "automationOnContactWrite",
   "emailInbound", "sendgridEvents", "authConfig",
 ];
+// Every onRequest function in this app is a public endpoint (Twilio/SendGrid/Stripe webhooks, OAuth callbacks,
+// public forms/sites/API). Declare the public invoker explicitly so `firebase deploy` (re)applies the IAM binding
+// on update too - not only on first create (a create that fails half-way otherwise leaves it 403 forever).
+for (const fn of Object.values(module.exports)) {
+  const ep = fn && fn.__endpoint;
+  if (ep && ep.httpsTrigger && !ep.httpsTrigger.invoker) ep.httpsTrigger.invoker = ["public"];
+}
+
 for (const name of HOT_FUNCTIONS) {
   const ep = module.exports[name] && module.exports[name].__endpoint;
   if (ep && (ep.maxInstances == null || ep.maxInstances < 5)) ep.maxInstances = 5;
