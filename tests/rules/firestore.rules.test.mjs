@@ -34,6 +34,11 @@ const USERS = {
   viewerS1: user({ role: 'viewer', agency_id: 'A', assigned_subaccounts: ['S1'] }),
   disabled: { role: 'staff', status: 'disabled', agency_id: 'A', assigned_subaccounts: ['S1'] },
   claimant: user({ role: 'viewer' }), // active, assigned to nothing: only an email on a sub-account could give access
+  // My Staff editor output (normalizeStaffPermissions): publish / import switched off for this person in S1.
+  staffNoPublish: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: {
+    automation: { enabled: true, edit_workflows: true, publish_workflows: false, view: true, create: true, edit: true, delete: true, publish: false },
+    contacts: { enabled: true, edit_contacts: true, import_contacts: false, view: true, create: true, edit: true, delete: false, import: false },
+  } } } }),
 };
 
 async function seed() {
@@ -360,5 +365,64 @@ describe('firestore.rules (emulator)', { skip }, () => {
     });
     it('nobody can pre-create another tenant\'s document under its id', () => assertFails(ref(as('staffS1'), 'BrandSettings', 'S4').set({ sub_account_id: 'S1', agency_id: 'A' })));
     it('a viewer cannot write it', () => assertFails(ref(as('viewerS1'), 'BrandSettings', 'S1').set({ sub_account_id: 'S1', agency_id: 'A' })));
+  });
+
+  describe('billing lock (TenantLock markers written by billing/lockMarkers.js)', () => {
+    // What the functions write when agency A is locked / unlocked, and when sub-account S1 is paused.
+    const lockAgency = (v) => env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      for (const id of ['S1', 'S1__all', 'S2', 'S2__all', 'S9', 'S9__all', 'agency_A']) {
+        if (v) await db.collection('TenantLock').doc(id).set({ reason: 'agency' }); else await db.collection('TenantLock').doc(id).delete();
+      }
+    });
+    const pauseS1 = () => env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('TenantLock').doc('S1').set({ reason: 'paused' }));
+    it('a locked agency: nobody in it can read or write CRM data, the platform admin still can', async () => {
+      await lockAgency(true);
+      await assertFails(ref(as('ownerA'), 'Contact', 'c1').get());
+      await assertFails(ref(as('staffS1'), 'Contact', 'c1').get());
+      await assertFails(ref(as('adminS1'), 'Contact', 'c1').update({ name: 'x' }));
+      await assertFails(ref(as('staffS1'), 'Contact', 'new1').set({ name: 'n', sub_account_id: 'S1', agency_id: 'A' }));
+      await assertSucceeds(ref(as('pa'), 'Contact', 'c1').get());
+      // other agencies are unaffected
+      await assertSucceeds(ref(as('ownerB'), 'Contact', 'c3').get());
+    });
+    it('unlocking restores access', async () => {
+      await lockAgency(true);
+      await lockAgency(false);
+      await assertSucceeds(ref(as('staffS1'), 'Contact', 'c1').get());
+    });
+    it('a paused sub-account locks out its users but not the agency owner', async () => {
+      await pauseS1();
+      await assertFails(ref(as('staffS1'), 'Contact', 'c1').get());
+      await assertFails(ref(as('adminS1'), 'Contact', 'c1').update({ name: 'x' }));
+      await assertSucceeds(ref(as('ownerA'), 'Contact', 'c1').get());
+      await assertSucceeds(ref(as('staffS1'), 'Users', 'staffS1').get()); // own profile still readable
+    });
+    it('nobody can clear the lock from the browser', async () => {
+      await lockAgency(true);
+      await assertFails(ref(as('ownerA'), 'TenantLock', 'S1').delete());
+      await assertFails(ref(as('ownerA'), 'TenantLock', 'S1__all').get());
+      await assertFails(ref(as('ownerA'), 'Agency', 'A').update({ billing_locked: false }));
+      await assertFails(ref(as('ownerA'), 'SubAccount', 'S1').update({ billing_locked: false }));
+    });
+  });
+
+  describe('granular staff permissions enforced by the rules', () => {
+    const draft = { sub_account_id: 'S1', agency_id: 'A', status: 'draft', name: 'W' };
+    const seedDraft = () => env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Automation').doc('w1').set(draft));
+    it('staff without "Publish" can still save a draft workflow', () => assertSucceeds(ref(as('staffNoPublish'), 'Automation', 'w0').set(draft)));
+    it('staff without "Publish" cannot turn a workflow on', async () => {
+      await seedDraft();
+      await assertFails(ref(as('staffNoPublish'), 'Automation', 'w1').update({ status: 'active' }));
+    });
+    it('staff without "Publish" cannot create an active workflow', () => assertFails(ref(as('staffNoPublish'), 'Automation', 'w2').set({ ...draft, status: 'active' })));
+    it('staff with default permissions can publish', () => assertSucceeds(ref(as('staffS1'), 'Automation', 'w3').set({ ...draft, status: 'active' })));
+    it('a sub-account admin can publish', async () => {
+      await seedDraft();
+      await assertSucceeds(ref(as('adminS1'), 'Automation', 'w1').update({ status: 'active' }));
+    });
+    it('a CSV-imported contact needs "Import contacts from CSV"', () => assertFails(ref(as('staffNoPublish'), 'Contact', 'imp1').set({ name: 'i', sub_account_id: 'S1', agency_id: 'A', created_source: 'import' })));
+    it('the same person can still add a contact by hand', () => assertSucceeds(ref(as('staffNoPublish'), 'Contact', 'man1').set({ name: 'm', sub_account_id: 'S1', agency_id: 'A' })));
+    it('staff with default permissions can import', () => assertSucceeds(ref(as('staffS1'), 'Contact', 'imp2').set({ name: 'i', sub_account_id: 'S1', agency_id: 'A', created_source: 'import' })));
   });
 });

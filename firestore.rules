@@ -173,31 +173,31 @@ service cloud.firestore {
       );
     }
 
-    // Billing lock (mirrored by the billingLockMirror function and the daily billing tick): a cancelled, unpaid,
-    // paused or suspended agency can't reach its CRM data from the browser - only Settings / Billing (which go
-    // through Cloud Functions) keep working. A paused / locked sub-account locks out its own users; the agency
-    // owner can still open it.
-    function agencyLocked(data) {
-      let agencyId = docAgency(data);
-      return agencyId != null
-        && exists(/databases/$(database)/documents/Agency/$(agencyId))
-        && (get(/databases/$(database)/documents/Agency/$(agencyId)).data.get('billing_locked', false) == true
-            || get(/databases/$(database)/documents/Agency/$(agencyId)).data.get('status', '') == 'suspended');
+    // Billing lock. Cloud Functions (billing/lockMarkers.js) keep marker docs in TenantLock/:
+    //   TenantLock/{subAccountId}       the sub-account's users are locked out (sub-account paused / SaaS client
+    //                                    locked, or its whole agency locked)
+    //   TenantLock/{subAccountId}__all  everyone is locked out, the agency owner too (the agency itself is locked)
+    //   TenantLock/agency_{agencyId}    the same, for agency-level docs that have no sub-account
+    // One exists() per check on purpose: rules stop at 1,000 evaluated expressions per request, and reading the
+    // SubAccount and Agency documents here instead used most of that budget.
+    function lockedForAll(data) {
+      let sub = docSubAccount(data);
+      let agencyId = data.get('agency_id', '');
+      return sub != ''
+        ? exists(/databases/$(database)/documents/TenantLock/$(sub + '__all'))
+        : (agencyId != '' && agencyId != null && exists(/databases/$(database)/documents/TenantLock/$('agency_' + agencyId)));
     }
 
-    function subAccountLocked(data) {
+    function lockedForUsers(data) {
       let sub = docSubAccount(data);
-      return sub != ''
-        && exists(/databases/$(database)/documents/SubAccount/$(sub))
-        && (get(/databases/$(database)/documents/SubAccount/$(sub)).data.get('billing_locked', false) == true
-            || get(/databases/$(database)/documents/SubAccount/$(sub)).data.get('lifecycle_status', '') == 'paused');
+      return sub != '' && exists(/databases/$(database)/documents/TenantLock/$(sub));
     }
 
     function canReadTenantDoc(data) {
       return isPlatformAdmin()
-        || (!agencyLocked(data) && (
+        || (!lockedForAll(data) && (
           ownsDoc(data)
-          || (isActiveUser() && assignedToDoc(data) && !subAccountLocked(data))));
+          || (isActiveUser() && assignedToDoc(data) && !lockedForUsers(data))));
     }
 
     // Maintenance mode (Platform Settings -> SystemSettings/platform_config.maintenanceMode): browser writes are
@@ -214,9 +214,9 @@ service cloud.firestore {
     function canFullyWriteTenantDoc(data) {
       return writesAllowed() && (
         isPlatformAdmin()
-        || (!agencyLocked(data) && (
+        || (!lockedForAll(data) && (
           ownsDoc(data)
-          || (isSubAccountAdminForDoc(data) && assignedToDoc(data) && !subAccountLocked(data)))));
+          || (isSubAccountAdminForDoc(data) && assignedToDoc(data) && !lockedForUsers(data)))));
     }
 
     function canWriteTenantDoc(data, moduleName, action) {
@@ -225,8 +225,7 @@ service cloud.firestore {
           writesAllowed()
           && isStaffForDoc(data)
           && assignedToDoc(data)
-          && !agencyLocked(data)
-          && !subAccountLocked(data)
+          && !lockedForUsers(data)
           && (
             action == 'delete'
               ? staffModulePermission(docSubAccount(data), moduleName, 'delete') == true
@@ -451,8 +450,9 @@ service cloud.firestore {
     }
 
     // Turning a workflow on ("active") needs My Staff > Automation > "Publish and activate workflows".
+    // Only staff are limited by the checkbox (the write itself was already checked by canWriteTenantDoc).
     function canPublishWorkflow(data) {
-      return canFullyWriteTenantDoc(data)
+      return roleFor(docSubAccount(data)) != 'staff'
         || staffModulePermission(docSubAccount(data), 'automation', 'publish') != false;
     }
 
@@ -572,7 +572,7 @@ service cloud.firestore {
       // CSV imports (created_source "import") also need My Staff > Contacts > "Import contacts from CSV".
       allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
         && (request.resource.data.get('created_source', '') != 'import'
-            || canFullyWriteTenantDoc(request.resource.data)
+            || roleFor(docSubAccount(request.resource.data)) != 'staff'
             || staffModulePermission(docSubAccount(request.resource.data), 'contacts', 'import') != false);
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
@@ -956,6 +956,10 @@ service cloud.firestore {
     }
 
     // Fallback deny all
+    match /TenantLock/{lockId} {
+      allow read, write: if false; // Cloud Functions only
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
