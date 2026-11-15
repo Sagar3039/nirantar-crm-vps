@@ -3,7 +3,7 @@ import { Copy, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS, WAIT_UNITS,
-  buildWebhookUrl, newWebhookSecret, newId, CONTACT_STATUSES, STANDARD_CONTACT_FIELDS, DND_CHANNELS, APPOINTMENT_STATUSES,
+  buildWebhookUrl, newWebhookSecret, newId, CONTACT_STATUSES, STANDARD_CONTACT_FIELDS, DND_CHANNELS, SETTABLE_APPOINTMENT_STATUSES,
   FORMATTER_OPERATIONS,
 } from "./workflowModel";
 import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
@@ -493,7 +493,7 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
         <div className="space-y-3">
           <Field label="Set status to">
             <NativeSelect value={config.status || ""} onChange={(e) => setConfig({ status: e.target.value })}>
-              {APPOINTMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+              {SETTABLE_APPOINTMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
             </NativeSelect>
           </Field>
           <p className="text-xs text-ink-3">Updates the appointment that triggered the workflow; otherwise the contact's most recent appointment.</p>

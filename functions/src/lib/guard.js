@@ -444,6 +444,52 @@ async function findUserDocByPhone(rawPhone, defaultCountry = "91") {
   return null;
 }
 
+/**
+ * Granular staff check for one sub-account, using the same data the My Staff editor writes
+ * (subaccount_access[accId].permissions, falling back to the account-wide permissions):
+ *  - platform admins, agency owners, the sub-account's owner and its admins: always allowed
+ *  - viewers: never (read-only)
+ *  - staff: the module must be on and the checkbox not unticked (an unset checkbox counts as ticked,
+ *    exactly like the editor shows it)
+ * `subAccount` is optional; pass it to recognise the server-stamped owner.
+ */
+function staffCan(profile, accountId, moduleId, subPermissionId, subAccount = null) {
+  if (!profile) return false;
+  if (isPlatformAdmin(profile) || isAgencyOwner(profile)) return true;
+  if (subAccount && isSubAccountOwnerOf(subAccount, profile.uid || profile.id)) return true;
+  if (isSubAccountAdmin(profile, accountId)) return true;
+  const scoped = profile.subaccount_access?.[accountId];
+  const role = scoped?.role || profile.role;
+  if (role === ROLES.VIEWER) return false;
+  const perms = (scoped && scoped.permissions) || profile.permissions || {};
+  const mod = perms[moduleId];
+  if (mod === false) return false;
+  if (!mod || typeof mod !== "object") return true;
+  if (mod.enabled === false) return false;
+  return subPermissionId ? mod[subPermissionId] !== false : true;
+}
+
+/** Throws permission-denied unless staffCan(...) allows it. `what` completes "You don't have permission to ...". */
+function assertStaffCan(profile, accountId, moduleId, subPermissionId, what, subAccount = null) {
+  if (!staffCan(profile, accountId, moduleId, subPermissionId, subAccount)) {
+    throw new HttpsError("permission-denied", `You don't have permission to ${what} in this sub-account. Ask an admin to change your role.`);
+  }
+}
+
+/** Payments actions -> the My Staff checkbox each needs (Payments module). Unknown actions need "record". */
+const PAYMENTS_ACTION_PERMISSION = {
+  status: "view_payments", list: "view_payments", pdf: "view_payments",
+  save: "record_payments", delete: "record_payments", invoice_action: "record_payments", estimate_action: "record_payments",
+  manual_payment: "record_payments", payment_link_for_contact: "record_payments",
+  cancel_subscription: "record_payments", resume_subscription: "record_payments",
+  refund: "refund_payments",
+};
+function assertPaymentsAction(profile, accountId, action, subAccount = null) {
+  const sub = PAYMENTS_ACTION_PERMISSION[action] || "record_payments";
+  const what = sub === "view_payments" ? "view payments" : sub === "refund_payments" ? "issue refunds" : "create or change invoices and payments";
+  assertStaffCan(profile, accountId, "payments", sub, what, subAccount);
+}
+
 module.exports = {
   ROLES,
   VALID_ROLES,
@@ -462,6 +508,9 @@ module.exports = {
   isPlatformAdmin,
   isAgencyOwner,
   isSubAccountAdmin,
+  staffCan,
+  assertStaffCan,
+  assertPaymentsAction,
   loadSubAccount,
   loadCallerProfile,
   agencyDefaultKey,

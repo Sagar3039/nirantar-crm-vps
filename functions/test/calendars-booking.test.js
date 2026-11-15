@@ -326,3 +326,31 @@ test("reminders: sweep sends a due reminder once (idempotent) and respects DND",
   assert.equal(second.sent, 0);
   assert.equal(sent.email.length, 1);
 });
+
+test("slot lock: a time held by a live appointment can't be claimed twice; cancelled or moved holders free it", async () => {
+  const cfg = { id: "lockcal", sub_account_id: "accL", seats_per_slot: 1 };
+  const start = "2027-01-05T10:00:00.000Z";
+  const write = (id) => (tx) => tx.set(fakeDb.collection("Appointment").doc(id), { sub_account_id: "accL", start_time: start, status: "scheduled" });
+  await booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "L1" }, write("L1"));
+  await assert.rejects(booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "L2" }, write("L2")), /just booked/);
+  assert.equal(store.has("Appointment/L2"), false, "the losing booking is not saved");
+  // Another host at the same time is fine.
+  await booking.claimSlotAndWrite({ cfg, hostUids: ["h2"], startIso: start, apptId: "L3" }, write("L3"));
+  // Cancelled: the slot is free again without any clean-up.
+  await fakeDb.collection("Appointment").doc("L1").update({ status: "cancelled" });
+  await booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "L4" }, write("L4"));
+  // Moved to another time: free again too.
+  await fakeDb.collection("Appointment").doc("L4").update({ start_time: "2027-01-05T11:00:00.000Z" });
+  await booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "L5" }, write("L5"));
+  // Re-claiming for the same appointment (a reschedule back) is not a conflict with itself.
+  await booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "L5" }, () => {});
+});
+
+test("slot lock: class calendars fill up to their seats", async () => {
+  const cfg = { id: "classcal", sub_account_id: "accL", seats_per_slot: 2 };
+  const start = "2027-01-06T10:00:00.000Z";
+  const write = (id) => (tx) => tx.set(fakeDb.collection("Appointment").doc(id), { sub_account_id: "accL", start_time: start, status: "scheduled" });
+  await booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "S1" }, write("S1"));
+  await booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "S2" }, write("S2"));
+  await assert.rejects(booking.claimSlotAndWrite({ cfg, hostUids: ["h1"], startIso: start, apptId: "S3" }, write("S3")), /just booked/);
+});

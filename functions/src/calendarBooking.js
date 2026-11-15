@@ -242,7 +242,7 @@ const belongsTo = (appt, member) =>
   (member.email && String(appt.assigned_to || "").toLowerCase() === member.email);
 
 /** Live check straight against the member's connected calendars (catches events newer than the last poll). */
-async function liveBusy(accountId, member, fromMs, toMs) {
+async function liveBusy(accountId, member, fromMs, toMs, ownExternalIds = new Set()) {
   const intervals = [];
   for (const provider of cal.OAUTH_PROVIDERS) {
     const conn = await cal.loadConnection(cal.connectionId(member.uid, accountId, provider));
@@ -255,8 +255,10 @@ async function liveBusy(accountId, member, fromMs, toMs) {
           const m = PROVIDERS[provider].map(raw);
           if (!m || m.cancelled || m.fields.busy === false) continue;
           if (m.fields.all_day && conn.all_day_blocks === false) continue;
-          // Our own pushed events are already counted as CRM appointments.
+          // Our own pushed events are already counted as CRM appointments (or are the one being rescheduled).
+          // Google carries our id in extendedProperties; Outlook events are matched by the stored external_id.
           if (raw?.extendedProperties?.private?.nirantar_appointment_id) continue;
+          if (m.external_id && ownExternalIds.has(String(m.external_id))) continue;
           intervals.push({ start: new Date(m.fields.start_time).getTime(), end: new Date(m.fields.end_time).getTime() });
         }
       }
@@ -269,7 +271,9 @@ async function liveBusy(accountId, member, fromMs, toMs) {
 
 /** busy / booked-per-day / seats taken for the engine. `excludeId` = the appointment being rescheduled. */
 async function gather(accountId, cfg, members, fromMs, toMs, { live = false, excludeId = null } = {}) {
-  const appts = (await accountAppointments(accountId, fromMs - DAY, toMs + DAY)).filter((a) => a.id !== excludeId);
+  const all = await accountAppointments(accountId, fromMs - DAY, toMs + DAY);
+  const ownExternalIds = new Set(all.filter((a) => a.external_id).map((a) => String(a.external_id)));
+  const appts = all.filter((a) => a.id !== excludeId);
   const seated = cfg.seats_per_slot > 1;
   const seatsTaken = {};
   if (seated) {
@@ -302,7 +306,7 @@ async function gather(accountId, cfg, members, fromMs, toMs, { live = false, exc
       const key = dayKeyIn(new Date(a.start_time).getTime(), cfg.timezone);
       booked[m.uid][key] = (booked[m.uid][key] || 0) + 1;
     }
-    if (live) busy[m.uid].push(...(await liveBusy(accountId, m, fromMs - DAY, toMs + DAY)));
+    if (live) busy[m.uid].push(...(await liveBusy(accountId, m, fromMs - DAY, toMs + DAY, ownExternalIds)));
   }
   return { busy, booked, seatsTaken };
 }
@@ -341,7 +345,8 @@ async function slotsFor(accountId, cfg, members, from, to, { live = false, exclu
     // Seated: compute with session intervals removed, then drop slots that collide with a *different* session start.
     const plain = {};
     for (const [uid, list] of Object.entries(busy)) plain[uid] = list.filter((b) => b.sessionStart === undefined);
-    slots = computeSlots(engineCfg, { members: members.map((m) => m.uid), busy: plain, booked: {}, seatsTaken, range: { from, to } }).filter((s) => {
+    // booked: the daily limit (max_per_day) applies to seated calendars too.
+    slots = computeSlots(engineCfg, { members: members.map((m) => m.uid), busy: plain, booked, seatsTaken, range: { from, to } }).filter((s) => {
       const st = new Date(s.start).getTime();
       const en = new Date(s.end).getTime();
       return s.members.some((uid) => !(busy[uid] || []).some((b) => b.sessionStart !== undefined && b.sessionStart !== st && b.start < en + cfg.buffer_after * 60000 && st - cfg.buffer_before * 60000 < b.end));
@@ -444,7 +449,18 @@ async function notifyAppointment(kind, { appt, apptId, cfg, owner, members, subA
   const msg = core.renderAppointmentMessage(kind, base);
   const sent = { email: false, sms: false, host: false };
   if (appt.contact_email && !isDnd(contact, "email")) {
-    sent.email = await sendEmailSafe({ to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined }, kind);
+    // A calendar invite (.ics) so the guest can add, move or remove the event in any calendar app in one tap.
+    let attachments;
+    if (apptId && appt.start_time && appt.end_time) {
+      const ics = core.buildIcs({
+        uid: apptId, start: appt.start_time, end: appt.end_time, title: appt.title || cfg.name || "Appointment",
+        description: [appt.meeting_url ? `Join: ${appt.meeting_url}` : "", manageUrl ? `Reschedule or cancel: ${manageUrl}` : ""].filter(Boolean).join("\n"),
+        location: appt.meeting_url || appt.location || "", url: manageUrl || "", organizerName: businessName,
+        status: kind === "cancelled" ? "CANCELLED" : "CONFIRMED", sequence: Number(appt.reschedule_count) || 0,
+      });
+      attachments = [{ data: Buffer.from(ics, "utf8"), filename: "invite.ics", content_type: "text/calendar" }];
+    }
+    sent.email = await sendEmailSafe({ to: appt.contact_email, subject: msg.subject, text: msg.text, html: msg.html, subAccountId: cfg.sub_account_id, senderName: businessName || undefined, attachments }, kind);
   }
   if (cfg.reminders.sms_enabled && appt.contact_phone && !isDnd(contact, "sms") && appt.sms_consent !== false) {
     sent.sms = await sendSmsSafe(cfg.sub_account_id, appt.contact_phone, msg.sms, kind);
@@ -488,6 +504,33 @@ async function manageTokenFor(apptId, nonce) {
  * Shared booking path for public and in-app bookings.
  * input: { start, name, email, phone, notes, guests, answers, consent, timezone, source, baseUrl, createdBy }
  */
+/**
+ * Claims a slot atomically, so two people booking the same time at the same moment can't both get it (the slot
+ * check above runs outside any transaction). One lock doc per host and start time (per calendar and start time
+ * for class/service calendars, up to its seats). A lock held by an appointment that was since cancelled or moved
+ * no longer counts, so cancelling needs no clean-up. `write(tx)` saves the appointment in the same transaction.
+ */
+async function claimSlotAndWrite({ cfg, hostUids, startIso, apptId }, write) {
+  const ms = new Date(startIso).getTime();
+  const seated = cfg.seats_per_slot > 1;
+  const keys = seated ? [`cal_${cfg.id}_${ms}`] : hostUids.map((uid) => `uid_${uid}_${ms}`);
+  const capacity = seated ? cfg.seats_per_slot : 1;
+  await db.runTransaction(async (tx) => {
+    const lockRefs = keys.map((k) => db.collection("BookingSlotLock").doc(k));
+    const locks = await Promise.all(lockRefs.map((r) => tx.get(r)));
+    const holderIds = locks.map((l) => (l.exists && Array.isArray(l.data().holders) ? l.data().holders.filter((h) => h !== apptId) : []));
+    const uniqueIds = Array.from(new Set(holderIds.flat()));
+    const holders = uniqueIds.length ? await Promise.all(uniqueIds.map((id) => tx.get(db.collection("Appointment").doc(id)))) : [];
+    const stillHere = new Set(holders.filter((h) => h.exists && h.data().status !== "cancelled" && new Date(h.data().start_time).getTime() === ms).map((h) => h.id));
+    const active = holderIds.map((ids) => ids.filter((id) => stillHere.has(id)));
+    if (active.some((ids) => ids.length >= capacity)) {
+      throw new HttpsError("failed-precondition", "That time was just booked by someone else. Please pick another time.");
+    }
+    lockRefs.forEach((ref, i) => tx.set(ref, { holders: [...active[i], apptId], start_time: startIso, sub_account_id: cfg.sub_account_id || null, updated_at: new Date().toISOString() }));
+    write(tx);
+  });
+}
+
 async function performBooking({ cfg, members, subAccount, accountId }, input) {
   const start = new Date(input.start);
   if (Number.isNaN(start.getTime())) throw new HttpsError("invalid-argument", "start must be an ISO date-time.");
@@ -579,7 +622,7 @@ async function performBooking({ cfg, members, subAccount, accountId }, input) {
     created_at: now,
     updated_at: now,
   };
-  await apptRef.set(appt);
+  await claimSlotAndWrite({ cfg, hostUids: appt.member_uids, startIso: slot.start, apptId: apptRef.id }, (tx) => tx.set(apptRef, appt));
   const synced = await pushNow(apptRef.id, appt);
 
   await db.collection("Activity").add({
@@ -817,7 +860,8 @@ const rescheduleAppointment = onCall({ secrets: mailbox.MAILBOX_SECRETS, timeout
     }
     Object.assign(patch, { external_id: null, external_connection_id: null, external_calendar_id: null, external_provider: null, sync_hash: null, meeting_url: null });
   }
-  await db.collection("Appointment").doc(apptId).update(patch); // update (not merge) so reminders_sent is reset to {}
+  // update (not merge) so reminders_sent is reset to {}; the slot is claimed in the same transaction.
+  await claimSlotAndWrite({ cfg, hostUids: patch.member_uids, startIso: slot.start, apptId }, (tx) => tx.update(db.collection("Appointment").doc(apptId), patch));
   const updated = { ...appt, ...patch };
 
   await db.collection("Activity").add({
@@ -891,6 +935,7 @@ module.exports = {
   sendEmailSafe,
   sendSmsSafe,
   answersForMessage,
+  claimSlotAndWrite,
   PRESET_CALENDARS,
   UI_DEFAULT_SCHEDULE,
 };

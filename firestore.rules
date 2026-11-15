@@ -173,10 +173,31 @@ service cloud.firestore {
       );
     }
 
+    // Billing lock (mirrored by the billingLockMirror function and the daily billing tick): a cancelled, unpaid,
+    // paused or suspended agency can't reach its CRM data from the browser - only Settings / Billing (which go
+    // through Cloud Functions) keep working. A paused / locked sub-account locks out its own users; the agency
+    // owner can still open it.
+    function agencyLocked(data) {
+      let agencyId = docAgency(data);
+      return agencyId != null
+        && exists(/databases/$(database)/documents/Agency/$(agencyId))
+        && (get(/databases/$(database)/documents/Agency/$(agencyId)).data.get('billing_locked', false) == true
+            || get(/databases/$(database)/documents/Agency/$(agencyId)).data.get('status', '') == 'suspended');
+    }
+
+    function subAccountLocked(data) {
+      let sub = docSubAccount(data);
+      return sub != ''
+        && exists(/databases/$(database)/documents/SubAccount/$(sub))
+        && (get(/databases/$(database)/documents/SubAccount/$(sub)).data.get('billing_locked', false) == true
+            || get(/databases/$(database)/documents/SubAccount/$(sub)).data.get('lifecycle_status', '') == 'paused');
+    }
+
     function canReadTenantDoc(data) {
       return isPlatformAdmin()
-        || ownsDoc(data)
-        || (isActiveUser() && assignedToDoc(data));
+        || (!agencyLocked(data) && (
+          ownsDoc(data)
+          || (isActiveUser() && assignedToDoc(data) && !subAccountLocked(data))));
     }
 
     // Maintenance mode (Platform Settings -> SystemSettings/platform_config.maintenanceMode): browser writes are
@@ -193,8 +214,9 @@ service cloud.firestore {
     function canFullyWriteTenantDoc(data) {
       return writesAllowed() && (
         isPlatformAdmin()
-        || ownsDoc(data)
-        || (isSubAccountAdminForDoc(data) && assignedToDoc(data)));
+        || (!agencyLocked(data) && (
+          ownsDoc(data)
+          || (isSubAccountAdminForDoc(data) && assignedToDoc(data) && !subAccountLocked(data)))));
     }
 
     function canWriteTenantDoc(data, moduleName, action) {
@@ -203,6 +225,8 @@ service cloud.firestore {
           writesAllowed()
           && isStaffForDoc(data)
           && assignedToDoc(data)
+          && !agencyLocked(data)
+          && !subAccountLocked(data)
           && (
             action == 'delete'
               ? staffModulePermission(docSubAccount(data), moduleName, 'delete') == true
@@ -248,7 +272,7 @@ service cloud.firestore {
       // referral_code / referred_by_* are written by the agencyAffiliate callable and sign-up functions.
       allow update: if isPlatformAdmin()
         || (isAgencyOwner() && sameAgency(agencyId) && writesAllowed()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'referral_code', 'referred_by_agency_id', 'referred_by_code']));
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'referral_code', 'referred_by_agency_id', 'referred_by_code', 'billing_locked', 'billing_locked_at']));
       allow delete: if isPlatformAdmin();
     }
 
@@ -291,7 +315,7 @@ service cloud.firestore {
       allow update: if isPlatformAdmin()
         // stripe_connect is a display mirror of PaySettings/{id}.stripe, written by the Stripe OAuth callback.
         || (writesAllowed()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'previous_lifecycle_status', 'stripe_connect'])
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'previous_lifecycle_status', 'stripe_connect', 'billing_locked', 'billing_locked_at'])
           && ((isAgencyOwner() && sameAgency(resource.data.get('agency_id', null))
             && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null))
           // Viewers are read-only everywhere, including the sub-account's own settings document.
@@ -426,10 +450,19 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
+    // Turning a workflow on ("active") needs My Staff > Automation > "Publish and activate workflows".
+    function canPublishWorkflow(data) {
+      return canFullyWriteTenantDoc(data)
+        || staffModulePermission(docSubAccount(data), 'automation', 'publish') != false;
+    }
+
     match /Automation/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'automation', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'automation');
+      allow create: if canWriteTenantDoc(request.resource.data, 'automation', 'create')
+        && (request.resource.data.get('status', '') != 'active' || canPublishWorkflow(request.resource.data));
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'automation')
+        && (request.resource.data.get('status', '') != 'active' || resource.data.get('status', '') == 'active'
+            || canPublishWorkflow(resource.data));
       allow delete: if canWriteTenantDoc(resource.data, 'automation', 'delete');
     }
 
@@ -536,7 +569,11 @@ service cloud.firestore {
 
     match /Contact/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      // CSV imports (created_source "import") also need My Staff > Contacts > "Import contacts from CSV".
+      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create')
+        && (request.resource.data.get('created_source', '') != 'import'
+            || canFullyWriteTenantDoc(request.resource.data)
+            || staffModulePermission(docSubAccount(request.resource.data), 'contacts', 'import') != false);
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }

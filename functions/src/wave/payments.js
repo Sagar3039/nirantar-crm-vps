@@ -90,7 +90,7 @@ async function paymentsCaller(request, accountId) {
   const sub = await guard.loadSubAccount(accId);
   if (!sub) throw new HttpsError("not-found", "Sub-account not found.");
   const admin = guard.isPlatformAdmin(p) || (guard.isAgencyOwner(p) && p.agency_id === sub.agency_id) || guard.isSubAccountAdmin(p, accId) || guard.isSubAccountOwnerOf(sub, caller.uid);
-  return { accountId: accId, caller, admin };
+  return { accountId: accId, caller, admin, sub };
 }
 const requireAdmin = (t) => { if (!t.admin) throw new HttpsError("permission-denied", "Only account admins can change payment settings."); };
 
@@ -101,6 +101,10 @@ const paymentsHub = onCall(
     const t = await paymentsCaller(request, data.accountId);
     const { accountId } = t;
     await enforceRateLimit("payments", accountId, 150);
+    // My Staff > Payments checkboxes: view / record payments / issue refunds (admins always pass).
+    if (!["settings_save", "stripe_connect_url", "connect_test", "disconnect"].includes(data.action)) {
+      guard.assertPaymentsAction({ ...t.caller.profile, uid: t.caller.uid }, accountId, data.action, t.sub);
+    }
     const s = svc();
 
     switch (data.action) {
@@ -127,7 +131,7 @@ const paymentsHub = onCall(
       case "invoice_action": return s.invoiceAction(accountId, String(data.id || ""), String(data.op || ""), data.payload || {});
       case "estimate_action": return s.estimateAction(accountId, String(data.id || ""), String(data.op || ""), data.payload || {});
       case "manual_payment": return s.recordManual(accountId, data.item || {});
-      case "refund": requireAdmin(t); return s.refund(accountId, String(data.id || ""), { amountCents: data.amountCents ?? null, reason: data.reason || "" });
+      case "refund": return s.refund(accountId, String(data.id || ""), { amountCents: data.amountCents ?? null, reason: data.reason || "" });
       case "cancel_subscription": return s.cancelSubscription(accountId, String(data.id || ""), { atPeriodEnd: Boolean(data.atPeriodEnd) });
       case "resume_subscription": return s.resumeSubscription(accountId, String(data.id || ""));
       case "pdf": {

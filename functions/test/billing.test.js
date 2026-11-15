@@ -15,7 +15,7 @@ function makeDb() {
     return {
       id,
       get: async () => ({ id, exists: store.has(key), data: () => JSON.parse(JSON.stringify(store.get(key))) }),
-      set: async (d) => { store.set(key, JSON.parse(JSON.stringify(d))); },
+      set: async (d, opts) => { const next = JSON.parse(JSON.stringify(d)); store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...next } : next); },
       create: async (d) => { if (store.has(key)) throw new Error("exists"); store.set(key, JSON.parse(JSON.stringify(d))); },
       delete: async () => { store.delete(key); },
       update: async (upd) => { if (!store.has(key)) throw new Error("not found"); store.set(key, { ...store.get(key), ...upd }); },
@@ -43,7 +43,7 @@ function makeDb() {
     }),
     runTransaction: async (fn) => fn({
       get: (r) => r.get(),
-      set: (r, d) => r.set(d),
+      set: (r, d, o) => r.set(d, o),
     }),
   };
 }
@@ -611,4 +611,30 @@ test("api keys: plan gate on Starter, allowed on Unlimited, creation, masking, a
   await svc.revokeApiKey("A", created.id);
   const listAfter = await svc.listApiKeys("A");
   assert.equal(listAfter.length, 0);
+});
+
+test("send gates: mailbox sends ignore an empty wallet but stop when locked; plan modules are enforced per sub-account", async () => {
+  const { svc } = setup();
+  await svc.startTrial("agency_A", { planId: "starter", card: GOOD });
+  await svc.setWalletOptions("agency_A", { block_on_empty: true }); // $0 wallet that pauses sending
+  await assert.rejects(svc.assertCanSend("s1"), /wallet balance is too low/i);
+  await svc.assertCanSend("s1", { wallet: false }); // Gmail / Outlook mailbox: not the wallet's business
+  await assert.rejects(svc.assertSubAccountModule("s1", "memberships", "Memberships"), /not included/);
+  await assert.rejects(svc.assertSubAccountModule("s1", "ai_agents", "AI agents"), /not included/);
+  await svc.setAddon("agency_A", "conversation_ai", true);
+  await svc.assertSubAccountModule("s1", "ai_agents", "AI agents"); // the add-on unlocks AI agents on Starter
+  await svc.cancelSubscription("agency_A");
+  await assert.rejects(svc.assertCanSend("s1", { wallet: false }), /inactive/);
+  await assert.rejects(svc.assertSubAccountModule("s1", "conversations", "Conversations"), /inactive/);
+});
+
+test("billing lock mirror: a trialing agency is open; a cancelled one is flagged for the Firestore rules", async () => {
+  const { svc, db } = setup();
+  await svc.startTrial("agency_A", { planId: "unlimited", card: GOOD });
+  assert.equal(await svc.syncBillingLock("agency_A"), false);
+  assert.equal(Boolean(db.store.get("Agency/A").billing_locked), false);
+  await svc.cancelSubscription("agency_A");
+  assert.equal(await svc.syncBillingLock("agency_A"), true);
+  assert.equal(db.store.get("Agency/A").billing_locked, true);
+  assert.equal(db.store.get("Agency/A").name, "Agency A", "only the lock fields are written");
 });

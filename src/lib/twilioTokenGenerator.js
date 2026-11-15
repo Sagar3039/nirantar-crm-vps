@@ -11,7 +11,8 @@ import { httpsCallable } from "@/lib/callable";
  * (see functions/src/twilioVoice.js); this just fetches the finished,
  * time-limited token.
  */
-export async function getTwilioVoiceToken(accountId, identity) {
-  const res = await httpsCallable(functions, "getTwilioVoiceToken")({ accountId, identity });
+export async function getTwilioVoiceToken(accountId) {
+  // The server always uses the signed-in user's uid as the identity (inbound calls ring each person by uid).
+  const res = await httpsCallable(functions, "getTwilioVoiceToken")({ accountId });
   return res.data.token;
 }

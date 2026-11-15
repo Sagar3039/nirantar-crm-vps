@@ -185,6 +185,7 @@ module.exports = {
   payments: billingApi.payments,
   publicPayments: billingApi.publicPayments,
   billingTick: billingApi.billingTick,
+  billingLockMirror: billingApi.billingLockMirror, // Agency / SubAccount billing_locked for firestore.rules
   stripeWebhook: billingApi.stripeWebhook,
 
   // Snapshots & Templates

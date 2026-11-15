@@ -98,6 +98,8 @@ async function actionSendEmail(cfg, run) {
   }
 
   await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
+  // A locked account sends nothing (workflow email goes through the owner's own mailbox, so the wallet isn't used).
+  try { await require("../billing/hooks").checkNotLocked(automation.sub_account_id); } catch (err) { failStep(err.message || "Sending is paused for this account."); }
 
   const subject = renderTemplate(template.subject, contact).trim() || template.name || "(no subject)";
   const fromName = displayName(owner);

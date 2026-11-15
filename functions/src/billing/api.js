@@ -317,6 +317,10 @@ const payments = onCall(
     const data = request.data || {};
     const accountId = await paymentsTarget(request, data.accountId);
     await enforceRateLimit("payments", accountId, 120);
+    if (!["connect", "disconnect"].includes(data.action)) {
+      const who = await guard.requireActiveUser(request);
+      guard.assertPaymentsAction({ ...who.profile, uid: who.uid }, accountId, data.action, await guard.loadSubAccount(accountId));
+    }
     const svc = paymentsService();
     const b = billingService();
     const key = `sub_${accountId}`;
@@ -421,4 +425,19 @@ const stripeWebhook = onRequest(async (req, res) => {
   }
 });
 
-module.exports = { billing, saas, payments, publicPayments, billingTick, lifecycleTick, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, verifyWebhookSignature };
+/** Keeps Agency / SubAccount `billing_locked` in step with every billing change (read by firestore.rules). */
+const billingLockMirror = require("firebase-functions/v2/firestore").onDocumentWritten({ document: "BillingAccount/{key}", retry: false }, async (event) => {
+  const before = event.data?.before?.data?.();
+  const after = event.data?.after?.data?.();
+  if (!after) return;
+  // Wallet movements don't change the lock: skip the extra reads on every usage write.
+  if (before && before.status === after.status && before.plan_kind === after.plan_kind && before.saas_plan_id === after.saas_plan_id
+      && before.current_period_end === after.current_period_end && before.past_due_since === after.past_due_since && before.trial_end === after.trial_end) return;
+  try {
+    await billingService().syncBillingLock(event.params.key);
+  } catch (err) {
+    console.warn("[billingLockMirror]", event.params.key, err.message);
+  }
+});
+
+module.exports = { billing, saas, payments, publicPayments, billingTick, lifecycleTick, billingLockMirror, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, verifyWebhookSignature };

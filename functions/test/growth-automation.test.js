@@ -9,6 +9,8 @@ const { store, fakeDb, stub, stubFirestoreSdk } = require("./helpers/fakeFiresto
 const sent = { sms: [], email: [], reviews: [] };
 stubFirestoreSdk();
 stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
+// These agencies have no billing set up; the send gates (lock / wallet) are covered in billing.test.js.
+{ const hooks = require("../src/billing/hooks.js"); hooks.checkCanSend = async () => {}; hooks.checkNotLocked = async () => {}; }
 stub("../src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
 stub("../src/lib/credentialsStore.js", { getEmailSettingsDoc: async () => ({}), getTwilioCredDoc: async () => ({}) });
 stub("../src/twilioMessaging.js", { deliverSms: async (sub, { to, message }) => { sent.sms.push({ sub, to, message }); return { sid: "SM1", formattedTo: to, isWhatsApp: false }; } });

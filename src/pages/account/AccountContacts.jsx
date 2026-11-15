@@ -1,4 +1,6 @@
 import { db, auth } from "@/lib/firebase";
+import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { requestDialer } from "@/lib/dialerStore";
@@ -242,6 +244,13 @@ const DEFAULT_VISIBLE_KEYS = ["name", "phone", "email", "company", "created_date
 
 export default function AccountContacts() {
   const { accountId } = useParams();
+  // My Staff > Contacts checkboxes for THIS sub-account (the rules and functions enforce them too).
+  const { user: authUser } = useAuth();
+  const scopedUser = getScopedUser(authUser, accountId);
+  const canImport = hasSubPermission(scopedUser, "contacts", "import_contacts");
+  const canExport = hasSubPermission(scopedUser, "contacts", "export_contacts");
+  const canBulk = hasSubPermission(scopedUser, "contacts", "bulk_actions");
+  const denied = (what) => toast.error(`You don't have permission to ${what}. Ask an admin to change your role.`);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -650,16 +659,19 @@ export default function AccountContacts() {
 
   const handleBulkSms = () => {
     if (!selected.length) return;
+    if (!canBulk) return denied("send bulk messages");
     setShowBulkSmsModal(true);
   };
 
   const handleBulkEmail = () => {
     if (!selected.length) return;
+    if (!canBulk) return denied("send bulk messages");
     setShowBulkEmailModal(true);
   };
 
   // CSV Export Handler
   const handleExportCsv = () => {
+    if (!canExport) return denied("export contacts");
     const targetContacts = selected.length > 0
       ? contacts.filter(c => selected.includes(c.id))
       : sortedContacts;
@@ -682,6 +694,7 @@ export default function AccountContacts() {
   const handleImportCsv = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!canImport) { if (fileInputRef.current) fileInputRef.current.value = ""; return denied("import contacts"); }
 
     const startedAt = new Date().toISOString();
     const fileName = file.name;
@@ -709,6 +722,7 @@ export default function AccountContacts() {
 
   const confirmCsvImport = async () => {
     if (!csvPreview) return;
+    if (!canImport) return denied("import contacts");
     const { contacts: parsed, fileName } = csvPreview;
     setCsvPreview(null);
 
@@ -1305,7 +1319,7 @@ export default function AccountContacts() {
                 </div>
               )}
             </div>
-            <Button variant="outline" onClick={() => setShowImportModal(true)}>
+            <Button variant="outline" onClick={() => (canImport ? setShowImportModal(true) : denied("import contacts"))}>
               <Download aria-hidden="true" /> Import
             </Button>
             <Button onClick={() => setShowAddDrawer(true)}>
@@ -1806,7 +1820,7 @@ export default function AccountContacts() {
                             body="Add your first contact by hand, or import a CSV from your old system."
                             action={
                               <>
-                                <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>Import CSV</Button>
+                                <Button variant="outline" size="sm" onClick={() => (canImport ? setShowImportModal(true) : denied("import contacts"))}>Import CSV</Button>
                                 <Button size="sm" onClick={() => setShowAddDrawer(true)}><Plus aria-hidden="true" /> Add Contact</Button>
                               </>
                             }

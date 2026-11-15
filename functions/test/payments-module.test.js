@@ -16,7 +16,8 @@ function makeDb() {
     return {
       id,
       get: async () => ({ id, exists: store.has(key), data: () => JSON.parse(JSON.stringify(store.get(key))) }),
-      set: async (d) => { store.set(key, JSON.parse(JSON.stringify(d))); },
+      set: async (d, opts) => { const next = JSON.parse(JSON.stringify(d)); store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...next } : next); },
+      update: async (d) => { if (!store.has(key)) throw new Error("not found"); store.set(key, { ...store.get(key), ...JSON.parse(JSON.stringify(d)) }); },
       create: async (d) => { if (store.has(key)) throw new Error("exists"); store.set(key, JSON.parse(JSON.stringify(d))); },
       delete: async () => { store.delete(key); },
     };
@@ -41,7 +42,7 @@ function makeDb() {
       add: async (d) => { const id = `auto${++n}`; store.set(`${coll}/${id}`, JSON.parse(JSON.stringify(d))); return { id }; },
       where: (...a) => query(coll).where(...a),
     }),
-    runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d) => r.set(d) }),
+    runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d, o) => r.set(d, o), update: (r, d) => r.update(d), create: (r, d) => r.create(d) }),
   };
 }
 
@@ -412,4 +413,66 @@ test("stripe gateway degrades gracefully without the SDK/secret", () => {
   assert.equal(gw.configured, false);
   assert.throws(() => gw.connectUrl({ state: "x", redirectUri: "y" }), /not configured/);
   if (prev) process.env.STRIPE_SECRET_KEY = prev;
+});
+
+test("Stripe mode: link payer becomes a contact; first subscription payment gets its ids and can be refunded", async () => {
+  const { pay, gw, db } = await stripeConnected();
+  const prod = await pay.save("product", "s1", { name: "Club", price_cents: 5000, interval: "month" });
+  const link = await pay.save("link", "s1", { name: "Club", items: [{ name: "Club", qty: 1, unit_cents: 5000, product_id: prod.id }] });
+  await pay.createCheckout("link", link.public_token, { payer: { email: "New@Payer.com", name: "Nia Payer" } });
+  const [, , params] = gw.calls.find((c) => c[0] === "checkout");
+  await pay.handleStripeEvent({ id: "evt_n1", type: "checkout.session.completed", account: "acct_123", data: { object: { id: "cs_n", payment_status: "paid", amount_total: 5000, subscription: "sub_n", customer: "cus_n", customer_details: { email: "new@payer.com", name: "Nia Payer" }, metadata: params.metadata } } });
+  const contacts = [...db.store.entries()].filter(([k, v]) => k.startsWith("Contact/") && v.email === "new@payer.com");
+  assert.equal(contacts.length, 1, "the payer was added as a contact");
+  assert.equal(contacts[0][1].sub_account_id, "s1");
+  let tx = (await pay.list("transaction", "s1"))[0];
+  assert.equal(tx.contact_id, contacts[0][0].split("/")[1], "payment is linked to the contact, so workflows fire");
+  await assert.rejects(pay.refund("s1", tx.id, {}), /hasn't confirmed/);
+  // Stripe's first invoice for the subscription carries the payment intent.
+  await pay.handleStripeEvent({ id: "evt_n2", type: "invoice.paid", account: "acct_123", data: { object: { id: "in_n1", subscription: "sub_n", billing_reason: "subscription_create", payment_intent: "pi_first", amount_paid: 5000 } } });
+  tx = (await pay.list("transaction", "s1"))[0];
+  assert.equal(tx.provider_payment_intent, "pi_first");
+  assert.equal((await pay.refund("s1", tx.id, {})).status, "refunded");
+});
+
+test("Stripe webhook: a failed processing attempt is retried, not dropped as a duplicate", async () => {
+  const { pay, db } = await stripeConnected();
+  const inv = await pay.save("invoice", "s1", { customer_name: "Pat", customer_email: "pat@x.com", items: [{ name: "Work", qty: 1, unit_cents: 3000 }] });
+  await pay.invoiceAction("s1", inv.id, "send", { channels: {} });
+  const meta = { app: "nirantar", account_id: "s1", source_type: "invoice", source_id: inv.id };
+  const ev = { id: "evt_r1", type: "checkout.session.completed", account: "acct_123", data: { object: { id: "cs_r", payment_status: "paid", amount_total: 3000, payment_intent: "pi_r", customer_details: { email: "pat@x.com" }, metadata: meta } } };
+  const orig = db.collection;
+  db.collection = (c) => { if (c === "PayInvoice") throw new Error("Firestore unavailable"); return orig(c); };
+  await assert.rejects(pay.handleStripeEvent(ev), /unavailable/);
+  db.collection = orig;
+  assert.equal((await pay.handleStripeEvent(ev)).ok, true, "Stripe's retry is processed");
+  assert.equal((await pay.list("invoice", "s1"))[0].status, "paid");
+});
+
+test("reminders and estimate expiry never overwrite a document that changed meanwhile; DND is respected", async () => {
+  const { pay, db, clock, sent } = setup();
+  const inv = await pay.save("invoice", "s1", { contact_id: "c1", customer_name: "Pat", items: [{ name: "Work", qty: 1, unit_cents: 5000 }], due_date: "2026-11-02" });
+  await pay.invoiceAction("s1", inv.id, "send", { channels: {} });
+  await pay.saveSettings("s1", { reminders: { enabled: true, offsets: [1], channels: { email: true, sms: true } } });
+  // Paid between the reminder query and the reminder write: the reminder must not resurrect "sent".
+  const key = `PayInvoice/${inv.id}`;
+  const origGet = db.collection;
+  let flipped = false;
+  db.collection = (c) => {
+    const col = origGet(c);
+    if (c !== "PayInvoice") return col;
+    return { ...col, where: (...a) => { const q = col.where(...a); return { ...q, limit: (n) => ({ get: async () => { const r = await q.limit(n).get(); if (!flipped) { flipped = true; db.store.set(key, { ...db.store.get(key), status: "paid" }); } return r; } }) }; } };
+  };
+  clock.t = Date.UTC(2026, 10, 4);
+  const out = await pay.sendReminders(clock.t);
+  db.collection = origGet;
+  assert.equal(out.length, 0, "no reminder for an invoice that was just paid");
+  assert.equal(db.store.get(key).status, "paid");
+  // DND: email off for the contact -> the invoice email is skipped with a reason.
+  db.store.set("Contact/c1", { ...db.store.get("Contact/c1"), dnd_settings: { email: true } });
+  const inv2 = await pay.save("invoice", "s1", { contact_id: "c1", customer_name: "Pat", items: [{ name: "Work", qty: 1, unit_cents: 100 }] });
+  const before = sent.email.length;
+  const r = await pay.invoiceAction("s1", inv2.id, "send", { channels: { email: true, sms: false } });
+  assert.match(r.delivery.email.error, /Do Not Disturb/);
+  assert.equal(sent.email.length, before);
 });

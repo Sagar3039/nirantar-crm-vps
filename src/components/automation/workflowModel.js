@@ -20,7 +20,9 @@
 
 export const CONTACT_STATUSES = ["lead", "prospect", "customer", "churned", "unqualified"];
 export const OPPORTUNITY_STATUSES = ["open", "won", "lost", "abandoned"];
-export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "completed", "cancelled", "no_show"];
+export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "rescheduled", "completed", "cancelled", "no_show"];
+/** Statuses a workflow step can set ("rescheduled" needs a new time, so only the trigger offers it). */
+export const SETTABLE_APPOINTMENT_STATUSES = APPOINTMENT_STATUSES.filter((st) => st !== "rescheduled");
 export const MESSAGE_CHANNELS = ["sms", "whatsapp", "email"];
 export const WAIT_UNITS = ["minutes", "hours", "days", "weeks"];
 
@@ -170,7 +172,7 @@ export const TRIGGER_CATALOG = [
     items: [
       { type: "appointment_created", label: "Appointment booked", icon: "CalendarPlus", desc: "Runs when an appointment is scheduled.", fields: [] },
       {
-        type: "appointment_status_changed", label: "Appointment status changed", icon: "CalendarCheck", desc: "Runs when an appointment is confirmed, completed, cancelled or marked no-show.",
+        type: "appointment_status_changed", label: "Appointment status changed", icon: "CalendarCheck", desc: "Runs when an appointment is confirmed, rescheduled, completed, cancelled or marked no-show.",
         fields: [{ key: "status", kind: "select", label: "New status", options: [anyOption, ...toOptions(APPOINTMENT_STATUSES)] }],
       },
     ],
@@ -695,7 +697,7 @@ export function validateWorkflow(workflow, ctx = {}) {
         break;
       }
       case "update_appointment_status":
-        if (!APPOINTMENT_STATUSES.includes(c.status)) issues.push({ scope: "step", id: s.id, message: "Update appointment status: choose a status." });
+        if (!SETTABLE_APPOINTMENT_STATUSES.includes(c.status)) issues.push({ scope: "step", id: s.id, message: "Update appointment status: choose a status." });
         break;
       case "add_to_workflow":
       case "remove_from_workflow":

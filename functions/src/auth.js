@@ -887,6 +887,12 @@ const PERMISSION_ACTION_MAP = {
   payments: { view: ["view_payments"], create: ["record_payments"], edit: ["record_payments"], delete: ["refund_payments"] },
 };
 const GENERIC_ACTIONS = ["view", "create", "edit", "delete"];
+// Extra rule keys for single checkboxes the rules / functions check by name (firestore.rules: workflow publish,
+// contact import; bulkMessaging: bulk actions; export is UI-side).
+const EXTRA_ACTION_MAP = {
+  automation: { publish: "publish_workflows" },
+  contacts: { import: "import_contacts", export: "export_contacts", bulk: "bulk_actions" },
+};
 const MAX_PERMISSION_MODULES = 60;
 
 function normalizeStaffPermissions(permissions) {
@@ -910,6 +916,7 @@ function normalizeStaffPermissions(permissions) {
       const boxes = map?.[action];
       mod[action] = enabled && (boxes ? boxes.some((b) => mod[b] !== false) : true);
     }
+    for (const [action, box] of Object.entries(EXTRA_ACTION_MAP[moduleId] || {})) mod[action] = enabled && mod[box] !== false;
     out[moduleId] = mod;
   }
   return out;
@@ -1522,6 +1529,25 @@ const PROFILE_FIELDS = [
   "notifications", "signature",
 ];
 
+/** Human-readable list of checkboxes that changed between two permission objects (for the audit log). */
+function describePermissionChanges(before = {}, after = {}) {
+  const out = [];
+  for (const moduleId of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
+    const b = before?.[moduleId] || {};
+    const a = after?.[moduleId] || {};
+    const on = [];
+    const off = [];
+    for (const key of new Set([...Object.keys(b), ...Object.keys(a)])) {
+      if (GENERIC_ACTIONS.includes(key) || Object.keys(EXTRA_ACTION_MAP[moduleId] || {}).includes(key)) continue;
+      const was = b[key] !== false;
+      const now = a[key] !== false;
+      if (was !== now) (now ? on : off).push(key === "enabled" ? "module" : key);
+    }
+    if (on.length || off.length) out.push(`${moduleId}${on.length ? ` +${on.join(",")}` : ""}${off.length ? ` -${off.join(",")}` : ""}`);
+  }
+  return out;
+}
+
 const updateSubAccountStaff = onCall(async (request) => {
   const { accountId, uid, role, permissions, status, profile } = request.data || {};
   const accId = requireString(accountId, "accountId");
@@ -1576,12 +1602,15 @@ const updateSubAccountStaff = onCall(async (request) => {
 
   await db.collection("Users").doc(targetUid).set(patch, { merge: true });
   const prevRole = currentAccAccess.role || targetDoc.role;
+  const permChanges = permissions !== undefined
+    ? describePermissionChanges(currentAccAccess.permissions || targetDoc.permissions || {}, patch.subaccount_access[accId].permissions)
+    : [];
   await writeAudit({
     agencyId: caller.subAccount?.agency_id || targetDoc.agency_id, subAccountId: accId, actor: caller,
     action: role !== undefined && role !== prevRole ? "team.role_changed" : "team.staff_updated",
     targetType: "user", targetId: targetUid,
-    summary: `Updated ${targetDoc.email || targetDoc.display_name || targetUid}${role !== undefined ? ` (role ${prevRole || "none"} -> ${role})` : ""}${status !== undefined ? ` (status ${status})` : ""}${permissions !== undefined ? " (permissions)" : ""}`,
-    metadata: { role, previous_role: prevRole, status },
+    summary: `Updated ${targetDoc.email || targetDoc.display_name || targetUid}${role !== undefined ? ` (role ${prevRole || "none"} -> ${role})` : ""}${status !== undefined ? ` (status ${status})` : ""}${permChanges.length ? ` (permissions: ${permChanges.join("; ").slice(0, 300)})` : ""}`,
+    metadata: { role, previous_role: prevRole, status, permission_changes: permChanges },
   });
   return { success: true, uid: targetUid, ...patch };
 });

@@ -6,7 +6,7 @@ const { createApiHandler, hashKey, cleanContactInput, hasPermission } = require(
 const KEY = "nnt_live_0123456789abcdef0123456789abcdef0123456789abcdef";
 const OTHER_KEY = "nnt_live_ffffffffffffffffffffffffffffffffffffffffffffffff";
 
-function setup({ perms = ["*"], limit = 120, keySub = null } = {}) {
+function setup({ perms = ["*"], limit = 120, keySub = null, planAccess = null } = {}) {
   const db = makeAgencyDb();
   const clock = { t: Date.UTC(2026, 10, 15, 10, 0, 0) };
   db.store.set("Agency/A1", { name: "A1", status: "active" });
@@ -16,7 +16,7 @@ function setup({ perms = ["*"], limit = 120, keySub = null } = {}) {
   db.store.set("SubAccount/X1", { name: "X1", agency_id: "A2" });
   db.store.set("ApiKey/k1", { agency_id: "A1", key_hash: hashKey(KEY), permissions: perms, revoked_at: null, name: "k", ...(keySub ? { sub_account_id: keySub } : {}) });
   db.store.set("ApiKey/k2", { agency_id: "A1", key_hash: hashKey(OTHER_KEY), permissions: ["*"], revoked_at: "2026-01-01T00:00:00.000Z" });
-  const h = createApiHandler({ db, now: () => clock.t, rateLimitPerMinute: limit });
+  const h = createApiHandler({ db, now: () => clock.t, rateLimitPerMinute: limit, planAccess });
   const call = async (method, path, { key = KEY, sub = "S1", body, query = {} } = {}) => {
     const headers = {};
     if (key) headers.authorization = `Bearer ${key}`;
@@ -165,4 +165,16 @@ test("api: stamps last_used_at and refuses suspended agencies / paused sub-accou
   assert.equal((await call("GET", "/v1/contacts")).body.error.code, "sub_account_inactive");
   db.store.set("Agency/A1", { name: "A1", status: "suspended" });
   assert.equal((await call("GET", "/v1/contacts")).body.error.code, "agency_suspended");
+});
+
+test("api: keys stop working when the plan loses API access or the subscription is locked", async () => {
+  let access = { state: "ok", features: { api_access: true } };
+  const { call } = setup({ planAccess: async () => access });
+  assert.equal((await call("GET", "/v1/contacts")).code, 200);
+  access = { state: "ok", features: { api_access: false } }; // downgraded to Starter
+  const r = await call("GET", "/v1/contacts");
+  assert.equal(r.code, 403);
+  assert.equal(r.body.error.code, "plan_no_api_access");
+  access = { state: "restricted", features: { api_access: true } }; // unpaid / cancelled / paused
+  assert.equal((await call("GET", "/v1/contacts")).body.error.code, "subscription_inactive");
 });

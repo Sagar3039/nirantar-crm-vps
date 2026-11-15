@@ -20,6 +20,8 @@ import {
   triggerTypesOf, updateStep, upgradeLegacyWorkflow, validateWorkflow,
 } from "@/components/automation/workflowModel";
 import { confirmAction } from "@/components/app/confirm";
+import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser, hasSubPermission } from "@/lib/permissions";
 
 const AUTOSAVE_MS = 1000;
 const HISTORY_LIMIT = 60;
@@ -48,6 +50,8 @@ const savePayload = (w) => ({
 
 export default function AccountWorkflowBuilder() {
   const { accountId, workflowId } = useParams();
+  const { user } = useAuth();
+  const canPublish = hasSubPermission(getScopedUser(user, accountId), "automation", "publish_workflows");
   const navigate = useNavigate();
   const lookups = useWorkflowLookups(accountId);
 
@@ -254,6 +258,7 @@ export default function AccountWorkflowBuilder() {
   const togglePublish = async () => {
     if (publishing) return;
     const live = isPublished(workflow);
+    if (!live && !canPublish) { toast.error("You don't have permission to publish workflows. Ask an admin."); return; }
     if (!live && issues.length) {
       setTab("builder");
       toast.error(issues[0].message, { description: issues.length > 1 ? `${issues.length - 1} more issue${issues.length > 2 ? "s" : ""} - steps marked with ⚠ need attention.` : undefined });

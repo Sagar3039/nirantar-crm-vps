@@ -3,7 +3,7 @@ const twilio = require("twilio");
 const { db } = require("./lib/admin");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDoc, getTwilioCredDocByAccountSid, getTwilioCredDocForInbound } = require("./lib/credentialsStore");
-const { getPhoneSearchCandidates } = require("./lib/guard");
+const { getPhoneSearchCandidates, staffCan } = require("./lib/guard");
 const { loadRecordingSettings, shouldAutoRecord, recordingStatusCallbackUrl } = require("./lib/callRecording");
 const { saveVoicemailRecording } = require("./recordings");
 
@@ -248,10 +248,24 @@ const voiceInbound = onRequest(async (req, res) => {
     return;
   }
 
+  let callerContact = null;
   if (callSid) {
     try {
       const digits = (from || "").replace(/\D/g, "");
-      const contact = await findContactByPhone(cred.sub_account_id, digits);
+      let contact = await findContactByPhone(cred.sub_account_id, digits);
+      // Unknown caller: create the contact (as inbound SMS does), so the call, its recording, any voicemail and
+      // the "Call missed" / "Call completed" workflows all attach to someone.
+      if (!contact && digits.length >= 7 && !/^client:/i.test(from || "")) {
+        const now = new Date().toISOString();
+        const sub = await db.collection("SubAccount").doc(cred.sub_account_id).get().catch(() => null);
+        const ref = await db.collection("Contact").add({
+          first_name: from, last_name: "", phone: from, sub_account_id: cred.sub_account_id,
+          ...(sub?.exists && sub.data().agency_id ? { agency_id: sub.data().agency_id } : {}),
+          source: "Phone call", created_date: now, updated_date: now,
+        });
+        contact = { id: ref.id, name: from };
+      }
+      callerContact = contact;
       await callActivityRef(callSid).set({
         type: "call",
         title: `Inbound call from ${from || "Unknown"}`,
@@ -283,7 +297,10 @@ const voiceInbound = onRequest(async (req, res) => {
       const user = doc.data();
       const assigned = Array.isArray(user.assigned_subaccounts) && user.assigned_subaccounts.includes(cred.sub_account_id);
       const agencyOwner = ["agency_owner", "agency_admin", "admin", "owner"].includes(user.role) && agencyId && user.agency_id === agencyId;
-      return assigned || agencyOwner;
+      if (!assigned && !agencyOwner) return false;
+      // Only ring people who may take calls here: not viewers, not anyone disabled here, not "Make calls" unticked.
+      if (user.subaccount_access?.[cred.sub_account_id]?.status === "suspended") return false;
+      return staffCan({ ...user, uid: doc.id }, cred.sub_account_id, "conversations", "make_calls", subAccount.exists ? subAccount.data() : null);
     })
     .map((doc) => doc.id);
   const voicemailUrl = getCallbackUrl(req, "/webhooks/voicemail-greeting", `accountId=${encodeURIComponent(cred.sub_account_id)}&from=${encodeURIComponent(from || "")}&callSid=${encodeURIComponent(callSid || "")}`);
@@ -300,7 +317,14 @@ const voiceInbound = onRequest(async (req, res) => {
       dialAttrs.recordingStatusCallbackMethod = "POST";
     }
     const dial = twiml.dial(dialAttrs);
-    identities.forEach((uid) => dial.client(uid));
+    // Each browser rings with who is calling (shown on the incoming-call panel) and the logged call's id.
+    identities.forEach((uid) => {
+      const client = dial.client();
+      client.identity(uid);
+      if (callerContact?.id) client.parameter({ name: "contactId", value: callerContact.id });
+      if (callerContact?.name) client.parameter({ name: "contactName", value: String(callerContact.name).slice(0, 80) });
+      if (callSid) client.parameter({ name: "parentCallSid", value: callSid });
+    });
   }
   res.type("text/xml").send(twiml.toString());
 });

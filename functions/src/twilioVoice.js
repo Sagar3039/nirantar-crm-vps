@@ -1,7 +1,7 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { db } = require("./lib/admin");
-const { requireAccountAccess, requireActiveUser, loadSubAccount } = require("./lib/guard");
+const { requireAccountAccess, requireActiveUser, loadSubAccount, assertStaffCan } = require("./lib/guard");
 const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const recording = require("./lib/callRecording");
@@ -17,12 +17,16 @@ const { VoiceGrant } = AccessToken;
 const getTwilioVoiceToken = onCall(async (request) => {
   const caller = await requireActiveUser(request);
   const accountId = await requireAccountAccess(request, request.data?.accountId);
-  const identity = request.data?.identity || request.auth.uid;
+  // The identity is always the signed-in user: inbound calls ring each team member by uid, so a
+  // client-chosen identity would let anyone receive (or place calls as) someone else.
+  const identity = request.auth.uid;
 
-  const callingPerm = caller.profile?.permissions?.calling;
+  const callingPerm = caller.profile?.permissions?.calling; // legacy shape
   if (callingPerm && callingPerm.make_calls === false) {
-    throw new HttpsError("permission-denied", "Outbound calling is disabled for your user account. Contact your administrator.");
+    throw new HttpsError("permission-denied", "Calling is disabled for your user account. Contact your administrator.");
   }
+  assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "make_calls", "make or take calls", await loadSubAccount(accountId));
+  await require("./billing/hooks").checkCanSend(accountId); // empty wallet / locked account: no calls
 
   const cred = await getTwilioCredDoc(accountId);
   if (!cred?.account_sid || !cred?.auth_token) {
@@ -94,7 +98,6 @@ const invoke = onCall(async (request) => {
   if (!callSid) throw new HttpsError("invalid-argument", "callSid is required.");
 
   await enforceRateLimit("call_control", accountId, 120);
-  await assertCallBelongsToAccount(callSid, accountId);
 
   let caller = null;
   if (RECORDING_ACTIONS.has(action)) {
@@ -102,6 +105,7 @@ const invoke = onCall(async (request) => {
     if (!recording.canControlRecording(caller.profile)) {
       throw new HttpsError("permission-denied", "Your account is not allowed to record calls.");
     }
+    assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "make_calls", "record calls", await loadSubAccount(accountId));
   }
 
   const cred = await getTwilioCredDoc(accountId);
@@ -116,6 +120,17 @@ const invoke = onCall(async (request) => {
         timeout: 15000,
       })
     : twilio(cred.account_sid.trim(), cred.auth_token.trim(), { timeout: 15000 });
+
+  // Outbound calls are logged under the browser's own CallSid. An answered inbound call is logged under the
+  // caller's (parent) leg, while the browser holds the child leg: check ownership through the parent then.
+  try {
+    await assertCallBelongsToAccount(callSid, accountId);
+  } catch (err) {
+    let parentSid = null;
+    try { parentSid = (await client.calls(callSid).fetch())?.parentCallSid || null; } catch { /* unknown call */ }
+    if (!parentSid) throw err;
+    await assertCallBelongsToAccount(parentSid, accountId);
+  }
 
   try {
     switch (action) {

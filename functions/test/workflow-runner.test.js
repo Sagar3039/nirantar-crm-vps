@@ -67,6 +67,8 @@ function stub(rel, exports_) {
   require.cache[abs] = { id: abs, filename: abs, loaded: true, exports: exports_ };
 }
 stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
+// These agencies have no billing set up; the send gates (lock / wallet) are covered in billing.test.js.
+{ const hooks = require("../src/billing/hooks.js"); hooks.checkCanSend = async () => {}; hooks.checkNotLocked = async () => {}; }
 require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue } };
 stub("../src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
 stub("../src/twilioMessaging.js", { deliverSms: async (sub, { to, message }) => { sent.sms.push({ sub, to, message }); return { sid: "SM1", formattedTo: to, isWhatsApp: false }; } });

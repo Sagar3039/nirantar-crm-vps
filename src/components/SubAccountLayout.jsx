@@ -29,6 +29,7 @@ import { isModuleEnabled, getScopedUser } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
 import SubAccountSwitcher from "./SubAccountSwitcher";
 import Dialer from "./Dialer";
+import IncomingCallListener from "./IncomingCallListener";
 import QuickNotesWidget from "./QuickNotesWidget";
 import NavSearchBar from "./search/NavSearchBar";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
@@ -647,6 +648,7 @@ export default function SubAccountLayout() {
 
           <div className="flex flex-shrink-0 items-center gap-1.5">
             <Dialer />
+            <IncomingCallListener accountId={accountId} />
             <QuickNotesWidget />
 
             {announcements.length > 0 && (

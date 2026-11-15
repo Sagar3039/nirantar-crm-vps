@@ -5,13 +5,13 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AlertCircle, CalendarPlus, CalendarX2, CheckCircle2, Clock, Download, Loader2, MapPin, RefreshCw, Video } from "lucide-react";
+import { AlertCircle, CalendarPlus, CalendarX2, CheckCircle2, Clock, Download, ExternalLink, Loader2, MapPin, RefreshCw, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, StatusPill } from "@/components/app/kit";
 import SlotPicker, { formatLongDate, formatTime, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookingErrorMessage, cancelAppointment, getAppointmentByToken, getRescheduleSlots, rescheduleAppointment } from "@/components/calendar/bookingApi";
-import { downloadIcs, googleCalendarUrl } from "@/components/calendar/calendarLinks";
+import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
 
 const STATUS = {
   scheduled: { label: "Confirmed", tone: "green" },
@@ -208,6 +208,9 @@ export default function AppointmentManage() {
                 <>
                   <Button asChild size="sm" variant="ghost">
                     <a href={googleCalendarUrl(event)} target="_blank" rel="noreferrer"><CalendarPlus aria-hidden="true" />Add to Google Calendar</a>
+                  </Button>
+                  <Button asChild size="sm" variant="ghost">
+                    <a href={outlookCalendarUrl(event)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Add to Outlook</a>
                   </Button>
                   <Button type="button" size="sm" variant="ghost" onClick={() => downloadIcs(event, `appointment-${appt.id}.ics`)}>
                     <Download aria-hidden="true" />Download .ics

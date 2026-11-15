@@ -783,9 +783,46 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
         out.checked++;
         const r = await renew(d.id, now).catch((e) => ({ error: e.message }));
         if (r && !r.skipped) out.results.push({ key: d.id, ...r });
+        // Time alone can lock an account (end of the 21-day grace period) without any write: re-mirror daily.
+        await syncBillingLock(d.id).catch((e) => console.warn(`[billing] lock sync ${d.id}:`, e.message));
       }
     }
     return out;
+  }
+
+  /**
+   * Mirrors "this account is locked by billing" onto the Agency / SubAccount doc as `billing_locked`, which
+   * firestore.rules reads to refuse CRM data while locked (the UI lock screen alone can be bypassed).
+   * Only a restricted account (cancelled, unpaid, past the grace period, paused, suspended) is locked;
+   * one still setting up its trial is not. Writes only when the value changes.
+   */
+  async function syncBillingLock(key) {
+    const acc = await getAccount(key);
+    if (!acc) return null;
+    if (String(key).startsWith("agency_")) {
+      const agencyId = acc.agency_id || String(key).slice("agency_".length);
+      const ref = col("Agency").doc(agencyId);
+      const ag = await ref.get();
+      if (!ag.exists) return null;
+      const locked = (await agencyAccess(agencyId, acc)).state === "restricted";
+      if (Boolean(ag.data().billing_locked) !== locked) await ref.set({ billing_locked: locked, billing_locked_at: locked ? iso(clock()) : null }, { merge: true });
+      return locked;
+    }
+    if (String(key).startsWith("sub_")) {
+      const accountId = String(key).slice("sub_".length);
+      const ref = col("SubAccount").doc(accountId);
+      const sub = await ref.get();
+      if (!sub.exists || !sub.data().agency_id) return null;
+      let locked = false;
+      if (acc.plan_kind === "saas") {
+        const agencyAcc = await agencyAccess(sub.data().agency_id);
+        const sp = acc.saas_plan_id ? await col("SaasPlan").doc(acc.saas_plan_id).get() : null;
+        locked = core.subAccountAccess(agencyAcc, acc, sp?.exists ? sp.data() : { features: {} }, await saasSettings(sub.data().agency_id)).state === "restricted";
+      }
+      if (Boolean(sub.data().billing_locked) !== locked) await ref.set({ billing_locked: locked, billing_locked_at: locked ? iso(clock()) : null }, { merge: true });
+      return locked;
+    }
+    return null;
   }
 
   // -------------------------------------------------------------- wallet ----
@@ -913,8 +950,11 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return core.accessFor(acc, clock(), { platformSuspended });
   }
 
-  /** Throws a BillingError when sending must be paused (locked agency / client, or empty wallet). */
-  async function assertCanSend(accountId) {
+  /**
+   * Throws a BillingError when sending must be paused (locked agency / client, or empty wallet).
+   * `wallet: false` checks the lock only - for sends that never touch the wallet (a connected Gmail / Outlook mailbox).
+   */
+  async function assertCanSend(accountId, { wallet = true } = {}) {
     const payer = await payerFor(accountId);
     if (!payer) return;
     const access = await agencyAccess(payer.agencyId, payer.agency);
@@ -927,6 +967,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       const sa = core.subAccountAccess(access, subAcc, sp?.exists ? sp.data() : { features: {} }, await saasSettings(payer.agencyId));
       if (sa.state === "restricted") throw precondition("This account's subscription is inactive, so sending is paused. Contact your agency.");
     }
+    if (!wallet) return;
     if (await walletBlocked(agencyKey(payer.agencyId))) {
       throw new BillingError("resource-exhausted", "Your agency wallet balance is too low, so sending is paused. Add funds in Settings → Billing → Wallet.");
     }
@@ -1114,6 +1155,24 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (!access.features[feature]) throw new BillingError("permission-denied", `${label || feature} is not included in your ${access.plan_name || "current"} plan. Upgrade in Settings → Billing.`);
   }
 
+  /**
+   * Server-side plan gate for one sub-account's module (memberships, app_marketplace, ai_agents, ...): the agency's
+   * plan + add-ons, narrowed by a SaaS client's own plan, and refused while the account is locked or paused.
+   */
+  async function assertSubAccountModule(accountId, module, label) {
+    const sub = await col("SubAccount").doc(accountId).get();
+    const agencyId = sub.exists ? sub.data().agency_id || null : null;
+    if (!agencyId) return null; // not linked to an agency (platform-only test data): nothing to gate
+    const access = await getAccess({ agencyId, accountId });
+    if (access.state === "setup_required" || access.state === "restricted" || access.account_paused) {
+      throw precondition("This account's subscription is inactive. Reactivate it in Settings → Billing to continue.");
+    }
+    if (!access.modules?.[module]) {
+      throw new BillingError("permission-denied", `${label || module} is not included in this account's plan. Upgrade in Settings → Billing.`);
+    }
+    return access;
+  }
+
   async function assertWithinLimit(agencyId, key, delta = 1) {
     const access = await assertActiveAgency(agencyId);
     const limit = access.limits[key];
@@ -1131,7 +1190,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
   async function createSubAccount(agencyId, data, { createdBy = null, skipLimits = false } = {}) {
     const name = String(data?.name || "").trim();
     if (!name) throw bad("Sub-account name is required.");
-    if (!skipLimits) await assertWithinLimit(agencyId, "sub_accounts");
+    const access = skipLimits ? null : await assertWithinLimit(agencyId, "sub_accounts");
     const doc = {};
     for (const [k, v] of Object.entries(data || {})) {
       if (PROTECTED_SUB_FIELDS.includes(k) || k.startsWith("_") || v === undefined) continue;
@@ -1139,7 +1198,25 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       doc[k] = v;
     }
     Object.assign(doc, { name, agency_id: agencyId, created_date: iso(clock()), created_by: createdBy });
-    const ref = await col("SubAccount").add(doc);
+    const ref = col("SubAccount").doc();
+    const limit = access?.limits?.sub_accounts;
+    if (limit !== undefined && limit !== -1) {
+      // Count and create in one transaction (both writers touch the agency's lock doc, so Firestore serialises
+      // them): two parallel creates can't both squeeze in under the plan limit.
+      const lockRef = col("SubAccountCreateLock").doc(agencyId);
+      await db.runTransaction(async (tx) => {
+        await tx.get(lockRef);
+        const subs = await tx.get(col("SubAccount").where("agency_id", "==", agencyId).limit(5000));
+        const used = subs.docs.filter((d) => d.data().lifecycle_status !== "pending_deletion").length;
+        if (used + 1 > limit) {
+          throw new BillingError("resource-exhausted", `Your ${access.plan_name} plan includes ${limit} ${LIMIT_LABEL.sub_accounts || "sub-account"}${limit === 1 ? "" : "s"}. Upgrade your plan in Settings → Billing to add more.`);
+        }
+        tx.set(ref, doc);
+        tx.set(lockRef, { agency_id: agencyId, updated_at: iso(clock()) });
+      });
+    } else {
+      await ref.set(doc);
+    }
     await emit("sub_account.created", { id: agencyKey(agencyId), agency_id: agencyId }, { sub_account: ref.id });
     return { id: ref.id, ...doc };
   }
@@ -1638,7 +1715,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     topUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions,
     assertCanSend, recordUsage, meterPremiumAction, getUsage, setRebilling,
     // plan access
-    getAccess, agencyAccess, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, createSubAccount,
+    getAccess, agencyAccess, syncBillingLock, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, assertSubAccountModule, createSubAccount,
     // lifecycle
     lifecycle: lc, saasSettings, setSaasSettings, reactivateSaasClient, selfCancelSaasClient,
     // api keys

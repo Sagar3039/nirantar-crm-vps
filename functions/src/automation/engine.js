@@ -253,6 +253,11 @@ function detectAppointmentEvents(appointmentId, before, after) {
   if (!sameValue(before.status, after.status)) {
     return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED, payload: { from: before.status || "", status: after.status || "" } }];
   }
+  // Moved to another time with the status unchanged (a second customer reschedule, or staff dragging it in the
+  // calendar): report it as "rescheduled" so reschedule follow-ups run every time.
+  if (before.start_time && after.start_time && !sameValue(before.start_time, after.start_time) && after.status !== "cancelled") {
+    return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED, payload: { from: before.status || "", status: "rescheduled", previous_start_time: before.start_time } }];
+  }
   return [];
 }
 

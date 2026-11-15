@@ -463,6 +463,9 @@ async function createBulkAction({ accountId, caller, data, tokenEmail }) {
 const startBulkMessage = onCall({ timeoutSeconds: 300, memory: "512MiB", secrets: MAILBOX_SECRETS }, async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
   const caller = await requirePermission(request, accountId, "contacts", "edit");
+  // My Staff > Contacts > "Perform bulk contact operations".
+  const guard = require("./lib/guard");
+  guard.assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "contacts", "bulk_actions", "run bulk actions", await guard.loadSubAccount(accountId));
   return createBulkAction({ accountId, caller, data: request.data, tokenEmail: request.auth?.token?.email });
 });
 

@@ -49,6 +49,11 @@ const deps = {
   fetch: (...a) => fetch(...a),
   lookup: (host) => dns.lookup(host, { all: true }),
   now: () => Date.now(),
+  // Plan / wallet gates and metering (billing/hooks.js). Throws an HttpsError when the plan has no AI agents
+  // (Conversation AI add-on, or Agency Pro) or sending is paused.
+  checkModule: (accountId) => require("../billing/hooks").checkModule(accountId, "ai_agents", "AI agents"),
+  checkCanSend: (accountId) => require("../billing/hooks").checkCanSend(accountId),
+  recordAiMessage: (accountId, ref) => require("../billing/hooks").recordAiMessage(accountId, ref),
 };
 
 // ---- Pure helpers ----------------------------------------------------------
@@ -329,6 +334,12 @@ async function handleInboundActivity(activityId, activity) {
   const agentsSnap = await db.collection("AIAgent").where("sub_account_id", "==", subAccountId).where("status", "==", "active").get();
   const agent = agentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).find((a) => (a.channels || []).includes(channel) && !a.deleted_at);
   if (!agent) return "no_agent";
+  try {
+    await deps.checkModule(subAccountId); // plan lost AI agents / account locked: stay silent
+  } catch (err) {
+    console.warn(`[aiAgents] ${subAccountId}: not replying - ${err.message}`);
+    return "not_in_plan";
+  }
 
   const apiKey = deps.apiKey();
   if (!apiKey) {
@@ -357,6 +368,9 @@ async function handleInboundActivity(activityId, activity) {
   if (needsHandoff(agent, activity.description)) reasons.push("handoff");
   if (isDnd(contact, channel)) reasons.push("dnd");
   if (agent.mode === "auto" && !reasons.length) {
+    try { await deps.checkCanSend(subAccountId); } catch (err) { reasons.push(`sending_paused: ${err.message}`); }
+  }
+  if (agent.mode === "auto" && !reasons.length) {
     const cap = Number.isFinite(Number(agent.max_auto_replies_per_contact_per_day)) ? Number(agent.max_auto_replies_per_contact_per_day) : DEFAULT_DAILY_CAP;
     if ((await autoRepliesToday(subAccountId, contact.id, agent.id)) >= cap) reasons.push("daily_cap");
   }
@@ -371,6 +385,7 @@ async function handleInboundActivity(activityId, activity) {
   }
   await logUsage(subAccountId, agent.id, result, auto ? "auto" : "suggest");
   if (!result.text) return result.refused ? "refused" : "empty_reply";
+  await deps.recordAiMessage(subAccountId, activityId); // Conversation AI rate, once per generated reply
 
   const now = new Date(deps.now()).toISOString();
   if (auto) {
@@ -420,6 +435,7 @@ async function loadOwnAgent(accountId, agentId) {
 const aiAgentSave = onCall(async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
   const caller = await requirePermission(request, accountId, "settings", "edit");
+  await deps.checkModule(accountId);
   const clean = sanitizeAgent(request.data?.agent);
   const now = new Date().toISOString();
   const sub = await loadDoc("SubAccount", accountId);
@@ -466,6 +482,8 @@ const aiAgentRefreshKnowledge = onCall({ timeoutSeconds: 120 }, async (request) 
 
 const aiAgentTest = onCall({ timeoutSeconds: 120 }, async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
+  await requirePermission(request, accountId, "settings", "edit");
+  await deps.checkModule(accountId);
   const agent = await loadOwnAgent(accountId, request.data?.agentId);
   const message = str(request.data?.message, 4000);
   if (!message) throw new HttpsError("invalid-argument", "Type a message to test with.");

@@ -107,7 +107,11 @@ function serialize(doc) {
   return { id: doc.id, ...data };
 }
 
-function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__", rateLimitPerMinute = RATE_LIMIT_PER_MINUTE } = {}) {
+/**
+ * `planAccess(agencyId)` (optional) returns the agency's billing access ({ state, features }): keys stop working
+ * when the plan has no API access (e.g. after a downgrade to Starter) or the subscription is locked / paused.
+ */
+function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__", rateLimitPerMinute = RATE_LIMIT_PER_MINUTE, planAccess = null } = {}) {
   const col = (n) => db.collection(n);
   const iso = () => new Date(now()).toISOString();
 
@@ -125,6 +129,16 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
     if (!key.agency_id) throw new ApiError(401, "invalid_api_key", "API key is not linked to an agency.");
     const agency = await col("Agency").doc(key.agency_id).get();
     if (!agency.exists || agency.data().status === "suspended") throw new ApiError(403, "agency_suspended", "This agency is suspended.");
+    if (planAccess) {
+      let access = null;
+      try { access = await planAccess(key.agency_id); } catch (err) { console.warn("[api] plan check skipped:", err?.message); }
+      if (access && (access.state === "restricted" || access.state === "setup_required")) {
+        throw new ApiError(402, "subscription_inactive", "This agency's subscription is inactive. Reactivate it in Settings → Billing.");
+      }
+      if (access && !access.features?.api_access) {
+        throw new ApiError(403, "plan_no_api_access", "API access is not included in this agency's plan. Upgrade to Unlimited or Agency Pro.");
+      }
+    }
     return key;
   }
 

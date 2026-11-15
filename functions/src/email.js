@@ -289,6 +289,11 @@ const sendEmail = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
   let scopedAccountId = data.subAccountId || null;
   if (scopedAccountId) {
     scopedAccountId = await requireAccountAccess(request, scopedAccountId);
+    const guard = require("./lib/guard");
+    if (!guard.isAgencyDefaultKey(scopedAccountId)) {
+      // Viewers are read-only; staff need Conversations > "Send emails to contacts".
+      guard.assertStaffCan({ ...profile, uid: request.auth.uid }, scopedAccountId, "conversations", "send_email", "send emails", await guard.loadSubAccount(scopedAccountId));
+    }
   }
   return performEmailSend(scopedAccountId, { uid: request.auth?.uid || null, profile, token: request.auth?.token }, data);
 });
@@ -303,6 +308,10 @@ const saveEmailSettings = onCall(async (request) => {
   const { subAccountId, api_key, from_email, sender_name } = request.data || {};
   const requestedId = requireString(subAccountId, "subAccountId");
   const accountId = await requireAccountAccess(request, requestedId);
+  // The sending API key and address are account settings: admins only (agency-level keys: the agency owner,
+  // which requireAccountAccess already enforces for those).
+  const guard = require("./lib/guard");
+  if (!guard.isAgencyDefaultKey(accountId) && accountId !== "validate") await guard.requireSubAccountAdmin(request, accountId);
 
   if (from_email?.trim() && !isValidEmail(from_email.trim())) {
     throw new HttpsError("invalid-argument", `"${from_email}" isn't a valid email address.`);

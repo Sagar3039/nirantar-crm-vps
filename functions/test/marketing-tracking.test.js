@@ -9,6 +9,8 @@ const { store, fakeDb, stub, stubFirestoreSdk } = require("./helpers/fakeFiresto
 const sent = { email: [], sms: [] };
 stubFirestoreSdk();
 stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
+// These agencies have no billing set up; the send gates (lock / wallet) are covered in billing.test.js.
+{ const hooks = require("../src/billing/hooks.js"); hooks.checkCanSend = async () => {}; hooks.checkNotLocked = async () => {}; }
 stub("../src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
 stub("../src/lib/credentialsStore.js", {
   getEmailSettingsDoc: async () => ({}),

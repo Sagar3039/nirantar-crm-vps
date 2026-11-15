@@ -5,7 +5,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Filter,
 import { toast } from "sonner";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
-import { canPerform } from "@/lib/permissions";
+import { canPerform, getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, PageTabs, Segmented, Section, StatCard, StatGrid, EmptyState, Toolbar } from "@/components/app/kit";
@@ -27,9 +27,12 @@ export default function AccountAutomation() {
   const [params, setParams] = useSearchParams();
   const { user } = useAuth();
   const lookups = useWorkflowLookups(accountId);
-  const canCreate = canPerform(user, "automation", "create");
-  const canEdit = canPerform(user, "automation", "edit");
-  const canDelete = canPerform(user, "automation", "delete");
+  // Permissions for THIS sub-account (a person can be staff here and admin elsewhere).
+  const scopedUser = getScopedUser(user, accountId);
+  const canCreate = canPerform(scopedUser, "automation", "create");
+  const canEdit = canPerform(scopedUser, "automation", "edit");
+  const canDelete = canPerform(scopedUser, "automation", "delete");
+  const canPublish = hasSubPermission(scopedUser, "automation", "publish_workflows");
 
   const section = params.get("view") === "overview" ? "overview" : "workflows";
   const [workflows, setWorkflows] = useState([]);
@@ -129,6 +132,7 @@ export default function AccountAutomation() {
   });
 
   const setStatus = guard(async (w, status) => {
+    if (status === "active" && !canPublish) { toast.error("You don't have permission to publish workflows. Ask an admin."); return; }
     if (status === "active") {
       const issues = validateWorkflow(upgradeLegacyWorkflow(w), checkCtx);
       if (issues.length) { toast.error(`Can't publish "${w.name}"`, { description: issues[0].message }); return; }

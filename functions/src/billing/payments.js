@@ -471,12 +471,20 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const out = { url };
     let phone = doc.customer_phone;
     let email = doc.customer_email;
-    if ((!phone || !email) && doc.contact_id) {
+    let contact = null;
+    if (doc.contact_id) {
       const c = await db.collection("Contact").doc(doc.contact_id).get();
-      if (c.exists && c.data().sub_account_id === accountId) { phone = phone || c.data().phone || ""; email = email || String(c.data().email || "").toLowerCase(); }
+      if (c.exists && c.data().sub_account_id === accountId) {
+        contact = c.data();
+        phone = phone || contact.phone || "";
+        email = email || String(contact.email || "").toLowerCase();
+      }
     }
+    // The contact's Do Not Disturb settings apply to invoices, estimates and reminders too.
+    const dnd = (ch) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[ch]);
     if (channels.email) {
       if (!email) out.email = { ok: false, error: "No email address on this customer." };
+      else if (dnd("email")) out.email = { ok: false, error: "This contact has Do Not Disturb on for email." };
       else if (!notify?.email) out.email = { ok: false, error: "Email sending is not available." };
       else {
         try { await notify.email({ accountId, to: email, subject: msg.subject, html: msg.html, text: msg.text, replyTo: business.email || undefined }); out.email = { ok: true, to: email }; }
@@ -485,6 +493,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     }
     if (channels.sms) {
       if (!phone) out.sms = { ok: false, error: "No phone number on this customer." };
+      else if (dnd("sms")) out.sms = { ok: false, error: "This contact has Do Not Disturb on for SMS." };
       else if (!notify?.sms) out.sms = { ok: false, error: "SMS sending is not available." };
       else {
         try { await notify.sms({ accountId, to: phone, message: msg.sms, contactId: doc.contact_id || null }); out.sms = { ok: true, to: phone }; }
@@ -584,9 +593,18 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       if (!s.reminders.enabled || !s.reminders.offsets.length) continue;
       const due = reminderDue(inv, s.reminders.offsets, nowMs);
       if (!due) continue;
+      // Claim the reminder first, on the invoice as it is NOW: it may have been paid or voided since the query,
+      // and two overlapping runs must not both send. Only reminder fields are written, never a stale copy.
+      const ref = col("invoice").doc(inv.id);
+      const claimed = await db.runTransaction(async (tx) => {
+        const cur = await tx.get(ref);
+        if (!cur.exists || cur.data().status !== "sent" || (cur.data().reminders_sent || []).includes(due.offset)) return false;
+        tx.set(ref, { reminders_sent: [...new Set([...(cur.data().reminders_sent || []), due.offset, ...due.skipped])], last_reminder_at: iso(nowMs) }, { merge: true });
+        return true;
+      });
+      if (!claimed) continue;
       const delivery = await deliver(inv.account_id, { kind: "invoice", doc: inv, channels: s.reminders.channels, reminder: due.offset });
-      const sent = [...new Set([...(inv.reminders_sent || []), due.offset, ...due.skipped])];
-      await col("invoice").doc(inv.id).set({ ...strip(inv), reminders_sent: sent, last_reminder_at: iso(nowMs), last_delivery: { email: delivery.email || null, sms: delivery.sms || null, at: iso(nowMs), reminder: due.offset } });
+      await ref.set({ last_delivery: { email: delivery.email || null, sms: delivery.sms || null, at: iso(nowMs), reminder: due.offset } }, { merge: true });
       out.push({ invoice: inv.id, offset: due.offset, email: delivery.email?.ok || false, sms: delivery.sms?.ok || false });
     }
     return out;
@@ -641,7 +659,16 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const day = iso(nowMs).slice(0, 10);
     let n = 0;
     for (const d of snap.docs) {
-      if (d.data().expires_on && d.data().expires_on < day) { await col("estimate").doc(d.id).set({ ...d.data(), status: "expired" }); n++; }
+      if (!(d.data().expires_on && d.data().expires_on < day)) continue;
+      // Re-check inside a transaction: the customer may have just accepted or declined it.
+      const ref = col("estimate").doc(d.id);
+      const expired = await db.runTransaction(async (tx) => {
+        const cur = await tx.get(ref);
+        if (!cur.exists || cur.data().status !== "sent") return false;
+        tx.set(ref, { status: "expired", expired_at: iso(nowMs) }, { merge: true });
+        return true;
+      });
+      if (expired) n++;
     }
     return n;
   }
@@ -670,6 +697,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       if (!stripeReady()) throw pre("Stripe is not configured on the server, so this payment cannot be refunded here. Refund it in your Stripe dashboard.");
       const conn = await connection(accountId);
       if (conn.mode !== "stripe" || !conn.account_id) throw pre("Reconnect Stripe to refund this payment, or refund it in your Stripe dashboard.");
+      if (!tx.provider_payment_intent && !tx.provider_charge_id) throw pre("Stripe hasn't confirmed this payment's details yet. Try again in a minute, or refund it in your Stripe dashboard.");
       const r = await stripe.refund(conn.account_id, { paymentIntent: tx.provider_payment_intent || null, chargeId: tx.provider_charge_id || null, amount: amount === tx.amount_cents ? null : amount });
       if (!r.ok) throw pre("Stripe could not refund this payment.");
       refundId = r.id;
@@ -891,12 +919,51 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
    * Shared "it was paid" bookkeeping for test-mode payments and Stripe Checkout completions.
    * Idempotent when `txId` is given (Stripe: the Checkout Session id).
    */
-  async function markPaid({ type, doc, amount, payer, method, mode, couponId = null, chargeId = null, paymentIntent = null, txId = null, stripeSub = null, mockBehavior = null }) {
-    if (txId) {
-      const existing = await col("transaction").doc(txId).get();
-      if (existing.exists) return { duplicate: true, id: txId };
+  /** The payer as a contact of the sub-account (matched by email, else created), so payment workflows fire for them. */
+  async function payerContactId(accountId, payer) {
+    const email = String(payer?.email || "").trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+    try {
+      const snap = await db.collection("Contact").where("sub_account_id", "==", accountId).where("email", "==", email).limit(1).get();
+      if (!snap.empty) return snap.docs[0].id;
+      const [first, ...rest] = String(payer.name || "").trim().split(/\s+/).filter(Boolean);
+      const now = iso(clock());
+      const sub = await db.collection("SubAccount").doc(accountId).get().catch(() => null);
+      const ref = await db.collection("Contact").add({
+        first_name: first || email.split("@")[0], last_name: rest.join(" "), email, phone: String(payer.phone || "").slice(0, 40),
+        status: "customer", source: "Payment", sub_account_id: accountId,
+        ...(sub?.exists && sub.data()?.agency_id ? { agency_id: sub.data().agency_id } : {}),
+        created_date: now, updated_date: now,
+      });
+      return ref.id;
+    } catch (err) {
+      console.warn("[payments] could not match the payer to a contact:", err.message);
+      return null;
     }
+  }
+
+  async function markPaid({ type, doc, amount, payer, method, mode, couponId = null, chargeId = null, paymentIntent = null, txId = null, stripeSub = null, mockBehavior = null }) {
+    // Claim the payment atomically: the success page (confirmCheckout) and Stripe's webhook can both arrive at
+    // once, and only one of them may record it (and create the subscription).
+    if (txId) {
+      try {
+        await col("transaction").doc(txId).create({ account_id: doc.account_id, status: "processing", created_at: iso(clock()) });
+      } catch {
+        return { duplicate: true, id: txId };
+      }
+    }
+    try {
+      return await recordPaid({ type, doc, amount, payer, method, mode, couponId, chargeId, paymentIntent, txId, stripeSub, mockBehavior });
+    } catch (err) {
+      if (txId) await col("transaction").doc(txId).delete().catch(() => {}); // let the retry record it
+      throw err;
+    }
+  }
+
+  async function recordPaid({ type, doc, amount, payer, method, mode, couponId, chargeId, paymentIntent, txId, stripeSub, mockBehavior }) {
     const now = iso(clock());
+    const contactId = doc.contact_id || (await payerContactId(doc.account_id, payer));
+    if (contactId && !doc.contact_id) doc = { ...doc, contact_id: contactId };
     const tx = await recordTx({
       id: txId || undefined,
       account_id: doc.account_id, source: type, source_id: doc.id, description: type === "invoice" ? `${doc.number} - ${doc.title || "Invoice"}` : doc.title || doc.name,
@@ -905,7 +972,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     });
     if (type === "invoice") {
       const cur = await col("invoice").doc(doc.id).get();
-      await col("invoice").doc(doc.id).set({ ...(cur.exists ? cur.data() : strip(doc)), status: "paid", paid_at: now, paid_via: method, transaction_id: tx.id });
+      await col("invoice").doc(doc.id).set({ ...(cur.exists ? cur.data() : strip(doc)), status: "paid", paid_at: now, paid_via: method, transaction_id: tx.id, ...(contactId ? { contact_id: (cur.exists && cur.data().contact_id) || contactId } : {}) });
     } else if (type === "link") {
       for (const item of doc.items.filter((i) => i.product_id)) {
         const prod = await col("product").doc(item.product_id).get();
@@ -1080,6 +1147,16 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     } catch {
       return { duplicate: true };
     }
+    try {
+      return await processStripeEvent(event);
+    } catch (err) {
+      // Processing failed: forget the event so Stripe's retry is handled instead of dropped as a duplicate.
+      await ref.delete().catch(() => {});
+      throw err;
+    }
+  }
+
+  async function processStripeEvent(event) {
     const obj = event.data?.object || {};
     const acct = event.account || null;
     const subByStripeId = async (sid) => {
@@ -1101,7 +1178,17 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         const sub = await subByStripeId(typeof sid === "string" ? sid : sid?.id);
         if (!sub) return { ignored: "unknown subscription" };
         const failed = event.type === "invoice.payment_failed";
-        if (!failed && obj.billing_reason === "subscription_create") return { ok: true, skipped: "first payment recorded by checkout" };
+        if (!failed && obj.billing_reason === "subscription_create") {
+          // Checkout recorded the first payment without a payment intent (Stripe doesn't give one for subscription
+          // sessions). Fill in the ids from this invoice so that payment can be refunded and its refunds synced.
+          const firstId = sub.first_transaction_id;
+          const piId = typeof obj.payment_intent === "string" ? obj.payment_intent : obj.payment_intent?.id || obj.payments?.data?.[0]?.payment?.payment_intent || null;
+          const chId = typeof obj.charge === "string" ? obj.charge : obj.charge?.id || null;
+          if (firstId && (piId || chId)) {
+            await col("transaction").doc(firstId).set({ ...(piId ? { provider_payment_intent: piId } : {}), ...(chId ? { provider_charge_id: chId } : {}) }, { merge: true });
+          }
+          return { ok: true, skipped: "first payment recorded by checkout" };
+        }
         const txId = `stripe_${obj.id}${failed ? `_f${obj.attempt_count || 1}` : ""}`;
         const exists = await col("transaction").doc(txId).get();
         if (!exists.exists) {
@@ -1135,8 +1222,8 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       }
       case "charge.refunded": {
         const piId = typeof obj.payment_intent === "string" ? obj.payment_intent : null;
-        if (!piId) return { ignored: "no payment intent" };
-        const snap = await col("transaction").where("provider_payment_intent", "==", piId).limit(1).get();
+        let snap = piId ? await col("transaction").where("provider_payment_intent", "==", piId).limit(1).get() : { empty: true };
+        if (snap.empty && obj.id) snap = await col("transaction").where("provider_charge_id", "==", obj.id).limit(1).get();
         if (snap.empty) return { ignored: "unknown payment" };
         const tx = { id: snap.docs[0].id, ...snap.docs[0].data() };
         const settings = await getSettings(tx.account_id);

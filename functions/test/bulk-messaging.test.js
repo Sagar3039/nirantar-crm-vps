@@ -7,6 +7,8 @@ const sent = { sms: [], email: [] };
 const ctl = { rateLimitAfter: Infinity, smsFail: new Set(), onSms: null, smsCount: 0 };
 stubFirestoreSdk();
 stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
+// These agencies have no billing set up; the send gates (lock / wallet) are covered in billing.test.js.
+{ const hooks = require("../src/billing/hooks.js"); hooks.checkCanSend = async () => {}; hooks.checkNotLocked = async () => {}; }
 stub("../src/lib/rateLimit.js", {
   enforceRateLimit: async (bucket) => {
     if (bucket === "bulk_sms" && ctl.smsCount >= ctl.rateLimitAfter) { const e = new Error("Too many requests"); e.code = "resource-exhausted"; throw e; }

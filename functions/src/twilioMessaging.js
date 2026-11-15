@@ -1,3 +1,4 @@
+const { directFunctionUrl } = require("./lib/functionUrl");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { requireAccountAccess, requireActiveUser, requireString } = require("./lib/guard");
@@ -149,11 +150,9 @@ async function deliverSms(accountId, { to, from, message, mediaUrls }) {
     formattedFrom = formatE164(chosen, defaultCountryCode);
   }
 
-  // Routed through the Firebase Hosting rewrite (see firebase.json), same
-  // pattern as every other Twilio webhook in this app, so it keeps working
-  // if a custom domain is attached to hosting later.
-  const project = process.env.GCLOUD_PROJECT;
-  const statusCallback = project ? `https://${project}.web.app/webhooks/message-status` : undefined;
+  // Straight to the function URL: Firebase Hosting rewrites drop the POST body Twilio sends (lib/functionUrl.js),
+  // so the hosting route never delivered the queued/sent/delivered/failed status.
+  const statusCallback = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT ? directFunctionUrl("smsStatusCallback") : undefined;
 
   let result;
   try {
@@ -175,7 +174,7 @@ async function deliverSms(accountId, { to, from, message, mediaUrls }) {
     throw new HttpsError("invalid-argument", twilioErrorMessage(err, formattedTo));
   }
 
-  await billingHooks.recordSms(accountId, { sid: result.sid, body, isWhatsApp }); // wallet debit + usage roll-up
+  await billingHooks.recordSms(accountId, { sid: result.sid, body, isWhatsApp, mediaCount: media.length }); // wallet debit + usage roll-up
   return { sid: result.sid, status: result.status, formattedTo, isWhatsApp };
 }
 
@@ -290,10 +289,13 @@ const sendSms = onCall(async (request) => {
   const caller = await requireActiveUser(request);
   const accountId = await requireAccountAccess(request, request.data?.accountId);
 
-  const msgPerm = caller.profile?.permissions?.conversations;
+  const msgPerm = caller.profile?.permissions?.conversations; // legacy shape
   if (msgPerm && msgPerm.send === false) {
     throw new HttpsError("permission-denied", "Outbound messaging is disabled for your user account. Contact your administrator.");
   }
+  // Viewers are read-only; staff need Conversations > "Send SMS messages" (WhatsApp included).
+  const { assertStaffCan, loadSubAccount } = require("./lib/guard");
+  assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "send_sms", "send messages", await loadSubAccount(accountId));
 
   const { scheduledMessageId, ...data } = request.data || {}; // only the scheduler may stamp a schedule id
   return performSmsSend(accountId, { uid: request.auth.uid, profile: caller.profile, token: request.auth.token }, data);

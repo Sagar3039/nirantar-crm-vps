@@ -258,11 +258,15 @@ async function buildPortalSession(accountId, member, now = Date.now()) {
 
 // ---- Callables --------------------------------------------------------------
 
+/** Memberships are an Unlimited / Agency Pro module: refuse when this account's plan doesn't include it. */
+const assertMemberships = (accountId) => require("../billing/hooks").checkModule(accountId, "memberships", "Memberships");
+
 async function staffContext(request, action) {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
   const caller = await requirePermission(request, accountId, "general", action);
   const subAccount = await loadSubAccount(accountId);
   if (!subAccount) throw new HttpsError("not-found", "Sub-account not found.");
+  await assertMemberships(accountId);
   return { accountId, caller, subAccount };
 }
 
@@ -287,6 +291,7 @@ const memberPortalInfo = onCall(async (request) => {
   await enforceRateLimit("member_portal_info", accountId, 300);
   const sub = await loadSubAccount(accountId);
   if (!sub) throw new HttpsError("not-found", "This member portal does not exist.");
+  await assertMemberships(accountId);
   const offers = await db.collection("Offer").where("sub_account_id", "==", accountId).where("status", "==", "active").get();
   return {
     name: sub.business_name || sub.name || "Member portal",
@@ -299,6 +304,7 @@ const memberClaimFreeOffer = onCall(async (request) => {
   await enforceRateLimit("member_claim", accountId, 20);
   const subAccount = await loadSubAccount(accountId);
   if (!subAccount) throw new HttpsError("not-found", "This member portal does not exist.");
+  await assertMemberships(accountId);
   const offer = await loadDoc("Offer", requireString(request.data?.offerId, "offerId"));
   if (!offer || offer.sub_account_id !== accountId || offer.status !== "active" || offer.price_type !== "free") {
     throw new HttpsError("not-found", "This free offer is not available.");
@@ -309,6 +315,7 @@ const memberClaimFreeOffer = onCall(async (request) => {
 
 const memberPortalSession = onCall(async (request) => {
   const accountId = requireString(request.data?.accountId, "accountId");
+  await assertMemberships(accountId);
   const member = await activeMemberFor(accountId, request.auth);
   return buildPortalSession(accountId, member);
 });

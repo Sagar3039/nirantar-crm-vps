@@ -188,7 +188,7 @@ const smsInbound = onRequest(async (req, res) => {
     console.error("Failed to save inbound message:", err);
   }
 
-  await require("./billing/hooks").recordInboundSms(accountId, { sid: messageSid, body, isWhatsApp });
+  await require("./billing/hooks").recordInboundSms(accountId, { sid: messageSid, body, isWhatsApp, mediaCount: Number(req.body.NumMedia) || 0 });
   res.type("text/xml").send(twimlMessage(replyText));
 });
 

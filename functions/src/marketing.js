@@ -115,10 +115,14 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
 
   let result;
   try {
+    // A locked account sends nothing; an empty wallet only stops email that goes through the platform (SendGrid).
+    const hooks = require("./billing/hooks");
     const mailbox = await resolveSendingMailbox(senderId, campaign.mailbox_provider || null);
     if (mailbox) {
+      if (hooks.checkNotLocked) await hooks.checkNotLocked(accountId);
       result = await sendFromMailbox(mailbox, { to, subject, html, text, fromName });
     } else {
+      if (hooks.checkCanSend) await hooks.checkCanSend(accountId);
       const apiKey = settings?.api_key;
       if (!apiKey || !fromEmail) throw new Error("No sending mailbox: connect Gmail/Outlook in Settings → Email Synchronization, or configure SendGrid with a from address.");
       sgMail.setApiKey(apiKey);
@@ -138,7 +142,9 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
     sender_email: senderEmail, from_email: result.from || fromEmail, email_provider: result.provider || "sendgrid",
     status: "sent", direction: "outbound", campaign_id: campaign.id, created_date: new Date().toISOString(),
   });
-  await require("./billing/hooks").recordEmail(accountId, 1, result.id || null);
+  // Only email sent through the platform's email service is metered; a connected Gmail / Outlook mailbox
+  // sends through the customer's own account (same as one-to-one emails in Conversations).
+  if ((result.provider || "sendgrid") === "sendgrid") await require("./billing/hooks").recordEmail(accountId, 1, result.id || null);
   return { ok: true, contactId: contact.id, messageId: result.id, links, provider: result.provider || "sendgrid", subject };
 }
 

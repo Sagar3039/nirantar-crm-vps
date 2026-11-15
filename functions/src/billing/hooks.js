@@ -22,13 +22,22 @@ function billingService() {
   return _svc;
 }
 
-async function checkCanSend(accountId) {
+// A passing check is remembered briefly so a 5,000-recipient campaign doesn't re-read the wallet per email.
+const OK_TTL_MS = 30 * 1000;
+const okUntil = new Map();
+async function checkCanSend(accountId, { wallet = true } = {}) {
+  const key = `${accountId}|${wallet ? "w" : "l"}`;
+  if (accountId && (okUntil.get(key) || 0) > Date.now()) return;
   try {
-    await billingService().assertCanSend(accountId);
+    await billingService().assertCanSend(accountId, { wallet });
+    if (accountId) okUntil.set(key, Date.now() + OK_TTL_MS);
   } catch (err) {
+    okUntil.delete(key);
     rethrow(err, "checkCanSend");
   }
 }
+/** Lock-only check for sends that never use the wallet (a connected Gmail / Outlook mailbox). */
+const checkNotLocked = (accountId) => checkCanSend(accountId, { wallet: false });
 
 /** BillingError (plan/limit/status) becomes a user-facing HttpsError; any other failure fails open. */
 function rethrow(err, where) {
@@ -37,6 +46,16 @@ function rethrow(err, where) {
     throw new HttpsError(err.code, err.message);
   }
   console.warn(`[billing] ${where} skipped:`, err && err.message);
+}
+
+/** Throws when the sub-account's plan doesn't include `module` (or the account is locked). Other errors fail open. */
+async function checkModule(accountId, module, label) {
+  if (!accountId) return;
+  try {
+    await billingService().assertSubAccountModule(accountId, module, label);
+  } catch (err) {
+    rethrow(err, "checkModule");
+  }
 }
 
 /** Throws when adding one more `key` (sub_accounts | users) would exceed the agency's plan. */
@@ -58,10 +77,17 @@ async function record(accountId, category, units, ref) {
   }
 }
 
-const recordSms = (accountId, { sid, body, isWhatsApp }) =>
-  isWhatsApp ? record(accountId, "whatsapp", 1, sid) : record(accountId, "sms_outbound", core.smsSegments(body), sid);
-const recordInboundSms = (accountId, { sid, body, isWhatsApp }) =>
-  isWhatsApp ? record(accountId, "whatsapp", 1, `in:${sid}`) : record(accountId, "sms_inbound", core.smsSegments(body), `in:${sid}`);
+// A text with pictures is an MMS, billed per message at the MMS rate (GHL / Twilio), not per SMS segment.
+const recordSms = (accountId, { sid, body, isWhatsApp, mediaCount = 0 }) =>
+  isWhatsApp ? record(accountId, "whatsapp", 1, sid)
+    : mediaCount > 0 ? record(accountId, "mms_outbound", 1, sid)
+      : record(accountId, "sms_outbound", core.smsSegments(body), sid);
+const recordInboundSms = (accountId, { sid, body, isWhatsApp, mediaCount = 0 }) =>
+  isWhatsApp ? record(accountId, "whatsapp", 1, `in:${sid}`)
+    : mediaCount > 0 ? record(accountId, "mms_inbound", 1, `in:${sid}`)
+      : record(accountId, "sms_inbound", core.smsSegments(body), `in:${sid}`);
+/** One AI agent reply (Conversation AI rate). */
+const recordAiMessage = (accountId, ref) => record(accountId, "ai_agent", 1, ref ? `ai:${ref}` : null);
 const recordCallRecording = (accountId, { recordingSid, seconds }) => record(accountId, "call_recording", core.callMinutes(seconds), `rec:${recordingSid}`);
 
 /** Premium workflow action: blocks (BillingError -> HttpsError message) when the add-on is missing, else meters $0.01. */
@@ -77,4 +103,4 @@ const recordEmail = (accountId, count = 1, ref = null) => record(accountId, "ema
 const recordCall = (accountId, { callSid, seconds, direction }) =>
   record(accountId, direction === "inbound" ? "call_inbound" : "call_outbound", core.callMinutes(seconds), callSid);
 
-module.exports = { billingService, checkCanSend, checkLimit, recordCallRecording, chargePremiumAction, recordSms, recordInboundSms, recordEmail, recordCall };
+module.exports = { billingService, checkCanSend, checkNotLocked, checkModule, checkLimit, recordCallRecording, chargePremiumAction, recordSms, recordInboundSms, recordAiMessage, recordEmail, recordCall };

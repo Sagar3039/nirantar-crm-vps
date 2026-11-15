@@ -30,6 +30,10 @@ ai.deps.resolveSendingMailbox = require("../src/mailbox.js").resolveSendingMailb
 ai.deps.sendFromMailbox = require("../src/mailbox.js").sendFromMailbox;
 // Monday 2026-11-16 12:00 UTC
 ai.deps.now = () => Date.parse("2026-11-16T12:00:00Z");
+ai.deps.checkModule = async () => {};
+ai.deps.checkCanSend = async () => {};
+const aiCharges = [];
+ai.deps.recordAiMessage = async (acc, ref) => { aiCharges.push([acc, ref]); };
 
 const docs = (coll) => [...store.entries()].filter(([k]) => k.startsWith(`${coll}/`)).map(([k, v]) => ({ id: k.split("/")[1], ...v }));
 
@@ -167,4 +171,20 @@ test("an agent of another sub-account never answers", async () => {
   seed();
   store.set("Contact/c9", { sub_account_id: "s2", phone: "+1555" });
   assert.strictEqual(await ai.handleInboundActivity("x", inbound("hi", { sub_account_id: "s2", contact_id: "c9" })), "no_agent");
+});
+
+test("plan gate: without AI agents in the plan the agent stays silent; each reply is charged once", async () => {
+  seed();
+  aiCharges.length = 0;
+  ai.deps.checkModule = async () => { throw new Error("AI agents is not included in this account's plan."); };
+  assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "not_in_plan");
+  assert.strictEqual(aiCharges.length, 0);
+  ai.deps.checkModule = async () => {};
+  assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "sent");
+  assert.deepStrictEqual(aiCharges, [["s1", "in1"]]);
+  // Empty wallet: the reply becomes a suggestion instead of being sent.
+  seed();
+  ai.deps.checkCanSend = async () => { throw new Error("Wallet balance is too low"); };
+  assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "suggested");
+  ai.deps.checkCanSend = async () => {};
 });

@@ -5,8 +5,17 @@
  * functions, so anything Twilio POSTs to us (recording status, whisper
  * TwiML, ...) must hit the function URL itself - see voiceWebhooks.js.
  */
+// The region a function is deployed to (functionRegions.json): the TARGET's region, not the caller's.
+let EAST = null;
+function regionOf(funcName) {
+  if (!EAST) {
+    try { EAST = new Set(require("../functionRegions.json")["us-east1"] || []); } catch { EAST = new Set(); }
+  }
+  return EAST.has(funcName) ? "us-east1" : "us-central1";
+}
+
 function directFunctionUrl(funcName, query) {
-  const region = process.env.FUNCTION_REGION || "us-central1";
+  const region = regionOf(funcName);
   const project =
     process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || process.env.PROJECT_ID || "nirantarcrm";
   const base = `https://${region}-${project}.cloudfunctions.net/${funcName}`;
@@ -21,4 +30,4 @@ function directFunctionUrl(funcName, query) {
   return qs ? `${base}?${qs}` : base;
 }
 
-module.exports = { directFunctionUrl };
+module.exports = { directFunctionUrl, regionOf };
