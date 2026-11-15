@@ -112,7 +112,7 @@ function buildPresetPermissions(presetName) {
       m.subPermissions.forEach((sp) => { nextPerms[m.id][sp.id] = true; });
     });
   } else if (presetName === "standard") {
-    only(new Set(["contacts", "conversations", "calendars", "opportunities", "tasks"]));
+    only(new Set(["contacts", "conversations", "calendars", "opportunities"]));
   } else if (presetName === "support") {
     only(new Set(["contacts", "conversations", "calendars"]));
   } else if (presetName === "readonly") {
@@ -407,6 +407,15 @@ export default function SubAccountStaffManager({ accountId }) {
     });
   }, [staff, searchQuery, roleFilter]);
 
+  const PAGE_SIZE = 15;
+  const pageCount = Math.max(1, Math.ceil(filteredStaff.length / PAGE_SIZE));
+  const pagedStaff = useMemo(() => filteredStaff.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filteredStaff, page]);
+  // Back to page 1 whenever the search or filter changes, and never past the last page.
+  useEffect(() => { setPage(1); }, [searchQuery, roleFilter]);
+  useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
+
+  const callerCanManageAgencyOwners = Boolean(currentAuthUser?.isPlatformAdmin || currentAuthUser?.role === "platform_admin" || currentAuthUser?.isAgencyOwner || currentAuthUser?.role === "agency_owner");
+
   // Open editor for a new user
   const handleOpenNewUser = () => {
     // New people start as Staff with the standard preset (contacts, conversations, calendars, opportunities,
@@ -609,6 +618,17 @@ export default function SubAccountStaffManager({ accountId }) {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       toast.error("Enter a valid email address");
+      return;
+    }
+    if (rawPhone && !/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
+      toast.error("Enter a valid phone number, or leave it empty");
+      setEditorSubTab("user_info");
+      return;
+    }
+    const avail = userForm.availability || DEFAULT_AVAILABILITY;
+    if (avail.start_time && avail.end_time && avail.start_time >= avail.end_time) {
+      toast.error("Availability: the end time must be after the start time");
+      setEditorSubTab("availability");
       return;
     }
 
@@ -878,7 +898,7 @@ export default function SubAccountStaffManager({ accountId }) {
                         </td>
                       </tr>
                     ) : (
-                      filteredStaff.map((member) => {
+                      pagedStaff.map((member) => {
                         const name = member.full_name || member.display_name || `${member.first_name || ""} ${member.last_name || ""}`.trim() || member.email;
                         const role = member.role || "staff";
                         // In a sub-account, check if the member is the sub-account owner or admin
@@ -892,6 +912,8 @@ export default function SubAccountStaffManager({ accountId }) {
                         const userTypeBadge = isAccountOwnerOrAdmin ? "ACCOUNT-ADMIN" : "ACCOUNT-USER";
                         const isCurrent = member.id === currentAuthUser?.uid || member.email === currentAuthUser?.email;
                         const isDisabled = member.status === "disabled";
+                        // Agency owners are managed from the agency Team page; the server refuses these edits.
+                        const isLocked = member.role === "agency_owner" && !callerCanManageAgencyOwners;
 
                         return (
                           <tr key={member.id} className={cn("hover:bg-surface-2 transition-colors", isDisabled && "text-ink-3")}>
@@ -955,34 +977,37 @@ export default function SubAccountStaffManager({ accountId }) {
                             {/* Action Column (Edit, Delete, Disable) */}
                             <td className="py-2.5 px-4 text-center">
                               <div className="flex items-center justify-center gap-2">
-                                <button aria-label="Edit User"
+                                <button aria-label={isLocked ? "Agency owners are managed from the agency Team page" : "Edit User"}
                                   type="button"
+                                  disabled={isLocked}
                                   onClick={() => handleOpenEditUser(member)}
-                                  title="Edit User"
-                                  className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer"
+                                  title={isLocked ? "Agency owners are managed from the agency Team page" : "Edit User"}
+                                  className="p-1.5 text-ink-3 hover:text-ink hover:bg-surface-3 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   <Edit2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
                                 <button aria-label={isCurrent ? "You cannot remove yourself" : `Delete ${name} from this sub-account`}
                                   type="button"
-                                  disabled={isCurrent}
+                                  disabled={isCurrent || isLocked}
                                   onClick={() => setDeleteConfirmUser(member)}
                                   title={isCurrent ? "You cannot remove yourself" : `Delete ${name} from this sub-account`}
                                   className={cn(
                                     "p-1.5 rounded-lg transition-colors cursor-pointer",
-                                    isCurrent
+                                    isCurrent || isLocked
                                       ? "text-ink-3 cursor-not-allowed opacity-40"
                                       : "text-ink-3 hover:text-rose-400 hover:bg-surface-3"
                                   )}
                                 >
                                   <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                                 </button>
-                                <button aria-label={isDisabled ? "Re-activate User" : "Disable User"}
+                                <button aria-label={isCurrent ? "You cannot disable yourself" : isDisabled ? "Re-activate User" : "Disable User"}
                                   type="button"
+                                  disabled={isCurrent || isLocked}
                                   onClick={() => handleToggleUserStatus(member)}
-                                  title={isDisabled ? "Re-activate User" : "Disable User"}
+                                  title={isCurrent ? "You cannot disable yourself" : isDisabled ? "Re-activate User" : "Disable User"}
                                   className={cn(
                                     "p-1.5 rounded-lg transition-colors cursor-pointer",
+                                    (isCurrent || isLocked) && "cursor-not-allowed opacity-40",
                                     isDisabled
                                       ? "text-emerald-400 hover:bg-emerald-500/10"
                                       : "text-ink-3 hover:text-amber-400 hover:bg-surface-3"
@@ -1002,7 +1027,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
               {/* Table Footer with Pagination */}
               <div className="px-4 py-2.5 border-t border-line flex items-center justify-between text-[12.5px] text-ink-3">
-                <span>Page {page}</span>
+                <span>Page {page} of {pageCount}</span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -1017,7 +1042,7 @@ export default function SubAccountStaffManager({ accountId }) {
                   </span>
                   <button
                     type="button"
-                    disabled={filteredStaff.length < 15}
+                    disabled={page >= pageCount}
                     onClick={() => setPage(p => p + 1)}
                     className="h-7 px-2.5 border border-line rounded-md text-ink-2 transition-colors hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
                   >
@@ -1316,12 +1341,12 @@ export default function SubAccountStaffManager({ accountId }) {
                       <div className="space-y-1">
                         <h3 className="text-[13.5px] font-semibold text-ink">Profile Image</h3>
                         <p className="text-xs text-ink-3">
-                          The proposed size is 512*512 px no bigger than 2.5 MB
+                          JPG, PNG or WebP, up to 10 MB. It is cropped to a square.
                         </p>
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/*"
+                          accept="image/png,image/jpeg,image/webp"
                           onChange={handleAvatarUpload}
                           className="hidden"
                         />
@@ -1838,30 +1863,17 @@ export default function SubAccountStaffManager({ accountId }) {
                   <div className="space-y-5">
                     <h3 className="text-[14px] font-semibold text-ink">Calendar Configuration</h3>
                     <p className="text-xs text-ink-3">
-                      Configure calendars linked to this user for bookings and two-way sync.
+                      Which booking calendars this person takes appointments on.
                     </p>
 
-                    <div>
-                      <label className="text-xs font-semibold text-ink-2 block mb-1">
-                        Primary Booking Calendar
-                      </label>
-                      <select className="w-full max-w-sm border border-line rounded-lg px-3 py-2 text-xs focus-visible:ring-1 focus-visible:ring-blue-600 outline-none bg-surface-1 text-ink">
-                        <option value="main">Default Team Calendar</option>
-                        <option value="demo">Product Demos Calendar</option>
-                        <option value="onboarding">Customer Onboarding Calendar</option>
-                      </select>
-                    </div>
-
-                    <div className="pt-2">
-                      <label className="flex items-center gap-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          defaultChecked
-                          className="w-4 h-4 rounded text-blue-400 border-line-2 focus-visible:ring-blue-500 cursor-pointer"
-                        />
-                        <span className="text-xs text-ink-2">Check for booking conflicts across all linked calendars</span>
-                      </label>
-                    </div>
+                    <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink-3">
+                      <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Calendars are assigned per calendar: open{" "}
+                        <a href={`/account/${accountId}/settings-account?tab=calendars`} className="font-medium text-blue-400 hover:underline">Settings &gt; Calendars</a>
+                        , edit a calendar and pick this person under Team members.
+                      </span>
+                    </p>
                   </div>
                 )}
 
@@ -1881,6 +1893,7 @@ export default function SubAccountStaffManager({ accountId }) {
                         { key: "email", label: "Email notifications for assigned leads" },
                         { key: "sms", label: "SMS text alert when a client replies" },
                         { key: "new_lead", label: "Notify when a new contact is created" },
+                        { key: "new_deal", label: "Notify when a new opportunity is created" },
                         { key: "appointment_booked", label: "Notify when an appointment is booked" },
                       ].map(item => (
                         <div key={item.key} className="flex items-center justify-between py-2 border-b border-line">

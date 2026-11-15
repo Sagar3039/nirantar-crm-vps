@@ -120,3 +120,15 @@ test("admin of sub-account A is NOT admin of B where they are only staff", async
   assert.strictEqual(guard.isSubAccountAdmin(store.Users.mixed, "a2"), false);
   await denied(guard.requireSubAccountAdmin(req("mixed"), "a2"));
 });
+
+test("a member disabled in a sub-account loses access there, even with a scoped admin role", async () => {
+  store.Users.disabledAdmin = {
+    role: "staff", status: "active", agency_id: "A", assigned_subaccounts: ["a2"],
+    subaccount_access: { a1: { role: "sub_account_admin", status: "suspended" }, a2: { role: "staff", status: "active" } },
+  };
+  await denied(guard.requireAccountAccess(req("disabledAdmin"), "a1"));
+  await denied(guard.requireSubAccountAdmin(req("disabledAdmin"), "a1"));
+  assert.strictEqual(await guard.requireAccountAccess(req("disabledAdmin"), "a2"), "a2", "other sub-accounts are untouched");
+  store.SubAccount.a1 = { agency_id: "A", owner_uid: "disabledAdmin" };
+  await denied(guard.requireAccountAccess(req("disabledAdmin"), "a1"));
+});

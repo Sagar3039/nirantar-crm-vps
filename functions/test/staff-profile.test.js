@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { sanitizeStaffProfile } = require("../src/auth");
+const { sanitizeStaffProfile, normalizeStaffPermissions } = require("../src/auth");
 
 describe("sanitizeStaffProfile (My Staff editor fields)", () => {
   it("keeps every editor tab's fields and drops unknown keys", () => {
@@ -43,5 +43,36 @@ describe("sanitizeStaffProfile (My Staff editor fields)", () => {
   it("ignores non-object input", () => {
     assert.deepEqual(sanitizeStaffProfile(null), {});
     assert.deepEqual(sanitizeStaffProfile("x"), {});
+  });
+});
+
+describe("normalizeStaffPermissions (Roles & Permissions -> keys the rules enforce)", () => {
+  it("derives view/create/edit/delete from the editor's checkboxes", () => {
+    const out = normalizeStaffPermissions({
+      contacts: { enabled: true, view_contacts: true, edit_contacts: false, delete_contacts: true },
+      opportunities: { enabled: false, view_deals: true, create_deals: true },
+    });
+    assert.equal(out.contacts.view, true);
+    assert.equal(out.contacts.create, false, "unticked 'Create and edit contacts' must block creating");
+    assert.equal(out.contacts.edit, false);
+    assert.equal(out.contacts.delete, true, "ticked 'Delete contacts' must allow deleting");
+    assert.equal(out.contacts.delete_contacts, true, "the checkbox itself is kept for the editor");
+    for (const a of ["view", "create", "edit", "delete"]) assert.equal(out.opportunities[a], false, `module off -> ${a} off`);
+  });
+
+  it("modules without a granular map follow their on/off switch", () => {
+    const out = normalizeStaffPermissions({ blogs: { enabled: true, write_posts: false }, audit_logs: { enabled: false } });
+    assert.equal(out.blogs.edit, true);
+    assert.equal(out.audit_logs.view, false);
+  });
+
+  it("keeps a legacy generic shape and drops junk", () => {
+    const out = normalizeStaffPermissions({ marketing: { delete: true }, "bad key!": { enabled: true }, x: "nope", y: { enabled: "yes" } });
+    assert.deepEqual(out.marketing, { delete: true });
+    assert.equal(out["bad key!"], undefined);
+    assert.equal(out.x, undefined);
+    assert.deepEqual(out.y, {});
+    assert.deepEqual(normalizeStaffPermissions(null), {});
+    assert.deepEqual(normalizeStaffPermissions([1]), {});
   });
 });

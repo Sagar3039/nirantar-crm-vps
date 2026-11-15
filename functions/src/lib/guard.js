@@ -215,6 +215,13 @@ async function requireAccountAccess(request, accountId) {
 
   const subAgencyId = subAccount.agency_id || null;
 
+  // Disabled in THIS sub-account (My Staff > Disable): no access here, whatever role or ownership they hold.
+  // Agency owners of the sub-account's agency are managed from the agency Team page, not by this flag.
+  if (caller.profile?.subaccount_access?.[accId]?.status === "suspended"
+    && !(isAgencyOwner(caller.profile) && subAgencyId && subAgencyId === callerAgencyId)) {
+    throw new HttpsError("permission-denied", "Your access to this sub-account has been disabled.");
+  }
+
   // The owner the agency assigned (server-stamped owner_uid) always has access.
   if (isSubAccountOwnerOf(subAccount, caller.uid)) {
     return accId;

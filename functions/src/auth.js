@@ -745,6 +745,16 @@ const listSubAccountStaff = onCall(async (request) => {
   } catch (err) {
     console.warn("Could not query assigned_subaccounts:", err.message);
   }
+  // 1b. Members disabled here: suspending removes the sub-account from assigned_subaccounts, but they must stay
+  //     listed (marked Disabled) so an admin can re-activate them.
+  try {
+    const suspendedSnap = await db.collection("Users").where(`subaccount_access.${accountId}.status`, "==", "suspended").get();
+    for (const d of suspendedSnap.docs) {
+      if (!userDocsMap.has(d.id)) userDocsMap.set(d.id, d.data() || {});
+    }
+  } catch (err) {
+    console.warn("Could not query suspended members:", err.message);
+  }
 
   // 2. Sub-Account Owner by UID or Email
   if (subAccount.owner_uid && !userDocsMap.has(subAccount.owner_uid)) {
@@ -803,7 +813,7 @@ const listSubAccountStaff = onCall(async (request) => {
       availability: data.availability || null,
       notifications: data.notifications || null,
       invite_sent_at: data.invite_sent_at || null,
-      status: data.status || "active",
+      status: data.subaccount_access?.[accountId]?.status === "suspended" ? "suspended" : (data.status || "active"),
       role: subRole,
       assigned_subaccounts: assigned,
       permissions: subPerms,
@@ -850,6 +860,57 @@ function sanitizeStaffProfile(profile) {
     } else {
       out[key] = String(v ?? "").trim().slice(0, 200);
     }
+  }
+  return out;
+}
+
+/**
+ * The My Staff editor stores granular checkboxes per module ({ contacts: { enabled, view_contacts,
+ * edit_contacts, delete_contacts, ... } }), but firestore.rules (staffModulePermission) and
+ * guard.requirePermission check generic action keys (view / create / edit / delete). Without those keys
+ * every edit/create was allowed and every delete was refused, whatever was ticked. This derives the generic
+ * keys from the checkboxes: an action is allowed when the module is on and any of its mapped boxes is ticked
+ * (a box that was never stored counts as ticked, as in the editor).
+ */
+const PERMISSION_ACTION_MAP = {
+  contacts: { view: ["view_contacts"], create: ["edit_contacts"], edit: ["edit_contacts"], delete: ["delete_contacts"] },
+  opportunities: { view: ["view_deals"], create: ["create_deals"], edit: ["edit_deals"], delete: ["delete_deals"] },
+  automation: { view: ["view_workflows"], create: ["edit_workflows"], edit: ["edit_workflows"], delete: ["delete_workflows"] },
+  calendars: {
+    view: ["view_appointments"], create: ["book_appointments"],
+    edit: ["book_appointments", "edit_availability"], delete: ["cancel_appointments"],
+  },
+  conversations: {
+    view: ["view_conversations"], create: ["send_sms", "send_email"],
+    edit: ["send_sms", "send_email"], delete: ["delete_messages"],
+  },
+  payments: { view: ["view_payments"], create: ["record_payments"], edit: ["record_payments"], delete: ["refund_payments"] },
+};
+const GENERIC_ACTIONS = ["view", "create", "edit", "delete"];
+const MAX_PERMISSION_MODULES = 60;
+
+function normalizeStaffPermissions(permissions) {
+  const out = {};
+  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) return out;
+  const entries = Object.entries(permissions).slice(0, MAX_PERMISSION_MODULES);
+  for (const [moduleId, raw] of entries) {
+    if (!/^[a-z0-9_]{1,40}$/i.test(moduleId)) continue;
+    if (typeof raw === "boolean") { out[moduleId] = { enabled: raw, ...Object.fromEntries(GENERIC_ACTIONS.map((a) => [a, raw])) }; continue; }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const mod = {};
+    for (const [k, v] of Object.entries(raw).slice(0, 40)) {
+      if (/^[a-z0-9_]{1,40}$/i.test(k) && typeof v === "boolean") mod[k] = v;
+    }
+    const granularKeys = Object.keys(mod).filter((k) => k !== "enabled" && !GENERIC_ACTIONS.includes(k));
+    // Legacy / already-generic shape ({ delete: true }) with no checkbox data: keep it as given.
+    if (mod.enabled === undefined && granularKeys.length === 0) { out[moduleId] = mod; continue; }
+    const enabled = mod.enabled !== false;
+    const map = PERMISSION_ACTION_MAP[moduleId];
+    for (const action of GENERIC_ACTIONS) {
+      const boxes = map?.[action];
+      mod[action] = enabled && (boxes ? boxes.some((b) => mod[b] !== false) : true);
+    }
+    out[moduleId] = mod;
   }
   return out;
 }
@@ -921,6 +982,7 @@ const inviteSubAccountStaff = onCall(async (request) => {
   const cleanPhone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
   if (!cleanEmail) throw new HttpsError("invalid-argument", "An email address is required to add a team member.");
   const cleanProfile = sanitizeStaffProfile(profile);
+  const cleanPerms = normalizeStaffPermissions(permissions);
 
   const now = new Date().toISOString();
   const agencyId = subAccount.agency_id || caller.profile.agency_id;
@@ -936,7 +998,10 @@ const inviteSubAccountStaff = onCall(async (request) => {
   }
   if (!targetUid && cleanPhone) {
     const phoneMatch = await findUserDocByPhone(cleanPhone);
-    if (phoneMatch) {
+    // Only reuse a phone match that has no email of its own: a match with a different email is a different
+    // person (findUserDocByPhone also matches on the last 10 digits), and adding them would hand THEM the access.
+    const matchEmail = String(phoneMatch?.data?.email || "").trim().toLowerCase();
+    if (phoneMatch && (!matchEmail || matchEmail === cleanEmail)) {
       targetDoc = phoneMatch.data;
       targetUid = phoneMatch.id;
     }
@@ -948,6 +1013,8 @@ const inviteSubAccountStaff = onCall(async (request) => {
     try { authUser = await admin.auth().getUserByEmail(cleanEmail); } catch { /* not found */ }
     if (!authUser && cleanPhone) {
       try { authUser = await admin.auth().getUserByPhoneNumber(cleanPhone); } catch { /* not found */ }
+      // Same rule as above: a phone-only match that belongs to someone with another email is not this person.
+      if (authUser?.email && authUser.email.toLowerCase() !== cleanEmail) authUser = null;
     }
     if (authUser) {
       targetUid = authUser.uid;
@@ -980,7 +1047,7 @@ const inviteSubAccountStaff = onCall(async (request) => {
       assigned_subaccounts: nextAssigned,
       subaccount_access: {
         ...(targetDoc.subaccount_access || {}),
-        [accId]: { role, permissions: permissions || {}, assigned_at: now },
+        [accId]: { role, permissions: cleanPerms, assigned_at: now },
       },
       updated_at: now,
     };
@@ -1010,7 +1077,7 @@ const inviteSubAccountStaff = onCall(async (request) => {
       member: {
         id: targetUid, uid: targetUid, email: targetDoc.email || cleanEmail,
         phone_number: targetDoc.phone_number || cleanPhone, display_name: patch.display_name || targetDoc.display_name,
-        role, status: targetDoc.status || "active", assigned_subaccounts: nextAssigned, permissions: permissions || {},
+        role, status: targetDoc.status || "active", assigned_subaccounts: nextAssigned, permissions: cleanPerms,
       },
     };
   }
@@ -1048,8 +1115,8 @@ const inviteSubAccountStaff = onCall(async (request) => {
     role,
     agency_id: agencyId,
     assigned_subaccounts: [accId],
-    subaccount_access: { [accId]: { role, permissions: permissions || {}, assigned_at: now } },
-    permissions: permissions || {},
+    subaccount_access: { [accId]: { role, permissions: cleanPerms, assigned_at: now } },
+    permissions: cleanPerms,
     onboarding_completed: true,
     // Cleared once the welcome email (with its set-password link) has actually gone out.
     must_change_password: true,
@@ -1468,6 +1535,9 @@ const updateSubAccountStaff = onCall(async (request) => {
   if (status !== undefined && !["active", "suspended"].includes(status)) {
     throw new HttpsError("invalid-argument", "status must be 'active' or 'suspended'.");
   }
+  if (targetUid === caller.uid && ((status !== undefined && status !== "active") || (role !== undefined && !isPlatformAdmin(caller.profile) && !isAgencyOwner(caller.profile) && role !== ROLES.SUB_ACCOUNT_ADMIN))) {
+    throw new HttpsError("failed-precondition", "You can't disable yourself or remove your own admin role. Ask another admin.");
+  }
   if (permissions !== undefined && (typeof permissions !== "object" || permissions === null || Array.isArray(permissions))) {
     throw new HttpsError("invalid-argument", "permissions must be an object.");
   }
@@ -1482,7 +1552,7 @@ const updateSubAccountStaff = onCall(async (request) => {
     [accId]: {
       ...currentAccAccess,
       ...(role !== undefined ? { role } : {}),
-      ...(permissions !== undefined ? { permissions } : {}),
+      ...(permissions !== undefined ? { permissions: normalizeStaffPermissions(permissions) } : {}),
       ...(status !== undefined ? { status } : {}),
       updated_at: new Date().toISOString(),
     }
@@ -2019,7 +2089,7 @@ const createSubAccountInvite = onCall(async (request) => {
     sub_account_name: subAccount.name || "Sub-Account",
     agency_id: subAccount.agency_id || caller.profile.agency_id || null,
     role,
-    permissions: permissions && typeof permissions === "object" ? permissions : {},
+    permissions: normalizeStaffPermissions(permissions),
     created_by_uid: caller.uid,
     created_by_name: caller.profile.display_name || caller.profile.full_name || caller.email || "Admin",
     created_at: now.toISOString(),
@@ -2337,6 +2407,7 @@ module.exports = {
   inviteSubAccountStaff,
   resendStaffInvite,
   sanitizeStaffProfile,
+  normalizeStaffPermissions,
   assignSubAccountOwner,
   provisionSubAccountOwnerInternal,
   updateSubAccountStaff,
