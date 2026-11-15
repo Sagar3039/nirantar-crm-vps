@@ -1,7 +1,7 @@
-# Billing (prototype, mock Stripe)
+# Billing
 
-Everything money-related runs against a **mock payment provider**. No real money moves.
-Going live = implement one file (`functions/src/billing/provider.js`) + a webhook handler.
+By default everything money-related runs against a **mock payment provider** (test mode: Stripe test cards only, no real money).
+Set `BILLING_PROVIDER=stripe` and the Stripe keys to take real payments - see "Going live" below.
 
 ## What exists
 
@@ -113,18 +113,29 @@ Any future expiry, any CVC.
 5. Open a client sub-account → Payments → Settings → Connect → Products → Invoice → Send → open the copied link and pay.
 
 ## Going live with real Stripe (checklist)
-1. `provider.js`: implement `createCustomer, attachCard, detachCard, charge, refund, createConnectAccount` with the `stripe` SDK; set `BILLING_PROVIDER=stripe`. Keys via `defineSecret`.
-2. Replace `CardDialog` with Stripe Elements (`@stripe/react-stripe-js` is already a dependency); send a `payment_method` id instead of raw card fields. **Remove raw-card handling from `api.js`/`core.validateCard` - never accept card numbers on your server.**
-3. Prefer Stripe-native Subscriptions/Invoices over `renew()`: add a `stripeWebhook` function (signature-verified, idempotent via event id) that updates `BillingAccount`; keep `tick` only as a reconciliation job.
-4. Remove the Test Sandbox tab + `sandbox` action; keep `BillingEvent` as an audit log.
-5. Real Stripe Connect OAuth for agency/sub-account connections; payouts/fees per your model.
-6. RBI e-mandates (India recurring INR) / tax (GST) / invoice numbering: confirm with your accountant and Stripe India docs.
-7. Move invoice numbers to a transactional counter; add Firestore composite indexes if you add `orderBy` queries.
-8. Decide the Twilio model: usage metering here assumes you can bill usage (platform-owned Twilio). With bring-your-own-Twilio the carrier cost is on the customer's Twilio account.
+The code for live Stripe is in place; it is switched on with configuration only.
+
+What is built:
+- `stripeProvider.js` (BILLING_PROVIDER=stripe): customers, off-session PaymentIntents, refunds, SetupIntents.
+- Cards: every "add a card" dialog uses Stripe Elements (`StripeCardForm.jsx`) when the server is live. The browser
+  confirms a SetupIntent (3-D Secure handled there) and the server only ever receives a `pm_` id; brand / last 4 /
+  expiry are read back from Stripe. Raw card numbers are refused in live mode.
+- SaaS mode: "Connect Stripe" runs Stripe Connect OAuth (shared callback `paymentsStripeOAuthCallback`, state marks
+  agency connections); SaaS clients are charged with destination charges to the agency's connected account.
+- Test cards and the Test Sandbox are hidden / refused in live mode.
+
+To switch it on:
+1. Secrets / env: `BILLING_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_CONNECT_CLIENT_ID`,
+   `STRIPE_WEBHOOK_SECRET` (sub-account payments) and `BILLING_WEBHOOK_SECRET` (agency billing webhook).
+2. In the Stripe dashboard: enable Connect (Standard accounts, OAuth), add the redirect URI of
+   `paymentsStripeOAuthCallback`, and point webhooks at `paymentsStripeWebhook` / `stripeWebhook`.
+3. Run one real end-to-end check in Stripe test mode (sk_test_ keys): start a trial with 4242..., renew via the
+   daily tick, connect an agency, sell a SaaS plan, refund.
+4. Tax (GST / VAT), invoice numbering and RBI e-mandates for Indian recurring cards: confirm with your accountant.
 
 ## Known limits of the prototype
 - Rate card values and the three plan prices are placeholders (`functions/src/billing/core.js`), editable in code only.
-- Landing-page pricing (Starter $49 / Growth Pro $149 / Agency Unlimited $399) is NOT linked to this catalog.
+  The marketing pages quote them; `tests/landing-links.test.js` fails if they drift apart.
 - An agency with no `BillingAccount` yet (including existing agencies that never opened billing) starts as `incomplete` and must add a card to start its trial. Seed `BillingAccount` docs (status `active`) for agencies you want to grandfather. Existing `trialing` accounts without a card still expire to `trial_expired`.
 - Payment-link subscriptions are created but not auto-renewed in the mock.
 - Inbound SMS and workflow premium actions are in the rate card but not yet metered at runtime.

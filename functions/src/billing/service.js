@@ -146,19 +146,30 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
 
   async function addPaymentMethod(key, cardInput, { makeDefault = false } = {}) {
     const acc = await ensureAccount(key);
-    const v = core.validateCard(cardInput, clock());
-    if (!v.ok) throw bad(v.error);
+    // Live Stripe: the browser already tokenised the card (Stripe Elements + SetupIntent); we only get a pm_ id
+    // and read the brand / last 4 / expiry back from Stripe. Test mode validates Stripe's test-card numbers.
+    const live = provider.name === "stripe";
+    let v;
+    if (live) {
+      if (!/^pm_[A-Za-z0-9_]+$/.test(String(cardInput?.payment_method_id || ""))) throw bad("Add the card with the secure card form.");
+      v = { ok: true, card: { payment_method_id: String(cardInput.payment_method_id) } };
+    } else {
+      v = core.validateCard(cardInput, clock());
+      if (!v.ok) throw bad(v.error);
+    }
     let attached;
     try {
       attached = await provider.attachCard(acc.customer_id, v.card);
     } catch (err) {
       throw new BillingError("failed-precondition", err.message || "Your card was declined.");
     }
+    if (live) v.card = attached.card;
     const existing = await listPaymentMethods(key);
     if (existing.some((p) => p.brand === v.card.brand && p.last4 === v.card.last4 && p.exp_month === v.card.exp_month && p.exp_year === v.card.exp_year)) {
       throw bad("This card is already saved.");
     }
     const isDefault = makeDefault || existing.length === 0;
+    if (live && existing.some((p) => p.provider_id === attached.id)) throw bad("This card is already saved.");
     const pm = { account_key: key, provider_id: attached.id, ...v.card, is_default: isDefault, created_at: iso(clock()) };
     const ref = await col("BillingPaymentMethod").add(pm);
     if (isDefault) await applyDefault(acc, ref.id, existing);
@@ -216,6 +227,16 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
    * returns { ok, invoice }. Applies customer credit first (Stripe customer
    * balance). Mutates `acc` (credit) - caller must saveAccount.
    */
+  /**
+   * A SaaS client pays the agency, not the platform: with live Stripe the charge is a destination charge to the
+   * agency's connected account (the card stays on the platform customer). Null for everyone else.
+   */
+  async function saasDestination(acc) {
+    if (acc?.plan_kind !== "saas" || !acc.agency_id) return null;
+    const agency = await getAccount(agencyKey(acc.agency_id));
+    return agency?.stripe_connect?.connected ? agency.stripe_connect.account_id || null : null;
+  }
+
   async function bill(acc, { type, description, lines, now = clock(), pmId = null, meta = {} }) {
     const all = lines.map((l) => ({ ...l }));
     const total = all.reduce((s, l) => s + l.amount_cents, 0);
@@ -240,6 +261,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
           currency: "usd",
           description,
           idempotencyKey: meta.idempotencyKey,
+          transferTo: await saasDestination(acc),
         });
       }
     }
@@ -755,7 +777,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (!open) throw precondition("There is no unpaid invoice.");
     const pm = await getPaymentMethod(acc.default_payment_method_id, key);
     if (!pm) throw precondition("Add a payment method first.");
-    const out = await provider.charge({ customerId: acc.customer_id, paymentMethodId: pm.provider_id, behavior: pm.behavior, amount: open.total_cents, currency: "usd", description: open.description });
+    const out = await provider.charge({ customerId: acc.customer_id, paymentMethodId: pm.provider_id, behavior: pm.behavior, amount: open.total_cents, currency: "usd", description: open.description, transferTo: await saasDestination(acc) });
     const now = clock();
     if (!out.ok) {
       await col("BillingInvoice").doc(open.id).set({ ...strip(open), attempt_count: (open.attempt_count || 1) + 1, failure_code: out.failure_code, failure_message: out.failure_message });
@@ -916,8 +938,16 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     const agencyId = sub.exists ? sub.data().agency_id || null : null;
     if (!agencyId) return null;
     const agency = await ensureAccount(agencyKey(agencyId));
-    const rebill = Boolean(agency.rebilling?.enabled);
-    return { agencyId, agency, rebill, payKey: rebill ? subKey(accountId) : agencyKey(agencyId) };
+    let rebill = Boolean(agency.rebilling?.enabled);
+    let markupPercent = Number(agency.rebilling?.markup_percent) || 0;
+    // A SaaS client follows its plan's own rebilling setting (SaaS Configurator > plan > Rebilling), if set.
+    const subBilling = await getAccount(subKey(accountId));
+    if (subBilling?.plan_kind === "saas" && subBilling.saas_plan_id) {
+      const sp = await col("SaasPlan").doc(subBilling.saas_plan_id).get();
+      const r = sp.exists ? sp.data().rebilling : null;
+      if (r && typeof r.enabled === "boolean") { rebill = r.enabled; markupPercent = Number(r.markup_percent) || 0; }
+    }
+    return { agencyId, agency, rebill, markupPercent, payKey: rebill ? subKey(accountId) : agencyKey(agencyId) };
   }
 
   /** Throws a BillingError when the wallet that would pay is empty AND the account asked to pause sends. */
@@ -1007,7 +1037,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     let charged = base;
     let subBalance = null;
     if (payer.rebill) {
-      charged = core.withMarkup(base, payer.agency.rebilling.markup_percent);
+      charged = core.withMarkup(base, payer.markupPercent);
       await ensureAccount(subKey(accountId));
       const t = await walletTx(subKey(accountId), -charged, {
         type: "usage", category, ref: ref ? `usage:${ref}:client` : null, description: desc,
@@ -1325,6 +1355,18 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return { ok: true, stripe_connect: acc.stripe_connect };
   }
 
+  /** Live Stripe Connect OAuth finished (payments callback): store the agency's connected Standard account. */
+  async function completeStripeConnect(key, info = {}) {
+    const acc = await ensureAccount(key);
+    acc.stripe_connect = {
+      connected: true, account_id: info.account_id, charges_enabled: Boolean(info.charges_enabled), payouts_enabled: Boolean(info.payouts_enabled),
+      livemode: Boolean(info.livemode), business_name: info.business_name || acc.billing_details?.name || "", connected_at: iso(clock()), connected_by: info.connected_by || null,
+    };
+    await saveAccount(acc);
+    await emit("account.application.authorized", acc, { account: info.account_id });
+    return { ok: true, stripe_connect: acc.stripe_connect };
+  }
+
   async function disconnectStripe(key) {
     const acc = await ensureAccount(key);
     acc.stripe_connect = { connected: false };
@@ -1427,7 +1469,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (["active", "trialing", "past_due"].includes(acc.status)) throw precondition("This sub-account already has a subscription.");
     if (card) await addPaymentMethod(key, card, { makeDefault: true });
     const fresh = await getAccount(key);
-    if (!fresh.default_payment_method_id && p.trial_days === 0) throw precondition("A payment method is required.");
+    if (!fresh.default_payment_method_id && (p.trial_days === 0 || p.setup_fee_cents > 0)) throw precondition("A payment method is required.");
 
     const now = clock();
     const price = interval === "yearly" ? p.price_yearly_cents : p.price_monthly_cents;
@@ -1437,6 +1479,12 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     });
     let invoice = null;
     if (p.trial_days > 0) {
+      // GHL: the one-time setup fee is charged at sign-up even when the plan starts with a free trial.
+      if (p.setup_fee_cents > 0) {
+        const res = await bill(fresh, { type: "saas", description: `${p.name} setup fee`, lines: [{ description: "One-time setup fee", amount_cents: p.setup_fee_cents }], now });
+        if (!res.ok) { await voidInvoice(res.invoice); await saveAccount(fresh); throw new BillingError("failed-precondition", res.failure.message); }
+        invoice = res.invoice;
+      }
       fresh.status = "trialing"; fresh.trial_end = now + p.trial_days * core.DAY;
       fresh.current_period_start = now; fresh.current_period_end = fresh.trial_end;
     } else {
@@ -1715,7 +1763,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     topUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions,
     assertCanSend, recordUsage, meterPremiumAction, getUsage, setRebilling,
     // plan access
-    getAccess, agencyAccess, syncBillingLock, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, assertSubAccountModule, createSubAccount,
+    getAccess, agencyAccess, syncBillingLock, completeStripeConnect, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, assertSubAccountModule, createSubAccount,
     // lifecycle
     lifecycle: lc, saasSettings, setSaasSettings, reactivateSaasClient, selfCancelSaasClient,
     // api keys

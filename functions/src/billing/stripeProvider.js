@@ -26,19 +26,34 @@ function createStripeProvider(gateway = getStripeGateway()) {
       return { id: c.id };
     },
 
+    /**
+     * The browser confirms a SetupIntent with Stripe Elements (3-D Secure handled there, and the card is saved
+     * for off-session renewals), then sends us only the pm_ id. Returns the card's display details from Stripe.
+     */
     async attachCard(customerId, card = {}) {
       const pm = String(card.payment_method_id || card.paymentMethodId || "");
       if (!/^pm_[A-Za-z0-9_]+$/.test(pm)) {
         throw new StripeConfigError("Stripe mode needs a card tokenised by Stripe Elements (payment_method id). Raw card numbers are never accepted.");
       }
+      let method;
       try {
-        await s().paymentMethods.attach(pm, { customer: customerId });
+        method = await s().paymentMethods.retrieve(pm);
+        const owner = typeof method.customer === "string" ? method.customer : method.customer?.id || null;
+        if (owner && owner !== customerId) throw Object.assign(new Error("This card belongs to another customer."), { code: "card_declined" });
+        if (!owner) method = await s().paymentMethods.attach(pm, { customer: customerId });
       } catch (err) {
         const e = new Error(err.message || "Your card could not be saved.");
         e.code = err.code || "card_declined";
         throw e;
       }
-      return { id: pm };
+      const c = method.card || {};
+      return { id: pm, card: { brand: c.brand || "card", last4: c.last4 || "", exp_month: c.exp_month || null, exp_year: c.exp_year || null, behavior: "ok" } };
+    },
+
+    /** SetupIntent the browser confirms with Stripe Elements to save a card for later off-session charges. */
+    async createSetupIntent(customerId = null) {
+      const si = await s().setupIntents.create({ ...(customerId ? { customer: customerId } : {}), usage: "off_session", payment_method_types: ["card"] });
+      return { client_secret: si.client_secret, id: si.id };
     },
 
     async detachCard(paymentMethodId) {
@@ -48,7 +63,7 @@ function createStripeProvider(gateway = getStripeGateway()) {
       return { ok: true };
     },
 
-    async charge({ customerId, paymentMethodId, amount, currency = "usd", description, idempotencyKey, connectedAccount }) {
+    async charge({ customerId, paymentMethodId, amount, currency = "usd", description, idempotencyKey, connectedAccount, transferTo }) {
       if (!(amount > 0)) return { ok: true, id: null, amount: 0 };
       const opts = {};
       if (idempotencyKey) opts.idempotencyKey = String(idempotencyKey).slice(0, 255);
@@ -58,6 +73,8 @@ function createStripeProvider(gateway = getStripeGateway()) {
           amount, currency, customer: customerId || undefined, payment_method: paymentMethodId || undefined,
           description: description ? String(description).slice(0, 300) : undefined,
           off_session: true, confirm: true,
+          // SaaS client: destination charge, the money lands in the agency's connected Stripe account.
+          ...(transferTo && !connectedAccount ? { transfer_data: { destination: transferTo }, on_behalf_of: transferTo } : {}),
         }, opts);
         if (pi.status === "succeeded") return { ok: true, id: pi.id, amount };
         return { ok: false, id: pi.id, amount, failure_code: pi.status, failure_message: "The payment needs customer action (for example 3-D Secure)." };

@@ -252,7 +252,7 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
 
   if (result.ok) {
     await ref.update({
-      status: "sent", sent_at: new Date().toISOString(), delivered: action.channel === "email", provider_message_id: result.messageId || null,
+      status: "sent", sent_at: new Date().toISOString(), delivered: action.channel === "email", provider_message_id: result.messageId || null, subject: result.subject || null,
       links: result.links || [], error: null, updated_at: new Date().toISOString(),
     });
     return { outcome: "sent" };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, CheckCircle2, Link2Off, ShieldCheck, CreditCard, ExternalLink, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,10 @@ import { Panel, Loading, ErrorBox, useAsync, fmtDate } from "./shared";
 import { Page, PageHeader as KitPageHeader, EmptyState, StatusPill } from "@/components/app/kit";
 
 /**
- * Settings -> Stripe (agency). Mock of "Connect with Stripe" (Stripe Connect OAuth).
- * Real flow: redirect to Stripe's authorize URL -> callback stores the connected account id.
+ * Settings -> Stripe (agency). "Connect with Stripe" (Stripe Connect OAuth).
+ * Live Stripe on the server: the billing function returns Stripe's authorize URL and we go there; the OAuth
+ * callback stores the connected account and sends the owner back to Settings -> Stripe.
+ * Test mode (mock provider): the connection is simulated.
  */
 export function ConnectCard({ target, status, onChanged, who = "your agency" }) {
   const [open, setOpen] = useState(false);
@@ -20,9 +22,14 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
 
   const run = async (action, ok) => {
     setBusy(true);
-    try { await bill(target, action, {}); toast.success(ok); setOpen(false); await onChanged(); }
+    try {
+      const res = await bill(target, action, {});
+      if (res?.url) { window.location.assign(res.url); return; } // live: continue on Stripe
+      toast.success(ok); setOpen(false); await onChanged();
+    }
     catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
+  const isLive = Boolean(status?.livemode);
 
   return (
     <Panel
@@ -44,7 +51,7 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
           <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-[12.5px]">
             <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Charges</dt><dd className="mt-0.5 font-medium text-ink">{status.charges_enabled ? "Enabled" : "Disabled"}</dd></div>
             <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Payouts</dt><dd className="mt-0.5 font-medium text-ink">{status.payouts_enabled ? "Enabled" : "Disabled"}</dd></div>
-            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Mode</dt><dd className="mt-0.5 font-medium text-amber-300">Test (mock)</dd></div>
+            <div className="bg-surface-1 px-3 py-2.5"><dt className="text-ink-3">Mode</dt><dd className={`mt-0.5 font-medium ${isLive ? "text-emerald-300" : "text-amber-300"}`}>{isLive ? "Live" : "Test"}</dd></div>
           </dl>
           <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
             <p className="text-[12px] text-ink-3">Connected {fmtDate(status.connected_at)}</p>
@@ -67,8 +74,8 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
       <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Connect Stripe (Test Mode)</DialogTitle>
-            <DialogDescription>This simulates the Stripe Connect authorization screen. In production you are sent to Stripe to sign in and approve access.</DialogDescription>
+            <DialogTitle>Connect Stripe</DialogTitle>
+            <DialogDescription>You'll be sent to Stripe to sign in and approve access, then brought back here. (On a server without Stripe keys this is simulated in test mode.)</DialogDescription>
           </DialogHeader>
           <ul className="space-y-2 text-[12.5px] text-ink-2">
             <li className="flex items-center gap-2"><ShieldCheck aria-hidden="true" className="w-4 h-4 text-ink-3" /> Read account details</li>
@@ -77,7 +84,7 @@ export function ConnectCard({ target, status, onChanged, who = "your agency" }) 
           </ul>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
-            <Button onClick={() => run("stripe_connect", "Stripe connected")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Authorize Stripe</Button>
+            <Button onClick={() => run("stripe_connect", "Stripe connected")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Continue to Stripe</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -180,6 +187,16 @@ export default function StripeConnectPanel() {
   const { user } = useAuth();
   const target = agencyTarget(user);
   const { data, loading, error, reload } = useAsync(() => bill(target, "summary"), [target.agencyId]);
+  // Back from Stripe's OAuth screen (?stripe=connected | ?stripe=error&reason=...).
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const result = p.get("stripe");
+    if (!result) return;
+    if (result === "connected") toast.success("Stripe connected");
+    else toast.error(`Stripe wasn't connected${p.get("reason") ? ` (${p.get("reason").replace(/_/g, " ")})` : ""}.`);
+    p.delete("stripe"); p.delete("reason");
+    window.history.replaceState(null, "", `${window.location.pathname}${p.toString() ? `?${p}` : ""}`);
+  }, []);
   const header = <KitPageHeader title="Stripe" description="Connect your Stripe account to resell plans (SaaS mode) and charge your own customers." />;
   if (!target.agencyId) return <Page width="narrow">{header}<ErrorBox message="No agency selected. Pick an agency to connect Stripe." /></Page>;
   if (loading && !data) return <Page width="narrow">{header}<Loading /></Page>;

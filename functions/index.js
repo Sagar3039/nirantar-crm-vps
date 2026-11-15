@@ -57,6 +57,7 @@ module.exports = {
   listSubAccountStaff: authUsers.listSubAccountStaff,
   inviteSubAccountStaff: authUsers.inviteSubAccountStaff,
   resendStaffInvite: authUsers.resendStaffInvite,
+  requestPasswordReset: authUsers.requestPasswordReset, // branded "forgot password" email (System Emails)
   createSubAccountInvite: authUsers.createSubAccountInvite,
   getSubAccountInvite: authUsers.getSubAccountInvite,
   acceptSubAccountInvite: authUsers.acceptSubAccountInvite,

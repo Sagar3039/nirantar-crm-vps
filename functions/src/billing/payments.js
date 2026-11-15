@@ -1282,6 +1282,14 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     return { url: stripe.connectUrl({ state, redirectUri, email: business.email || undefined, businessName: business.name || undefined }) };
   }
 
+  /** Agency (SaaS mode): same Stripe Connect OAuth, but the result is stored on the agency's billing account. */
+  async function agencyConnectUrl(billingKey, { uid, redirectUri, returnTo = null, email = "", businessName = "" }) {
+    if (!stripeReady()) throw pre("Stripe is not configured on the server yet. Ask your platform admin to add STRIPE_SECRET_KEY and STRIPE_CONNECT_CLIENT_ID.");
+    const state = crypto.randomBytes(24).toString("hex");
+    await db.collection("PayConnectState").doc(state).set({ billing_key: billingKey, uid, return_to: returnTo, created_at: iso(clock()), expires_at: iso(clock() + 15 * 60 * 1000) });
+    return { url: stripe.connectUrl({ state, redirectUri, email: email || undefined, businessName: businessName || undefined }) };
+  }
+
   /** Step 2: Stripe redirects back with ?code&state. Returns { accountId, returnTo, ok, error }. */
   async function stripeConnectCallback({ code, state, error = null }) {
     if (!/^[a-f0-9]{48}$/.test(String(state || ""))) return { ok: false, error: "invalid_state" };
@@ -1296,6 +1304,11 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
     const res = await stripe.exchangeCode(String(code));
     let info = { charges_enabled: false, payouts_enabled: false, business_name: "" };
     try { info = await stripe.retrieveAccount(res.account_id); } catch (err) { console.warn("[payments] retrieveAccount failed:", err.message); }
+    if (st.billing_key) {
+      if (!billing?.completeStripeConnect) return { ok: false, error: "unsupported", billingKey: st.billing_key, returnTo: st.return_to };
+      await billing.completeStripeConnect(st.billing_key, { account_id: res.account_id, livemode: res.livemode, ...info, connected_by: st.uid || null });
+      return { ok: true, billingKey: st.billing_key, returnTo: st.return_to };
+    }
     const connected = { connected: true, account_id: res.account_id, livemode: res.livemode, scope: res.scope, ...info, connected_at: iso(clock()), connected_by: st.uid || null };
     await writeSettings(st.account_id, { stripe: connected, stripe_account_id: res.account_id });
     await mirrorConnection(st.account_id, connected);
@@ -1389,7 +1402,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
   return {
     list, save, remove, invoiceAction, estimateAction, recordManual, refund, cancelSubscription, resumeSubscription, stats,
     getPublic, publicPay, createCheckout, confirmCheckout, estimateRespond, handleStripeEvent, applyCheckoutSession,
-    getSettings, saveSettings, settingsView, connection, stripeConnectUrl, stripeConnectCallback, stripeDisconnect, mockConnect,
+    getSettings, saveSettings, settingsView, connection, stripeConnectUrl, agencyConnectUrl, stripeConnectCallback, stripeDisconnect, mockConnect,
     createPaymentLinkForContact, pdfDataOwned, pdfDataPublic, generateRecurring, sendReminders, renewSubscriptions, expireEstimates, tick,
   };
 }

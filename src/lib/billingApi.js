@@ -35,6 +35,8 @@ export const bill = async (target, action, data = {}) => {
   return res;
 };
 export const catalog = () => invoke("billing", { action: "catalog" });
+/** Live Stripe card form: { mode: "stripe", client_secret, publishable_key } or { mode: "test" }. */
+export const cardSetup = () => invoke("billing", { action: "card_setup" });
 export const saas = async (target, action, data = {}) => {
   const res = await invoke("saas", { agencyId: target?.agencyId, action, ...data });
   if (action !== "overview") notifyChanged();

@@ -88,7 +88,7 @@ const PLANS = [
 const ADDONS = [
   { id: "workflow_premium", name: "Workflow Premium Actions", desc: "Webhooks, custom code and external AI actions inside workflows", price_monthly: 1000 },
   { id: "advanced_reporting", name: "Advanced Reporting", desc: "Attribution, call and campaign reports with exports", price_monthly: 2900 },
-  { id: "conversation_ai", name: "Conversation AI", desc: "AI bot that answers SMS, WhatsApp and web chat", price_monthly: 9900 },
+  { id: "conversation_ai", name: "Conversation AI", desc: "AI agents that answer SMS, WhatsApp and email", price_monthly: 9900 },
   { id: "white_label_app", name: "White-Label Mobile App", desc: "Custom branded mobile app for your clients", price_monthly: 49700 },
   { id: "extra_storage", name: "Extra Media Storage (100 GB)", desc: "Additional file and recording storage", price_monthly: 1500 },
   { id: "dedicated_numbers", name: "Dedicated Phone Numbers Pack", desc: "10 extra provisioned phone numbers", price_monthly: 1000 },

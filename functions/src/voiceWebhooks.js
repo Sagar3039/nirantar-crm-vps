@@ -432,6 +432,14 @@ const voicemailRecorded = onRequest(async (req, res) => {
     } catch (err) {
       console.error("Failed to store voicemail recording:", err);
     }
+    // Twilio bills the caller's inbound minutes and the recording for a voicemail too; meter both (each is
+    // idempotent per sid, so a Twilio retry isn't charged twice).
+    const secs = duration ? Number(duration) : 0;
+    if (secs > 0) {
+      const hooks = require("./billing/hooks");
+      if (callSid) await hooks.recordCall(scopedAccountId, { callSid: `vm_${callSid}`, seconds: secs, direction: "inbound" });
+      await hooks.recordCallRecording(scopedAccountId, { recordingSid, seconds: secs });
+    }
   }
 
   try {

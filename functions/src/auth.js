@@ -1156,6 +1156,45 @@ const inviteSubAccountStaff = onCall(async (request) => {
 });
 
 /**
+ * "Forgot password" with the agency's own branded email (Settings > System Emails > Password Reset), instead of
+ * Firebase's generic one. Public and enumeration-safe: the answer is the same whether or not the address has an
+ * account. { sent: false } only when this server can't send email at all, so the caller can fall back.
+ */
+const requestPasswordReset = onCall(async (request) => {
+  const email = String(request.data?.email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError("invalid-argument", "Enter a valid email address.");
+  const { enforceRateLimit } = require("./lib/rateLimit");
+  const crypto = require("crypto");
+  await enforceRateLimit("pw_reset", crypto.createHash("sha256").update(email).digest("hex").slice(0, 24), 3);
+
+  const link = await passwordSetupLink(email, staffLoginUrl());
+  if (!link) return { ok: true, sent: true }; // no such account (or none yet): say nothing different
+  const snap = await db.collection("Users").where("email", "==", email).limit(1).get();
+  const profile = snap.empty ? {} : snap.docs[0].data();
+  const agencyId = profile.agency_id || null;
+  let agencyName = "Nirantar";
+  if (agencyId) {
+    const ag = await db.collection("Agency").doc(agencyId).get().catch(() => null);
+    if (ag?.exists) agencyName = ag.data().name || agencyName;
+  }
+  const name = profile.display_name || profile.first_name || email.split("@")[0];
+  const mail = await buildSystemEmail(db, agencyId, "password_reset", { invitee_name: name, agency_name: agencyName, link }, {
+    subject: `Reset your ${agencyName} password`,
+    html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;"><p>Hi ${escapeHtml(name)},</p><p>Use the link below to choose a new password. It expires soon.</p><p><a href="${escapeHtml(link)}">Reset password</a></p><p>If you did not ask for this, ignore this email.</p></div>`,
+    text: `Hi ${name},\n\nReset your password: ${link}\n\nIf you did not ask for this, ignore this email.`,
+  });
+  try {
+    // The agency's own sending settings (Settings > Email) when it has them; the platform's otherwise.
+    const sendAs = agencyId ? require("./lib/guard").agencyDefaultKey(agencyId) : undefined;
+    await sendEmailInternal({ to: email, subject: mail.subject, html: mail.html, text: mail.text, senderName: agencyName, subAccountId: sendAs });
+    return { ok: true, sent: true };
+  } catch (err) {
+    console.warn("[requestPasswordReset] branded email not sent:", err.message);
+    return { ok: true, sent: false };
+  }
+});
+
+/**
  * Re-sends the welcome email with a fresh one-time set-password link (GHL "Resend invite").
  * Sub-account admins only, for members of this sub-account; rate limited per member.
  */
@@ -2436,6 +2475,7 @@ module.exports = {
   inviteSubAccountStaff,
   resendStaffInvite,
   sanitizeStaffProfile,
+  requestPasswordReset,
   normalizeStaffPermissions,
   assignSubAccountOwner,
   provisionSubAccountOwnerInternal,

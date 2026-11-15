@@ -142,6 +142,20 @@ async function applyEvent(event) {
     const cs = await cref.get();
     if (cs.exists && cs.data().sub_account_id === rec.sub_account_id) await cref.update(mapped.contact).catch(() => null);
   }
+  // The contact's timeline shows the first open, the first click and a bounce (GHL "Email opened" events).
+  const kind = String(event.event);
+  const firstTime = (kind === "open" && !rec.opened) || (kind === "click" && !rec.clicked) || ((kind === "bounce" || kind === "dropped") && !rec.bounced);
+  if (firstTime && rec.contact_id && rec.sub_account_id) {
+    const label = kind === "open" ? "Opened" : kind === "click" ? "Clicked a link in" : "Bounced:";
+    const subject = String(rec.subject || rec.campaign_name || "").slice(0, 150);
+    await db.collection("Activity").add({
+      type: "email_event", event: kind === "dropped" ? "bounce" : kind, contact_id: rec.contact_id, sub_account_id: rec.sub_account_id,
+      campaign_id: rec.campaign_id || null, recipient_id: recSnap.id, automated: true,
+      title: `${label} ${subject ? `"${subject}"` : "an email"}`,
+      description: kind === "click" && event.url ? String(event.url).slice(0, 300) : (kind === "bounce" || kind === "dropped") ? String(event.reason || "").slice(0, 300) : "",
+      created_date: event.timestamp ? new Date(Number(event.timestamp) * 1000).toISOString() : new Date().toISOString(),
+    }).catch((err) => console.warn("[sendgridEvents] timeline entry not written:", err.message));
+  }
   return "applied";
 }
 
@@ -156,8 +170,13 @@ async function sendgridEventsHandler(req, res) {
       timestamp: req.get(TIMESTAMP_HEADER),
     });
     if (!ok) return res.status(403).json({ error: "Invalid signature." });
+  } else if (process.env.SENDGRID_EVENTS_ALLOW_UNSIGNED !== "true") {
+    // Unsigned events could unsubscribe contacts or switch on DND for anyone: refuse them unless the operator
+    // explicitly allows it (local testing). Set SENDGRID_WEBHOOK_PUBLIC_KEY from SendGrid > Mail Settings > Signed Event Webhook.
+    console.error("[sendgridEvents] SENDGRID_WEBHOOK_PUBLIC_KEY is not set - refusing unsigned events.");
+    return res.status(403).json({ error: "Event webhook signing is not configured." });
   } else {
-    console.warn("[sendgridEvents] SENDGRID_WEBHOOK_PUBLIC_KEY is not set - events are accepted unsigned.");
+    console.warn("[sendgridEvents] SENDGRID_EVENTS_ALLOW_UNSIGNED=true - accepting unsigned events.");
   }
   const events = Array.isArray(req.body) ? req.body.slice(0, MAX_EVENTS) : [];
   const outcome = {};

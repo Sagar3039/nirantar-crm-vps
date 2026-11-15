@@ -201,6 +201,11 @@ const paymentsStripeOAuthCallback = onRequest(async (req, res) => {
     out = { ok: false, error: "exchange_failed" };
   }
   const origin = out.returnTo && allowedOrigins().has(out.returnTo) ? out.returnTo : appBaseUrl();
+  if (out.billingKey) {
+    // Agency SaaS connection -> back to Settings > Stripe.
+    res.redirect(302, `${origin}/settings?tab=stripe&stripe=${out.ok ? "connected" : `error&reason=${encodeURIComponent(out.error || "failed")}`}`);
+    return;
+  }
   const dest = out.accountId
     ? `${origin}/account/${encodeURIComponent(out.accountId)}/payments?tab=settings&stripe=${out.ok ? "connected" : `error&reason=${encodeURIComponent(out.error || "failed")}`}`
     : `${origin}/?stripe=error`;
@@ -238,4 +243,9 @@ const paymentsDailyTick = onSchedule({ schedule: "every day 08:00", timeZone: "A
   console.log("[paymentsDailyTick]", JSON.stringify({ recurring: out.recurring.length, reminders: out.reminders.length, renewals: out.renewals.length, expired_estimates: out.expired_estimates, errors: out.errors }));
 });
 
-module.exports = { paymentsHub, paymentsPublic, createPaymentLinkForContact, paymentsStripeOAuthCallback, paymentsStripeWebhook, paymentsDailyTick };
+/** Agency SaaS mode: the live Stripe Connect OAuth URL (billing api "stripe_connect" in Stripe mode). */
+async function agencyStripeConnectUrl(request, billingKey, { email = "", businessName = "" } = {}) {
+  return svc().agencyConnectUrl(billingKey, { uid: request.auth?.uid || null, redirectUri: oauthRedirectUri(), returnTo: callerOrigin(request), email, businessName });
+}
+
+module.exports = { paymentsHub, paymentsPublic, createPaymentLinkForContact, paymentsStripeOAuthCallback, paymentsStripeWebhook, paymentsDailyTick, agencyStripeConnectUrl };

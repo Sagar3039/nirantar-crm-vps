@@ -515,7 +515,10 @@ export default function SubAccountStaffManager({ accountId }) {
       return;
     }
     try {
-      await sendPasswordResetEmail(auth, userForm.email);
+      // Branded reset email from this agency (System Emails); Firebase's own email if that can't be sent.
+      let sent = false;
+      try { sent = (await httpsCallable(functions, "requestPasswordReset")({ email: userForm.email })).data?.sent === true; } catch { /* fall back below */ }
+      if (!sent) await sendPasswordResetEmail(auth, userForm.email);
       toast.success(`Password reset email sent to ${userForm.email}`);
     } catch (err) {
       toast.error(`Could not send the reset email: ${cleanError(err, "try again in a moment")}.`);

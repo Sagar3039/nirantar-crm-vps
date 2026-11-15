@@ -320,3 +320,23 @@ test("firestore.rules: SubAccountInvitations is not readable by clients", () => 
   assert.doesNotMatch(body, /allow\s+(read|get|list)[^;]*:\s*if\s+(request\.auth\s*!=\s*null|isSignedIn\(\))/);
   assert.match(body, /allow\s+read\s*,\s*write\s*:\s*if\s+false/);
 });
+
+test("forgot password: the agency's branded Password Reset template is used, from the agency's own sender", async () => {
+  put("Agency", "agR", { name: "Bright Agency", system_emails: { password_reset: { enabled: true, subject: "{{agency_name}}: new password", html: "<p>Hey {{invitee_name}}, <a href=\"{{link}}\">reset</a></p>" } } });
+  put("Users", "uR", { email: "pat@bright.test", agency_id: "agR", display_name: "Pat", status: "active" });
+  sentEmails.length = 0;
+  const res = await authFns.requestPasswordReset.run({ data: { email: "Pat@Bright.test" }, rawRequest: { ip: "1.2.3.4" } });
+  assert.equal(res.data?.sent ?? res.sent, true);
+  const m = sentEmails.at(-1);
+  assert.equal(m.to, "pat@bright.test");
+  assert.equal(m.subAccountId, guard.agencyDefaultKey("agR"), "sent with the agency's own email settings");
+  assert.match(m.html, /reset\.example/);
+  assert.equal(m.subject, "Bright Agency: new password", "the agency's own template, not the default");
+  assert.match(m.html, /Hey Pat/);
+  noResetLink = true; // unknown address: same answer, nothing sent
+  sentEmails.length = 0;
+  const r2 = await authFns.requestPasswordReset.run({ data: { email: "nobody@x.test" } });
+  assert.equal(r2.data?.sent ?? r2.sent, true);
+  assert.equal(sentEmails.length, 0);
+  noResetLink = false;
+});

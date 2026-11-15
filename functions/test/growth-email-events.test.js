@@ -76,8 +76,17 @@ test("webhook rejects unsigned requests when the key is configured", async () =>
   }
 });
 
+test("webhook refuses unsigned events when no key is configured (unless explicitly allowed)", async () => {
+  seed();
+  delete process.env.SENDGRID_EVENTS_ALLOW_UNSIGNED;
+  const r = await call(events.handlers.sendgridEvents, { body: [{ event: "unsubscribe", sg_event_id: "u9", recipient_id: "rec12345" }] });
+  assert.strictEqual(r.statusCode, 403);
+  assert.notStrictEqual(store.get("CampaignRecipient/rec12345").unsubscribed, true);
+});
+
 test("events map onto recipient flags, campaign counters and contact DND; retries are ignored", async () => {
   seed();
+  process.env.SENDGRID_EVENTS_ALLOW_UNSIGNED = "true"; // this suite posts unsigned events
   const res = await call(events.handlers.sendgridEvents, { body: [
     { event: "delivered", sg_event_id: "d1", recipient_id: "rec12345", timestamp: 1700000000 },
     { event: "delivered", sg_event_id: "d1", recipient_id: "rec12345", timestamp: 1700000000 }, // SendGrid retry
@@ -167,4 +176,19 @@ test("A/B campaign: test phase sends both subjects, holds the rest, winner sends
   assert.strictEqual(done.ab_test.winner, "B");
   assert.ok(!recs().some((r) => r.status === "held_for_winner"));
   assert.strictEqual(await marketing.sendAbWinner("ab", { force: true }), null); // never twice
+});
+
+test("timeline: first open, first click and a bounce are written to the contact's activity, once each", async () => {
+  const ev = require("../src/growth/emailEvents.js");
+  store.set("CampaignRecipient/tl_rec1", { campaign_id: "cmpT", sub_account_id: "sT", contact_id: "cT", subject: "Spring offer", opened: false, clicked: false });
+  store.set("Contact/cT", { sub_account_id: "sT", email: "t@x.com" });
+  const t = Math.floor(Date.now() / 1000);
+  await ev.applyEvent({ event: "open", sg_event_id: "tl_e1", recipient_id: "tl_rec1", timestamp: t });
+  store.set("CampaignRecipient/tl_rec1", { ...store.get("CampaignRecipient/tl_rec1"), opened: true });
+  await ev.applyEvent({ event: "open", sg_event_id: "tl_e2", recipient_id: "tl_rec1", timestamp: t });
+  await ev.applyEvent({ event: "click", sg_event_id: "tl_e3", recipient_id: "tl_rec1", timestamp: t, url: "https://shop.test/sale" });
+  const entries = [...store.entries()].filter(([k, v]) => k.startsWith("Activity/") && v.contact_id === "cT").map(([, v]) => v);
+  assert.deepStrictEqual(entries.map((e) => e.title).sort(), ['Clicked a link in "Spring offer"', 'Opened "Spring offer"']);
+  assert.ok(entries.every((e) => e.type === "email_event" && e.automated === true));
+  assert.equal(entries.find((e) => e.event === "click").description, "https://shop.test/sale");
 });

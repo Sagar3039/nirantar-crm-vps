@@ -638,3 +638,22 @@ test("billing lock mirror: a trialing agency is open; a cancelled one is flagged
   assert.equal(db.store.get("Agency/A").billing_locked, true);
   assert.equal(db.store.get("Agency/A").name, "Agency A", "only the lock fields are written");
 });
+
+test("SaaS: setup fee is charged at sign-up even with a free trial; a plan's own markup drives rebilling", async () => {
+  const { svc, db } = setup();
+  await onPlan(svc, "unlimited");
+  await svc.subscribe("agency_A", { planId: "agency_pro", interval: "monthly" });
+  await svc.connectStripe("agency_A", {});
+  const plan = await svc.saveSaasPlan("A", { name: "Trial Gold", price_monthly_cents: 9900, trial_days: 14, setup_fee_cents: 5000, rebilling: { enabled: true, markup_percent: 50 } });
+  await assert.rejects(svc.createSaasClient("A", { planId: plan.id, client: { name: "No Card Co", email: "n@x.com" } }), /payment method/);
+  const res = await svc.createSaasClient("A", { planId: plan.id, interval: "monthly", client: { name: "Trial Co", email: "t@x.com" }, card: GOOD });
+  assert.equal(res.invoice.total_cents, 5000, "setup fee billed now");
+  assert.equal((await svc.getAccount(`sub_${res.sub_account_id}`)).status, "trialing");
+  // Agency-wide rebilling is OFF, but this plan rebills at +50%.
+  await svc.topUp("agency_A", { amountCents: 1000 });
+  await svc.topUp(`sub_${res.sub_account_id}`, { amountCents: 1000 });
+  const u = await svc.recordUsage({ accountId: res.sub_account_id, category: "email", units: 1000, ref: "SAAS1" });
+  assert.equal(u.pay_key, `sub_${res.sub_account_id}`);
+  assert.equal(u.charged_micros, 1012500); // 675000 x 1.5
+  void db;
+});

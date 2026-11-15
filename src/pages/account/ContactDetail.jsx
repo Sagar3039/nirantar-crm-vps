@@ -97,6 +97,9 @@ const ACTIVITY_ICONS = {
   note: Edit3,
   task: Check,
   appointment: Calendar,
+  meeting: Calendar,
+  whatsapp: MessageSquare,
+  email_event: Mail,
   payment: DollarSign,
   document: FileText,
 };
@@ -1294,16 +1297,36 @@ export default function ContactDetail() {
     return () => { cancelled = true; };
   }, [rightPanel, mainView, accountId, contactId]);
 
-  // Filtered lists for right panel
+  // Filtered lists for right panel. The timeline also shows the contact's tasks (Task collection) and
+  // appointments, so everything that happened with this contact is in one place (GHL activity view).
+  const timeline = useMemo(() => {
+    const seenAppts = new Set(activities.map(a => a.appointment_id).filter(Boolean));
+    const taskItems = directTasks.map(t => ({
+      id: `task_${t.id}`, type: "task", title: `Task: ${t.title || "Untitled"}${t.status === "completed" || t.completed ? " (done)" : ""}`,
+      description: t.description || (t.due_date ? `Due ${new Date(t.due_date).toLocaleDateString()}` : ""), created_date: t.created_date || t.created_at,
+    }));
+    const apptItems = appointments.filter(a => !seenAppts.has(a.id)).map(a => ({
+      id: `appt_${a.id}`, type: "appointment", title: `${a.status === "cancelled" ? "Cancelled" : "Appointment"}: ${a.title || "Appointment"}`,
+      description: a.start_time ? new Date(a.start_time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "",
+      created_date: a.created_at || a.created_date || a.start_time,
+    }));
+    return [...activities, ...taskItems, ...apptItems]
+      .filter(a => a.created_date)
+      .sort((a, b) => new Date(b.created_date) - new Date(a.created_date));
+  }, [activities, directTasks, appointments]);
+
   const filteredActivities = useMemo(() => {
-    return activities.filter(act => {
+    return timeline.filter(act => {
       if (activityFilter === "sms") return act.type === "sms";
-      if (activityFilter === "email") return act.type === "email";
+      if (activityFilter === "whatsapp") return act.type === "whatsapp";
+      if (activityFilter === "email") return act.type === "email" || act.type === "email_event";
+      if (activityFilter === "calls") return act.type === "call";
       if (activityFilter === "notes") return act.type === "note";
       if (activityFilter === "tasks") return act.type === "task";
+      if (activityFilter === "appointments") return act.type === "appointment" || act.type === "meeting";
       return true;
     });
-  }, [activities, activityFilter]);
+  }, [timeline, activityFilter]);
 
   const taskActivities = useMemo(() => {
     const fromTasks = directTasks.map(t => ({
@@ -1507,9 +1530,12 @@ export default function ContactDetail() {
                 >
                   <option value="all">All Events</option>
                   <option value="sms">SMS</option>
+                  <option value="whatsapp">WhatsApp</option>
                   <option value="email">Email</option>
+                  <option value="calls">Calls</option>
                   <option value="notes">Notes</option>
                   <option value="tasks">Tasks</option>
+                  <option value="appointments">Appointments</option>
                 </select>
               </label>
             )}
@@ -1537,7 +1563,7 @@ export default function ContactDetail() {
                               {new Date(act.created_date).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                             </time>
                           </div>
-                          <p className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-4">{act.type}</p>
+                          <p className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-4">{act.type === "email_event" ? "email" : act.type}</p>
                           {(act.description || act.type === "call") && (
                             <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-5 text-ink-2">
                               {act.type === "call" && (act.duration_seconds != null || act.duration != null) && (!act.description || act.description.includes("0m 0s"))

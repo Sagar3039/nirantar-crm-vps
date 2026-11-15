@@ -49,6 +49,11 @@ const mock = {
     return { ok: true };
   },
 
+  /** Test mode has no SetupIntent: the card form posts Stripe test-card numbers directly. */
+  async createSetupIntent() {
+    return null;
+  },
+
   async charge({ behavior, amount, idempotencyKey }) {
     if (idempotencyKey && seenCharges.has(idempotencyKey)) return seenCharges.get(idempotencyKey);
     let result;

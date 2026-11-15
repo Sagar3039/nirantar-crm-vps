@@ -417,7 +417,15 @@ export default function Login({ defaultMode = 'login' }) {
     }
     setSendingReset(true);
     try {
-      await sendPasswordResetEmail(auth, cleanEmail);
+      // The agency's branded reset email (Settings > System Emails); Firebase's own email if that can't be sent.
+      let sent = false;
+      try {
+        const res = await httpsCallable(functions, 'requestPasswordReset')({ email: cleanEmail });
+        sent = res?.data?.sent === true;
+      } catch (callErr) {
+        if (callErr?.code === 'functions/resource-exhausted' || /too many/i.test(callErr?.message || '')) throw callErr;
+      }
+      if (!sent) await sendPasswordResetEmail(auth, cleanEmail);
       toast.success('Password reset link sent! Please check your email.');
       setForgotPasswordOpen(false);
       setForgotPasswordEmail('');

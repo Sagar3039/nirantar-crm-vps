@@ -69,7 +69,26 @@ const billing = onCall(
 
     if (action === "catalog") {
       await guard.requireActiveUser(request);
-      return { plans: core.PLANS, addons: core.ADDONS, rate_card: core.RATE_CARD, test_cards: core.TEST_CARDS, saas_features: core.SAAS_FEATURES, trial_days: core.TRIAL_DAYS, yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS };
+      // payment_mode "stripe": real money, cards are added with Stripe Elements (no test cards shown);
+      // "test": the mock provider, which only accepts Stripe's published test cards.
+      const live = require("./provider").getProvider().name === "stripe";
+      return {
+        plans: core.PLANS, addons: core.ADDONS, rate_card: core.RATE_CARD, test_cards: live ? [] : core.TEST_CARDS,
+        saas_features: core.SAAS_FEATURES, trial_days: core.TRIAL_DAYS, yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS,
+        payment_mode: live ? "stripe" : "test", stripe_publishable_key: live ? String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null : null,
+      };
+    }
+
+    // Live Stripe card form (every "add a card" dialog): a SetupIntent with no customer yet. Stripe Elements
+    // confirms it in the browser (3-D Secure included); add_card / start_trial then attach the pm_ id to the
+    // right customer. Test mode needs no setup.
+    if (action === "card_setup") {
+      const caller = await guard.requireActiveUser(request);
+      await enforceRateLimit("billing_card_setup", caller.uid, 10);
+      const p = require("./provider").getProvider();
+      if (p.name !== "stripe" || typeof p.createSetupIntent !== "function") return { mode: "test" };
+      const si = await p.createSetupIntent(null);
+      return { mode: "stripe", client_secret: si.client_secret, publishable_key: String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null };
     }
 
     const t = await resolveTarget(request, data);
@@ -138,12 +157,20 @@ const billing = onCall(
       }
       case "set_rebilling": return svc.setRebilling(key, data.settings || {});
       case "events": return { events: await svc.listEvents(t.agencyId) };
-      case "stripe_connect": return svc.connectStripe(key, { businessName: data.businessName });
+      case "stripe_connect": {
+        // Live Stripe: send the agency through Stripe Connect OAuth. Test mode: the simulated connection.
+        if (require("./provider").getProvider().name === "stripe") {
+          const acc = await svc.ensureAccount(key);
+          return require("../wave/payments").agencyStripeConnectUrl(request, key, { email: acc.billing_details?.email || "", businessName: data.businessName || acc.billing_details?.name || "" });
+        }
+        return svc.connectStripe(key, { businessName: data.businessName });
+      }
       case "stripe_disconnect": return svc.disconnectStripe(key);
       case "sandbox":
         // Time-travel and free credit are test tools: platform admins only. (Wallet credit pays for real
         // Twilio/SendGrid usage, so letting an agency owner grant themselves credit is a money leak.)
         if (!guard.isPlatformAdmin(t.caller.profile)) throw new HttpsError("permission-denied", "Sandbox tools are limited to platform admins.");
+        if (require("./provider").getProvider().name === "stripe") throw new HttpsError("failed-precondition", "The sandbox only runs in test mode (BILLING_PROVIDER=mock), never against real payments.");
         return runSandbox(svc, t, data);
       default: throw new HttpsError("invalid-argument", `Unknown billing action "${action}".`);
     }

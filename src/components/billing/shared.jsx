@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { cardSetup } from "@/lib/billingApi";
 import { Loader2, CreditCard, ShieldCheck, Info, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -166,11 +167,23 @@ const fmtExpiry = (v) => {
  * Stand-in for Stripe Elements. With real Stripe this whole component becomes
  * <PaymentElement/> and `onSubmit` receives a payment_method id instead of raw fields.
  */
+// Stripe Elements is only downloaded when the server runs live Stripe.
+const StripeCardForm = lazy(() => import("./StripeCardForm"));
+
 export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Method", cta = "Save Card", testCards = {}, extra = null }) {
   const [f, setF] = useState({ number: "", expiry: "", cvc: "", name: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { if (open) { setF({ number: "", expiry: "", cvc: "", name: "" }); setError(""); } }, [open]);
+  // { mode: "stripe", client_secret, publishable_key } when the server takes real cards; { mode: "test" } otherwise.
+  const [setup, setSetup] = useState(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    setF({ number: "", expiry: "", cvc: "", name: "" }); setError(""); setSetup(null);
+    let on = true;
+    cardSetup().then((r) => on && setSetup(r || { mode: "test" })).catch((e) => on && setSetup({ mode: "error", message: e.message }));
+    return () => { on = false; };
+  }, [open]);
+  const live = setup?.mode === "stripe";
 
   const submit = async () => {
     setError("");
@@ -196,6 +209,20 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
           <DialogDescription>Your card details go straight to the payment processor. We never store them.</DialogDescription>
         </DialogHeader>
         {extra}
+        {!setup ? (
+          <p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Preparing the card form…</p>
+        ) : setup.mode === "error" ? (
+          <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{setup.message || "The card form could not be loaded."}</p>
+        ) : live ? (
+          setup.publishable_key ? (
+            <Suspense fallback={<p className="flex items-center gap-2 text-[12.5px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading the secure card form…</p>}>
+              <StripeCardForm publishableKey={setup.publishable_key} clientSecret={setup.client_secret} cta={cta} onCancel={onClose}
+                onSubmit={async (card) => { await onSubmit(card); onClose(); }} />
+            </Suspense>
+          ) : (
+            <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">Card payments aren't set up yet: the server needs STRIPE_PUBLISHABLE_KEY. Ask your platform admin.</p>
+          )
+        ) : (
         <div className="space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="cc-name" className="text-[12.5px] font-medium text-ink-2">Name on card</Label>
@@ -232,6 +259,8 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
             </div>
           )}
         </div>
+        )}
+        {setup && setup.mode === "test" && (
         <DialogFooter className="items-center sm:justify-between">
           <span className="flex items-center gap-1 text-[12px] text-ink-3"><ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> Encrypted and PCI compliant</span>
           <div className="flex gap-2">
@@ -241,6 +270,7 @@ export function CardDialog({ open, onClose, onSubmit, title = "Add Payment Metho
             </Button>
           </div>
         </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
