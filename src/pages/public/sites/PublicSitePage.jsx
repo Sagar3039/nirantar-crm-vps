@@ -2,6 +2,9 @@
  * Public funnel / website page: /s/:accountId/:siteSlug/:pageSlug?  (no sign-in, no app shell).
  * Reads the published snapshot (SitePage) through the sitesPublic HTTP function and renders the same block
  * tree the editor shows. Counts one page view per browser session.
+ * On a customer's own domain (`host`) it also follows Settings > URL Redirects and adds the sub-account's
+ * Settings > External Tracking code. Neither runs on the app's own /s/ links: tracking code is agency-supplied
+ * script and must never run on the CRM's origin.
  */
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -9,6 +12,26 @@ import SiteRenderer from "@/components/sites/SiteRenderer";
 import { fetchPublicPage, trackEvent } from "@/components/sites/publicApi";
 import { sitePath } from "@/components/sites/blockLibrary";
 import { applySeo, paintPageGround } from "./publicDocument";
+
+let trackingInjected = false;
+
+/** Adds the External Tracking head / body code once per document load (scripts in it run). */
+function injectTracking(tracking) {
+  if (trackingInjected || !tracking) return;
+  trackingInjected = true;
+  const insert = (html, parent, atStart) => {
+    if (!html) return;
+    try {
+      const frag = document.createRange().createContextualFragment(html);
+      if (atStart) parent.insertBefore(frag, parent.firstChild);
+      else parent.appendChild(frag);
+    } catch (err) {
+      console.warn("Tracking code could not be added:", err?.message);
+    }
+  };
+  insert(tracking.head_html, document.head, false);
+  insert(tracking.body_html, document.body, true);
+}
 
 export default function PublicSitePage({ host }) {
   const { accountId, siteSlug, pageSlug } = useParams();
@@ -28,8 +51,16 @@ export default function PublicSitePage({ host }) {
   const theme = data?.site?.theme || {};
   useEffect(() => paintPageGround(data ? theme.background || "#ffffff" : "#ffffff"), [data, theme.background]);
 
+  const redirectUrl = host ? data?.redirect?.url || "" : "";
   useEffect(() => {
-    if (!data) return undefined;
+    if (redirectUrl) window.location.replace(redirectUrl);
+  }, [redirectUrl]);
+  useEffect(() => {
+    if (host && data?.tracking) injectTracking(data.tracking);
+  }, [host, data]);
+
+  useEffect(() => {
+    if (!data || data.redirect) return undefined;
     const seo = data.page.seo || {};
     trackEvent({ accountId: data.account_id, siteId: data.site.id, pageId: data.page.id, event: "view" });
     return applySeo({ title: seo.title || data.page.name || data.site.name, description: seo.description, image: seo.og_image, url: window.location.href });
@@ -45,7 +76,7 @@ export default function PublicSitePage({ host }) {
       </main>
     );
   }
-  if (!data) return <main className="min-h-screen bg-white" aria-busy="true" />;
+  if (!data || data.redirect) return <main className="min-h-screen bg-white" aria-busy="true" />;
 
   const basePath = host ? "" : sitePath(data.account_id, data.site.slug);
   const nav = data.site.type === "website" && (data.site.nav || []).length > 1 ? data.site.nav : null;

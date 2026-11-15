@@ -397,6 +397,55 @@ function publicCalendarView(cfg, members, subAccount) {
   };
 }
 
+/**
+ * Calendar group booking page (GHL "group link"): /book/:accountId/:groupSlug lists the group's
+ * active calendars; the visitor picks one and books it on that calendar's own page. A calendar
+ * slug always wins over a group slug, so this only runs when no calendar matched.
+ */
+async function loadPublicGroup(accountId, idOrSlug) {
+  const acc = String(accountId || "").trim();
+  const target = String(idOrSlug || "").trim();
+  if (!acc || !target || acc.length > 200 || target.length > 200 || /[/\s]/.test(acc + target)) return null;
+  let group = null;
+  const byId = await db.collection("CalendarGroup").doc(target).get();
+  if (byId.exists && byId.data().sub_account_id === acc) group = { id: byId.id, ...byId.data() };
+  if (!group) {
+    const s = await db.collection("CalendarGroup").where("sub_account_id", "==", acc).where("slug", "==", target).limit(1).get();
+    if (!s.empty) group = { id: s.docs[0].id, ...s.docs[0].data() };
+  }
+  if (!group || group.active === false) return null;
+  const subAccount = await loadSubAccountDoc(acc);
+  if (!subAccount || subAccount.status === "deleted" || subAccount.deleted === true) return null;
+  const snap = await db.collection("BookingCalendar").where("sub_account_id", "==", acc).where("group", "==", group.id).get();
+  const calendars = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((c) => c.active !== false)
+    .map((c) => ({
+      id: c.id,
+      slug: c.slug || c.id,
+      name: c.name || c.title || "Appointment",
+      description: c.description || "",
+      duration_minutes: Number(c.duration_minutes) || 30,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!calendars.length) return null;
+  return {
+    kind: "group",
+    id: group.id,
+    name: group.name || "Book a time",
+    slug: group.slug || group.id,
+    description: group.description || "",
+    sub_account_id: acc,
+    business: {
+      id: acc,
+      name: subAccount.name || subAccount.business_name || "",
+      logo_url: subAccount.logo_url || subAccount.logo || null,
+      website: subAccount.website || "",
+    },
+    calendars,
+  };
+}
+
 const isDnd = (contact, channel) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[channel]);
 
 async function sendEmailSafe(payload, tag) {
@@ -692,7 +741,16 @@ function bookingInput(data) {
 
 const getPublicBookingCalendar = onCall({ timeoutSeconds: 30 }, async (request) => {
   await hitLimit("pub_cal_meta", core.clientKey(request), 120, 10 * 60000);
-  const { cfg, members, subAccount } = await loadBookingCalendar(request.data?.accountId, request.data?.calendarId || request.data?.slug);
+  let loaded;
+  try {
+    loaded = await loadBookingCalendar(request.data?.accountId, request.data?.calendarId || request.data?.slug);
+  } catch (err) {
+    if (err?.code !== "not-found") throw err;
+    const group = await loadPublicGroup(request.data?.accountId, request.data?.calendarId || request.data?.slug);
+    if (group) return group;
+    throw err;
+  }
+  const { cfg, members, subAccount } = loaded;
   const prefs = await db.collection("CalendarPreferences").doc(cfg.sub_account_id).get().catch(() => null);
   const widget = prefs?.exists ? prefs.data().widget || {} : {};
   return { ...publicCalendarView(cfg, members, subAccount), widget: { time_format: widget.time_format || "1:30 PM", week_starts_on: widget.week_starts_on || "Sunday" } };

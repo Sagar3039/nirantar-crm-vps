@@ -26,7 +26,7 @@ const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { resolveSendingMailbox, MAILBOX_SECRETS } = require("./mailbox");
 const { deliverSms } = require("./twilioMessaging");
 const { newToken } = require("./tracking");
-const { renderTemplate } = require("./lib/templateRender");
+const { renderTemplate, loadMergeContext } = require("./lib/templateRender");
 const engine = require("./automation/engine");
 const marketing = require("./marketing");
 
@@ -188,8 +188,36 @@ async function readStatus(actionId) {
   return s.exists ? s.data().status : null;
 }
 
+// Merge data (sub-account, custom values, custom fields, trigger links, assigned users) loaded once per bulk action.
+const actionMergeCache = new WeakMap();
+function mergeCacheFor(action) {
+  let c = actionMergeCache.get(action);
+  if (!c) { c = { account: {}, users: new Map() }; actionMergeCache.set(action, c); }
+  return c;
+}
+
+/** The email "campaign" for a bulk action: one object per action, so marketing caches its merge data once. */
+const actionCampaigns = new WeakMap();
+function campaignFor(action) {
+  let camp = actionCampaigns.get(action);
+  if (!camp) {
+    const c = action.content || {};
+    camp = { id: action.id, subject: c.subject, content: c.body, preview_text: c.preview_text, from_name: c.from_name, from_email: c.from_email, mailbox_provider: c.mailbox_provider, name: action.action_name };
+    actionCampaigns.set(action, camp);
+  }
+  return camp;
+}
+
 async function sendSmsOne({ action, contact, recipientId, creator }) {
-  const message = renderTemplate(String(action.content?.message || ""), contact).trim();
+  const raw = String(action.content?.message || "");
+  const cache = mergeCacheFor(action);
+  const ctx = raw.includes("{{")
+    ? await loadMergeContext({
+      subAccountId: action.sub_account_id, contact, texts: [raw], account: cache.account, userCache: cache.users,
+      fallbackUser: creator ? { ...creator, name: creator.display_name || creator.name || creator.full_name || "" } : null,
+    })
+    : contact;
+  const message = renderTemplate(raw, ctx).trim();
   if (!message) return { ok: false, reason: "Message is empty after merge tags." };
   // WhatsApp goes through the same Twilio helper with a whatsapp: address (it picks the configured WhatsApp sender).
   const to = action.channel === "whatsapp" ? `whatsapp:${String(contact.phone).replace(/^whatsapp:/, "")}` : contact.phone;
@@ -235,9 +263,8 @@ async function sendToRecipient({ action, recipient, creator, settings }) {
     if (isPhoneChannel(action.channel)) {
       result = await sendSmsOne({ action, contact, recipientId: recipient.id, creator });
     } else {
-      const c = action.content || {};
       result = await marketing.sendEmailToContact({
-        campaign: { id: action.id, subject: c.subject, content: c.body, preview_text: c.preview_text, from_name: c.from_name, from_email: c.from_email, mailbox_provider: c.mailbox_provider, name: action.action_name },
+        campaign: campaignFor(action),
         contact, senderEmail: creator?.email || "", senderName: creator?.display_name || creator?.name || creator?.full_name || "",
         accountId: action.sub_account_id, senderId: action.created_by_uid, recipientId: recipient.id, unsubToken: recipient.unsub_token, settings,
       });

@@ -22,6 +22,11 @@ stub("../src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
 
 const m = require("../src/growth/memberships");
 
+// Welcome emails are captured instead of sent.
+const welcomeSent = [];
+m.welcomeDeps.send = async (msg) => { welcomeSent.push(msg); return { success: true }; };
+m.welcomeDeps.loginLink = async (email, portalUrl) => `${portalUrl}?signin=${encodeURIComponent(email)}`;
+
 const reset = () => {
   store.clear();
   users.clear();
@@ -119,4 +124,41 @@ test("successful payment-link transaction grants the linked offer once", async (
   const access = docs("MemberAccess");
   assert.strictEqual(access.length, 1);
   assert.strictEqual(access[0].source, "purchase");
+});
+
+test("a new grant sends one welcome email with the login link; re-granting sends nothing", async () => {
+  reset();
+  welcomeSent.length = 0;
+  store.set("SubAccount/s1", { agency_id: "ag1", name: "Acme Academy", business_name: "Acme" });
+  store.set("Contact/k1", { sub_account_id: "s1", email: "jo@x.com", first_name: "Jo" });
+  const r = await m.grantAccess({ subAccount: await sub("s1"), offer: offer("o1"), email: "jo@x.com", name: "Jo Doe" });
+  assert.strictEqual(r.welcome_email.status, "sent");
+  assert.strictEqual(welcomeSent.length, 1);
+  const msg = welcomeSent[0];
+  assert.strictEqual(msg.to, "jo@x.com");
+  assert.strictEqual(msg.subAccountId, "s1");
+  assert.strictEqual(msg.subject, "Your access to Starter");
+  assert.match(msg.text, /^Hi Jo,/);
+  assert.ok(msg.text.includes("from Acme Academy."));
+  assert.ok(msg.text.includes("/portal/s1?signin=jo%40x.com"));
+  assert.match(msg.html, /<a href="https?:\/\/[^"]+\/portal\/s1\?signin=jo%40x\.com">/);
+  assert.ok(!(msg.text + msg.subject).includes("{{"), "no merge tag left");
+  assert.strictEqual(docs("MemberAccess")[0].welcome_email.status, "sent");
+
+  await m.grantAccess({ subAccount: await sub("s1"), offer: offer("o1"), email: "jo@x.com" });
+  assert.strictEqual(welcomeSent.length, 1, "existing grant: no second email");
+
+  // custom offer text with merge tags; staff can opt out; a failing send never breaks the grant
+  store.set("Offer/o2", { ...store.get("Offer/o2"), welcome_subject: "Welcome {{contact.first_name}}", welcome_body: "Go: {{membership.login_link}} {{nope}}" });
+  await m.grantAccess({ subAccount: await sub("s1"), offer: offer("o2"), email: "new@x.com", name: "Nia" });
+  assert.strictEqual(welcomeSent[1].subject, "Welcome Nia");
+  assert.match(welcomeSent[1].text, /^Go: \S+\/portal\/s1\?signin=new%40x\.com $/);
+  await m.grantAccess({ subAccount: await sub("s1"), offer: offer("o1"), email: "quiet@x.com", sendWelcome: false });
+  assert.strictEqual(welcomeSent.length, 2);
+  const orig = m.welcomeDeps.send;
+  m.welcomeDeps.send = async () => { throw new Error("SendGrid down"); };
+  const failed = await m.grantAccess({ subAccount: await sub("s1"), offer: offer("o2"), email: "fail@x.com" });
+  m.welcomeDeps.send = orig;
+  assert.strictEqual(failed.welcome_email.status, "failed");
+  assert.ok(failed.memberId);
 });

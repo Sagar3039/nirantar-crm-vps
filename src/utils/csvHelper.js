@@ -1,6 +1,5 @@
-import { collection, addDoc, updateDoc, doc } from "firebase/firestore";
+import { collection, addDoc, updateDoc, doc, arrayUnion } from "firebase/firestore";
 import { db } from "../lib/firebase.js";
-import { checkContactDuplicates } from "./validation.js";
 const _addDoc = async (coll, data) => { const ref = await addDoc(collection(db, coll), data); return { id: ref.id, ...data }; };
 const _updateDoc = async (coll, id, data) => { await updateDoc(doc(db, coll, id), data); return { id, ...data }; };
 /**
@@ -414,77 +413,215 @@ export function downloadCsvFile(csvContent, filename = "contacts.csv") {
   URL.revokeObjectURL(url);
 }
 
+// ─────────────────────────────────────────────────────────────
+// Contact import: duplicate matching & import modes
+// ─────────────────────────────────────────────────────────────
+
+/** Lower-cased trimmed email, or "" when absent. */
+const importEmailKey = (v) => String(v || "").trim().toLowerCase();
+
+/** Last 10 digits of a phone number (country-code agnostic), or "" when too short to match. */
+const importPhoneKey = (v) => {
+  const digits = String(v || "").replace(/\D/g, "");
+  return digits.length >= 7 ? digits.slice(-10) : "";
+};
+
+/** Fields an import never writes onto an EXISTING contact (identity, tenancy and provenance). */
+const IMPORT_PROTECTED_FIELDS = new Set([
+  "id", "_id", "sub_account_id", "agency_id",
+  "created_date", "created_at", "created_source", "created_by_name", "created_by_id",
+  "import_file", "source", "status", "tags", "custom_fields",
+]);
+
+const isBlank = (v) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
+
 /**
- * Imports an array of contact objects in asynchronous batches of 15-20 concurrent items.
- * Uses Firebase Firestore to create contact documents.
+ * The partial update an import row applies to an existing contact: every non-empty mapped field,
+ * custom fields merged per key, tags added (never removed). Status / source are only filled when
+ * the existing contact has none, so an import cannot demote a customer back to "lead".
+ * Returns null when there is nothing to change.
+ */
+export function buildImportUpdate(row, existing = {}) {
+  const patch = {};
+  for (const [k, v] of Object.entries(row || {})) {
+    if (IMPORT_PROTECTED_FIELDS.has(k) || isBlank(v)) continue;
+    if (k.startsWith("custom_fields.")) {
+      patch[k] = v;
+      continue;
+    }
+    if (JSON.stringify(existing[k]) !== JSON.stringify(v)) patch[k] = v;
+  }
+  for (const k of ["status", "source"]) {
+    if (!isBlank(row?.[k]) && isBlank(existing[k])) patch[k] = row[k];
+  }
+  if (row?.custom_fields && typeof row.custom_fields === "object") {
+    for (const [ck, cv] of Object.entries(row.custom_fields)) {
+      if (isBlank(cv)) continue;
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(ck)) {
+        if (JSON.stringify(existing.custom_fields?.[ck]) !== JSON.stringify(cv)) patch[`custom_fields.${ck}`] = cv;
+      } else {
+        patch.custom_fields = { ...(existing.custom_fields || {}), ...(patch.custom_fields || {}), [ck]: cv };
+      }
+    }
+  }
+  const have = new Set((Array.isArray(existing.tags) ? existing.tags : []).map((t) => String(t).toLowerCase()));
+  const newTags = (Array.isArray(row?.tags) ? row.tags : []).filter((t) => t && !have.has(String(t).toLowerCase()));
+  if (newTags.length) patch.tags = newTags; // applied with arrayUnion
+  return Object.keys(patch).length ? patch : null;
+}
+
+/**
+ * Decides what happens to each import row. Rows are matched to existing contacts (and to rows
+ * earlier in the same file) on email first, then phone.
+ *
+ * mode:
+ *   "create"        create new contacts; rows matching an existing contact are skipped as duplicates
+ *                   (unless deduplicationSettings.allow_duplicates is true, then they are created)
+ *   "create_update" update the matching contact, create the rest
+ *   "update"        update the matching contact, skip rows with no match
+ *   "create_all"    create every row (duplicates allowed)
+ *   undefined       legacy behaviour: skip duplicates unless allow_duplicates is true
+ *
+ * Returns [{ action: "create" | "update" | "skip", row, target?, reason? }] in row order. For
+ * "update", `target` is the matched contact ({ id, ... }) or the pending "create" plan entry of an
+ * earlier row of the same file (its id is only known once it is written).
+ */
+export function planContactImport(rows = [], existingContacts = [], { mode, deduplicationSettings } = {}) {
+  const allowDuplicates = mode === "create_all" || deduplicationSettings?.allow_duplicates === true;
+  const byEmail = new Map();
+  const byPhone = new Map();
+  const index = (entry, data) => {
+    const e = importEmailKey(data?.email);
+    const p = importPhoneKey(data?.phone);
+    if (e && !byEmail.has(e)) byEmail.set(e, entry);
+    if (p && !byPhone.has(p)) byPhone.set(p, entry);
+  };
+  for (const c of existingContacts || []) {
+    if (c && c.id) index({ existing: c }, c);
+  }
+  const findMatch = (row) => {
+    const e = importEmailKey(row?.email);
+    if (e && byEmail.has(e)) return byEmail.get(e);
+    const p = importPhoneKey(row?.phone);
+    if (p && byPhone.has(p)) return byPhone.get(p);
+    return null;
+  };
+
+  const plan = [];
+  for (const row of rows || []) {
+    const match = allowDuplicates && mode !== "create_update" && mode !== "update" ? null : findMatch(row);
+    if (!match) {
+      if (mode === "update") {
+        plan.push({ action: "skip", row, reason: "no_match" });
+        continue;
+      }
+      const entry = { action: "create", row };
+      plan.push(entry);
+      index({ pending: entry }, row);
+      continue;
+    }
+    if (mode === "create_update" || mode === "update") {
+      plan.push({ action: "update", row, target: match.existing || match.pending });
+    } else {
+      plan.push({ action: "skip", row, reason: "duplicate" });
+    }
+  }
+  return plan;
+}
+
+/**
+ * Imports an array of contact objects in asynchronous batches of 15 concurrent writes.
  * @param {Array<object>} contacts
- * @param {Function} onProgress - Optional callback (importedCount, totalCount)
- * @param {Array<object>} existingContacts - Existing sub-account contacts
+ * @param {Function} onProgress - Optional callback (processedCount, totalCount)
+ * @param {Array<object>} existingContacts - Existing sub-account contacts (with ids)
  * @param {object} deduplicationSettings - Deduplication preferences
- * @param {object} importMeta - Metadata like fileName
- * @returns {Promise<{ imported: number, errors: number, skippedDuplicates: number, createdIds: string[] }>}
+ * @param {object} importMeta - { fileName, mode } (mode: see planContactImport)
+ * @returns {Promise<{ imported: number, updated: number, errors: number, skippedDuplicates: number,
+ *   skippedNoMatch: number, createdIds: string[], updatedIds: string[] }>}
  */
 export async function batchImportContacts(contacts, onProgress = null, existingContacts = [], deduplicationSettings = null, importMeta = {}) {
   const BATCH_SIZE = 15;
   let imported = 0;
+  let updated = 0;
   let errors = 0;
-  let skippedDuplicates = 0;
   const createdIds = [];
-  const currentPool = [...(existingContacts || [])];
+  const updatedIds = [];
 
-  for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
-    const rawBatch = contacts.slice(i, i + BATCH_SIZE);
-    const validBatch = [];
+  const plan = planContactImport(contacts, existingContacts, { mode: importMeta?.mode, deduplicationSettings });
+  const skippedDuplicates = plan.filter((p) => p.action === "skip" && p.reason === "duplicate").length;
+  const skippedNoMatch = plan.filter((p) => p.action === "skip" && p.reason === "no_match").length;
 
-    for (const c of rawBatch) {
-      if (deduplicationSettings?.allow_duplicates !== true) {
-        const dup = checkContactDuplicates({
-          phone: c.phone,
-          email: c.email,
-          contacts: currentPool,
-          deduplicationSettings
-        });
-        if (dup.hasDuplicate) {
-          skippedDuplicates++;
-          continue;
-        }
+  // Rows that update a contact created earlier in this same file are folded into that create.
+  const work = [];
+  for (const step of plan) {
+    if (step.action === "create") work.push(step);
+    else if (step.action === "update" && step.target?.action === "create") {
+      const base = step.target.row;
+      const extra = buildImportUpdate(step.row, base) || {};
+      const { tags: extraTags, ...rest } = extra;
+      for (const [k, v] of Object.entries(rest)) {
+        if (k.startsWith("custom_fields.")) base.custom_fields = { ...(base.custom_fields || {}), [k.slice(14)]: v };
+        else base[k] = v;
       }
-      validBatch.push(c);
-      currentPool.push(c);
-    }
+      if (extraTags?.length) base.tags = Array.from(new Set([...(base.tags || []), ...extraTags]));
+    } else if (step.action === "update") work.push(step);
+  }
 
+  let processed = 0;
+  for (let i = 0; i < work.length; i += BATCH_SIZE) {
+    const batch = work.slice(i, i + BATCH_SIZE);
     const results = await Promise.allSettled(
-      validBatch.map(contactData => {
-        const enriched = {
-          ...contactData,
-          created_source: "import",
-          created_by_name: "CSV import",
-          created_by_id: null,
-          import_file: contactData.import_file || importMeta?.fileName || "",
-          source: contactData.source || "import",
-          created_date: contactData.created_date || new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        };
-        return _addDoc("Contact", enriched);
+      batch.map(async (step) => {
+        const now = new Date().toISOString();
+        if (step.action === "create") {
+          const contactData = step.row;
+          const enriched = {
+            ...contactData,
+            created_source: "import",
+            created_by_name: "CSV import",
+            created_by_id: null,
+            import_file: contactData.import_file || importMeta?.fileName || "",
+            source: contactData.source || "import",
+            created_date: contactData.created_date || now,
+            updated_at: now
+          };
+          const created = await _addDoc("Contact", enriched);
+          return { kind: "create", id: created.id };
+        }
+        const target = step.target;
+        const patch = buildImportUpdate(step.row, target);
+        if (!patch) return { kind: "update", id: target.id, noop: true };
+        const { tags, ...fields } = patch;
+        const data = { ...fields, updated_at: now, last_import_file: importMeta?.fileName || step.row?.import_file || "" };
+        if (tags?.length) data.tags = arrayUnion(...tags);
+        await _updateDoc("Contact", target.id, data);
+        return { kind: "update", id: target.id };
       })
     );
 
     for (const res of results) {
       if (res.status === "fulfilled") {
-        imported++;
-        if (res.value?.id) createdIds.push(res.value.id);
+        if (res.value.kind === "create") {
+          imported++;
+          if (res.value.id) createdIds.push(res.value.id);
+        } else {
+          updated++;
+          if (res.value.id) updatedIds.push(res.value.id);
+        }
       } else {
         errors++;
         console.error("Failed to import contact row:", res.reason);
       }
     }
 
+    processed += batch.length;
     if (onProgress) {
-      onProgress(imported, contacts.length);
+      onProgress(Math.min(contacts.length, processed + skippedDuplicates + skippedNoMatch), contacts.length);
     }
   }
+  if (onProgress && work.length === 0) onProgress(contacts.length, contacts.length);
 
-  return { imported, errors, skippedDuplicates, createdIds };
+  return { imported, updated, errors, skippedDuplicates, skippedNoMatch, createdIds, updatedIds };
 }
 
 // ─────────────────────────────────────────────────────────────

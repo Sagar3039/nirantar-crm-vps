@@ -26,6 +26,8 @@ function normalizeDomain(d) {
 
 function validate(form) {
   const errors = {};
+  // Custom domains serve "/" and "/<page>" (see main.jsx CustomDomainSite), so only one-level paths can redirect.
+  if (!/^\/[^/]*$/.test(form.path)) errors.path = "Use a one-level path like /old-page (no further slashes).";
   if (form.domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(normalizeDomain(form.domain))) errors.domain = "Enter a domain like example.com, without https://.";
   try {
     const u = new URL(form.target_url);
@@ -38,8 +40,8 @@ function validate(form) {
 
 /**
  * URL redirects for this sub-account's sites and funnels, stored as UrlRedirect docs
- * ({ sub_account_id, agency_id, domain, path, target_url, code, active }). The public sites renderer
- * (sites agent) looks up the request's domain + path and answers with the redirect.
+ * ({ sub_account_id, agency_id, domain, path, target_url, code, active }). sitesPublic /page (functions/src/sites/api.js
+ * findRedirect) answers a custom-domain request for that path with the redirect and PublicSitePage follows it.
  */
 export default function UrlRedirects({ accountId, agencyId, canEdit }) {
   const [rows, setRows] = useState([]);
@@ -134,7 +136,7 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
       <Section
         flush
         title="URL Redirects"
-        description="Send visitors from an old or short path on your site domain to another address."
+        description="Send visitors from an old or short path on your connected custom domains to another address."
         actions={canEdit && <Button size="sm" onClick={() => open(null)}><Plus aria-hidden="true" />Add Redirect</Button>}
       >
         {rows.length > 0 && (
@@ -167,7 +169,10 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
                 <tbody>
                   {pageRows.map((r) => (
                     <tr key={r.id} className="h-11 border-b border-line last:border-0 hover:bg-surface-2">
-                      <td className="px-5 font-mono text-[12.5px] text-ink">{r.domain ? `${r.domain}${r.path}` : r.path}</td>
+                      <td className="px-5 font-mono text-[12.5px] text-ink">
+                        {r.domain ? `${r.domain}${r.path}` : r.path}
+                        {!/^\/[^/]*$/.test(r.path || "") && <span className="ml-2 font-sans text-[11.5px] text-amber-300">Not supported: use a one-level path</span>}
+                      </td>
                       <td className="max-w-[280px] truncate px-3 font-mono text-[12.5px] text-ink-2" title={r.target_url}>{r.target_url}</td>
                       <td className="px-3"><StatusPill tone="neutral" dot={false}>{r.code === 302 ? "302 Temporary" : "301 Permanent"}</StatusPill></td>
                       <td className="px-3"><Switch checked={r.active !== false} onCheckedChange={() => toggle(r)} disabled={!canEdit} aria-label={`Redirect ${r.path} active`} /></td>
@@ -193,7 +198,7 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
 
       <Section title="Custom Domains">
         <p className="text-[13px] text-ink-2">
-          Connect domains to your sites and funnels from the Sites area of this sub-account. A redirect without a domain applies to every domain connected there.
+          Connect domains to your sites and funnels from the Sites area of this sub-account. Redirects work on those connected domains (not on the app&apos;s own /s/ links); a redirect without a domain applies to every one of them.
         </p>
       </Section>
 
@@ -211,7 +216,7 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
             <Field label="Domain" hint="Leave empty to apply to every domain of this sub-account." error={errors.domain}>
               <Input value={dialog.domain} onChange={(e) => setDialog((d) => ({ ...d, domain: e.target.value }))} placeholder="example.com" autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label="Path" required error={errors.path}>
+            <Field label="Path" required hint="One level, e.g. /old-page or / for the home page." error={errors.path}>
               <Input value={dialog.path} onChange={(e) => setDialog((d) => ({ ...d, path: e.target.value }))} placeholder="/old-page" autoComplete="off" spellCheck={false} required />
             </Field>
             <Field label="Destination" required error={errors.target_url}>

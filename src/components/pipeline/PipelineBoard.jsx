@@ -49,7 +49,10 @@ import {
   DEFAULT_CUSTOMIZE_CARD_CONFIG,
   migrateOldCardFields,
   formatCurrency,
-  STATUS_CONFIG
+  STATUS_CONFIG,
+  findDealStage,
+  dealStageName,
+  stageWriteFields
 } from "./pipelineConstants";
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
@@ -224,13 +227,21 @@ export default function PipelineBoard({
   const lostReasons = useMemo(() => lostReasonsFor(activePipeline, subAccount), [activePipeline, subAccount]);
 
   // Filtered Deals for the Active Pipeline
+  // Each deal's `stage` is resolved to the current stage name: by `stage_id` first (survives a
+  // stage rename), then by the stored name for older deals.
   const pipelineDeals = useMemo(() => {
-    return deals.filter((d) => {
-      if (!activePipeline) return true;
-      if (d.pipeline_id) return d.pipeline_id === activePipeline.id;
-      return true;
-    });
-  }, [deals, activePipeline]);
+    return deals
+      .filter((d) => {
+        if (!activePipeline) return true;
+        if (d.pipeline_id) return d.pipeline_id === activePipeline.id;
+        return true;
+      })
+      .map((d) => {
+        const st = findDealStage(d, stages);
+        const name = st ? (typeof st === "string" ? st : st.name) : null;
+        return name && name !== d.stage ? { ...d, stage: name } : d;
+      });
+  }, [deals, activePipeline, stages]);
 
   // Search Filtered Deals
   const searchFilteredDeals = useMemo(() => {
@@ -330,15 +341,18 @@ export default function PipelineBoard({
   }, [deals, persistDeal]);
 
   const moveDealToStage = useCallback(async (deal, stageName) => {
-    if (!deal || deal.stage === stageName) return;
+    if (!deal) return;
+    const current = findDealStage(deal, stages);
+    const currentName = current ? (typeof current === "string" ? current : current.name) : deal.stage;
+    if (currentName === stageName) return;
     const now = new Date().toISOString();
     const saved = await updateDeal(
       deal,
-      { stage: stageName, pipeline_id: activePipeline?.id || deal.pipeline_id || "", last_stage_change: now },
+      { ...stageWriteFields(stageName, stages), pipeline_id: activePipeline?.id || deal.pipeline_id || "", last_stage_change: now },
       { success: `Moved to "${stageName}"` }
     );
     if (saved) logActivity(deal, `Opportunity Moved: ${deal.title}`, `Stage updated to "${stageName}"`);
-  }, [updateDeal, activePipeline, logActivity]);
+  }, [updateDeal, activePipeline, logActivity, stages]);
 
   const applyStatus = useCallback(async (deal, newStatus, extra = {}) => {
     const now = new Date().toISOString();
@@ -448,10 +462,16 @@ export default function PipelineBoard({
     // eslint-disable-next-line no-unused-vars
     const { id: payloadId, sub_account_id: _s, ...fields } = payload;
     const base = { ...fields, pipeline_id: fields.pipeline_id || activePipeline?.id || "" };
+    // Always store the stage id next to the name (the modal may only know the name).
+    if (base.stage && base.stage_id === undefined) {
+      const targetPipeline = pipelines.find((p) => p.id === base.pipeline_id) || activePipeline;
+      const targetStages = targetPipeline?.stages?.length ? targetPipeline.stages : stages;
+      base.stage_id = stageWriteFields(base.stage, targetStages).stage_id;
+    }
     try {
       if (payloadId) {
         const existing = deals.find((d) => d.id === payloadId) || { id: payloadId };
-        if (existing.stage !== base.stage) base.last_stage_change = now;
+        if (dealStageName(existing, stages) !== base.stage) base.last_stage_change = now;
         if ((existing.status || "open") !== base.status) base.last_status_change = now;
         if (base.status !== "lost") { base.lost_reason = null; base.lost_note = null; }
         const saved = await persistDeal(existing, base);

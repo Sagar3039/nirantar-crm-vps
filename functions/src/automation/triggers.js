@@ -61,7 +61,7 @@ const automationOnLinkClick = onDocumentWritten(options("TriggerLinkClick/{docId
 const automationOnActivityWrite = onDocumentWritten(options("Activity/{docId}"), writtenHandler(engine.detectActivityEvents));
 
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { requireActiveUser, requireAccountAccess, requireString, requirePermission } = require("../lib/guard");
+const { requireActiveUser, requireAccountAccess, requireString, requirePermission, assertStaffCan, loadSubAccount } = require("../lib/guard");
 const { db } = require("../lib/admin");
 const { runTest, resumeDueRuns, manualEnroll } = require("./runner");
 const { onRequest } = require("firebase-functions/v2/https");
@@ -74,8 +74,10 @@ const { enforceRateLimit } = require("../lib/rateLimit");
  * selected contact. Validates tenant access for both the automation and contact.
  */
 const testWorkflow = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
-  await requireActiveUser(request);
+  const caller = await requireActiveUser(request);
   const accountId = await requireAccountAccess(request, request.data?.accountId);
+  // A test run really sends the workflow's messages: My Staff > Automation > "Create and edit workflows" (viewers never).
+  assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "automation", "edit_workflows", "test workflows", await loadSubAccount(accountId));
   const automationId = requireString(request.data?.automationId, "automationId");
   const contactId = requireString(request.data?.contactId, "contactId");
 
@@ -310,8 +312,9 @@ const automationWebhook = onRequest({ cors: true, secrets: MAILBOX_SECRETS, time
  * mid-step finishes on its own.
  */
 const stopWorkflowEnrollment = onCall(async (request) => {
-  await requireActiveUser(request);
+  const caller = await requireActiveUser(request);
   const accountId = await requireAccountAccess(request, request.data?.accountId);
+  assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "automation", "edit_workflows", "manage workflow enrollments", await loadSubAccount(accountId));
   const runId = requireString(request.data?.runId, "runId");
   const { FieldValue } = require("firebase-admin/firestore");
 

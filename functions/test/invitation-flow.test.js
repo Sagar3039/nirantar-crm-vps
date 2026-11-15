@@ -17,7 +17,21 @@ const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)
 const ref = (c, id) => ({
   id,
   async get() { const d = store.get(`${c}/${id}`); return { id, exists: store.has(`${c}/${id}`), data: () => clone(d), ref: ref(c, id) }; },
-  async set(d, o = {}) { const k = `${c}/${id}`; store.set(k, o.merge && store.has(k) ? { ...store.get(k), ...clone(d) } : clone(d)); },
+  async set(d, o = {}) {
+    const k = `${c}/${id}`;
+    if (o.mergeFields) { // each listed (dotted) path is replaced whole; everything else is kept
+      const next = clone(store.get(k) || {});
+      for (const f of o.mergeFields) {
+        const parts = String(f).split(".");
+        let src = d; let dst = next;
+        for (let i = 0; i < parts.length - 1; i++) { src = src?.[parts[i]]; dst[parts[i]] = { ...(dst[parts[i]] || {}) }; dst = dst[parts[i]]; }
+        dst[parts.at(-1)] = clone(src?.[parts.at(-1)]);
+      }
+      store.set(k, next);
+      return;
+    }
+    store.set(k, o.merge && store.has(k) ? { ...store.get(k), ...clone(d) } : clone(d));
+  },
   async update(u) { const k = `${c}/${id}`; store.set(k, { ...store.get(k), ...clone(u) }); },
   async delete() { store.delete(`${c}/${id}`); },
 });

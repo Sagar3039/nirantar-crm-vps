@@ -31,6 +31,7 @@ import SubAccountSwitcher from "./SubAccountSwitcher";
 import Dialer from "./Dialer";
 import IncomingCallListener from "./IncomingCallListener";
 import QuickNotesWidget from "./QuickNotesWidget";
+import NotificationBell from "./notifications/NotificationBell";
 import NavSearchBar from "./search/NavSearchBar";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -650,6 +651,7 @@ export default function SubAccountLayout() {
             <Dialer />
             <IncomingCallListener accountId={accountId} />
             <QuickNotesWidget />
+            <NotificationBell />
 
             {announcements.length > 0 && (
               <DropdownMenu>

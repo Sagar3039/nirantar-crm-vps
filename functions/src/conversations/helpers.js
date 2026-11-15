@@ -36,11 +36,31 @@ function dndRefusalMessage(contact, channel) {
 const STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
 const START_WORDS = new Set(["START", "UNSTOP"]);
 
-/** "stop" | "start" | null. Only a message that is JUST the keyword counts ("stop." / " Stop " yes, "don't stop" no). */
-function parseOptKeyword(body) {
+/** The message as one upper-case keyword ("stop." -> "STOP"), or null when it is more than one word. */
+function optKeywordToken(body) {
   const word = String(body || "").trim().replace(/[.!?,;:'"\s]+$/g, "").replace(/^[.!?,;:'"\s]+/g, "").toUpperCase();
-  if (!word || /\s/.test(word)) return null;
-  if (STOP_WORDS.has(word)) return "stop";
+  return !word || /\s/.test(word) ? null : word;
+}
+
+/**
+ * The sub-account's extra opt-out keywords (Settings > Compliance, "Opt-out keywords": comma or space
+ * separated). START words can't be turned into opt-out words.
+ */
+function customOptOutWords(value) {
+  return String(value || "")
+    .toUpperCase()
+    .split(/[\s,;]+/)
+    .filter((w) => /^[A-Z0-9]{2,20}$/.test(w) && !START_WORDS.has(w));
+}
+
+/**
+ * "stop" | "start" | null. Only a message that is JUST the keyword counts ("stop." / " Stop " yes, "don't stop" no).
+ * `stopWords` adds the sub-account's own opt-out keywords to the standard ones.
+ */
+function parseOptKeyword(body, { stopWords = [] } = {}) {
+  const word = optKeywordToken(body);
+  if (!word) return null;
+  if (STOP_WORDS.has(word) || stopWords.includes(word)) return "stop";
   if (START_WORDS.has(word)) return "start";
   return null;
 }
@@ -330,6 +350,8 @@ module.exports = {
   isChannelDnd,
   dndRefusalMessage,
   parseOptKeyword,
+  optKeywordToken,
+  customOptOutWords,
   applyOptKeyword,
   optConfirmationText,
   twimlMessage,

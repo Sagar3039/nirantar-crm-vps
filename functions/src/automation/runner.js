@@ -18,7 +18,7 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const { db } = require("../lib/admin");
 const engine = require("./engine");
-const { renderTemplate } = require("../lib/templateRender");
+const { renderTemplate, loadMergeContext } = require("../lib/templateRender");
 const { enforceRateLimit } = require("../lib/rateLimit");
 const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("../lib/guard");
 const { deliverSms } = require("../twilioMessaging");
@@ -75,6 +75,26 @@ function automationStamp(runId) {
   return { automation_meta: { last_run_id: runId, updated_at: new Date().toISOString() } };
 }
 
+/**
+ * Merge context for the run's contact (shared renderer: contact + custom fields, custom values, location,
+ * assigned user, trigger links). Sub-account data is cached on the run, so a workflow loads it once per pass.
+ */
+async function mergeContextFor(run, texts) {
+  if (!run.mergeAccount) run.mergeAccount = {};
+  if (!run.mergeUsers) run.mergeUsers = new Map();
+  return loadMergeContext({
+    subAccountId: run.automation.sub_account_id, subAccount: run.subAccount, contact: run.contact,
+    texts, account: run.mergeAccount, userCache: run.mergeUsers,
+  });
+}
+
+/** Render one text for the run's contact. */
+async function renderFor(run, text) {
+  const value = String(text ?? "");
+  if (!value.includes("{{")) return value;
+  return renderTemplate(value, await mergeContextFor(run, [value]));
+}
+
 // ---- Actions ---------------------------------------------------------------
 
 async function actionSendEmail(cfg, run) {
@@ -92,28 +112,48 @@ async function actionSendEmail(cfg, run) {
     failStep("The workflow owner is inactive or no longer has access to this sub-account. Re-save the workflow as an active user.");
   }
 
-  const mailbox = await resolveSendingMailbox(automation.owner_uid, cfg.mailbox_provider || null);
-  if (!mailbox) {
-    failStep(`${owner.email || "The workflow owner"} has no synchronized mailbox. Connect Gmail or Outlook in Settings → Email Synchronization.`);
+  // Transport: the owner's synchronized mailbox; without one, the sub-account's (or agency default) SendGrid sender.
+  const mailbox = cfg.transport === "sendgrid" ? null : await resolveSendingMailbox(automation.owner_uid, cfg.mailbox_provider || null);
+  // From name / address: the step's own, else the sub-account's configured sender, else the agency default.
+  const cfgFromName = String(cfg.from_name || template.from_name || "").trim();
+  const cfgFromEmail = String(cfg.from_email || template.from_email || "").trim().toLowerCase();
+  const defaults = (!cfgFromName || !mailbox)
+    ? await require("../email").resolveDefaultSender(automation.sub_account_id, { subAccount }).catch(() => null)
+    : null;
+  if (!mailbox && !defaults?.hasSendGrid) {
+    failStep(`${owner.email || "The workflow owner"} has no synchronized mailbox and no email sending service is set up for this sub-account or agency. Connect Gmail or Outlook in Settings → Email Synchronization, or add SendGrid in Email Settings.`);
   }
 
   await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
-  // A locked account sends nothing (workflow email goes through the owner's own mailbox, so the wallet isn't used).
+  // A locked account sends nothing (the platform sender also checks the wallet in sendEmailInternal).
   try { await require("../billing/hooks").checkNotLocked(automation.sub_account_id); } catch (err) { failStep(err.message || "Sending is paused for this account."); }
 
-  const subject = renderTemplate(template.subject, contact).trim() || template.name || "(no subject)";
-  const fromName = displayName(owner);
+  const ctx = await mergeContextFor(run, [template.subject, template.body]);
+  const subject = renderTemplate(template.subject, ctx).replace(/[\r\n]+/g, " ").trim() || template.name || "(no subject)";
+  const fromName = cfgFromName || defaults?.name || displayName(owner);
   let body;
-  let result;
+  let html;
   if (template.body_format === "html") {
     // Block-builder templates store email HTML; merge tags are escaped inside it (same as campaigns).
     const { renderHtml, htmlToText } = require("../marketing");
-    const html = renderHtml(template.body, contact);
+    html = renderHtml(template.body, ctx);
     body = htmlToText(html);
-    result = await sendFromMailbox(mailbox, { to, subject, html, text: body, fromName });
   } else {
-    body = renderTemplate(template.body, contact);
-    result = await sendFromMailbox(mailbox, { to, subject, text: body, fromName });
+    body = renderTemplate(template.body, ctx);
+  }
+  let result;
+  if (mailbox) {
+    result = await sendFromMailbox(mailbox, { to, subject, ...(html ? { html } : {}), text: body, fromName });
+  } else {
+    try {
+      const sent = await require("../email").sendEmailInternal({
+        to, subject, text: body, ...(html ? { html } : {}), subAccountId: automation.sub_account_id,
+        from: cfgFromEmail || undefined, senderName: fromName,
+      });
+      result = { ...sent, provider: "sendgrid" };
+    } catch (err) {
+      failStep(`Email not sent: ${err?.message || "the sending service refused it"}.`);
+    }
   }
 
   await db.collection("Activity").add({
@@ -156,7 +196,7 @@ async function actionSendSms(cfg, run) {
   if (isDnd(contact, "sms")) failStep("Contact has Do Not Disturb enabled for SMS - not sent.");
   if (phone.replace(/\D/g, "").length < 7) failStep("Contact has no valid phone number.");
 
-  const message = renderTemplate(template.body, contact).trim();
+  const message = (await renderFor(run, template.body)).trim();
   if (!message) failStep("SMS template renders to an empty message.");
 
   const { sid, formattedTo, isWhatsApp } = await deliverSms(automation.sub_account_id, {
@@ -228,9 +268,9 @@ async function actionUpdateField(cfg, run) {
 
 async function actionCreateTask(cfg, run) {
   const { automation, contact, runId } = run;
-  const title = renderTemplate(String(cfg.title || ""), contact).trim();
+  const title = (await renderFor(run, cfg.title || "")).trim();
   if (!title) failStep("Task title is empty.");
-  const description = renderTemplate(String(cfg.description || ""), contact).trim();
+  const description = (await renderFor(run, cfg.description || "")).trim();
   const dueDays = Number(cfg.due_in_days);
   const due = Number.isFinite(dueDays) && dueDays > 0 ? new Date(Date.now() + dueDays * 86400000).toISOString().slice(0, 10) : "";
   // Same shape as tasks created from the Tasks page (Activity, type "task").
@@ -304,7 +344,7 @@ async function actionCustomWebhook(cfg, run) {
   const headers = { "Content-Type": "application/json", "User-Agent": "Nirantar-Workflow/1.0" };
   for (const h of Array.isArray(cfg.headers) ? cfg.headers : []) {
     const key = String(h?.key || "").trim();
-    if (key && /^[A-Za-z0-9-]+$/.test(key)) headers[key] = renderTemplate(String(h.value || ""), contact);
+    if (key && /^[A-Za-z0-9-]+$/.test(key)) headers[key] = await renderFor(run, h.value || "");
   }
   const payload = {
     workflow: { id: automation.id, name: automation.name || "", run_id: runId },
@@ -349,7 +389,7 @@ const DND_CHANNELS = ["all", "sms", "email", "calls", "inbound", "whatsapp"];
 
 async function actionAddNote(cfg, run) {
   const { automation, contact, runId } = run;
-  const body = renderTemplate(String(cfg.body || ""), contact).trim();
+  const body = (await renderFor(run, cfg.body || "")).trim();
   if (!body) failStep("Note is empty.");
   const label = `Automation: ${automation.name || "Workflow"}`;
   await db.collection("Activity").add({
@@ -392,7 +432,7 @@ async function actionUpsertOpportunity(cfg, run) {
     return `Opportunity "${existing.title || existing.id}" moved to "${stage}"${status !== "open" ? ` (${status})` : ""}.`;
   }
 
-  const title = renderTemplate(String(cfg.title || "{{full_name}}"), contact).trim() || contactName(contact);
+  const title = (await renderFor(run, cfg.title || "{{full_name}}")).trim() || contactName(contact);
   const deal = {
     title, value: Number.isFinite(value) ? value : 0, currency: "USD", pipeline_id: pipeline.id, stage, status, probability: 0,
     close_date: null, notes: "", tags: [],
@@ -437,8 +477,8 @@ async function actionInternalNotification(cfg, run) {
   const { automation, contact, subAccount } = run;
   const recipients = Array.from(new Set((Array.isArray(cfg.recipients) ? cfg.recipients : []).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean)));
   if (!recipients.length) failStep("No recipients selected.");
-  const subject = renderTemplate(String(cfg.subject || ""), contact).trim();
-  const body = renderTemplate(String(cfg.body || ""), contact).trim();
+  const subject = (await renderFor(run, cfg.subject || "")).replace(/[\r\n]+/g, " ").trim();
+  const body = (await renderFor(run, cfg.body || "")).trim();
   if (!subject || !body) failStep("Notification needs a subject and a message.");
 
   const owner = await loadDoc("Users", automation.owner_uid);
@@ -509,20 +549,12 @@ function formatterTarget(field) {
   return null;
 }
 
-/** renderTemplate plus {{custom_fields.<id>}} / {{contact.custom_fields.<id>}} (the formatter's main input). */
-function renderWithCustomFields(text, contact) {
-  const withCustom = String(text ?? "").replace(/\{\{\s*(?:contact\.)?custom_fields\.([A-Za-z0-9_-]{1,128})\s*\}\}/g, (m, id) => {
-    const v = contact?.custom_fields?.[id];
-    return v === undefined || v === null ? "" : String(v);
-  });
-  return renderTemplate(withCustom, contact);
-}
-
 async function actionFormatter(cfg, run) {
   const { contact } = run;
-  const input = renderWithCustomFields(cfg.input, contact);
-  const operand = renderWithCustomFields(cfg.operand, contact);
-  const out = engine.applyFormatter(cfg.operation, input, operand, { decimals: cfg.decimals, replacement: renderWithCustomFields(cfg.replacement, contact) });
+  // The shared renderer covers {{custom_fields.<id>}} / {{contact.custom_fields.<id>}} (the formatter's main input).
+  const input = await renderFor(run, cfg.input);
+  const operand = await renderFor(run, cfg.operand);
+  const out = engine.applyFormatter(cfg.operation, input, operand, { decimals: cfg.decimals, replacement: await renderFor(run, cfg.replacement) });
   if (!out.ok) failStep(`Formatter: ${out.error}`);
   const target = formatterTarget(cfg.output_field);
   if (!target) failStep("Formatter: choose where to save the result (a custom field or an updatable contact field).");
@@ -658,6 +690,88 @@ async function executeAction(action, run, ctx = {}) {
   }
 }
 
+// ---- Wait relative to an appointment / a contact date field ----------------
+//
+// Wait step config { mode: "event_time", anchor: "appointment" | "contact_field", field, direction: "before" | "after",
+// amount, unit }: continue `amount unit` before / after the appointment's start time or the contact's date field.
+// A time that has already passed (or a missing appointment / empty date) continues immediately.
+
+const EVENT_WAIT_MAX_MS = 365 * 86400000;
+
+function validTimeZone(tz) {
+  if (!tz || typeof tz !== "string") return false;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+}
+
+/** Offset (ms) of `timeZone` from UTC at instant `ms`. */
+function tzOffsetMs(ms, timeZone) {
+  const fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second)) - Math.floor(ms / 1000) * 1000;
+}
+
+/** A contact date value -> epoch ms. Date-only values ("2026-03-14") mean midnight in the account's time zone. */
+function parseAnchorDate(value, timeZone) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "object" && typeof value.toDate === "function") return value.toDate().getTime(); // Firestore Timestamp
+  const s = String(value).trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (dateOnly) {
+    const guess = Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]));
+    if (!validTimeZone(timeZone)) return guess;
+    let t = guess - tzOffsetMs(guess, timeZone);
+    const second = guess - tzOffsetMs(t, timeZone); // DST edge
+    if (second !== t) t = second;
+    return t;
+  }
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : null;
+}
+
+/** The appointment a relative wait counts from: the triggering one, else the contact's next (or latest) appointment. */
+async function anchorAppointment(run, ctx, now) {
+  const fromTrigger = ctx?.appointment || (run.recordCollection === "Appointment" && run.recordId ? await loadDoc("Appointment", run.recordId) : null);
+  if (fromTrigger && fromTrigger.start_time && (!fromTrigger.sub_account_id || fromTrigger.sub_account_id === run.automation.sub_account_id)) return fromTrigger;
+  if (!run.contact?.id) return null;
+  const snap = await db.collection("Appointment").where("sub_account_id", "==", run.automation.sub_account_id).where("contact_id", "==", run.contact.id).get();
+  const list = (snap.docs || []).map((d) => ({ id: d.id, ...d.data() }))
+    .filter((a) => a.start_time && Number.isFinite(Date.parse(a.start_time)) && !["cancelled", "canceled"].includes(a.status));
+  const upcoming = list.filter((a) => Date.parse(a.start_time) >= now).sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+  if (upcoming.length) return upcoming[0];
+  return list.sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time))[0] || null;
+}
+
+/**
+ * When does an "event_time" wait end? Returns { resumeAt } (ISO, in the future) or { continueNow: message }.
+ * Throws on a bad configuration.
+ */
+async function computeEventWait(config, run, ctx, now = Date.now()) {
+  const unitMs = engine.WAIT_UNITS[config?.unit];
+  const amount = Number(config?.amount ?? 0);
+  if (!unitMs || !Number.isFinite(amount) || amount < 0) throw new Error("Wait step needs an amount (0 or more) and a unit.");
+  const direction = config?.direction === "after" ? "after" : "before";
+  const timeZone = [run.automation?.settings?.time_window?.timezone, run.subAccount?.timezone].find(validTimeZone) || null;
+
+  let anchorMs = null;
+  let label;
+  if (config?.anchor === "contact_field") {
+    const field = String(config.field || "");
+    if (!field) throw new Error("Wait step needs a contact date field.");
+    const value = field.startsWith("custom_fields.") ? run.contact?.custom_fields?.[field.slice("custom_fields.".length)] : run.contact?.[field];
+    anchorMs = parseAnchorDate(value, timeZone);
+    label = `the contact's ${field.replace("custom_fields.", "custom field ")}`;
+    if (anchorMs === null) return { continueNow: `The contact has no date in ${label.replace("the contact's ", "")} - continuing.` };
+  } else {
+    const appt = await anchorAppointment(run, ctx, now);
+    if (!appt) return { continueNow: "The contact has no appointment to wait for - continuing." };
+    anchorMs = Date.parse(appt.start_time);
+    label = `the appointment start (${appt.start_time})`;
+  }
+  const target = anchorMs + (direction === "after" ? 1 : -1) * amount * unitMs;
+  if (target <= now) return { continueNow: `The time ${amount} ${config.unit} ${direction} ${label} has already passed - continuing.` };
+  return { resumeAt: new Date(Math.min(target, now + EVENT_WAIT_MAX_MS)).toISOString(), label, direction };
+}
+
 // ---- Orchestration ---------------------------------------------------------
 //
 // One AutomationRun doc = one contact's enrollment in one workflow. It holds
@@ -675,10 +789,18 @@ async function buildContext(event) {
   let contact = event.contactId ? await loadDoc("Contact", event.contactId) : null;
   // A record may only act on a contact of its own sub-account.
   if (contact && contact.sub_account_id !== event.subAccountId) contact = null;
+  // Deal events: the deal's pipeline (same sub-account only), so stage triggers can match a stage by name or id.
+  let pipeline = null;
+  if (event.collection === "Deal") {
+    const pipelineId = event.payload?.pipeline_id || event.record?.pipeline_id || null;
+    pipeline = pipelineId ? await loadDoc("Pipeline", String(pipelineId)).catch(() => null) : null;
+    if (pipeline && pipeline.sub_account_id !== event.subAccountId) pipeline = null;
+  }
   return {
     contact,
     opportunity: event.collection === "Deal" ? event.record || null : null,
     appointment: event.collection === "Appointment" ? event.record || null : null,
+    pipeline,
     workflow: {},
   };
 }
@@ -736,6 +858,25 @@ async function advance({ runRef, steps, startId, automation, ctx, subAccount, ru
         steps.push({ ...log, status: "waiting", message: `Outside the time window (${timeWindow.timezone}); continues ${resumeAt}.` });
       }
       await runRef.update({ status: "waiting", steps, current_node_id: node.id, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, last_wait_result: ctx.workflow?.last_wait_result || null });
+      return "waiting";
+    }
+
+    if (node.kind === engine.STEP_KINDS.WAIT && node.config?.mode === "event_time") {
+      // Wait until X before / after an appointment start or a contact date field.
+      let out;
+      try {
+        out = await computeEventWait(node.config, run, ctx);
+      } catch (err) {
+        out = { error: err?.message || "Wait step is not configured." };
+      }
+      if (out.error || out.continueNow) {
+        steps.push({ ...log, status: out.error ? "failed" : "success", message: out.error || out.continueNow });
+        cursor = entry.next;
+        await runRef.update({ steps, current_node_id: cursor || null });
+        continue;
+      }
+      steps.push({ ...log, status: "waiting", message: `Waiting until ${out.resumeAt} (${node.config.amount} ${node.config.unit} ${out.direction} ${out.label}).` });
+      await runRef.update({ status: "waiting", steps, current_node_id: entry.next, resume_at: out.resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps });
       return "waiting";
     }
 
@@ -1159,4 +1300,4 @@ async function runTest(automation, contact, subAccount, runId) {
   return steps;
 }
 
-module.exports = { runTest, stopRun, manualEnroll, processEvents, resumeDueRuns, advance, finalStatus, userCanAccessSubAccount, executeAction, isPrivateAddress, ACTIVE_STATUSES };
+module.exports = { computeEventWait, parseAnchorDate, runTest, stopRun, manualEnroll, processEvents, resumeDueRuns, advance, finalStatus, userCanAccessSubAccount, executeAction, isPrivateAddress, ACTIVE_STATUSES };

@@ -163,6 +163,14 @@ const COUNTRY_CODES = [
 
 const selectCls =
   "h-8 cursor-pointer rounded-lg border border-line-2 bg-surface-3 px-2.5 text-[12.5px] text-ink-2 transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-50";
+/**
+ * The agency co-owner role is "agency_owner" everywhere the backend checks it (functions/src/lib/guard.js,
+ * firestore.rules). Older docs carry "agency_admin" / "admin" / "owner", which guard.js still accepts;
+ * show and treat those as Agency Owner here too.
+ */
+const OWNER_ROLE_ALIASES = new Set(["agency_owner", "agency_admin", "admin", "owner"]);
+const normalizeRole = (role) => (OWNER_ROLE_ALIASES.has(role) ? "agency_owner" : role || "staff");
+
 const roleChipCls =
   "inline-flex items-center gap-1 rounded-md border border-line-2 bg-surface-3 px-2 py-0.5 text-[12px] font-medium text-ink-2";
 const fieldLabel = "block text-[12.5px] font-medium text-ink-2";
@@ -316,7 +324,7 @@ export default function Team({ inSettings = false }) {
       const subAccSnap = await getDocs(subAccQ).catch(() => ({ docs: [] }));
       const accs = (subAccSnap.docs || []).map(d => ({ id: d.id, ...d.data() }));
 
-      setMembers(usersList);
+      setMembers(usersList.map((u) => ({ ...u, raw_role: u.role, role: normalizeRole(u.role) })));
       setSubAccounts(accs);
     } catch (err) {
       console.error("Error loading team data:", err);
@@ -888,7 +896,8 @@ export default function Team({ inSettings = false }) {
                               onChange={(e) => updateStatus(m.id, { role: e.target.value })}
                               className={cn(selectCls, "h-7")}
                             >
-                              {ROLE_OPTIONS.map((opt) => (
+                              {/* setUserStatus only lets a platform admin grant Agency Owner; owners add co-owners via Invite. */}
+                              {ROLE_OPTIONS.filter((opt) => canGrantOwnerRoles || opt.value !== "agency_owner").map((opt) => (
                                 <option key={opt.value} value={opt.value}>{opt.label}</option>
                               ))}
                             </select>

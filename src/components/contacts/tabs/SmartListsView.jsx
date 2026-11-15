@@ -12,6 +12,8 @@ import { toast } from "sonner";
 import { _getDocs, _addDoc, _updateDoc, _deleteDoc } from "@/lib/firestoreCrud";
 import AddSmartListPanel from "@/components/contacts/AddSmartListPanel";
 import { buildFieldCatalog, fieldDef, filtersOf, matchesSmartList, operatorsFor } from "@/lib/smartListFilter";
+import { listAssignees } from "@/lib/crmApi";
+import { assigneeLabel } from "@/lib/assignees";
 
 /** Short human summary of each condition ("Tags has any of vip"). */
 function describeConditions(list, catalog) {
@@ -21,7 +23,8 @@ function describeConditions(list, catalog) {
       if (!c?.field) continue;
       const def = fieldDef(catalog, c.field);
       const op = operatorsFor(def.type).find((o) => o.key === c.operator);
-      const val = op?.noValue ? "" : ` ${Array.isArray(c.value) ? c.value.join(", ") : c.value ?? ""}`;
+      const shown = def.assignee ? assigneeLabel(c.value, def.members || [], "") : c.value;
+      const val = op?.noValue ? "" : ` ${Array.isArray(c.value) ? c.value.join(", ") : shown ?? ""}`;
       out.push(`${def.label} ${op?.label || c.operator}${val}`.trim());
     }
   }
@@ -36,9 +39,21 @@ export default function SmartListsView({
   onDeleteList,
   onOpenList,
   onCreate,
-  customFields = []
+  customFields = [],
+  // Team for "Assigned To" conditions; loaded with listAssignees when not passed.
+  teamMembers,
 }) {
-  const catalog = useMemo(() => buildFieldCatalog(customFields), [customFields]);
+  const [loadedMembers, setLoadedMembers] = useState([]);
+  useEffect(() => {
+    if (teamMembers !== undefined || !accountId) return undefined;
+    let cancelled = false;
+    listAssignees(accountId)
+      .then((list) => { if (!cancelled) setLoadedMembers(Array.isArray(list) ? list : []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [teamMembers, accountId]);
+  const members = teamMembers !== undefined ? teamMembers || [] : loadedMembers;
+  const catalog = useMemo(() => buildFieldCatalog(customFields, { members }), [customFields, members]);
   const [internalLists, setInternalLists] = useState([]);
   const [internalLoading, setInternalLoading] = useState(false);
   const [search, setSearch] = useState("");
@@ -279,6 +294,8 @@ export default function SmartListsView({
           initialData={editingList}
           contacts={contacts}
           customFields={customFields}
+          teamMembers={members}
+          accountId={accountId}
           onSave={handleSavePanel}
           onClose={() => { setPanelOpen(false); setEditingList(null); }}
           onDelete={editingList ? () => remove(editingList.id, editingList.name) : undefined}

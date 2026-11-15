@@ -1,12 +1,14 @@
 /**
  * Public booking page: /book/:accountId/:slug (also /book/:slug, /booking/...).
+ * When the slug belongs to a calendar group instead of a calendar, the page lists the group's
+ * calendars and each one links to its own booking page (GHL group links).
  * Everything comes from the booking callables: calendar details, open times (the availability engine)
  * and the booking itself. There is no client-side fallback: an unknown or inactive calendar shows
  * "calendar not found".
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { AlertCircle, ArrowLeft, CalendarPlus, CheckCircle2, Clock, Download, ExternalLink, Loader2, MapPin, Phone, Users, Video } from "lucide-react";
+import { AlertCircle, ArrowLeft, CalendarPlus, CheckCircle2, ChevronRight, Clock, Download, ExternalLink, Loader2, MapPin, Phone, Users, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,6 +34,42 @@ function NotFound({ message }) {
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Calendar group page: pick one of the group's calendars, then book it on its own page. */
+function GroupPicker({ group, isEmbedded }) {
+  const businessName = group.business?.name || "";
+  const suffix = isEmbedded ? "?embed=true" : "";
+  return (
+    <div className={isEmbedded ? "bg-canvas" : "min-h-screen bg-canvas px-4 py-8 sm:py-14"}>
+      <main className="panel mx-auto w-full max-w-[640px] p-6">
+        {businessName && <p className="text-[12.5px] text-ink-3">{businessName}</p>}
+        <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">{group.name}</h1>
+        {group.description && <p className="mt-2 whitespace-pre-wrap text-[13.5px] text-ink-2">{group.description}</p>}
+        <h2 className="mb-2 mt-6 text-[14px] font-semibold text-ink">Choose what to book</h2>
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {group.calendars.map((c) => (
+            <li key={c.id}>
+              <Link
+                to={`/book/${encodeURIComponent(group.sub_account_id)}/${encodeURIComponent(c.slug)}${suffix}`}
+                className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13.5px] font-medium text-ink">{c.name}</p>
+                  {c.description && <p className="mt-0.5 line-clamp-2 text-[12.5px] text-ink-3">{c.description}</p>}
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[12.5px] tabular-nums text-ink-3">
+                  <Clock aria-hidden="true" className="h-3.5 w-3.5" />
+                  {c.duration_minutes} min
+                </span>
+                <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </main>
     </div>
   );
 }
@@ -191,6 +229,7 @@ export default function PublicBooking() {
     );
   }
   if (loadError || !cal) return <NotFound message={loadError} />;
+  if (cal.kind === "group") return <GroupPicker group={cal} isEmbedded={isEmbedded} />;
 
   const businessName = cal.business?.name || "";
   const hostLine = cal.host?.team?.length ? cal.host.team.join(", ") : cal.host?.name || businessName;

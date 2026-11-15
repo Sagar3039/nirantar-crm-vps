@@ -673,7 +673,7 @@ export default function GlobalSearchModal({
           subAccQ = query(subAccQ, where("agency_id", "==", targetAgencyId));
         }
 
-        let teamQ = collection(db, "User");
+        let teamQ = collection(db, "Users");
         if (targetAgencyId && !user?.isPlatformAdmin) {
           teamQ = query(teamQ, where("agency_id", "==", targetAgencyId));
         }

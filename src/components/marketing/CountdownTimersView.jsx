@@ -25,6 +25,30 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
 
+// Same clamp and storage key as the embed page (functions/src/tracking.js timerPage): an evergreen timer
+// stores each visitor's own deadline under "nrt_<timerId>" the first time they see it.
+const evergreenMinutes = (timer) => Math.min(Math.max(Number(timer.duration_minutes) || 60, 1), 60 * 24 * 90);
+const evergreenKey = (id) => `nrt_${id}`;
+
+/** This browser's per-visitor deadline for an evergreen timer (starts it on first view, like the embed). */
+function evergreenEnd(timer, now) {
+  let end = NaN;
+  try {
+    end = Number(window.localStorage.getItem(evergreenKey(timer.id)));
+  } catch {
+    /* storage blocked */
+  }
+  if (!Number.isFinite(end) || end <= 0) {
+    end = now + evergreenMinutes(timer) * 60000;
+    try {
+      window.localStorage.setItem(evergreenKey(timer.id), String(end));
+    } catch {
+      /* storage blocked: preview just restarts on reload */
+    }
+  }
+  return end;
+}
+
 const embedSnippet = (id) => `<iframe src="${functionsBaseUrl()}/countdownTimer/${id}" width="100%" height="90" frameborder="0" scrolling="no" title="Countdown timer"></iframe>`;
 
 export default function CountdownTimersView({ accountId }) {
@@ -33,6 +57,22 @@ export default function CountdownTimersView({ accountId }) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [embedModalTimer, setEmbedModalTimer] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+  // Re-render every second so the countdowns actually count down.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!timers.length) return undefined;
+    const h = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(h);
+  }, [timers.length]);
+
+  const restartPreview = (timer) => {
+    try {
+      window.localStorage.removeItem(evergreenKey(timer.id));
+    } catch {
+      /* ignore */
+    }
+    setNow(Date.now());
+  };
 
   // Form State
   const [newTitle, setNewTitle] = useState("");
@@ -136,9 +176,11 @@ export default function CountdownTimersView({ accountId }) {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  // Evergreen timers never expire for everyone at once: each visitor has their own deadline.
   const activeCount = timers.filter((t) => {
-    const isPast = t.endDate ? new Date(t.endDate).getTime() < Date.now() : false;
-    return t.status === "active" && !isPast;
+    if (t.type === "evergreen") return t.status === "active";
+    const end = Date.parse(t.endDate);
+    return t.status === "active" && Number.isFinite(end) && end > now;
   }).length;
 
   const expiredCount = timers.length - activeCount;
@@ -182,12 +224,16 @@ export default function CountdownTimersView({ accountId }) {
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {timers.map((timer) => {
-            const targetDate = new Date(timer.endDate);
-            const diffMs = Math.max(0, targetDate.getTime() - Date.now());
+            const isEvergreen = timer.type === "evergreen";
+            const endMs = isEvergreen ? evergreenEnd(timer, now) : Date.parse(timer.endDate);
+            const targetDate = new Date(endMs);
+            const diffMs = Number.isFinite(endMs) ? Math.max(0, endMs - now) : 0;
             const days = Math.floor(diffMs / 86400000);
             const hours = Math.floor((diffMs % 86400000) / 3600000);
             const minutes = Math.floor((diffMs % 3600000) / 60000);
-            const isExpired = diffMs === 0;
+            const seconds = Math.floor((diffMs % 60000) / 1000);
+            // An evergreen timer only "expires" for this preview, not for the campaign.
+            const isExpired = !isEvergreen && diffMs === 0;
 
             return (
               <div
@@ -210,7 +256,7 @@ export default function CountdownTimersView({ accountId }) {
 
                   {/* Countdown Display */}
                   <div className="my-3">
-                    <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="grid grid-cols-4 gap-2 text-center">
                       <div className="bg-surface-1 rounded-lg p-2 border border-line">
                         <span className="text-[18px] font-semibold tabular-nums text-ink">{days}</span>
                         <p className="text-[11px] text-ink-3">Days</p>
@@ -223,12 +269,33 @@ export default function CountdownTimersView({ accountId }) {
                         <span className="text-[18px] font-semibold tabular-nums text-ink">{minutes}</span>
                         <p className="text-[11px] text-ink-3">Mins</p>
                       </div>
+                      <div className="bg-surface-1 rounded-lg p-2 border border-line">
+                        <span className="text-[18px] font-semibold tabular-nums text-ink">{seconds}</span>
+                        <p className="text-[11px] text-ink-3">Secs</p>
+                      </div>
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-ink-3 truncate">
-                    Target: {targetDate.toLocaleDateString()} {targetDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </p>
+                  {isEvergreen ? (
+                    <p className="flex items-center justify-between gap-2 text-[11px] text-ink-3">
+                      <span className="truncate">
+                        {evergreenMinutes(timer)} min per visitor · your preview{diffMs === 0 ? " has ended" : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => restartPreview(timer)}
+                        className="shrink-0 rounded px-1 text-ink-2 transition-colors hover:text-ink"
+                      >
+                        Restart preview
+                      </button>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-ink-3 truncate">
+                      {Number.isFinite(endMs)
+                        ? `Target: ${targetDate.toLocaleDateString()} ${targetDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                        : "No deadline set"}
+                    </p>
+                  )}
                 </div>
 
                 <div className="pt-3 border-t border-line flex items-center justify-between gap-2">

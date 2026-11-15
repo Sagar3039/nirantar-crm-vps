@@ -3,9 +3,8 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { Star, Send, Plus, Trash2, Edit2, MessageSquare, Reply, Copy, RefreshCw, Inbox, Percent } from "lucide-react";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
-import { db, functions } from "@/lib/firebase";
-import { functionsBaseUrl } from "@/lib/functionsBaseUrl";
+import { httpsCallable, regionFor } from "@/lib/callable";
+import app, { db, functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +33,20 @@ const STATUS_META = {
   hidden: { label: "Hidden", tone: "neutral" },
 };
 const REQUEST_TONE = { sent: "green", failed: "red", skipped: "amber" };
+
+/**
+ * Public embed URL of the review widget. reviewWidget is an onRequest function, so it is served from its own
+ * deploy region (us-central1 per functions/src/functionRegions.json; there is no hosting rewrite for it) and
+ * must not follow VITE_FUNCTIONS_REGION, which is the default region for callables.
+ */
+function reviewWidgetUrl(accountId, token) {
+  const projectId = app.options.projectId;
+  const region = regionFor("reviewWidget");
+  const base = import.meta.env?.VITE_USE_FIREBASE_EMULATOR === "true"
+    ? `http://127.0.0.1:5001/${projectId}/${region}`
+    : `https://${region}-${projectId}.cloudfunctions.net`;
+  return `${base}/reviewWidget/${encodeURIComponent(accountId)}/${encodeURIComponent(token)}.js`;
+}
 const emptyReview = { platform: "google", rating: 5, review_text: "", reviewer_name: "", status: "pending", review_date: new Date().toISOString().slice(0, 10), reply: "" };
 
 const fmtDate = (v) => {
@@ -461,7 +474,7 @@ function SettingsPanel({ accountId, settings, onSaved }) {
     save(true);
   };
 
-  const scriptUrl = token ? `${functionsBaseUrl()}/reviewWidget/${accountId}/${token}.js` : "";
+  const scriptUrl = token ? reviewWidgetUrl(accountId, token) : "";
   const snippet = scriptUrl ? `<div data-nirantar-reviews></div>\n<script src="${scriptUrl}" async></script>` : "";
   const copy = async (text) => {
     try { await navigator.clipboard.writeText(text); toast.success("Copied"); } catch { toast.error("Copy failed. Select the text and copy it manually."); }

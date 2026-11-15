@@ -1,8 +1,10 @@
 /**
  * Shared Merge Tags and Renderer for Email & SMS Templates.
- * Client-side implementation matching functions/src/lib/templateRender.js
- * Supports GoHighLevel dot notation (contact.first_name, contact.name, user.name, location.name)
- * as well as legacy shorthand notation (first_name, name, email, etc.).
+ * Client-side mirror of functions/src/lib/templateRender.js (same tags, same semantics):
+ *   contact (standard + custom fields by id or key), {{custom_values.*}}, {{location.*}}, {{user.*}},
+ *   {{trigger_link.*}}, {{right_now.*}}.
+ * Unknown tags render empty, like the server. Known tags whose data this browser does not have (custom values,
+ * trigger links, the sub-account's address, ...) are KEPT, so the server fills them in when the message is sent.
  */
 
 export const MERGE_TAGS = [
@@ -29,7 +31,7 @@ export const MERGE_TAGS = [
   { tag: "company_name", label: "Company Name" },
   { tag: "job_title", label: "Job Title" },
 
-  // User / Agent tags
+  // User / Agent tags (the contact's assigned user)
   { tag: "user.name", label: "User Name" },
   { tag: "user.first_name", label: "User First Name" },
   { tag: "user.last_name", label: "User Last Name" },
@@ -41,6 +43,7 @@ export const MERGE_TAGS = [
   { tag: "location.email", label: "Location Email" },
   { tag: "location.phone", label: "Location Phone" },
   { tag: "location.address", label: "Location Address" },
+  { tag: "location.full_address", label: "Location Full Address" },
   { tag: "location.website", label: "Location Website" },
 
   // Date & Time tags
@@ -49,147 +52,166 @@ export const MERGE_TAGS = [
   { tag: "right_now.year", label: "Current Year" },
 ];
 
-export const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+// "-" is allowed so custom field ids / keys like "abc-123" match (same as the server).
+export const TAG_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
 
-export function mergeValue(context, tag) {
-  if (!tag) return "";
-  const key = String(tag).trim().toLowerCase();
+/** Filled in by a later step on the server (unsubscribe link, review link): always left as they are. */
+export const PASSTHROUGH_TAGS = new Set(["unsubscribe_link", "review_link"]);
 
-  // Determine if context is a full context object { contact, user, location }
-  // or a direct contact object
-  let contact = {};
-  let user = {};
-  let location = {};
+const STANDARD_CONTACT_KEYS = new Set([
+  "name", "full_name", "first_name", "last_name", "email", "phone", "company", "company_name", "job_title",
+  "address", "city", "state", "postal_code", "country", "id",
+]);
+const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "extra"];
 
-  if (context && (context.contact || context.user || context.location || context.subAccount)) {
-    contact = context.contact || {};
-    user = context.user || {};
-    location = context.location || context.subAccount || {};
-  } else if (context) {
-    contact = context;
+/** Marker: a known tag whose data this browser does not have - kept for the server. */
+const KEEP = Symbol("keep");
+
+export function slugKey(v) {
+  return String(v || "").trim().toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+}
+
+function toText(v) {
+  if (v === undefined || v === null) return "";
+  if (Array.isArray(v)) return v.filter((x) => x !== undefined && x !== null && typeof x !== "object").map(String).join(", ");
+  if (typeof v === "object") return "";
+  return String(v);
+}
+
+function normalize(context) {
+  const isCtx = context && typeof context === "object" && CONTEXT_KEYS.some((k) => context[k] !== undefined);
+  if (!isCtx) return { contact: context || {}, user: null, location: null, customValues: null, customFieldKeys: null, extra: {} };
+  const extra = {};
+  for (const [k, v] of Object.entries(context.extra || {})) extra[String(k).toLowerCase()] = v;
+  return {
+    contact: context.contact || null,
+    user: context.user || null,
+    location: context.location || context.subAccount || null,
+    customValues: context.customValues || context.custom_values || null,
+    customFieldKeys: context.customFieldKeys || null,
+    extra,
+  };
+}
+
+/** The value when this browser has it, else KEEP (the server resolves it, or renders it empty). */
+const have = (v) => (v === undefined || v === null || v === "" ? KEEP : toText(v));
+
+function customFieldValue(contact, id) {
+  const cf = contact?.custom_fields || contact?.customFields;
+  if (!cf) return KEEP;
+  if (cf[id] !== undefined) return toText(cf[id]);
+  const hit = Object.keys(cf).find((k) => k.toLowerCase() === String(id).toLowerCase());
+  return hit !== undefined ? toText(cf[hit]) : KEEP;
+}
+
+function fullAddress(loc) {
+  const cityLine = [loc.city, [loc.state, loc.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return [loc.address, cityLine, loc.country].filter(Boolean).join(", ");
+}
+
+/** A string, KEEP (known tag, data only on the server) or null (unknown tag). */
+function resolve(context, tag) {
+  const raw = String(tag || "").trim();
+  const key = raw.toLowerCase();
+  const { contact, user, location, customValues, customFieldKeys, extra } = normalize(context);
+  const c = contact || {};
+
+  if (Object.prototype.hasOwnProperty.call(extra, key)) return toText(extra[key]);
+  // The personalised, tracked URL is built by the server when the message is sent.
+  if (key.startsWith("trigger_link.")) return KEEP;
+  if (key.startsWith("custom_values.")) {
+    if (!customValues) return KEEP;
+    const v = customValues[slugKey(key.slice("custom_values.".length))];
+    return v === undefined ? "" : toText(v);
   }
+  const cfMatch = /^(?:contact\.)?custom_fields\.(.+)$/i.exec(raw);
+  if (cfMatch) return contact ? customFieldValue(contact, cfMatch[1]) : KEEP;
 
-  // Name resolution
-  const fullName =
-    `${contact.first_name || ""} ${contact.last_name || ""}`.trim() ||
-    contact.name ||
-    contact.full_name ||
-    "";
-  const firstName =
-    contact.first_name ||
-    (contact.name ? contact.name.trim().split(/\s+/)[0] : "") ||
-    "";
-  const lastName =
-    contact.last_name ||
-    (contact.name ? contact.name.trim().split(/\s+/).slice(1).join(" ") : "") ||
-    "";
+  const fullName = `${c.first_name || ""} ${c.last_name || ""}`.trim() || c.name || c.full_name || "";
+  const firstName = c.first_name || (c.name ? String(c.name).trim().split(/\s+/)[0] : "") || "";
+  const lastName = c.last_name || (c.name ? String(c.name).trim().split(/\s+/).slice(1).join(" ") : "") || "";
+  const contactVal = (v) => (contact ? toText(v) : KEEP);
 
-  // {{trigger_link.<key>}}: the real tracked URL is built by the server when the message is sent.
-  if (key.startsWith("trigger_link.")) return `https://<tracked link: ${key.slice("trigger_link.".length)}>`;
+  const u = user || {};
+  const userFull = u.display_name || u.displayName || u.full_name || u.name || `${u.first_name || ""} ${u.last_name || ""}`.trim() || "";
+  const loc = location || {};
 
   switch (key) {
-    case "contact.name":
-    case "contact.full_name":
-    case "name":
-    case "full_name":
-      return fullName;
+    case "contact.id": return contactVal(c.id);
+    case "contact.name": case "contact.full_name": case "name": case "full_name": return contactVal(fullName);
+    case "contact.first_name": case "first_name": return contactVal(firstName);
+    case "contact.last_name": case "last_name": return contactVal(lastName);
+    case "contact.email": case "email": return contactVal(c.email);
+    case "contact.phone": case "phone": return contactVal(c.phone);
+    case "contact.company_name": case "contact.company": case "company": case "company_name": return contactVal(c.company || c.company_name);
+    case "contact.job_title": case "job_title": return contactVal(c.job_title);
+    case "contact.address": case "address": return contactVal(c.address);
+    case "contact.city": case "city": return contactVal(c.city);
+    case "contact.state": case "state": return contactVal(c.state);
+    case "contact.postal_code": case "postal_code": return contactVal(c.postal_code);
+    case "contact.country": case "country": return contactVal(c.country);
 
-    case "contact.first_name":
-    case "first_name":
-      return firstName;
+    case "user.name": case "user.full_name": return have(userFull || (u.email ? String(u.email).split("@")[0] : ""));
+    case "user.first_name": return have(u.first_name || userFull.split(" ")[0]);
+    case "user.last_name": return have(u.last_name || userFull.split(" ").slice(1).join(" "));
+    case "user.email": return have(u.email);
+    case "user.phone": return have(u.phone || u.phone_number);
 
-    case "contact.last_name":
-    case "last_name":
-      return lastName;
+    case "location.id": return have(loc.id);
+    case "location.name": return have(loc.name || loc.friendly_business_name || loc.business_name);
+    case "location.email": return have(loc.email);
+    case "location.phone": return have(loc.phone);
+    case "location.address": return have(loc.address);
+    case "location.city": return have(loc.city);
+    case "location.state": return have(loc.state);
+    case "location.postal_code": return have(loc.postal_code);
+    case "location.country": return have(loc.country);
+    case "location.full_address": return have(fullAddress(loc));
+    case "location.website": return have(loc.website);
 
-    case "contact.email":
-    case "email":
-      return contact.email || "";
-
-    case "contact.phone":
-    case "phone":
-      return contact.phone || "";
-
-    case "contact.company_name":
-    case "contact.company":
-    case "company":
-    case "company_name":
-      return contact.company || contact.company_name || "";
-
-    case "contact.job_title":
-    case "job_title":
-      return contact.job_title || "";
-
-    case "contact.address":
-    case "address":
-      return contact.address || "";
-
-    case "contact.city":
-    case "city":
-      return contact.city || "";
-
-    case "contact.state":
-    case "state":
-      return contact.state || "";
-
-    case "contact.postal_code":
-    case "postal_code":
-      return contact.postal_code || "";
-
-    // User tags
-    case "user.name":
-      return user.displayName || user.name || user.full_name || (user.email ? user.email.split("@")[0] : "Agent");
-    case "user.first_name":
-      return (user.displayName || user.name || "").split(" ")[0] || "Agent";
-    case "user.last_name":
-      return (user.displayName || user.name || "").split(" ").slice(1).join(" ") || "";
-    case "user.email":
-      return user.email || "";
-    case "user.phone":
-      return user.phone || "";
-
-    // Location / Account tags
-    case "location.name":
-      return location.name || "Business";
-    case "location.email":
-      return location.email || "";
-    case "location.phone":
-      return location.phone || "";
-    case "location.address":
-      return location.address || "";
-    case "location.website":
-      return location.website || "";
-
-    // Date & Time tags
-    case "right_now.date":
-    case "date":
-      return new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-    case "right_now.time":
-    case "time":
-      return new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-    case "right_now.year":
-    case "year":
-      return String(new Date().getFullYear());
+    case "right_now.date": case "date": return new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    case "right_now.time": case "time": return new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    case "right_now.year": case "year": return String(new Date().getFullYear());
 
     default: {
-      // Direct lookup on contact object (for custom fields or unprefixed tags)
+      if (key.startsWith("user.") || key.startsWith("location.") || key.startsWith("right_now.")) return null;
       const cleanKey = key.replace(/^contact\./, "");
-      if (contact[cleanKey] !== undefined && contact[cleanKey] !== null) {
-        return String(contact[cleanKey]);
+      const rawClean = raw.replace(/^contact\./i, "");
+      if (!STANDARD_CONTACT_KEYS.has(cleanKey) && customFieldKeys) {
+        const id = customFieldKeys[slugKey(cleanKey)];
+        if (id) return contact ? customFieldValue(contact, id) : KEEP;
       }
-      if (contact[key] !== undefined && contact[key] !== null) {
-        return String(contact[key]);
-      }
-      // If tag is not recognized at all, return null so it stays untouched
+      if (c[cleanKey] !== undefined && c[cleanKey] !== null) return toText(c[cleanKey]);
+      if (c[rawClean] !== undefined && c[rawClean] !== null) return toText(c[rawClean]);
+      const cfs = c.custom_fields || {};
+      if (cfs[cleanKey] !== undefined || cfs[rawClean] !== undefined) return toText(cfs[rawClean] ?? cfs[cleanKey]);
+      // {{contact.<field_key>}} may be a custom field this browser has no key list for: the server resolves it.
+      if (key.startsWith("contact.") && !customFieldKeys) return KEEP;
       return null;
     }
   }
 }
 
-export function renderTemplate(text, context) {
-  if (!text) return "";
+/** Value of one tag: a string, or null when it is unknown or only the server can resolve it. */
+export function mergeValue(context, tag) {
+  if (!tag) return "";
+  const v = resolve(context, tag);
+  return v === KEEP ? null : v;
+}
+
+/**
+ * Replace merge tags. Unknown tags render empty (as on the server); known tags without data here are kept for
+ * the server. Options: escape(value) for HTML; keepUnknown to leave unknown tags visible (previews).
+ */
+// keepUnknown defaults to true in the browser: an unrecognised tag stays visible in previews and the server renders it
+// empty when the message is actually sent.
+export function renderTemplate(text, context, { escape = null, keepUnknown = true } = {}) {
+  if (text === undefined || text === null || text === "") return "";
   return String(text).replace(TAG_PATTERN, (match, rawKey) => {
-    const value = mergeValue(context, rawKey);
-    return value !== null ? value : match;
+    if (PASSTHROUGH_TAGS.has(String(rawKey).toLowerCase())) return match;
+    const value = resolve(context, rawKey);
+    if (value === KEEP) return match;
+    if (value === null) return keepUnknown ? match : "";
+    return escape ? escape(value) : value;
   });
 }

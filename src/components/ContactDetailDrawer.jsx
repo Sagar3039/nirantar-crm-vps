@@ -3,7 +3,7 @@ import { X, ChevronDown, ChevronRight, Check, Tag } from "lucide-react";
 import { validateContactForm, addTagsCaseInsensitive } from "@/utils/validation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, arrayUnion, arrayRemove } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 
@@ -228,14 +228,38 @@ export default function ContactDetailDrawer({ contact, onClose, onSave, accountI
 
     setSaving(true);
     try {
-      const payload = {
-        ...form,
-        custom_fields: customValues,
-        tags,
-        dnd_settings: dnd
-      };
+      // Write only what was edited in this drawer (diff against the doc it was opened with), so
+      // fields the backend changed meanwhile (DND opt-outs from a STOP reply, workflow tags,
+      // owner changes) are not reverted by a stale copy.
+      const same = (a, b) => JSON.stringify(a ?? "") === JSON.stringify(b ?? "");
+      const initialDnd = { ...DEFAULT_DND, ...(contact.dnd_settings || {}) };
+      const initialTags = Array.isArray(contact.tags) ? contact.tags : [];
+      const initialCustom = contact.custom_fields || {};
+      const payload = {};
+      for (const [k, v] of Object.entries(form)) {
+        if (!same(v, contact[k] ?? "")) payload[k] = v;
+      }
+      // Fields the form defaults when the doc lacks them are not "edits".
+      for (const [k, def] of Object.entries({ source: "website", status: "lead", country: "United States", timezone: "America/New_York" })) {
+        if (contact[k] == null && payload[k] === def) delete payload[k];
+      }
+      for (const [ch, val] of Object.entries(dnd)) {
+        if (Boolean(initialDnd[ch]) !== Boolean(val)) payload[`dnd_settings.${ch}`] = Boolean(val);
+      }
+      const added = tags.filter(t => !initialTags.includes(t));
+      const removed = initialTags.filter(t => !tags.includes(t));
+      for (const k of Object.keys({ ...initialCustom, ...customValues })) {
+        if (!same(customValues[k], initialCustom[k])) {
+          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) payload[`custom_fields.${k}`] = customValues[k] ?? "";
+          else payload.custom_fields = { ...(payload.custom_fields || initialCustom), [k]: customValues[k] ?? "" };
+        }
+      }
 
-      const updated = await _updateDoc("Contact", contact.id, payload);
+      const ref = doc(db, "Contact", contact.id);
+      if (Object.keys(payload).length > 0) await updateDoc(ref, payload);
+      if (removed.length) await updateDoc(ref, { tags: arrayRemove(...removed) });
+      if (added.length) await updateDoc(ref, { tags: arrayUnion(...added) });
+      const updated = { ...contact, ...form, custom_fields: { ...initialCustom, ...customValues }, tags, dnd_settings: { ...initialDnd, ...dnd } };
       toast.success("Contact updated successfully");
       if (onSave) onSave(updated);
       if (onClose) onClose();

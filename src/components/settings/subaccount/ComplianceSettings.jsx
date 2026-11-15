@@ -221,10 +221,10 @@ export default function ComplianceSettings({ accountId, canEdit }) {
           <Field label="How contacts opt in" required error={err("a2p", "opt_in_description")} className="sm:col-span-2" hint="E.g. a website form with an unchecked SMS consent box, and where it is.">
             <Textarea rows={3} value={form.a2p.opt_in_description} onChange={setA("opt_in_description")} disabled={dis} />
           </Field>
-          <Field label="Opt-out keywords">
+          <Field label="Opt-out keywords" hint="Comma separated. A reply that is just one of these words turns on Do Not Disturb for SMS / WhatsApp. STOP, UNSUBSCRIBE, CANCEL, END and QUIT always work.">
             <Input value={form.a2p.opt_out_keywords} onChange={setA("opt_out_keywords")} disabled={dis} />
           </Field>
-          <Field label="Help keywords">
+          <Field label="Help keywords" hint="For your A2P registration only. Replies are not answered automatically.">
             <Input value={form.a2p.help_keywords} onChange={setA("help_keywords")} disabled={dis} />
           </Field>
         </div>

@@ -18,7 +18,8 @@ test("templateRender replaces known merge tags and handles spacing", () => {
 
   assert.strictEqual(
     rendered,
-    "Hi Jane Smith from Acme Corp! Reach us at +15551234567. Unknown: {{custom_foo}}."
+    // unknown tags render empty - "{{...}}" never reaches a sent message
+    "Hi Jane Smith from Acme Corp! Reach us at +15551234567. Unknown: ."
   );
 
   const fullNameTemplate = "Hello {{full_name}}";
@@ -171,6 +172,50 @@ test("triggerMatches validates trigger config criteria", () => {
     }),
     true
   );
+});
+
+test("detectDealEvents uses stage_id when both versions have one", () => {
+  const base = { sub_account_id: "sub_1", pipeline_id: "pipe_1", status: "open" };
+  // Renaming the stage rewrites the stored name but keeps the id: not a move.
+  assert.strictEqual(engine.detectDealEvents("d1", { ...base, stage: "Qualified", stage_id: "st3" }, { ...base, stage: "Hot", stage_id: "st3" }).length, 0);
+  // Backfilling stage_id on a legacy deal is not a move either.
+  assert.strictEqual(engine.detectDealEvents("d1", { ...base, stage: "New" }, { ...base, stage: "New", stage_id: "st1" }).length, 0);
+  const moved = engine.detectDealEvents("d1", { ...base, stage: "New", stage_id: "st1" }, { ...base, stage: "Hot", stage_id: "st3" });
+  assert.strictEqual(moved.length, 1);
+  assert.strictEqual(moved[0].payload.stage_id, "st3");
+  assert.strictEqual(moved[0].payload.from_stage_id, "st1");
+  // Legacy deal moved by name only.
+  const legacy = engine.detectDealEvents("d1", { ...base, stage: "New" }, { ...base, stage: "Won" });
+  assert.strictEqual(legacy.length, 1);
+  assert.strictEqual(legacy[0].payload.stage_id, "");
+});
+
+test("stage-changed triggers match on stage_id, falling back to the stage name", () => {
+  const T = engine.TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED;
+  const ev = (payload) => ({ type: T, payload: { pipeline_id: "pipe_1", ...payload } });
+  const pipeline = { stages: [{ id: "st1", name: "New" }, { id: "st3", name: "Hot" }] };
+
+  // Trigger saved with an id: a renamed stage still matches; another stage does not.
+  const byId = { type: T, config: { pipeline_id: "pipe_1", stage: "Qualified", stage_id: "st3" } };
+  assert.strictEqual(engine.triggerMatches(byId, ev({ stage: "Hot", stage_id: "st3" })), true);
+  assert.strictEqual(engine.triggerMatches(byId, ev({ stage: "Qualified", stage_id: "st1" })), false);
+  // Legacy deal (name only): name match, or the configured id's current name.
+  assert.strictEqual(engine.triggerMatches(byId, ev({ stage: "Qualified" })), true);
+  assert.strictEqual(engine.triggerMatches(byId, ev({ stage: "Hot" })), false);
+  assert.strictEqual(engine.triggerMatches(byId, ev({ stage: "Hot" }), { pipeline }), true);
+
+  // Trigger saved with a name only (current builder).
+  const byName = { type: T, config: { stage: "hot" } };
+  assert.strictEqual(engine.triggerMatches(byName, ev({ stage: "Hot", stage_id: "st3" })), true);
+  assert.strictEqual(engine.triggerMatches(byName, ev({ stage: "New", stage_id: "st1" })), false);
+  // Deal carries a stale name but the id of the stage now called "Hot".
+  assert.strictEqual(engine.triggerMatches(byName, ev({ stage: "Qualified", stage_id: "st3" })), false);
+  assert.strictEqual(engine.triggerMatches(byName, ev({ stage: "Qualified", stage_id: "st3" }), { pipeline }), true);
+  assert.strictEqual(engine.triggerMatches(byName, ev({ stage: "Qualified", stage_id: "st1" }), { pipeline }), false);
+
+  // No stage configured: any stage.
+  assert.strictEqual(engine.triggerMatches({ type: T, config: { pipeline_id: "pipe_1" } }, ev({ stage: "X" })), true);
+  assert.strictEqual(engine.triggerMatches({ type: T, config: { pipeline_id: "other" } }, ev({ stage: "X" })), false);
 });
 
 test("evaluateConditions handles equals, has_tag, is_not_empty, and logic branching", () => {

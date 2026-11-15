@@ -3,17 +3,22 @@
  *
  *  sitesPublic   HTTP  GET  /form?accountId&formId          public form definition (no staff emails/tags)
  *                      GET  /page?accountId&site&page        published funnel/website page
- *                      GET  /page?host&page                  same, resolved from a VERIFIED custom domain
+ *                      GET  /page?host&page                  same, resolved from a VERIFIED custom domain; may answer
+ *                                                            { redirect } (Settings > URL Redirects) and carries the
+ *                                                            sub-account's tracking code (Settings > External Tracking)
  *                      POST /track {accountId,siteId,pageId,sessionId,event:"view"|"conversion"}
  *  submitForm    HTTP  POST {accountId, formId, answers, utm, page, sessionId, _hp, _t}
  *  publishSite   callable {accountId, siteId} -> { url, pages }
  *  unpublishSite callable {accountId, siteId}
+ *  sitesOnSiteWrite  Firestore trigger on Site/{id}: releases the site's custom-domain claim when its domain is
+ *                    removed / changed, and takes a deleted site offline (slug, pages, domain claim).
  *
  * Collections written here (all client-locked): FormSubmission, SitePage, SiteSlug, SiteDomain, SiteVisit.
  * Contact + Activity + Form.submission_count are also written by submitForm.
  */
 const crypto = require("node:crypto");
 const { onRequest, onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { FieldValue } = require("firebase-admin/firestore");
 const { db } = require("../lib/admin");
 const { requirePermission, normalizePhoneNumber } = require("../lib/guard");
@@ -282,11 +287,33 @@ async function submitFormHandler(rawBody, { ip } = {}) {
 
 // ---------------------------------------------------------------------------------------------- pages
 
+/**
+ * Settings > URL Redirects for a custom-domain request: an active UrlRedirect of the sub-account whose path is the
+ * requested path and whose domain is this domain or empty (= every domain).
+ */
+async function findRedirect(acc, domain, page) {
+  const path = `/${String(page || "").trim().replace(/^\/+|\/+$/g, "")}`;
+  const snap = await db.collection("UrlRedirect").where("sub_account_id", "==", acc).where("path", "==", path).get();
+  const hits = snap.docs.map((d) => d.data()).filter((r) => r.active !== false && /^https?:\/\//i.test(String(r.target_url || "")));
+  const r = hits.find((x) => x.domain === domain) || hits.find((x) => !x.domain);
+  return r ? { url: r.target_url, code: r.code === 302 ? 302 : 301 } : null;
+}
+
+/** Tracking code from Settings > External Tracking. Only served on the customer's own domains (see ExternalTracking.jsx). */
+async function trackingFor(acc) {
+  const snap = await db.collection("SubAccount").doc(acc).get();
+  const t = snap.exists ? snap.data().external_tracking || null : null;
+  const head = String(t?.head_html || "").slice(0, 20000);
+  const body = String(t?.body_html || "").slice(0, 20000);
+  return head || body ? { head_html: head, body_html: body } : null;
+}
+
 async function getPublicPage({ accountId, site, page, host }) {
   let acc = String(accountId || "");
   let siteSlug = B.slugify(site, "");
+  let domain = "";
   if (host) {
-    const domain = B.normalizeDomain(host);
+    domain = B.normalizeDomain(host);
     if (!domain) return { status: 400, body: { error: "Unknown domain." } };
     const d = await db.collection("SiteDomain").doc(domain).get();
     const rec = d.exists ? d.data() : null;
@@ -295,6 +322,10 @@ async function getPublicPage({ accountId, site, page, host }) {
     siteSlug = rec.site_slug;
   }
   if (!F.isId(acc) || !siteSlug) return { status: 400, body: { error: "accountId and site are required." } };
+  if (domain) {
+    const redirect = await findRedirect(acc, domain, page);
+    if (redirect) return { status: 200, cache: "public, max-age=30, s-maxage=60", body: { redirect } };
+  }
   const slugSnap = await db.collection("SiteSlug").doc(`${acc}__${siteSlug}`).get();
   const idx = slugSnap.exists ? slugSnap.data() : null;
   if (!idx || idx.sub_account_id !== acc) return { status: 404, body: { error: "This page does not exist." } };
@@ -319,6 +350,7 @@ async function getPublicPage({ accountId, site, page, host }) {
         next_page_slug: p.next_page_slug || "",
         published_at: p.published_at,
       },
+      ...(domain ? { tracking: await trackingFor(acc) } : {}),
     },
   };
 }
@@ -458,27 +490,45 @@ async function publishSiteHandler(request) {
   // after connecting it in Firebase Hosting (see integration-proposals/sites.md) - never faked here.
   let domainWarning = null;
   const domain = B.normalizeDomain(site.domain?.name);
+  let claimed = null;
   if (domain) {
     const dRef = db.collection("SiteDomain").doc(domain);
     const d = await dRef.get();
-    if (d.exists && d.data().site_id !== siteId) {
+    const mine = d.exists && d.data().site_id === siteId;
+    if (d.exists && !mine && !(await isStaleDomainClaim(d.data(), domain))) {
       domainWarning = `${domain} is already claimed by another site.`;
     } else {
+      // A stale claim (its site was deleted or moved to another domain) is taken over, but never keeps its
+      // verification: the new owner's site must be verified again.
       await dRef.set({
         sub_account_id: accountId,
         ...(agencyId ? { agency_id: agencyId } : {}),
         site_id: siteId,
         site_slug: slug,
         domain,
-        verified: d.exists ? d.data().verified === true : false,
-        requested_at: d.exists ? d.data().requested_at : now,
+        verified: mine ? d.data().verified === true : false,
+        requested_at: mine ? d.data().requested_at : now,
         updated_at: now,
       });
+      claimed = domain;
     }
   }
+  // Hostnames this site claimed before (domain removed or changed) are released for others.
+  await releaseSiteDomains(siteId, claimed);
 
   await ref.update({ status: "published", published_at: now, published_slug: slug, published_pages: pages.length, updated_at: now });
   return { ok: true, slug, pages: nav, path: `/s/${accountId}/${slug}`, domain_warning: domainWarning };
+}
+
+/** Stops serving a site: its pages are unpublished (stats kept) and its slug is freed. */
+async function takeSiteOffline(accountId, siteId, publishedSlug, now = nowIso()) {
+  const existing = await db.collection("SitePage").where("sub_account_id", "==", accountId).where("site_id", "==", siteId).get();
+  for (const d of existing.docs) await d.ref.update({ published: false, unpublished_at: now });
+  if (publishedSlug) {
+    const s = db.collection("SiteSlug").doc(`${accountId}__${publishedSlug}`);
+    const snap = await s.get();
+    if (snap.exists && snap.data().site_id === siteId) await s.delete();
+  }
 }
 
 async function unpublishSiteHandler(request) {
@@ -486,27 +536,72 @@ async function unpublishSiteHandler(request) {
   const accountId = caller.accountId;
   const { ref, site } = await loadOwnedSite(accountId, request.data?.siteId);
   const now = nowIso();
-  const existing = await db.collection("SitePage").where("sub_account_id", "==", accountId).where("site_id", "==", ref.id).get();
-  for (const d of existing.docs) await d.ref.update({ published: false, unpublished_at: now });
-  if (site.published_slug) {
-    const s = db.collection("SiteSlug").doc(`${accountId}__${site.published_slug}`);
-    const snap = await s.get();
-    if (snap.exists && snap.data().site_id === ref.id) await s.delete();
-  }
+  await takeSiteOffline(accountId, ref.id, site.published_slug, now);
   await ref.update({ status: "draft", unpublished_at: now, updated_at: now });
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------------- custom domains
+
+/** Deletes every SiteDomain claim held by `siteId`, except `keepDomain` (null = release all). */
+async function releaseSiteDomains(siteId, keepDomain = null) {
+  const snap = await db.collection("SiteDomain").where("site_id", "==", siteId).get();
+  let released = 0;
+  for (const d of snap.docs) {
+    if (keepDomain && d.id === keepDomain) continue;
+    await d.ref.delete();
+    released++;
+  }
+  return released;
+}
+
+/** A claim whose site no longer exists, or no longer uses this hostname (claims made before releases existed). */
+async function isStaleDomainClaim(claim, domain) {
+  if (!claim?.site_id) return true;
+  const snap = await db.collection("Site").doc(claim.site_id).get();
+  if (!snap.exists) return true;
+  const site = snap.data();
+  return site.sub_account_id !== claim.sub_account_id || B.normalizeDomain(site.domain?.name) !== domain;
+}
+
+/**
+ * Site/{siteId} written. Deleted: take it offline and release its domain claim. Domain removed / changed:
+ * release the old claim at once (the new hostname is claimed on the next publish).
+ */
+async function onSiteWritten(siteId, before, after) {
+  if (!before) return "created";
+  if (!after) {
+    if (before.sub_account_id) await takeSiteOffline(before.sub_account_id, siteId, before.published_slug);
+    await releaseSiteDomains(siteId, null);
+    return "deleted";
+  }
+  const prev = B.normalizeDomain(before.domain?.name);
+  const next = B.normalizeDomain(after.domain?.name);
+  if (prev === next) return "unchanged";
+  await releaseSiteDomains(siteId, next || null);
+  return "domain_changed";
 }
 
 const sitesPublic = onRequest({ cors: true, timeoutSeconds: 30 }, sitesPublicHandler);
 const submitForm = onRequest({ cors: true, timeoutSeconds: 60 }, submitFormHttp);
 const publishSite = onCall({ timeoutSeconds: 120 }, publishSiteHandler);
 const unpublishSite = onCall({ timeoutSeconds: 60 }, unpublishSiteHandler);
+const sitesOnSiteWrite = onDocumentWritten({ document: "Site/{siteId}", retry: false }, async (event) => {
+  const before = event.data?.before?.exists ? event.data.before.data() : null;
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  try {
+    await onSiteWritten(event.params.siteId, before, after);
+  } catch (err) {
+    console.error("[sitesOnSiteWrite] failed", event.params?.siteId, err);
+  }
+});
 
 module.exports = {
   sitesPublic,
   submitForm,
   publishSite,
   unpublishSite,
+  sitesOnSiteWrite,
   // exported for tests
-  _internal: { getPublicForm, submitFormHandler, getPublicPage, trackHandler, recordSiteEvent, publishSiteHandler, unpublishSiteHandler, parseBody, ipHash },
+  _internal: { getPublicForm, submitFormHandler, getPublicPage, trackHandler, recordSiteEvent, publishSiteHandler, unpublishSiteHandler, parseBody, ipHash, onSiteWritten, releaseSiteDomains },
 };

@@ -198,6 +198,7 @@ export default function CalendarEditorDialog({ open, onOpenChange, accountId, ca
     if (slug && !e.slug) {
       const snap = await getDocs(query(collection(db, "BookingCalendar"), where("sub_account_id", "==", accountId), where("slug", "==", slug)));
       if (snap.docs.some((d) => d.id !== calendar?.id)) e.slug = "Another calendar already uses this URL.";
+      else if (groups.some((g) => g.slug === slug)) e.slug = "A calendar group already uses this URL.";
     }
     setErrors(e);
     if (e.name || e.slug) setTab("details");

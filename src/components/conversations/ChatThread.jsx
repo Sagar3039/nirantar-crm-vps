@@ -914,8 +914,7 @@ export default function ChatThread({
                     ].map(({ label, tag }) => {
                       const sampleResolved = renderTemplate(tag, {
                         contact: contact || {},
-                        user: currentUser || auth.currentUser || {},
-                        location: { name: accountId }
+                        user: currentUser || auth.currentUser || {}
                       });
                       const previewVal = sampleResolved && sampleResolved !== tag ? sampleResolved : tag;
 

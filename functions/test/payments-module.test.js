@@ -476,3 +476,96 @@ test("reminders and estimate expiry never overwrite a document that changed mean
   assert.match(r.delivery.email.error, /Do Not Disturb/);
   assert.equal(sent.email.length, before);
 });
+
+// -------------------------------------------------- due dates, send / pay races ----
+test("invoices default the due date to issue date + payment terms (7 days when terms are invalid)", async () => {
+  const { pay, db } = setup(); // clock: 2026-11-01
+  const a = await pay.save("invoice", "s1", { customer_name: "Pat", items: [{ name: "Fix", qty: 1, unit_cents: 100 }] });
+  assert.equal(a.issue_date, "2026-11-01");
+  assert.equal(a.due_date, "2026-11-15"); // default terms: 14 days
+  await pay.saveSettings("s1", { payment_terms_days: 30 });
+  const b = await pay.save("invoice", "s1", { customer_name: "Pat", issue_date: "2026-12-01", items: [{ name: "Fix", qty: 1, unit_cents: 100 }] });
+  assert.equal(b.due_date, "2026-12-31");
+  const c = await pay.save("invoice", "s1", { customer_name: "Pat", due_date: "2026-11-20", items: [{ name: "Fix", qty: 1, unit_cents: 100 }] });
+  assert.equal(c.due_date, "2026-11-20", "an explicit due date wins");
+  db.store.set("PaySettings/s1", { ...db.store.get("PaySettings/s1"), payment_terms_days: "abc" });
+  const d = await pay.save("invoice", "s1", { customer_name: "Pat", items: [{ name: "Fix", qty: 1, unit_cents: 100 }] });
+  assert.equal(d.due_date, "2026-11-08");
+  // editing keeps the original issue date
+  const e = await pay.save("invoice", "s1", { customer_name: "Pat Lee", items: [{ name: "Fix", qty: 1, unit_cents: 100 }] }, b.id);
+  assert.equal(e.issue_date, "2026-12-01");
+  assert.equal(e.due_date, "2026-12-08");
+});
+
+test("send / resend: a double click or Send + Resend race delivers once; a sent invoice is not 'sent' again", async () => {
+  const { pay, sent, db } = setup();
+  const inv = await pay.save("invoice", "s1", { customer_name: "Pat", contact_id: "c1", items: [{ name: "Fix", qty: 1, unit_cents: 100 }] });
+  const results = await Promise.allSettled([
+    pay.invoiceAction("s1", inv.id, "send", { channels: { email: true } }),
+    pay.invoiceAction("s1", inv.id, "send", { channels: { email: true } }),
+    pay.invoiceAction("s1", inv.id, "resend", { channels: { email: true } }),
+  ]);
+  assert.equal(sent.email.length, 1, "one email for three clicks");
+  assert.equal(results.filter((r) => r.status === "fulfilled" && !r.value.already_sent).length, 1);
+  const stored = db.store.get(`PayInvoice/${inv.id}`) || [...db.store.entries()].find(([k]) => k.endsWith(`/${inv.id}`))[1];
+  assert.equal(stored.status, "sent");
+  assert.equal(stored.send_lock_until, null, "lock released");
+
+  // later: "send" from a stale screen is a no-op, "resend" really sends again
+  const again = await pay.invoiceAction("s1", inv.id, "send", { channels: { email: true } });
+  assert.equal(again.already_sent, true);
+  assert.equal(sent.email.length, 1);
+  await pay.invoiceAction("s1", inv.id, "resend", { channels: { email: true } });
+  assert.equal(sent.email.length, 2);
+});
+
+test("public pay: a paid invoice cannot be paid again; a double submit charges once", async () => {
+  const { pay, billing, db } = setup();
+  await billing.connectStripe("sub_s1", {});
+  const inv = await pay.save("invoice", "s1", { customer_name: "Pat", customer_email: "p@x.com", items: [{ name: "Work", qty: 1, unit_cents: 5000 }] });
+  await pay.invoiceAction("s1", inv.id, "send", { channels: {} });
+  const txs = () => [...db.store.entries()].filter(([k, v]) => v.source === "invoice" && v.source_id === inv.id && v.status === "succeeded");
+
+  const both = await Promise.allSettled([
+    pay.publicPay("invoice", inv.public_token, { card: GOOD, payer: { idempotency_key: "page-1" } }),
+    pay.publicPay("invoice", inv.public_token, { card: GOOD, payer: { idempotency_key: "page-1" } }),
+  ]);
+  assert.equal(both.filter((r) => r.status === "fulfilled").length, 1);
+  assert.match(both.find((r) => r.status === "rejected").reason.message, /already being processed|already paid|is paid/);
+  assert.equal(txs().length, 1, "one payment recorded");
+  await assert.rejects(pay.publicPay("invoice", inv.public_token, { card: GOOD }), /This invoice is paid/);
+  assert.equal(txs().length, 1);
+  // same idempotency key retried after the lock: same charge, recorded once
+  const link = await pay.save("link", "s1", { name: "Tip", items: [{ name: "Tip", qty: 1, unit_cents: 500 }] });
+  await pay.publicPay("link", link.public_token, { card: GOOD, payer: { email: "a@x.com", idempotency_key: "k-1" } });
+  await pay.publicPay("link", link.public_token, { card: GOOD, payer: { email: "a@x.com", idempotency_key: "k-1" } });
+  assert.equal([...db.store.values()].filter((v) => v.source === "link" && v.source_id === link.id && v.status === "succeeded").length, 1);
+});
+
+test("Stripe mode: a second Pay click reuses the open Checkout Session for the invoice", async () => {
+  const { pay, gw } = await stripeConnected();
+  gw.retrieveCheckoutSession = async (acct, id) => ({ id, status: "open", url: `https://checkout.stripe.com/c/pay/${id}` });
+  const inv = await pay.save("invoice", "s1", { customer_name: "Pat", customer_email: "pat@x.com", items: [{ name: "Work", qty: 1, unit_cents: 12000 }] });
+  await pay.invoiceAction("s1", inv.id, "send", { channels: {} });
+  const first = await pay.createCheckout("invoice", inv.public_token, {});
+  const second = await pay.createCheckout("invoice", inv.public_token, {});
+  assert.equal(second.session_id, first.session_id);
+  assert.equal(second.reused, true);
+  assert.equal(gw.calls.filter((c) => c[0] === "checkout").length, 1);
+});
+
+test("estimate send: a double click delivers once and releases the lock", async () => {
+  const { pay, sent, db } = setup();
+  const est = await pay.save("estimate", "s1", { customer_name: "Pat", contact_id: "c1", items: [{ name: "Fix", qty: 1, unit_cents: 100 }] });
+  const both = await Promise.allSettled([
+    pay.estimateAction("s1", est.id, "send", { channels: { email: true } }),
+    pay.estimateAction("s1", est.id, "send", { channels: { email: true } }),
+  ]);
+  assert.equal(both.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(sent.email.length, 1);
+  const stored = [...db.store.entries()].find(([k]) => k.endsWith(`/${est.id}`))[1];
+  assert.equal(stored.status, "sent");
+  assert.equal(stored.send_lock_until, null);
+  await pay.estimateAction("s1", est.id, "send", { channels: { email: true } }); // a later resend still works
+  assert.equal(sent.email.length, 2);
+});

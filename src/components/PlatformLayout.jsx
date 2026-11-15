@@ -31,6 +31,12 @@ const platformNavItems = [
   { label: "Platform Settings", icon: Settings, path: "/platform/settings" },
 ];
 
+function platformUserName(user) {
+  if (!user) return "";
+  const full = user.full_name || [user.first_name, user.last_name].filter(Boolean).join(" ");
+  return (full || user.display_name || "").trim();
+}
+
 export default function PlatformLayout() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -283,17 +289,17 @@ export default function PlatformLayout() {
                     className="ml-1 flex h-8 items-center gap-2 rounded-lg pl-1 pr-1.5 transition-colors hover:bg-surface-3"
                   >
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
-                      {(user.display_name || user.email || "P")[0].toUpperCase()}
+                      {(platformUserName(user) || user.email || "P")[0].toUpperCase()}
                     </span>
                     <span className="hidden max-w-[120px] truncate text-[13px] font-medium text-ink-2 lg:block">
-                      {user.display_name || user.email?.split("@")[0]}
+                      {platformUserName(user) || user.email?.split("@")[0]}
                     </span>
                     <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60 p-1">
                   <DropdownMenuLabel className="px-2 py-2 font-normal">
-                    <p className="truncate text-[13px] font-medium text-ink">{user.display_name || "Platform Owner"}</p>
+                    <p className="truncate text-[13px] font-medium text-ink">{platformUserName(user) || "Platform Owner"}</p>
                     <p className="truncate text-[12px] text-ink-3">{user.email}</p>
                     <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-ink-3">
                       <Shield aria-hidden="true" className="h-3 w-3 text-ink-4" />

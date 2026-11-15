@@ -50,3 +50,43 @@ test("a reply texts the contact's assignee only when they switched SMS alerts on
   assert.equal(sent.sms[0].to, "+15550001111");
   assert.match(sent.sms[0].message, /Ann replied by SMS: "Can we move it to 3pm\?"/);
 });
+
+const bell = () => [...store].filter(([k]) => k.startsWith("Notification/")).map(([k, v]) => ({ id: k.split("/")[1], ...v }));
+
+test("every notification also lands in the in-app bell (unless in_app is off), deduped per record", async () => {
+  seed({ email: false });
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
+  const r = await notifyStaff([
+    { type: "contact_created", subAccountId: "s1", contactId: "c9", record: { id: "c9", first_name: "Bo", assigned_to: "u1" } },
+    { type: "appointment_created", subAccountId: "s1", contactId: "c1", record: { id: "ap2", title: "Demo", owner_uid: "u1", booking_calendar_id: "cal" } },
+    { type: "inbound_message_received", subAccountId: "s1", contactId: "c1", record: { id: "a1", type: "whatsapp", description: "Hi there" } },
+    { type: "task_added", subAccountId: "s1", contactId: "c1", record: { id: "t1", type: "task", title: "Call back", assignee_id: "u1" } },
+    { type: "appointment_status_changed", subAccountId: "s1", contactId: "c1", record: { id: "ap3", title: "Demo", owner_uid: "u1", status: "cancelled" } },
+    { type: "appointment_status_changed", subAccountId: "s1", contactId: "c1", record: { id: "ap4", owner_uid: "u1", status: "confirmed" } },
+    { type: "appointment_status_changed", subAccountId: "s1", contactId: "c1", record: { id: "ap5", owner_uid: "u1", status: "cancelled", cancelled_by: "u1" } },
+    { type: "contact_created", subAccountId: "s1", record: { id: "c2", assigned_to: "u1", created_source: "import" } },
+  ]);
+  assert.deepStrictEqual(r, ["off", "calendar_notifies", "off", "in_app", "in_app", "ignored", "self", "skipped"]);
+  const docs = bell();
+  assert.deepStrictEqual(docs.map((d) => d.type).sort(), ["appointment_booked", "appointment_cancelled", "client_reply", "new_lead", "task_assigned"]);
+  for (const d of docs) {
+    assert.equal(d.user_id, "u1"); assert.equal(d.sub_account_id, "s1"); assert.equal(d.read, false);
+    assert.ok(d.link.startsWith("/account/s1/")); assert.ok(d.created_at);
+  }
+  const reply = docs.find((d) => d.type === "client_reply");
+  assert.equal(reply.title, "New WhatsApp from Ann");
+  assert.equal(reply.link, "/account/s1/conversations?contactId=c1");
+  assert.equal(docs.find((d) => d.type === "task_assigned").link, "/account/s1/contacts/c1");
+
+  // Same record again -> same doc, not a second one.
+  await notifyStaff([{ type: "task_added", subAccountId: "s1", contactId: "c1", record: { id: "t1", type: "task", title: "Call back", assignee_id: "u1" } }]);
+  assert.equal(bell().length, 5);
+
+  seed({ in_app: false });
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
+  assert.deepStrictEqual(await notifyStaff([
+    { type: "contact_created", subAccountId: "s1", record: { id: "c5", assigned_to: "u1" } },
+    { type: "task_added", subAccountId: "s1", contactId: "c1", record: { id: "t2", assignee_id: "u1" } },
+  ]), ["email", "off"]);
+  assert.equal(bell().length, 0);
+});

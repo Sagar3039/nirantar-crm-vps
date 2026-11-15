@@ -6,6 +6,7 @@
  *  submitForm    (HTTP, public)  POST form submissions -> Contact upsert + FormSubmission + Activity
  *  publishSite   (callable)      publish a funnel/website (writes SitePage snapshots)
  *  unpublishSite (callable)      take a funnel/website offline
+ *  sitesOnSiteWrite (trigger)    Site/{id} deleted or domain changed -> release its custom-domain claim
  */
 const api = require("../sites/api");
 
@@ -14,4 +15,5 @@ module.exports = {
   submitForm: api.submitForm,
   publishSite: api.publishSite,
   unpublishSite: api.unpublishSite,
+  sitesOnSiteWrite: api.sitesOnSiteWrite,
 };

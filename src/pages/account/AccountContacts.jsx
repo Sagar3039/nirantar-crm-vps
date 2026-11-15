@@ -43,7 +43,8 @@ import { listScoped } from "@/lib/tenantScope";
 import { confirmAction } from "@/components/app/confirm";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { startBulkMessage } from "@/lib/bulkMessagingApi";
-import { sendReviewRequest } from "@/lib/crmApi";
+import { sendReviewRequest, listAssignees } from "@/lib/crmApi";
+import { assigneeLabel } from "@/lib/assignees";
 import { buildFieldCatalog, matchesSmartList } from "@/lib/smartListFilter";
 import { findDuplicateGroups } from "@/lib/crmModel";
 import MergeContactsDialog from "@/components/contacts/MergeContactsDialog";
@@ -296,6 +297,14 @@ export default function AccountContacts() {
     hasEmail: false
   });
 
+  // Team members, to show / sort the owner (`assigned_to` is a uid; older contacts hold an email or name)
+  const [teamMembers, setTeamMembers] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    listAssignees(accountId).then(list => { if (!cancelled) setTeamMembers(list || []); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [accountId]);
+
   // Sorting
   const [sortField, setSortField] = useState("created_date");
   const [sortDirection, setSortDirection] = useState("desc");
@@ -503,7 +512,8 @@ export default function AccountContacts() {
   }, [accountId, loadData, loadSmartLists]);
 
   const contactFieldDefs = useMemo(() => customFields.filter(cf => !cf.object_type || cf.object_type === "Contact"), [customFields]);
-  const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs), [contactFieldDefs]);
+  // The team lets "Assigned To" smart-list conditions match uid, email and name owners alike.
+  const fieldCatalog = useMemo(() => buildFieldCatalog(contactFieldDefs, { members: teamMembers }), [contactFieldDefs, teamMembers]);
   const duplicateCount = useMemo(() => findDuplicateGroups(contacts).length, [contacts]);
 
   // Reset page when filter / search / smart list changes
@@ -568,7 +578,14 @@ export default function AccountContacts() {
       let valA = a[sortField] ?? "";
       let valB = b[sortField] ?? "";
 
-      if (sortField === "name") {
+      if (sortField === "lead_score") {
+        // The scoring backend writes `score`; older / manual records use `lead_score`.
+        valA = Number(a.lead_score ?? a.score ?? 0) || 0;
+        valB = Number(b.lead_score ?? b.score ?? 0) || 0;
+      } else if (sortField === "assigned_to") {
+        valA = assigneeLabel(a.assigned_to, teamMembers).toLowerCase();
+        valB = assigneeLabel(b.assigned_to, teamMembers).toLowerCase();
+      } else if (sortField === "name") {
         valA = `${a.first_name || ""} ${a.last_name || ""}`.trim().toLowerCase();
         valB = `${b.first_name || ""} ${b.last_name || ""}`.trim().toLowerCase();
       } else if (typeof valA === "string") {
@@ -580,7 +597,7 @@ export default function AccountContacts() {
       if (valA > valB) return sortDirection === "asc" ? 1 : -1;
       return 0;
     });
-  }, [filteredContacts, sortField, sortDirection]);
+  }, [filteredContacts, sortField, sortDirection, teamMembers]);
 
   // Pagination Slice
   const totalPages = Math.max(1, Math.ceil(sortedContacts.length / pageSize));
@@ -1032,6 +1049,7 @@ export default function AccountContacts() {
         return _addDoc("Deal", {
           title: `${fullName} Opportunity`,
           stage: oppStage,
+          stage_id: (oppPipeline.stages || []).find(st => st?.name === oppStage)?.id || null,
           value,
           currency: "USD",
           pipeline_id: oppPipeline.id,
@@ -1228,16 +1246,17 @@ export default function AccountContacts() {
       case "country":
       case "website":
       case "industry":
-      case "assigned_to":
       case "pipeline":
       case "opportunity_stage":
         return contact[colKey] || "—";
+      case "assigned_to":
+        return assigneeLabel(contact.assigned_to, teamMembers, "—");
       case "opportunity_value":
         return contact.opportunity_value ? `$${contact.opportunity_value}` : "—";
       case "dnd":
         return contact.dnd ? "Yes" : "No";
       case "lead_score":
-        return contact.lead_score || "0";
+        return String(contact.lead_score ?? contact.score ?? 0);
       case "id":
         return <span className="font-mono text-[11px] text-ink-3">{contact.id.slice(0, 8)}...</span>;
       case "custom_fields_count":
@@ -1337,6 +1356,7 @@ export default function AccountContacts() {
           accountId={accountId}
           contacts={contacts}
           customFields={contactFieldDefs}
+          teamMembers={teamMembers}
           lists={customSmartLists}
           onOpenList={(name) => {
             setActiveSmartList(name);
@@ -2511,6 +2531,8 @@ export default function AccountContacts() {
           initialData={editingSmartList}
           contacts={contacts}
           customFields={contactFieldDefs}
+          teamMembers={teamMembers}
+          accountId={accountId}
           name={newSmartListName}
           setName={setNewSmartListName}
           status={newSmartListStatus}

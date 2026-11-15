@@ -32,6 +32,7 @@ import {
   deleteDoc, updateDoc, addDoc
 } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
+import { listAssignees } from "@/lib/crmApi";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import TaskDrawer from "./TaskDrawer";
 import ManageFieldsModal from "./ManageFieldsModal";
@@ -153,13 +154,13 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
     let isMounted = true;
 
     async function loadAuxData() {
-      // Team members
+      // Team members of this sub-account (crmListAssignees -> [{ id: uid, name, email }])
+      const myUid = user?.uid || user?.id || null;
       try {
-        const usersSnap = await getDocs(collection(db, "Users")).catch(() => ({ docs: [] }));
-        const list = (usersSnap.docs || []).map(d => ({ id: d.id, ...d.data() }));
-        if (user && !list.some(u => u.id === user.id || u.uid === user.id)) {
+        const list = accountId ? [...(await listAssignees(accountId))] : [];
+        if (user && myUid && !list.some(u => u.id === myUid || u.uid === myUid)) {
           list.unshift({
-            id: user.id || "me",
+            id: myUid,
             name: user.name || user.email?.split("@")[0] || "You",
             email: user.email || "",
             role: user.role || "Owner"
@@ -167,9 +168,9 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         }
         if (isMounted) setTeamMembers(list);
       } catch {
-        if (isMounted && user) {
+        if (isMounted && user && myUid) {
           setTeamMembers([{
-            id: user.id || "me",
+            id: myUid,
             name: user.name || "You",
             email: user.email || ""
           }]);
@@ -300,7 +301,7 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         if (assigneeFilter === "unassigned") {
           if (task.assignee_id) return false;
         } else if (assigneeFilter === "me") {
-          const myId = user?.id || "me";
+          const myId = user?.uid || user?.id || "me";
           if (task.assignee_id !== myId && task.assignee_name !== user?.name) return false;
         } else {
           if (task.assignee_id !== assigneeFilter) return false;

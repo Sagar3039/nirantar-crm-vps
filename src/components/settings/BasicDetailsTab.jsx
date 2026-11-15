@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import {
   Info, Copy, Plus, ArrowRight, Loader2, Check
 } from "lucide-react";
-import { COUNTRIES, TIMEZONES, getDialCodeForCountry } from "@/utils/countries";
+import { COUNTRIES, TIMEZONES, getDialCodeForCountry, normalizeTimezone } from "@/utils/countries";
 import { Switch } from "@/components/ui/switch";
 import PhoneInput from "@/components/ui/phone-input";
 import {
@@ -113,22 +113,8 @@ const CURRENCIES = [
   { code: "AED", label: "AED (د.إ)" }
 ];
 
-const LANGUAGES = [
-  "English (United States)",
-  "English (United Kingdom)",
-  "English (Australia)",
-  "English (Canada)",
-  "Spanish (Latin America)",
-  "Spanish (Spain)",
-  "French (France)",
-  "French (Canada)",
-  "German",
-  "Italian",
-  "Portuguese (Brazil)",
-  "Hindi",
-  "Arabic",
-  "Chinese (Simplified)"
-];
+// Platform / outbound language pickers were removed: the app has no translations and template rendering
+// ignores a language, so the choice changed nothing. Existing saved values are kept as they are.
 
 const JOB_POSITIONS = [
   "Chief Executive Officer (CEO)",
@@ -164,7 +150,7 @@ const defaultForm = {
   postal_code: "",
   state: "Minnesota",
   country: "United States",
-  timezone: "America/New_York_EDT",
+  timezone: "America/New_York",
   platform_language: "English (United States)",
   outbound_language: "English (United States)",
   rep_first_name: "",
@@ -214,6 +200,8 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
             ...prev,
             ...data,
             name: data.name || data.friendly_business_name || prev.name,
+            // Older docs saved the non-IANA "America/New_York_EDT".
+            timezone: normalizeTimezone(data.timezone, prev.timezone),
             general_settings: {
               ...prev.general_settings,
               ...(data.general_settings || {})
@@ -382,7 +370,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
         postal_code: (form.postal_code || "").trim(),
         state: form.state || "",
         country: form.country || "United States",
-        timezone: form.timezone || "America/New_York_EDT",
+        timezone: normalizeTimezone(form.timezone),
         platform_language: form.platform_language || "English (United States)",
         outbound_language: form.outbound_language || "English (United States)"
       };
@@ -960,54 +948,9 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                   {TIMEZONES.map(tz => (
                     <option key={tz.value} value={tz.value}>{tz.label}</option>
                   ))}
-                </select>
-              </div>
-
-              {/* Platform Language */}
-              <div>
-                <label htmlFor="bd-platform-language" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
-                  <span>Platform Language</span>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
-                      Default interface language for this sub-account
-                    </TooltipContent>
-                  </Tooltip>
-                </label>
-                <select id="bd-platform-language"
-                  value={form.platform_language}
-                  onChange={(e) => handleChange("platform_language", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  {LANGUAGES.map(lang => (
-                    <option key={lang} value={lang}>{lang}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Outbound communication language for custom values */}
-              <div>
-                <label htmlFor="bd-outbound-language" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
-                  <span>Outbound communication language for custom values</span>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
-                      Determines date/currency/number formatting in outbound communications
-                    </TooltipContent>
-                  </Tooltip>
-                </label>
-                <select id="bd-outbound-language"
-                  value={form.outbound_language}
-                  onChange={(e) => handleChange("outbound_language", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  {LANGUAGES.map(lang => (
-                    <option key={lang} value={lang}>{lang}</option>
-                  ))}
+                  {form.timezone && !TIMEZONES.some(tz => tz.value === form.timezone) && (
+                    <option value={form.timezone}>{form.timezone}</option>
+                  )}
                 </select>
               </div>
 

@@ -23,6 +23,7 @@ import SubAccountSwitcher from "./SubAccountSwitcher";
 import QuickNotesWidget from "./QuickNotesWidget";
 import Dialer from "./Dialer";
 import NavSearchBar from "./search/NavSearchBar";
+import NotificationBell from "./notifications/NotificationBell";
 import useAgencyBranding, { useApplyBranding } from "@/components/settings/agency/useAgencyBranding";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
 import { agencyMenuLinks, customLinkPath, isSafeUrl } from "@/components/settings/agency/customLinks";
@@ -78,6 +79,13 @@ function GatedOutlet() {
     if (!ent.hasFeature(rule.feature)) return <UpgradeWall featureKey={rule.feature} title={rule.label} />;
   }
   return <Outlet />;
+}
+
+/** Name shown in the account menu: Users docs carry full_name / first_name + last_name, rarely display_name. */
+function userDisplayName(user) {
+  if (!user) return "";
+  const parts = `${user.first_name || ""} ${user.last_name || ""}`.trim();
+  return (user.full_name || "").trim() || parts || (user.display_name || "").trim() || (user.displayName || "").trim() || "";
 }
 
 export default function Layout() {
@@ -381,6 +389,7 @@ export default function Layout() {
 
             {labEnabled(agency, "agency_header_dialer") && <Dialer />}
             {labEnabled(agency, "agency_quick_notes") && <QuickNotesWidget />}
+            <NotificationBell />
 
             {user && (
               <DropdownMenu>
@@ -391,17 +400,17 @@ export default function Layout() {
                     className="ml-1 flex h-8 items-center gap-2 rounded-lg pl-1 pr-1.5 transition-colors hover:bg-surface-3"
                   >
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-4 text-[11px] font-semibold text-ink ring-1 ring-line-2">
-                      {(user.display_name || user.email || "A")[0].toUpperCase()}
+                      {(userDisplayName(user) || user.email || "A")[0].toUpperCase()}
                     </span>
                     <span className="hidden max-w-[120px] truncate text-[13px] font-medium text-ink-2 lg:block">
-                      {user.display_name || user.email?.split("@")[0]}
+                      {userDisplayName(user) || user.email?.split("@")[0]}
                     </span>
                     <ChevronDown aria-hidden="true" className="h-3 w-3 text-ink-4" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60 p-1">
                   <DropdownMenuLabel className="px-2 py-2 font-normal">
-                    <p className="truncate text-[13px] font-medium text-ink">{user.display_name || "Agency Admin"}</p>
+                    <p className="truncate text-[13px] font-medium text-ink">{userDisplayName(user) || user.email?.split("@")[0] || "Agency Admin"}</p>
                     <p className="truncate text-[12px] text-ink-3">{user.email}</p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />

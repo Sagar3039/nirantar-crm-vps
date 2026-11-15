@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import PhoneInput from "@/components/ui/phone-input";
 import TagBadge from "@/components/common/TagBadge";
 import { Button } from "@/components/ui/button";
+import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 
 /** Collapsible properties group: a kit-style panel whose header toggles the body. */
 function CardSection({ title, children, defaultOpen = true, count }) {
@@ -114,22 +115,23 @@ export default function ContactDetailsPanel({
             <LabeledField label="Owner">
               <span className="relative block">
                 <User aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+                {/* Owner is stored as the member's uid; legacy email / name values resolve to the member. */}
                 <select
-                  value={form.assigned_to || ""}
+                  value={assigneeUid(form.assigned_to, teamMembers)}
                   onChange={e => { onFieldChange("assigned_to", e.target.value); onFieldCommit("assigned_to", e.target.value); }}
                   className={cn(lineInput, "cursor-pointer pl-8")}
                 >
                   <option value="">Unassigned</option>
                   {teamMembers.map(u => {
                     const label = u.full_name || u.name || u.email;
-                    const val = u.full_name || u.name || u.email;
+                    const val = u.id || u.uid || u.email;
                     return (
-                      <option key={u.id || u.email} value={val}>
+                      <option key={val} value={val}>
                         {label}
                       </option>
                     );
                   })}
-                  {form.assigned_to && !teamMembers.some(u => (u.full_name === form.assigned_to || u.name === form.assigned_to || u.email === form.assigned_to)) && (
+                  {form.assigned_to && !resolveAssignee(form.assigned_to, teamMembers) && (
                     <option value={form.assigned_to}>{form.assigned_to}</option>
                   )}
                 </select>

@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { COUNTRIES, TIMEZONES, getDialCodeForCountry } from "@/utils/countries";
+import { COUNTRIES, TIMEZONES, getDialCodeForCountry, normalizeTimezone } from "@/utils/countries";
 import { BUSINESS_TYPES } from "@/utils/businessTypes";
 import PhoneInput from "@/components/ui/phone-input";
 
@@ -176,7 +176,7 @@ export default function SubAccountForm({ form, setForm, agencies = [] }) {
           </div>
           <div className="sm:col-span-2">
             {lbl("tz", "Timezone")}
-            <Select value={form.timezone || ""} onValueChange={v => setForm(f => ({ ...f, timezone: v }))}>
+            <Select value={form.timezone ? normalizeTimezone(form.timezone) : ""} onValueChange={v => setForm(f => ({ ...f, timezone: v }))}>
               <SelectTrigger id={fid("tz")}><SelectValue placeholder="Select timezone" /></SelectTrigger>
               <SelectContent className="max-h-72">
                 {TIMEZONES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}

@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { useParams } from "react-router-dom";
 import {
   X, Pencil, SlidersHorizontal, ArrowUpDown, LayoutGrid,
   Copy, Download, Trash2, ChevronDown, ChevronRight, Check
@@ -6,6 +7,7 @@ import {
 import { cn } from "@/lib/utils";
 import SmartListConditions from "./SmartListConditions";
 import { buildFieldCatalog, countConditions, filtersOf, matchesSmartList } from "@/lib/smartListFilter";
+import { listAssignees } from "@/lib/crmApi";
 
 const SORT_FIELD_OPTIONS = [
   { value: "name", label: "Contact Name" },
@@ -37,6 +39,9 @@ export default function AddSmartListPanel({
   contacts = [],
   availableTags = [],
   customFields = [],
+  // Team for "Assigned To" conditions ([{ id, name, email }]); loaded with listAssignees when not passed.
+  teamMembers,
+  accountId: propAccountId,
   onSave,
   onClose,
   onDelete,
@@ -48,7 +53,19 @@ export default function AddSmartListPanel({
   // Form State
   const [name, setName] = useState(initialData?.name || propName || "");
   const [filters, setFilters] = useState(() => filtersOf(initialData || (propStatus && propStatus !== "all" ? { status: propStatus } : {})));
-  const catalog = useMemo(() => buildFieldCatalog(customFields), [customFields]);
+  const params = useParams();
+  const accountId = propAccountId || params.accountId || null;
+  const [loadedMembers, setLoadedMembers] = useState([]);
+  useEffect(() => {
+    if (teamMembers !== undefined || !accountId) return undefined;
+    let cancelled = false;
+    listAssignees(accountId)
+      .then((list) => { if (!cancelled) setLoadedMembers(Array.isArray(list) ? list : []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [teamMembers, accountId]);
+  const members = teamMembers !== undefined ? teamMembers || [] : loadedMembers;
+  const catalog = useMemo(() => buildFieldCatalog(customFields, { members }), [customFields, members]);
 
   const [sortField, setSortField] = useState(initialData?.sortField || "created_date");
   const [sortDirection, setSortDirection] = useState(initialData?.sortDirection || "desc");

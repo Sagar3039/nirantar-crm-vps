@@ -112,7 +112,10 @@ const PAGE_SIZE = 10;
 
 const th = "h-9 px-4 text-left text-[12px] font-medium text-ink-3";
 const td = "h-11 px-4";
-const checkboxClass = "h-3.5 w-3.5 rounded border-line-2 bg-surface-1 accent-primary";
+
+/** Which workflow queued the task (Activity.automation_name from automation/runner.js), or "Manual". */
+const workflowOf = (t) => t.automation_name || (t.automation_id ? "Untitled workflow" : "Manual");
+const typeOf = (t) => (t.task_type === "sms" ? "SMS" : t.task_type === "call" ? "Call" : /\bcall\b/i.test(t.title || "") ? "Call" : /\bsms\b|\btext\b/i.test(t.title || "") ? "SMS" : "Task");
 
 export default function ManualActionsView({ accountId }) {
   const [tasks, setTasks] = useState([]);
@@ -138,12 +141,18 @@ export default function ManualActionsView({ accountId }) {
     [tasks]
   );
 
+  const workflows = useMemo(
+    () => Array.from(new Set(tasks.map(workflowOf))).sort((a, b) => (a === "Manual" ? -1 : b === "Manual" ? 1 : a.localeCompare(b))),
+    [tasks]
+  );
+
   const filtered = useMemo(() => {
     return tasks.filter(t => {
+      if (workflowFilter !== "all" && workflowOf(t) !== workflowFilter) return false;
       if (assigneeFilter !== "all" && t.owner_email !== assigneeFilter) return false;
       return true;
     });
-  }, [tasks, assigneeFilter]);
+  }, [tasks, workflowFilter, assigneeFilter]);
 
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -154,7 +163,7 @@ export default function ManualActionsView({ accountId }) {
   };
 
   const remove = async (t) => {
-    if (!(await confirmAction({ title: "Delete this manual action?", description: `The ${t.task_type === "sms" || /sms/i.test(t.title || "") ? "SMS" : "call"} task for ${t.contact_name || "this contact"} is removed. This cannot be undone.`, confirmText: "Delete Action", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: "Delete this manual action?", description: `The ${typeOf(t) === "Task" ? "" : `${typeOf(t) === "SMS" ? "SMS" : "call"} `}task for ${t.contact_name || "this contact"} is removed. This cannot be undone.`, confirmText: "Delete Action", tone: "danger" }))) return;
     await _deleteDoc("Activity", t.id);
     setTasks(p => p.filter(x => x.id !== t.id));
   };
@@ -179,9 +188,10 @@ export default function ManualActionsView({ accountId }) {
             className="min-w-[180px]"
             aria-label="Filter by workflow"
             value={workflowFilter}
-            onChange={e => setWorkflowFilter(e.target.value)}
+            onChange={e => { setWorkflowFilter(e.target.value); setPage(1); }}
           >
             <option value="all">All Workflows</option>
+            {workflows.map(w => <option key={w} value={w}>{w === "Manual" ? "Added manually" : w}</option>)}
           </NativeSelect>
           <NativeSelect
             size="sm"
@@ -202,17 +212,14 @@ export default function ManualActionsView({ accountId }) {
         ) : paginated.length === 0 ? (
           <EmptyState
             icon={CheckCircle2}
-            title="No pending manual actions"
-            body="When a workflow or teammate assigns you a call or SMS task, it shows up here."
+            title={tasks.length ? "No actions match these filters" : "No pending manual actions"}
+            body={tasks.length ? "Pick another workflow or assignee." : "When a workflow or teammate assigns you a call or SMS task, it shows up here."}
           />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-[13px]">
               <thead className="border-b border-line">
                 <tr>
-                  <th className="h-9 w-10 px-4 text-center">
-                    <input type="checkbox" aria-label="Select all actions" className={checkboxClass} />
-                  </th>
                   <th className={th}>Contact</th>
                   <th className={th}>Workflow</th>
                   <th className={th}>Assigned To</th>
@@ -225,14 +232,11 @@ export default function ManualActionsView({ accountId }) {
               <tbody className="divide-y divide-line">
                 {paginated.map(t => (
                   <tr key={t.id} className="transition-colors hover:bg-surface-2">
-                    <td className={`${td} text-center`}>
-                      <input type="checkbox" aria-label={`Select action for ${t.contact_name || "contact"}`} className={checkboxClass} />
-                    </td>
                     <td className={`${td} font-medium text-ink`}>{t.contact_name || "—"}</td>
-                    <td className={`${td} text-ink-2`}>{t.title?.includes(":") ? t.title.split(":")[0] : "Manual"}</td>
+                    <td className={`${td} text-ink-2`}>{workflowOf(t)}</td>
                     <td className={`${td} text-ink-2`}>{t.owner_email || "Unassigned"}</td>
                     <td className={td}>
-                      <StatusPill tone="neutral" dot={false}>{t.task_type === "sms" ? "SMS" : t.task_type === "call" || t.title?.toLowerCase().includes("call") ? "Call" : "SMS"}</StatusPill>
+                      <StatusPill tone="neutral" dot={false}>{typeOf(t)}</StatusPill>
                     </td>
                     <td className={td}>
                       <StatusPill tone="amber" className="capitalize">{t.status || "pending"}</StatusPill>

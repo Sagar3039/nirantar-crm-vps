@@ -458,7 +458,7 @@ export default function AccountSettings() {
       {tab === "conversation-providers" && (
         canManageAdvancedSettings ? (
           <>
-            <PageHeader title="Conversation Providers" description="Choose which connected service sends this sub-account's SMS and email." />
+            <PageHeader title="Conversation Providers" description="Connected messaging services and how this sub-account's messages are sent." />
             <ConversationProviders accountId={accountId} canEdit={canManageAdvancedSettings} />
           </>
         ) : (

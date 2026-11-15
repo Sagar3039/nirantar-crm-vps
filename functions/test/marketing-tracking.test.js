@@ -382,3 +382,20 @@ test("plain-text templates keep their line breaks and links when sent as campaig
   assert.match(sent.email[0].html, /trackClick\//); // the auto-linked URL is click-tracked too
   assert.match(sent.email[0].text, /Hello Jane\nLine two/);
 });
+
+test("campaigns render custom values, contact custom fields, location and assigned user; unknown tags are blank", async () => {
+  seed();
+  store.set("SubAccount/s1", { ...(store.get("SubAccount/s1") || {}), name: "Shop One", website: "https://shop.one" });
+  store.set("CustomValue/v1", { sub_account_id: "s1", name: "Promo Code", value: "SPRING10" });
+  store.set("CustomField/f1", { sub_account_id: "s1", field_name: "Favorite Color", unique_key: "{{contact.favorite_color}}" });
+  store.set("Contact/c1", { ...store.get("Contact/c1"), custom_fields: { f1: "Teal" } });
+  store.set("Campaign/k1", camp({
+    subject: "{{location.name}} x {{first_name}}",
+    content: "<p>{{custom_values.promo_code}} {{contact.favorite_color}} {{location.website}} {{user.name}} {{trigger_link.gone}}{{nope}}</p>",
+  }));
+  const claimed = await marketing.claimCampaign("k1", "s1");
+  await marketing.runCampaign({ campaign: claimed, accountId: "s1", sender });
+  assert.strictEqual(sent.email[0].subject, "Shop One x Jane");
+  assert.match(sent.email[0].html, /<p>SPRING10 Teal https:\/\/shop\.one Owner <\/p>/);
+  assert.ok(!sent.email[0].html.includes("{{"));
+});

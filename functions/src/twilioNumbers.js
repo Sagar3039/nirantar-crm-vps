@@ -1,6 +1,6 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
-const { requireAccountAccess } = require("./lib/guard");
+const { requireAccountAccess, requireActiveUser, requireSubAccountAdmin, isAgencyDefaultKey } = require("./lib/guard");
 const { getTwilioCredDocExact, patchTwilioCredDoc, listTwilioCredDocs } = require("./lib/credentialsStore");
 
 function twilioClientFor(cred) {
@@ -132,6 +132,19 @@ async function configureTwilioNumber(client, phoneNumber) {
   }
 }
 
+/**
+ * Changing which numbers a sub-account uses is an account setting: sub-account admins (and the
+ * agency owner / platform admin, whom requireSubAccountAdmin also admits) only. Agency-level keys are
+ * already restricted to the agency owner by requireAccountAccess.
+ */
+async function requireTwilioAdmin(request, rawAccountId) {
+  const accountId = await requireAccountAccess(request, rawAccountId);
+  if (!isAgencyDefaultKey(accountId) && accountId !== "validate") {
+    await requireSubAccountAdmin(request, accountId);
+  }
+  return accountId;
+}
+
 async function requireExistingCred(accountId) {
   const cred = await getTwilioCredDocExact(accountId);
   if (!cred) throw new HttpsError("failed-precondition", "Twilio is not configured for this account.");
@@ -139,7 +152,7 @@ async function requireExistingCred(accountId) {
 }
 
 const assignTwilioNumber = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const phoneNumber = request.data?.phoneNumber;
   if (!phoneNumber) throw new HttpsError("invalid-argument", "phoneNumber is required.");
 
@@ -179,7 +192,7 @@ const assignTwilioNumber = onCall(async (request) => {
 });
 
 const unassignTwilioNumber = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const phoneNumber = request.data?.phoneNumber;
   if (!phoneNumber) throw new HttpsError("invalid-argument", "phoneNumber is required.");
 
@@ -192,7 +205,7 @@ const unassignTwilioNumber = onCall(async (request) => {
 });
 
 const setDefaultTwilioNumber = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const phoneNumber = request.data?.phoneNumber;
   if (!phoneNumber) throw new HttpsError("invalid-argument", "phoneNumber is required.");
 
@@ -208,7 +221,7 @@ const setDefaultTwilioNumber = onCall(async (request) => {
 });
 
 const syncTwilioNumberWebhooks = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const cred = await requireExistingCred(accountId);
   const client = twilioClientFor(cred);
   if (!client) throw new HttpsError("failed-precondition", "Twilio client not available.");

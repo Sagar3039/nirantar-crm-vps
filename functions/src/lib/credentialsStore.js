@@ -235,21 +235,32 @@ async function getEmailSettingsExact(accountId) {
   return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
 }
 
+/** The record a sub-account inherits from: its agency's default, else the unowned legacy platform default. */
+async function getInheritedEmailSettings(accountId) {
+  const agencyId = await agencyIdOfSubAccount(accountId);
+  if (agencyId) {
+    const scoped = await getEmailSettingsExact(agencyDefaultKey(agencyId));
+    if (scoped) return scoped;
+  }
+  const legacy = await getEmailSettingsExact(AGENCY_DEFAULT);
+  if (legacy && (!legacy.agency_id || legacy.agency_id === agencyId)) return legacy;
+  return null;
+}
+
 async function getEmailSettingsDoc(accountId) {
   if (accountId && isAgencyDefaultKey(accountId)) {
     return getEmailSettingsExact(accountId);
   }
   if (accountId) {
     const own = await getEmailSettingsExact(accountId);
-    if (own) return own;
-    const agencyId = await agencyIdOfSubAccount(accountId);
-    if (agencyId) {
-      const scoped = await getEmailSettingsExact(agencyDefaultKey(agencyId));
-      if (scoped) return scoped;
+    // A sub-account that only set its own sender name / address keeps sending with the inherited
+    // (agency-level) SendGrid key. The key is read live, never copied, so rotating it at the agency applies.
+    if (own && !own.api_key) {
+      const inherited = await getInheritedEmailSettings(accountId);
+      return inherited?.api_key ? { ...own, api_key: inherited.api_key, api_key_inherited: true } : own;
     }
-    const legacy = await getEmailSettingsExact(AGENCY_DEFAULT);
-    if (legacy && (!legacy.agency_id || legacy.agency_id === agencyId)) return legacy;
-    return null;
+    if (own) return own;
+    return getInheritedEmailSettings(accountId);
   }
   return getEmailSettingsExact(AGENCY_DEFAULT);
 }
@@ -266,11 +277,17 @@ async function upsertEmailSettingsDoc(accountId, fields, agencyId = null) {
 
   if (existing && existing.sub_account_id === accountId) {
     await db.collection(EMAIL_COLLECTION).doc(existing.id).set(patch, { merge: true });
-    return { id: existing.id, ...existing, ...patch };
+    // existing.api_key may be the inherited one (see getEmailSettingsDoc); it is returned, never written here.
+    return { id: existing.id, ...existing, ...patch, ...(patch.api_key ? { api_key_inherited: false } : {}) };
   }
 
+  // First save for a sub-account that was inheriting the agency's settings (e.g. only the sender name was
+  // changed): the new record has no key of its own, so report the inherited key it keeps sending with.
   const data = { sub_account_id: accountId, provider: "sendgrid", ...patch };
   const ref = await db.collection(EMAIL_COLLECTION).add(data);
+  if (!data.api_key && existing?.api_key) {
+    return { id: ref.id, ...data, api_key: existing.api_key, api_key_inherited: true };
+  }
   return { id: ref.id, ...data };
 }
 

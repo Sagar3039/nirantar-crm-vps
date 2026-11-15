@@ -128,11 +128,85 @@ async function findContactId(accountId, email) {
   return q.empty ? null : q.docs[0].id;
 }
 
+// ---- Welcome email ------------------------------------------------------------
+
+const DEFAULT_WELCOME_SUBJECT = "Your access to {{membership.offer_name}}";
+const DEFAULT_WELCOME_BODY = [
+  "Hi {{contact.first_name}},",
+  "",
+  "You now have access to {{membership.offer_name}} from {{location.name}}.",
+  "",
+  "Open your courses here (this link signs you in, no password needed):",
+  "{{membership.login_link}}",
+  "",
+  "If the link has expired, go to {{membership.portal_link}} and enter this email address to get a new one.",
+].join("\n");
+
+const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function portalBaseUrl() {
+  const configured = String(process.env.APP_BASE_URL || "").split(",").map((s) => s.trim().replace(/\/+$/, "")).find(Boolean);
+  return configured || `https://${process.env.GCLOUD_PROJECT || "nirantarcrm"}.web.app`;
+}
+
+/** Overridable in tests. */
+const welcomeDeps = {
+  /** One-time sign-in link for the member portal (falls back to the plain portal URL). */
+  async loginLink(email, portalUrl) {
+    try {
+      return await authApi().generateSignInWithEmailLink(email, { url: portalUrl, handleCodeInApp: true });
+    } catch (err) {
+      console.warn("[memberships] sign-in link not generated, sending the portal URL instead:", err?.message);
+      return portalUrl;
+    }
+  },
+  /** Platform sender: the sub-account's email settings, then the agency default (see email.resolveDefaultSender). */
+  async send(message) {
+    return require("../email").sendEmailInternal(message);
+  },
+};
+
+/**
+ * Welcome email for a new grant: the offer's own welcome_subject / welcome_body (merge tags allowed) or the
+ * default text, with the login link. Never throws - the grant itself already succeeded. Returns the outcome.
+ */
+async function sendWelcomeEmail({ subAccount, offer, email, name = "", contactId = null }) {
+  if (offer?.welcome_email_enabled === false) return { status: "disabled" };
+  try {
+    const { loadMergeContext, renderTemplate } = require("../lib/templateRender");
+    const portalUrl = `${portalBaseUrl()}/portal/${subAccount.id}`;
+    const loginLink = await welcomeDeps.loginLink(email, portalUrl);
+    let contact = contactId ? await loadDoc("Contact", contactId) : null;
+    if (contact && contact.sub_account_id !== subAccount.id) contact = null;
+    if (!contact) {
+      const [first, ...rest] = String(name || "").trim().split(/\s+/).filter(Boolean);
+      contact = { first_name: first || "", last_name: rest.join(" "), email };
+    }
+    const subjectTpl = String(offer.welcome_subject || "").trim() || DEFAULT_WELCOME_SUBJECT;
+    const bodyTpl = String(offer.welcome_body || "").trim() || DEFAULT_WELCOME_BODY;
+    const ctx = await loadMergeContext({
+      subAccountId: subAccount.id, subAccount, contact, texts: [subjectTpl, bodyTpl],
+      extra: { "membership.login_link": loginLink, "membership.portal_link": portalUrl, "membership.offer_name": offer.name || "your membership" },
+    });
+    const subject = renderTemplate(subjectTpl, ctx).replace(/\s+/g, " ").trim() || "Your membership access";
+    const text = renderTemplate(bodyTpl, ctx);
+    const linked = renderTemplate(bodyTpl, ctx, { escape: escHtml })
+      .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1">$1</a>');
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${linked}</div>`;
+    await welcomeDeps.send({ to: email, subject, text, html, subAccountId: subAccount.id });
+    return { status: "sent", at: new Date().toISOString() };
+  } catch (err) {
+    console.warn(`[memberships] welcome email to ${email} not sent:`, err?.message);
+    return { status: "failed", error: String(err?.message || "Email failed").slice(0, 300), at: new Date().toISOString() };
+  }
+}
+
 /**
  * Give `email` access to `offer` in `subAccount`. Idempotent: one Member per (account, email) and one
- * MemberAccess per (member, offer). Returns { memberId, created }.
+ * MemberAccess per (member, offer). A new (or re-granted) access sends the welcome email with the login link
+ * unless sendWelcome is false. Returns { memberId, created, welcome_email }.
  */
-async function grantAccess({ subAccount, offer, email: rawEmail, name = "", source = "manual", grantedBy = null }) {
+async function grantAccess({ subAccount, offer, email: rawEmail, name = "", source = "manual", grantedBy = null, sendWelcome = true }) {
   const email = normalizeEmail(rawEmail);
   if (!EMAIL_REGEX.test(email)) throw new HttpsError("invalid-argument", "Enter a valid email address.");
   if (!offer || offer.sub_account_id !== subAccount.id) throw new HttpsError("not-found", "Offer not found in this account.");
@@ -185,8 +259,18 @@ async function grantAccess({ subAccount, offer, email: rawEmail, name = "", sour
     granted_by: grantedBy,
     created_at: prior.exists && !prior.data().revoked_at ? prior.data().created_at : now,
     revoked_at: null,
+    ...(prior.exists && prior.data().welcome_email ? { welcome_email: prior.data().welcome_email } : {}),
   });
-  return { memberId, created };
+
+  // Welcome email only for a new (or re-activated) grant, so re-granting / a duplicate payment event sends nothing.
+  const newGrant = !prior.exists || Boolean(prior.data().revoked_at);
+  let welcome = null;
+  if (newGrant && sendWelcome) {
+    const memberDoc = await loadDoc("Member", memberId);
+    welcome = await sendWelcomeEmail({ subAccount, offer, email, name: cleanName || memberDoc?.name || "", contactId: memberDoc?.contact_id || null });
+    await accessRef.update({ welcome_email: welcome }).catch(() => null);
+  }
+  return { memberId, created, welcome_email: welcome };
 }
 
 /** Revoke one offer, or (no offerId) the whole membership including the portal claim. */
@@ -275,7 +359,7 @@ const memberGrantAccess = onCall(async (request) => {
   const offer = await loadDoc("Offer", requireString(request.data?.offerId, "offerId"));
   if (!offer || offer.sub_account_id !== subAccount.id) throw new HttpsError("not-found", "Offer not found in this account.");
   await enforceRateLimit("member_grant", subAccount.id, 60);
-  const result = await grantAccess({ subAccount, offer, email: request.data?.email, name: request.data?.name, source: "manual", grantedBy: caller.uid });
+  const result = await grantAccess({ subAccount, offer, email: request.data?.email, name: request.data?.name, source: "manual", grantedBy: caller.uid, sendWelcome: request.data?.sendWelcomeEmail !== false });
   return { success: true, ...result };
 });
 
@@ -383,6 +467,8 @@ module.exports = {
   mergeMemberClaims,
   offerMatchesTransaction,
   grantAccess,
+  sendWelcomeEmail,
+  welcomeDeps,
   revokeAccess,
   activeMemberFor,
   buildPortalSession,

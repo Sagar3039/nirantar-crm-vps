@@ -5,7 +5,7 @@ const { requireAccountAccess, requireActiveUser, requireString } = require("./li
 const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { db } = require("./lib/admin");
-const { renderTemplate } = require("./lib/templateRender");
+const { renderTemplate, loadMergeContext } = require("./lib/templateRender");
 const billingHooks = require("./billing/hooks");
 const { isChannelDnd, dndRefusalMessage, cleanAttachments } = require("./conversations/helpers");
 
@@ -235,11 +235,16 @@ async function performSmsSend(accountId, sender, data = {}) {
   const effectiveContact = contact || {
     name: "Friend", first_name: "Friend", last_name: "", phone: data.to || "", email: "", company_name: "", company: "",
   };
-  const message = renderTemplate(rawMessage, {
-    contact: effectiveContact,
-    user: { displayName: senderName, email: senderEmail },
-    location: { name: accountId },
-  });
+  // Shared renderer: sub-account ({{location.*}}), custom values, custom fields, trigger links and the contact's
+  // assigned user ({{user.*}}, else the sender).
+  const message = rawMessage.includes("{{")
+    ? renderTemplate(rawMessage, await loadMergeContext({
+      subAccountId: accountId,
+      contact: effectiveContact,
+      fallbackUser: { ...(sender?.profile || {}), name: senderName, email: senderEmail },
+      texts: [rawMessage],
+    }))
+    : rawMessage;
 
   const { sid, status, formattedTo, isWhatsApp } = await deliverSms(accountId, {
     to: data.to,

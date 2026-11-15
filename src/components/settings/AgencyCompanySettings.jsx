@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Copy, Check, Loader2, ChevronDown, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { COUNTRIES, TIMEZONES } from "@/utils/countries";
+import { COUNTRIES, TIMEZONES, normalizeTimezone } from "@/utils/countries";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader, PageTabs, Section, EmptyState } from "@/components/app/kit";
@@ -147,7 +147,7 @@ export default function AgencyCompanySettings({ user, activeAgencyId }) {
           state: data.state || "",
           country: data.country || "",
           postal_code: data.postal_code || data.zip || "",
-          timezone: data.timezone || "",
+          timezone: data.timezone ? normalizeTimezone(data.timezone) : "",
           ...(cs.address || {}),
         };
         const whiteLabel = { ...EMPTY_WHITE_LABEL, ...(cs.white_label || {}) };

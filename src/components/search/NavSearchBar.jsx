@@ -38,10 +38,55 @@ import {
   Loader2,
   Compass
 } from "lucide-react";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import { listScopedAsSnap } from "@/lib/tenantScope";
-import { db } from "@/lib/firebase";
+import { db, functions } from "@/lib/firebase";
+import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
+import { digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
+
+const DEBOUNCE_MS = 150;
+// Loaded lists are reused while the dropdown is reopened, then re-read so new records show up.
+const CACHE_TTL_MS = 60 * 1000;
+
+/** One contact as a search result. Opens the contact in its sub-account (agency scope: the agency Contacts page). */
+function contactItem(id, data, subAccountId, idPrefix = "c_") {
+  const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || data.company_name || data.email || data.phone || "Unnamed Contact";
+  return {
+    id: `${idPrefix}${id}`,
+    docId: id,
+    title: fullName,
+    subtitle: [data.email, data.phone, data.company || data.company_name].filter(Boolean).join(" • ") || "Contact",
+    path: subAccountId ? `/account/${subAccountId}/contacts/${id}` : "/contacts",
+    category: "Contacts",
+    categoryKey: "contacts",
+    type: "contact",
+    icon: Users,
+    digits: digitsOf(data.phone),
+    keywords: [fullName, data.email, data.phone, data.company, data.company_name, ...(Array.isArray(data.tags) ? data.tags : [])].filter(Boolean)
+  };
+}
+
+/** One team member as a search result. */
+function teamItem(id, data, path) {
+  const name = data.full_name || data.name || `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.displayName || data.display_name || data.email?.split("@")[0] || "Team Member";
+  const rawRole = data.role || data.sub_account_role || "";
+  const role = rawRole ? String(rawRole).replace(/_/g, " ").toUpperCase() : "STAFF";
+  const phone = data.phone_number || data.phone || "";
+  return {
+    id: `usr_${id}`,
+    docId: id,
+    title: name,
+    subtitle: [role, data.email, phone].filter(Boolean).join(" • "),
+    path,
+    category: "Team Members",
+    categoryKey: "team",
+    type: "team",
+    icon: ShieldCheck,
+    digits: digitsOf(phone),
+    keywords: [name, role, data.email, phone].filter(Boolean)
+  };
+}
 
 /* ── Static Navigation Catalogs ───────────────────────────────────── */
 
@@ -540,59 +585,96 @@ export default function NavSearchBar({
   const dropdownRef = useRef(null);
 
   const [queryText, setQueryText] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState("all");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   // Dynamic Data
   const [subAccountContacts, setSubAccountContacts] = useState([]);
   const [subAccountOpportunities, setSubAccountOpportunities] = useState([]);
   const [subAccountAppointments, setSubAccountAppointments] = useState([]);
+  const [subAccountTeam, setSubAccountTeam] = useState([]);
+  // Contacts found by a live email / phone lookup while typing (e.g. created after the list was loaded).
+  const [liveContacts, setLiveContacts] = useState([]);
+  const [liveSearching, setLiveSearching] = useState(false);
 
   const [agencySubAccounts, setAgencySubAccounts] = useState([]);
   const [agencyTeam, setAgencyTeam] = useState([]);
   const [agencyContacts, setAgencyContacts] = useState([]);
   const [agencyPipelines, setAgencyPipelines] = useState([]);
 
+  // Which scope the loaded lists belong to, and when they were loaded (they are refreshed after CACHE_TTL_MS).
   const cacheKeyRef = useRef("");
+  const loadedAtRef = useRef(0);
+  const inflightKeyRef = useRef("");
+  const pendingEnterRef = useRef(false); // Enter pressed before the debounced results arrived
+
+  const currentKey = scope === "subaccount" ? `sub_${accountId}` : `agency_${agencyId || user?.agency_id || "all"}`;
+  const currentKeyRef = useRef(currentKey);
+  currentKeyRef.current = currentKey;
 
   /* ── Detect OS for keyboard shortcut display ─────────────────── */
   const isMac = useMemo(() => {
     return typeof window !== "undefined" && /Mac|iPhone|iPod|iPad/.test(navigator.platform);
   }, []);
 
+  /* ── Debounce typing: filtering and live lookups follow the debounced text ── */
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(queryText), DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [queryText]);
+
+  /* ── Switching sub-account / agency: drop the previous scope's results at once ── */
+  useEffect(() => {
+    setSubAccountContacts([]);
+    setSubAccountOpportunities([]);
+    setSubAccountAppointments([]);
+    setSubAccountTeam([]);
+    setLiveContacts([]);
+    setAgencySubAccounts([]);
+    setAgencyTeam([]);
+    setAgencyContacts([]);
+    setAgencyPipelines([]);
+    setLoadError("");
+    cacheKeyRef.current = "";
+    loadedAtRef.current = 0;
+  }, [currentKey]);
+
   /* ── Load Dynamic Scope Data ─────────────────────────────────── */
   const loadData = useCallback(async () => {
-    const currentKey = scope === "subaccount" ? `sub_${accountId}` : `agency_${agencyId || user?.agency_id || "all"}`;
-    if (cacheKeyRef.current === currentKey) return;
+    const key = currentKey;
+    const fresh = cacheKeyRef.current === key && Date.now() - loadedAtRef.current < CACHE_TTL_MS;
+    if (fresh || inflightKeyRef.current === key) return;
 
+    inflightKeyRef.current = key;
     setLoading(true);
+    setLoadError("");
+    let failed = 0;
+    // A failed source still lets the others show; the dropdown says some results could not be loaded.
+    const soft = (p) => p.catch((err) => {
+      failed += 1;
+      console.warn("NavSearchBar: a search source failed:", err?.code || err?.message);
+      return { docs: [] };
+    });
+    const stillCurrent = () => currentKeyRef.current === key;
     try {
       if (scope === "subaccount" && accountId) {
-        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap] = await Promise.all([
-          getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId))).catch(() => ({ docs: [] }))
+        const [contactsSnap, oppsSnap, dealsSnap, apptsSnap, staffList] = await Promise.all([
+          soft(getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))),
+          soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId)))),
+          soft(getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId)))),
+          soft(getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId)))),
+          // The team list is admin-only on the server, so staff / viewers skip the call and get no Team results.
+          ["staff", "viewer"].includes(user?.subaccount_access?.[accountId]?.role || user?.role) && !user?.isPlatformAdmin
+            ? Promise.resolve([])
+            : httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => [])
         ]);
+        if (!stillCurrent()) return;
 
-        const contacts = (contactsSnap.docs || []).map((d) => {
-          const data = d.data();
-          const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || "Unnamed Contact";
-          return {
-            id: `c_${d.id}`,
-            docId: d.id,
-            title: fullName,
-            subtitle: [data.email, data.phone, data.company].filter(Boolean).join(" • ") || "Contact",
-            path: `/account/${accountId}/contacts/${d.id}`,
-            category: "Contacts",
-            categoryKey: "contacts",
-            type: "contact",
-            icon: Users,
-            keywords: [fullName, data.email, data.phone, data.company, ...(Array.isArray(data.tags) ? data.tags : [])].filter(Boolean)
-          };
-        });
+        const contacts = (contactsSnap.docs || []).map((d) => contactItem(d.id, d.data(), accountId));
 
         const deals = [];
         const seenDealIds = new Set();
@@ -612,7 +694,7 @@ export default function NavSearchBar({
             categoryKey: "opportunities",
             type: "opportunity",
             icon: GitBranch,
-            keywords: [name, val, stage, data.pipeline_name, data.contact_name].filter(Boolean)
+            keywords: [name, val, stage, data.pipeline_name, data.contact_name, data.contact_email].filter(Boolean)
           });
         });
 
@@ -632,7 +714,7 @@ export default function NavSearchBar({
             categoryKey: "opportunities",
             type: "opportunity",
             icon: GitBranch,
-            keywords: [name, val, stage, data.pipeline_name, data.contact_name].filter(Boolean)
+            keywords: [name, val, stage, data.pipeline_name, data.contact_name, data.contact_email].filter(Boolean)
           });
         });
 
@@ -654,10 +736,12 @@ export default function NavSearchBar({
           };
         });
 
+        const team = (staffList || []).map((m) => teamItem(m.uid || m.id || m.email, m, `/account/${accountId}/settings-account?tab=my-staff`));
+
         setSubAccountContacts(contacts);
         setSubAccountOpportunities(deals);
         setSubAccountAppointments(appts);
-        cacheKeyRef.current = currentKey;
+        setSubAccountTeam(team);
       } else if (scope === "agency") {
         const targetAgencyId = agencyId || user?.agency_id;
         let subAccQ = collection(db, "SubAccount");
@@ -665,17 +749,19 @@ export default function NavSearchBar({
           subAccQ = query(subAccQ, where("agency_id", "==", targetAgencyId));
         }
 
-        let teamQ = collection(db, "User");
+        // Team members live in "Users" (the legacy "User" collection is no longer written).
+        let teamQ = collection(db, "Users");
         if (targetAgencyId && !user?.isPlatformAdmin) {
           teamQ = query(teamQ, where("agency_id", "==", targetAgencyId));
         }
 
         const [subAccSnap, teamSnap, agencyContactsSnap, pipelinesSnap] = await Promise.all([
-          getDocs(subAccQ).catch(() => ({ docs: [] })),
-          getDocs(teamQ).catch(() => ({ docs: [] })),
-          listScopedAsSnap("Contact"),
-          listScopedAsSnap("Pipeline")
+          soft(getDocs(subAccQ)),
+          soft(getDocs(teamQ)),
+          soft(listScopedAsSnap("Contact")),
+          soft(listScopedAsSnap("Pipeline"))
         ]);
+        if (!stillCurrent()) return;
 
         const subAccounts = (subAccSnap.docs || []).map((d) => {
           const data = d.data();
@@ -695,39 +781,12 @@ export default function NavSearchBar({
           };
         });
 
-        const team = (teamSnap.docs || []).map((d) => {
-          const data = d.data();
-          const name = data.displayName || data.display_name || data.full_name || data.name || data.email?.split("@")[0] || "Team Member";
-          const role = data.role ? data.role.replace(/_/g, " ").toUpperCase() : "STAFF";
-          return {
-            id: `usr_${d.id}`,
-            docId: d.id,
-            title: name,
-            subtitle: [role, data.email, data.phone_number].filter(Boolean).join(" • "),
-            path: "/settings?tab=team",
-            category: "Team Members",
-            categoryKey: "team",
-            type: "team",
-            icon: ShieldCheck,
-            keywords: [name, role, data.email, data.phone_number].filter(Boolean)
-          };
-        });
+        const team = (teamSnap.docs || []).map((d) => teamItem(d.id, d.data(), "/settings?tab=team"));
 
-        const contacts = (agencyContactsSnap.docs || []).slice(0, 150).map((d) => {
+        // Every loaded contact is searchable (the results are capped, not the list); each opens in its sub-account.
+        const contacts = (agencyContactsSnap.docs || []).map((d) => {
           const data = d.data();
-          const fullName = `${data.first_name || ""} ${data.last_name || ""}`.trim() || data.name || data.company || "Agency Contact";
-          return {
-            id: `ac_${d.id}`,
-            docId: d.id,
-            title: fullName,
-            subtitle: [data.company, data.email, data.phone].filter(Boolean).join(" • ") || "Contact",
-            path: "/contacts",
-            category: "Contacts",
-            categoryKey: "contacts",
-            type: "contact",
-            icon: Users,
-            keywords: [fullName, data.company, data.email, data.phone].filter(Boolean)
-          };
+          return contactItem(d.id, data, data.sub_account_id || null, "ac_");
         });
 
         const pipelines = (pipelinesSnap.docs || []).map((d) => {
@@ -752,14 +811,49 @@ export default function NavSearchBar({
         setAgencyTeam(team);
         setAgencyContacts(contacts);
         setAgencyPipelines(pipelines);
-        cacheKeyRef.current = currentKey;
       }
+      if (failed) setLoadError("Some results couldn't be loaded.");
+      cacheKeyRef.current = key;
+      loadedAtRef.current = Date.now();
     } catch (err) {
       console.warn("NavSearchBar loadData error:", err);
+      if (stillCurrent()) setLoadError("Search couldn't load. Try again.");
     } finally {
-      setLoading(false);
+      if (inflightKeyRef.current === key) inflightKeyRef.current = "";
+      if (stillCurrent()) setLoading(false);
     }
-  }, [scope, accountId, agencyId, user]);
+  }, [currentKey, scope, accountId, agencyId, user]);
+
+  // Load on open, and again when the scope changes while open (e.g. switching sub-account) or the cache is stale.
+  useEffect(() => {
+    if (isOpen) loadData();
+  }, [isOpen, loadData]);
+
+  /* ── Live contact lookup while typing (sub-account): exact email / phone, no composite index needed ── */
+  useEffect(() => {
+    const q = debouncedQuery.trim();
+    if (scope !== "subaccount" || !accountId || !isOpen || q.length < 3 || !(isEmailLike(q) || isPhoneLike(q))) {
+      setLiveContacts([]);
+      setLiveSearching(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const values = isEmailLike(q)
+      ? [...new Set([q.toLowerCase(), q])].map((v) => ["email", v])
+      : [...new Set([q, `+${digitsOf(q)}`, digitsOf(q)])].map((v) => ["phone", v]);
+    setLiveSearching(true);
+    Promise.all(values.map(([field, value]) =>
+      getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where(field, "==", value), limit(10)))
+        .then((s) => s.docs)
+        .catch(() => [])
+    )).then((parts) => {
+      if (cancelled) return;
+      setLiveContacts(parts.flat().map((d) => contactItem(d.id, d.data(), accountId)));
+    }).finally(() => {
+      if (!cancelled) setLiveSearching(false);
+    });
+    return () => { cancelled = true; };
+  }, [debouncedQuery, scope, accountId, isOpen]);
 
   /* ── Keyboard Shortcut listener (Ctrl+K / Cmd+K) ─────────────── */
   useEffect(() => {
@@ -768,12 +862,11 @@ export default function NavSearchBar({
         e.preventDefault();
         inputRef.current?.focus();
         setIsOpen(true);
-        loadData();
       }
     };
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [loadData]);
+  }, []);
 
   /* ── Click Outside Listener ──────────────────────────────────── */
   useEffect(() => {
@@ -791,8 +884,9 @@ export default function NavSearchBar({
     if (scope === "subaccount") {
       const pages = SUB_ACCOUNT_PAGES(accountId || "default");
       return [
-        ...subAccountContacts,
+        ...mergeById(subAccountContacts, liveContacts),
         ...subAccountOpportunities,
+        ...subAccountTeam,
         ...subAccountAppointments,
         ...pages
       ];
@@ -809,7 +903,9 @@ export default function NavSearchBar({
     scope,
     accountId,
     subAccountContacts,
+    liveContacts,
     subAccountOpportunities,
+    subAccountTeam,
     subAccountAppointments,
     agencySubAccounts,
     agencyTeam,
@@ -824,6 +920,7 @@ export default function NavSearchBar({
         { key: "all", label: "All" },
         { key: "contacts", label: "Contacts" },
         { key: "opportunities", label: "Deals" },
+        { key: "team", label: "Team" },
         { key: "calendars", label: "Calendars" },
         { key: "navigation", label: "Pages & Settings" }
       ];
@@ -841,7 +938,7 @@ export default function NavSearchBar({
 
   /* ── Filtered and Ranked Results ─────────────────────────────── */
   const filteredResults = useMemo(() => {
-    const q = queryText.trim().toLowerCase();
+    const q = debouncedQuery.trim();
     let items = allItems;
 
     if (activeCategory !== "all") {
@@ -849,6 +946,7 @@ export default function NavSearchBar({
     }
 
     if (!q) {
+      if (activeCategory !== "all") return items.slice(0, 8);
       if (scope === "subaccount") {
         return items.filter((i) => i.type === "page").slice(0, 8);
       } else {
@@ -856,56 +954,29 @@ export default function NavSearchBar({
       }
     }
 
-    const queryTerms = q.split(/\s+/).filter(Boolean);
+    return rankItems(items, q, 25);
+  }, [allItems, debouncedQuery, activeCategory, scope]);
 
-    const scored = items.map((item) => {
-      let score = 0;
-      const titleLower = (item.title || "").toLowerCase();
-      const subtitleLower = (item.subtitle || "").toLowerCase();
-      const keywordsString = (item.keywords || []).join(" ").toLowerCase();
-
-      const matches = queryTerms.every(
-        (term) =>
-          titleLower.includes(term) ||
-          subtitleLower.includes(term) ||
-          keywordsString.includes(term)
-      );
-
-      if (!matches) return null;
-
-      if (titleLower === q) score += 100;
-      else if (titleLower.startsWith(q)) score += 60;
-      else if (titleLower.includes(q)) score += 30;
-
-      if (subtitleLower.includes(q)) score += 15;
-      if (keywordsString.includes(q)) score += 10;
-
-      if (item.type === "subaccount") score += 10;
-      if (item.type === "contact") score += 8;
-      if (item.type === "opportunity") score += 7;
-
-      return { item, score };
-    }).filter(Boolean);
-
-    scored.sort((a, b) => b.score - a.score);
-    return scored.map((s) => s.item).slice(0, 25);
-  }, [allItems, queryText, activeCategory, scope]);
+  const typing = queryText.trim() !== debouncedQuery.trim();
+  const busy = loading || liveSearching || typing;
 
   /* ── Group Results by Category ────────────────────────────────── */
-  const groupedResults = useMemo(() => {
+  // Keyboard order must equal display order, so the flat list is rebuilt from the groups.
+  const { groupedResults, orderedResults } = useMemo(() => {
     const groups = {};
     filteredResults.forEach((item) => {
       const cat = item.category || "General";
       if (!groups[cat]) groups[cat] = [];
       groups[cat].push(item);
     });
-    return groups;
+    return { groupedResults: groups, orderedResults: Object.values(groups).flat() };
   }, [filteredResults]);
 
   /* ── Action Handler ──────────────────────────────────────────── */
   const handleSelect = (item) => {
     if (!item) return;
     setIsOpen(false);
+    inputRef.current?.blur();
     if (item.path) {
       navigate(item.path);
     }
@@ -915,43 +986,69 @@ export default function NavSearchBar({
   const handleInputKeyDown = (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      setIsOpen(false);
-      inputRef.current?.blur();
+      if (isOpen) {
+        setIsOpen(false);
+      } else if (queryText) {
+        setQueryText("");
+      } else {
+        inputRef.current?.blur();
+      }
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!isOpen) {
         setIsOpen(true);
-        loadData();
-      } else {
-        setSelectedIndex((prev) => (prev < filteredResults.length - 1 ? prev + 1 : 0));
+      } else if (orderedResults.length) {
+        setSelectedIndex((prev) => (prev < orderedResults.length - 1 ? prev + 1 : 0));
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : Math.max(0, filteredResults.length - 1)));
+      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : Math.max(0, orderedResults.length - 1)));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (isOpen && filteredResults[selectedIndex]) {
-        handleSelect(filteredResults[selectedIndex]);
+      if (!isOpen) return;
+      if (typing) {
+        // Enter right after typing: search the text now and open the best match, never a stale one.
+        pendingEnterRef.current = true;
+        setDebouncedQuery(queryText);
+      } else if (orderedResults[selectedIndex]) {
+        handleSelect(orderedResults[selectedIndex]);
       }
+    } else if (e.key === "Tab") {
+      setIsOpen(false);
     }
   };
 
+  // New results: highlight the best match again.
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [debouncedQuery, activeCategory]);
+
+  // Finish an Enter pressed while the debounce was pending.
+  useEffect(() => {
+    if (!pendingEnterRef.current || typing) return;
+    pendingEnterRef.current = false;
+    if (orderedResults[0]) handleSelect(orderedResults[0]);
+  }, [typing, orderedResults]);
+
   // Keep selectedIndex valid
   useEffect(() => {
-    if (selectedIndex >= filteredResults.length) {
-      setSelectedIndex(Math.max(0, filteredResults.length - 1));
+    if (selectedIndex >= orderedResults.length) {
+      setSelectedIndex(Math.max(0, orderedResults.length - 1));
     }
-  }, [filteredResults, selectedIndex]);
+  }, [orderedResults, selectedIndex]);
 
   // Scroll highlighted item into view
   useEffect(() => {
     if (dropdownRef.current) {
       const activeEl = dropdownRef.current.querySelector('[data-nav-selected="true"]');
       if (activeEl) {
-        activeEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        activeEl.scrollIntoView({ block: "nearest" });
       }
     }
   }, [selectedIndex]);
+
+  const listboxId = `nav-search-results-${scope}`;
+  const optionId = (idx) => `${listboxId}-opt-${idx}`;
 
   return (
     <div ref={containerRef} className="relative w-full min-w-0 max-w-[200px] sm:max-w-none sm:w-72 lg:w-[360px]">
@@ -988,21 +1085,23 @@ export default function NavSearchBar({
             setIsOpen(true);
             setSelectedIndex(0);
           }}
-          onFocus={() => {
-            setIsOpen(true);
-            loadData();
-          }}
+          onFocus={() => setIsOpen(true)}
           onKeyDown={handleInputKeyDown}
           placeholder={
             scope === "subaccount"
-              ? "Search contacts, deals, pages…"
+              ? "Search contacts, deals, team…"
               : "Search sub-accounts, team, pipelines…"
           }
           aria-label="Search"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? listboxId : undefined}
+          aria-activedescendant={isOpen && orderedResults[selectedIndex] ? optionId(selectedIndex) : undefined}
           className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4 [&::-webkit-search-cancel-button]:hidden"
         />
 
-        {loading && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 animate-spin flex-shrink-0" />}
+        {(loading || liveSearching) && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 text-ink-3 animate-spin flex-shrink-0" />}
 
         {queryText ? (
           <button aria-label="Clear search"
@@ -1043,8 +1142,8 @@ export default function NavSearchBar({
                 {scope === "subaccount" ? (accountName || "This sub-account") : (agencyName || "Agency workspace")}
               </span>
             </span>
-            <span className="ml-auto text-[12px] tabular-nums text-ink-3">
-              {filteredResults.length} {filteredResults.length === 1 ? "result" : "results"}
+            <span className="ml-auto text-[12px] tabular-nums text-ink-3" aria-live="polite">
+              {busy && orderedResults.length === 0 ? "Searching…" : `${orderedResults.length} ${orderedResults.length === 1 ? "result" : "results"}`}
             </span>
           </div>
 
@@ -1071,19 +1170,43 @@ export default function NavSearchBar({
             ))}
           </div>
 
+          {loadError && (
+            <div role="alert" className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-[12px] text-amber-300">
+              <span className="min-w-0 flex-1 truncate">{loadError}</span>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  cacheKeyRef.current = "";
+                  loadData();
+                }}
+                className="flex-shrink-0 rounded px-1.5 font-medium text-ink-2 hover:bg-surface-3 hover:text-ink"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Results List */}
-          <div className="max-h-[50vh] flex-1 overflow-y-auto p-1">
-            {filteredResults.length === 0 ? (
-              <div className="px-4 py-8 text-center">
-                <p className="text-[13px] font-medium text-ink-2">
-                  {queryText ? `No matches for "${queryText}"` : "Type to search…"}
-                </p>
-                <p className="mt-0.5 text-[12px] text-ink-3">
-                  {scope === "subaccount"
-                    ? "Search contacts, deals, calendars or settings."
-                    : "Search sub-accounts, staff, pipelines or settings."}
-                </p>
-              </div>
+          <div id={listboxId} role="listbox" aria-label="Search results" className="max-h-[50vh] flex-1 overflow-y-auto p-1">
+            {orderedResults.length === 0 ? (
+              busy ? (
+                <div className="flex items-center justify-center gap-2 px-4 py-8 text-[13px] text-ink-3">
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                  {loading ? "Loading results…" : "Searching…"}
+                </div>
+              ) : (
+                <div className="px-4 py-8 text-center">
+                  <p className="text-[13px] font-medium text-ink-2">
+                    {queryText.trim() ? `No matches for "${queryText.trim()}"` : "Type to search…"}
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-ink-3">
+                    {scope === "subaccount"
+                      ? "Search contacts by name, email or phone, deals, team, calendars or settings."
+                      : "Search sub-accounts, team, contacts, pipelines or settings."}
+                  </p>
+                </div>
+              )
             ) : (
               (() => {
                 let runningIndex = 0;
@@ -1103,6 +1226,7 @@ export default function NavSearchBar({
                         return (
                           <div
                             key={item.id}
+                            id={optionId(itemIdx)}
                             role="option"
                             aria-selected={isSelected}
                             data-nav-selected={isSelected}

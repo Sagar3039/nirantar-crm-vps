@@ -146,12 +146,28 @@ function TriggerField({ def, value, onChange, lookups, config }) {
         </NativeSelect>
       );
     case "stage": {
-      const pipelines = config.pipeline_id ? lookups.pipelines.filter((p) => p.id === config.pipeline_id) : lookups.pipelines;
-      const stages = Array.from(new Set(pipelines.flatMap((p) => p.stages.map((s) => s.name))));
+      const pipeline = config.pipeline_id ? lookups.pipelines.find((p) => p.id === config.pipeline_id) : null;
+      if (pipeline) {
+        // One pipeline: its own stages, saved as name + stage_id (the id keeps matching after a rename).
+        const stages = pipeline.stages || [];
+        const optValue = (s) => (s.id ? `id:${s.id}` : `name:${s.name}`);
+        const current = stages.find((s) => config.stage_id && s.id === config.stage_id) || stages.find((s) => s.name === value);
+        return (
+          <NativeSelect value={current ? optValue(current) : ""} onChange={(e) => {
+            const picked = stages.find((s) => optValue(s) === e.target.value);
+            onChange(picked ? picked.name : "", { stage_id: picked?.id || "" });
+          }}>
+            <option value="">Any stage</option>
+            {stages.map((s) => <option key={optValue(s)} value={optValue(s)}>{s.name}</option>)}
+          </NativeSelect>
+        );
+      }
+      // Any pipeline: stage names (ids differ per pipeline, so only the name is saved).
+      const names = Array.from(new Set(lookups.pipelines.flatMap((p) => p.stages.map((s) => s.name))));
       return (
-        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value, { stage_id: "" })}>
           <option value="">Any stage</option>
-          {stages.map((s) => <option key={s} value={s}>{s}</option>)}
+          {names.map((s) => <option key={s} value={s}>{s}</option>)}
         </NativeSelect>
       );
     }
@@ -179,7 +195,7 @@ export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, 
       <div className="space-y-5">
         {def.fields.map((f) => (
           <Field key={f.key} label={f.label}>
-            <TriggerField def={f} value={config[f.key]} config={config} lookups={lookups} onChange={(v) => setConfig({ [f.key]: v, ...(f.kind === "pipeline" ? { stage: "" } : {}) })} />
+            <TriggerField def={f} value={config[f.key]} config={config} lookups={lookups} onChange={(v, extra) => setConfig({ [f.key]: v, ...(extra || {}), ...(f.kind === "pipeline" ? { stage: "", stage_id: "" } : {}) })} />
           </Field>
         ))}
 
@@ -239,13 +255,47 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
     body = (
       <div className="space-y-4">
         <Field label="Wait type">
-          <NativeSelect value={mode} onChange={(e) => setConfig({ mode: e.target.value })}>
+          <NativeSelect value={mode} onChange={(e) => setConfig(e.target.value === "event_time"
+            ? { mode: "event_time", anchor: config.anchor || "appointment", direction: config.direction || "before", unit: config.unit || "hours", amount: config.amount ?? 1 }
+            : { mode: e.target.value })}>
             <option value="duration">Wait for a time span</option>
             <option value="until">Wait until a date and time</option>
+            <option value="event_time">Before / after an appointment or contact date</option>
             <option value="reply">Wait for the contact to reply</option>
             <option value="click">Wait for a trigger link click</option>
           </NativeSelect>
         </Field>
+        {mode === "event_time" && (
+          <>
+            <Field label="Relative to">
+              <NativeSelect value={config.anchor || "appointment"} onChange={(e) => setConfig({ anchor: e.target.value })}>
+                <option value="appointment">Appointment start time</option>
+                <option value="contact_field">A contact date field</option>
+              </NativeSelect>
+            </Field>
+            {config.anchor === "contact_field" && (
+              <Field label="Date field">
+                <NativeSelect value={config.field || ""} onChange={(e) => setConfig({ field: e.target.value })}>
+                  <option value="">Select a field…</option>
+                  <option value="date_of_birth">Date of birth</option>
+                  {lookups.customFields.map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>Custom: {f.name}</option>)}
+                </NativeSelect>
+              </Field>
+            )}
+            <Field label="When">
+              <div className="flex gap-2">
+                <TextInput type="number" min="0" step="1" className="w-24" aria-label="Amount" value={config.amount ?? ""} onChange={(e) => setConfig({ amount: e.target.value === "" ? "" : Number(e.target.value) })} />
+                <NativeSelect aria-label="Unit" value={config.unit || "hours"} onChange={(e) => setConfig({ unit: e.target.value })}>
+                  {WAIT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                </NativeSelect>
+                <NativeSelect aria-label="Before or after" value={config.direction || "before"} onChange={(e) => setConfig({ direction: e.target.value })}>
+                  <option value="before">before</option>
+                  <option value="after">after</option>
+                </NativeSelect>
+              </div>
+            </Field>
+          </>
+        )}
         {mode === "click" && (
           <Field label="Trigger link">
             <NativeSelect value={config.link_id || ""} onChange={(e) => setConfig({ link_id: e.target.value })}>
@@ -258,7 +308,7 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
           <Field label="Continue at" hint="Your browser's time zone. A date in the past continues immediately.">
             <TextInput type="datetime-local" value={toLocalInput(config.until)} onChange={(e) => setConfig({ until: e.target.value ? new Date(e.target.value).toISOString() : "" })} />
           </Field>
-        ) : (
+        ) : mode === "event_time" ? null : (
           <Field label={mode === "reply" || mode === "click" ? "Give up waiting after" : "Wait for"}>
             <div className="flex gap-2">
               <TextInput type="number" min="1" step="1" className="w-28" value={config.amount ?? ""} onChange={(e) => setConfig({ amount: e.target.value === "" ? "" : Number(e.target.value) })} />
@@ -273,6 +323,8 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
             ? "The contact continues as soon as they reply by SMS or WhatsApp, or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)” to treat the two cases differently."
             : mode === "click"
             ? "The contact continues as soon as they click the trigger link (sent to them personally), or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)”."
+            : mode === "event_time"
+            ? "Uses the appointment that started the workflow (else the contact's next appointment), or the chosen date field. If that time has already passed, or there is no appointment / date, the contact continues immediately. Date-only fields count from midnight in the account's time zone."
             : "The contact stays in the workflow and continues automatically (checked every minute). Up to 365 days."}
         </p>
       </div>
@@ -346,13 +398,19 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
       const picked = lookups.emailTemplates.find((t) => t.id === config.template_id);
       return (
         <div className="space-y-3">
-          <Field label="Email template" hint={lookups.emailTemplates.length ? "Sent from the workflow owner's connected Gmail / Outlook mailbox (Settings → Email Synchronization)." : "No email templates yet. Create one under Marketing → Templates."}>
+          <Field label="Email template" hint={lookups.emailTemplates.length ? "Sent from the workflow owner's connected Gmail / Outlook mailbox; without one, through the sub-account's (or agency's) email service." : "No email templates yet. Create one under Marketing → Templates."}>
             <NativeSelect value={config.template_id || ""} onChange={(e) => setConfig({ template_id: e.target.value })}>
               <option value="">Select a template…</option>
               {lookups.emailTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </NativeSelect>
           </Field>
           {picked?.subject && <p className="rounded-md bg-surface-2 p-3 text-xs text-ink-2">Subject: {picked.subject}</p>}
+          <Field label="From name (optional)" hint="Blank: the sub-account's sender name from Email Settings, else the agency default.">
+            <TextInput maxLength={100} placeholder="e.g. Acme Support" value={config.from_name || ""} onChange={(e) => setConfig({ from_name: e.target.value })} />
+          </Field>
+          <Field label="From email (optional)" hint="Used when the email goes through the sub-account's email service (no connected mailbox). Must be on the verified sending domain.">
+            <TextInput type="email" spellCheck={false} maxLength={200} placeholder="e.g. hello@yourdomain.com" value={config.from_email || ""} onChange={(e) => setConfig({ from_email: e.target.value.trim() })} />
+          </Field>
           <p className="text-xs text-ink-3">Skipped for contacts with email Do Not Disturb turned on.</p>
         </div>
       );

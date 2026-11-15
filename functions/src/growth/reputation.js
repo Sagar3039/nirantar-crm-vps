@@ -16,7 +16,7 @@ const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https")
 const sgMail = require("@sendgrid/mail");
 const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
-const { renderTemplate } = require("../lib/templateRender");
+const { renderTemplate, loadMergeContext } = require("../lib/templateRender");
 const { enforceRateLimit } = require("../lib/rateLimit");
 const { getEmailSettingsDoc } = require("../lib/credentialsStore");
 const { deliverSms } = require("../twilioMessaging");
@@ -58,10 +58,17 @@ function reviewLinkOf(settings) {
   return isHttpUrl(google) ? google : "";
 }
 
-function render(template, contact, subAccount, link, sentBy) {
+/**
+ * Shared renderer (sub-account, custom values, custom fields, trigger links, assigned user - else the sender).
+ * {{review_link}} is replaced first.
+ */
+async function render(template, contact, subAccount, link, sentBy, subAccountId = contact?.sub_account_id) {
   const withLink = String(template || "").replace(/\{\{\s*review_link\s*\}\}/gi, link);
-  const location = { name: subAccount?.name || subAccount?.business_name || "", email: subAccount?.email || "", phone: subAccount?.phone || "", website: subAccount?.website || "" };
-  return renderTemplate(withLink, { contact, location, user: sentBy ? { name: sentBy.name, email: sentBy.email } : {} });
+  const ctx = await loadMergeContext({
+    subAccountId: subAccountId || null, subAccount, contact, texts: [withLink],
+    fallbackUser: sentBy ? { name: sentBy.name, email: sentBy.email } : null,
+  });
+  return renderTemplate(withLink, ctx);
 }
 
 function textToHtml(text) {
@@ -122,7 +129,7 @@ async function sendReviewRequestToContact({ subAccountId, subAccount, contact, c
         const reason = "Contact has no valid phone number.";
         return { ok: false, reason, requestId: await log("skipped", reason) };
       }
-      const message = render(settings.sms_template || DEFAULT_SMS, contact, subAccount, link, sentBy).trim();
+      const message = (await render(settings.sms_template || DEFAULT_SMS, contact, subAccount, link, sentBy, subAccountId)).trim();
       await enforceRateLimit("sms", subAccountId, 60);
       const { sid, formattedTo, isWhatsApp } = await deliverSms(subAccountId, { to: phone, message });
       activity = {
@@ -135,8 +142,8 @@ async function sendReviewRequestToContact({ subAccountId, subAccount, contact, c
         const reason = "Contact has no valid email address.";
         return { ok: false, reason, requestId: await log("skipped", reason) };
       }
-      const subject = render(settings.email_subject || DEFAULT_SUBJECT, contact, subAccount, link, sentBy).trim() || "Leave us a review";
-      const text = render(settings.email_template || DEFAULT_EMAIL, contact, subAccount, link, sentBy);
+      const subject = (await render(settings.email_subject || DEFAULT_SUBJECT, contact, subAccount, link, sentBy, subAccountId)).replace(/\s+/g, " ").trim() || "Leave us a review";
+      const text = await render(settings.email_template || DEFAULT_EMAIL, contact, subAccount, link, sentBy, subAccountId);
       await enforceRateLimit("email", subAccountId, 60);
       const r = await sendEmail({ subAccountId, sentBy, to, subject, text });
       activity = { type: "email", title: subject, description: text, status: "sent", email_provider: r.provider, from_email: r.from };
@@ -267,8 +274,12 @@ async function reviewWidgetHandler(req, res) {
     if (!data) return res.status(404).json({ error: "Widget not found." });
     res.set("Cache-Control", "public, max-age=300");
     if (ext === "js") {
-      const base = `${req.protocol || "https"}://${req.get ? req.get("host") : ""}`;
-      const jsonUrl = `${base}${String(req.originalUrl || req.path || "").replace(/\.js(\?.*)?$/, ".json")}`;
+      // On the deployed function req.path is the part after /reviewWidget and the proxy reports http, so build the
+      // public https URL from the function's region instead. The emulator keeps the request's own host.
+      const jsonPath = String(req.path || "").replace(/\.js$/, ".json");
+      const jsonUrl = process.env.FUNCTIONS_EMULATOR === "true"
+        ? `${req.protocol || "http"}://${req.get ? req.get("host") : ""}${String(req.originalUrl || req.path || "").replace(/\.js(\?.*)?$/, ".json")}`
+        : `${require("../lib/functionUrl").directFunctionUrl("reviewWidget")}${jsonPath.startsWith("/") ? "" : "/"}${jsonPath}`;
       return res.status(200).set("Content-Type", "application/javascript; charset=utf-8").send(widgetScript(jsonUrl));
     }
     return res.status(200).json(data);

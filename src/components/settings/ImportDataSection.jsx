@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Upload, FileText, Clock, Download,
-  FileSpreadsheet, ExternalLink, Eye, EyeOff,
+  FileSpreadsheet, Eye,
   Loader2, ShieldCheck, X
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { collection, query, where, getDocs, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -61,11 +60,6 @@ export default function ImportDataSection({ accountId }) {
   const [csvPreview, setCsvPreview] = useState(null);
   const [importing, setImporting] = useState(false);
   const [existingContacts, setExistingContacts] = useState([]);
-
-  // HubSpot Migration State
-  const [hubspotToken, setHubspotToken] = useState("");
-  const [hubspotLoading, setHubspotLoading] = useState(false);
-  const [showHubspotToken, setShowHubspotToken] = useState(false);
 
   // History State
   const [history, setHistory] = useState([]);
@@ -248,7 +242,7 @@ export default function ImportDataSection({ accountId }) {
 
       <PageHeader
         title="Import Data"
-        description="Bring contacts into this sub-account from a CSV file or HubSpot. Every import is logged below."
+        description="Bring contacts into this sub-account from a CSV file. Every import is logged below."
         actions={
           <>
             <Button type="button" variant="outline" size="sm" onClick={downloadSampleCsv}>
@@ -325,94 +319,20 @@ export default function ImportDataSection({ accountId }) {
           </div>
         </div>
 
-        {/* Method 2: External CRM Migration (HubSpot) */}
-        <div className="panel p-5 flex flex-col justify-between space-y-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="w-9 h-9 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-ink-3 font-semibold text-[12px]">
-                HS
-              </div>
+        {/* Method 2: HubSpot migration is not built yet - shown as such, with no token field. */}
+        <div className="panel p-5 flex flex-col space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="w-9 h-9 rounded-lg bg-surface-2 border border-line flex items-center justify-center text-ink-3 font-semibold text-[12px]">
+              HS
             </div>
-
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-[14px] font-semibold text-ink">Import from HubSpot</h2>
-              </div>
-              <p className="text-[13px] text-ink-3 mt-0.5 leading-relaxed">
-                Paste a HubSpot private app token to pull contacts, companies and lifecycle stages.
-              </p>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between">
-                <label htmlFor="hubspot_api_token" className="text-[12.5px] font-medium text-ink-2">
-                  HubSpot Access Token
-                </label>
-                <a
-                  href="https://app.hubspot.com/l/private-apps"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[12px] text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1"
-                >
-                  Create a Token <ExternalLink aria-hidden="true" className="w-3 h-3" />
-                </a>
-              </div>
-              <div className="relative">
-                <Input
-                  id="hubspot_api_token"
-                  name="hubspot_api_token"
-                  type={showHubspotToken ? "text" : "password"}
-                  value={hubspotToken}
-                  onChange={(e) => setHubspotToken(e.target.value)}
-                  placeholder="pat-na1-xxxxxxxx-xxxx-xxxx-xxxx"
-                  autoComplete="new-password"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-form-type="other"
-                  spellCheck={false}
-                  className="font-mono text-[12.5px] pr-10"
-                />
-                <button
-                  type="button"
-                  aria-label={showHubspotToken ? "Hide token" : "Show token"}
-                  onClick={() => setShowHubspotToken(!showHubspotToken)}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2 cursor-pointer"
-                  title={showHubspotToken ? "Hide token" : "Show token"}
-                >
-                  {showHubspotToken ? <EyeOff aria-hidden="true" className="w-4 h-4" /> : <Eye aria-hidden="true" className="w-4 h-4 text-ink-3" />}
-                </button>
-              </div>
-              <p className="text-[12px] text-ink-3">
-                Requires <span className="font-mono text-ink-2">crm.objects.contacts.read</span> scope.
-              </p>
-            </div>
+            <StatusPill tone="neutral" dot={false}>Coming soon</StatusPill>
           </div>
-
-          <div className="-mx-5 -mb-5 px-5 py-3 flex items-center justify-between border-t border-line">
-            <span className="text-[12px] text-ink-3">Up to 500 contacts per batch</span>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!hubspotToken.trim() || hubspotLoading}
-              onClick={() => {
-                toast.info("Connecting to HubSpot API…");
-                setHubspotLoading(true);
-                setTimeout(() => {
-                  setHubspotLoading(false);
-                  toast.success("HubSpot integration ready for migration");
-                }, 1200);
-              }}
-              variant="outline" className="h-8"
-            >
-              {hubspotLoading ? (
-                <>
-                  <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                  Connecting…
-                </>
-              ) : (
-                "Migrate Contacts"
-              )}
-            </Button>
+          <div>
+            <h2 className="text-[14px] font-semibold text-ink">Import from HubSpot</h2>
+            <p className="text-[13px] text-ink-3 mt-0.5 leading-relaxed">
+              A direct HubSpot migration is not available yet. Export your contacts from HubSpot as a CSV file
+              (Contacts → Export) and bring them in with the CSV import.
+            </p>
           </div>
         </div>
       </div>
@@ -431,7 +351,6 @@ export default function ImportDataSection({ accountId }) {
             >
               <option value="all">All sources</option>
               <option value="File">CSV File</option>
-              <option value="HubSpot">HubSpot</option>
             </select>
 
             <select
@@ -482,7 +401,7 @@ export default function ImportDataSection({ accountId }) {
                         </div>
                         <p className="text-[14px] font-semibold text-ink">No imports yet</p>
                         <p className="text-[13px] text-ink-3 max-w-sm">
-                          Import a CSV file or connect HubSpot. Each job will be listed here with its results.
+                          Import a CSV file. Each job will be listed here with its results.
                         </p>
                       </div>
                     </td>

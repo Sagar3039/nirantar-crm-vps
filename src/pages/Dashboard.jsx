@@ -12,6 +12,9 @@ import { format, subDays, subMonths } from "date-fns";
 import { useAuth } from "@/lib/AuthContext";
 import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
 import { _listDocs } from "@/lib/firestoreCrud";
+import { collection, query, where, getAggregateFromServer, count, sum } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
 
@@ -22,6 +25,44 @@ const DONUT_COLORS = {
   churned: "#ef4444",    // Red
   unqualified: "#94a3b8" // Slate
 };
+
+const dealValue = (d) => Number(d?.value) || 0;
+const isoOf = (rec, fields) => recordDate(rec, fields)?.toISOString() || "";
+const byNewest = (fields) => (a, b) => (recordDate(b, fields)?.getTime() || 0) - (recordDate(a, fields)?.getTime() || 0);
+
+/**
+ * Exact totals from Firestore aggregation queries (nothing downloaded, no record cap).
+ * scopeIds = null -> whole collection (platform admin); otherwise sub-account ids, 30 per `in` query.
+ */
+async function loadServerTotals(scopeIds) {
+  const scopes = scopeIds === null ? [null] : [];
+  if (scopeIds) for (let i = 0; i < scopeIds.length; i += 30) scopes.push(scopeIds.slice(i, i + 30));
+  const out = { contactCount: 0, dealCount: 0, dealValue: 0, wonCount: 0, wonValue: 0, lostCount: 0, lostValue: 0 };
+  if (!scopes.length) return out;
+  const q = (coll, scope, ...extra) => query(collection(db, coll), ...(scope ? [where("sub_account_id", "in", scope)] : []), ...extra);
+  const agg = (qq) => getAggregateFromServer(qq, { n: count(), v: sum("value") }).then((s) => s.data());
+  const parts = await Promise.all(
+    scopes.map((scope) =>
+      Promise.all([
+        getAggregateFromServer(q("Contact", scope), { n: count() }).then((s) => s.data()),
+        agg(q("Deal", scope)),
+        agg(q("Deal", scope, where("status", "==", "won"))),
+        agg(q("Deal", scope, where("status", "==", "lost"))),
+        agg(q("Deal", scope, where("status", "==", "abandoned"))),
+      ])
+    )
+  );
+  for (const [c, all, won, lost, abandoned] of parts) {
+    out.contactCount += c.n || 0;
+    out.dealCount += all.n || 0;
+    out.dealValue += all.v || 0;
+    out.wonCount += won.n || 0;
+    out.wonValue += won.v || 0;
+    out.lostCount += (lost.n || 0) + (abandoned.n || 0);
+    out.lostValue += (lost.v || 0) + (abandoned.v || 0);
+  }
+  return out;
+}
 
 const DEFAULT_STAGES = [
   { name: "New Lead", color: "#3b82f6" },
@@ -40,6 +81,7 @@ export default function Dashboard() {
   const [activities, setActivities] = useState([]);
   const [pipelines, setPipelines] = useState([]);
   const [subAccounts, setSubAccounts] = useState([]);
+  const [serverTotals, setServerTotals] = useState(null);
   const [loading, setLoading] = useState(true);
   const [timeframe, setTimeframe] = useState("30d"); // "7d" | "30d" | "6m" | "12m"
   const [activityFilter, setActivityFilter] = useState("all"); // "all" | "deals" | "contacts" | "calls_sms" | "tasks"
@@ -48,9 +90,10 @@ export default function Dashboard() {
   const loadData = () => {
     setLoading(true);
     Promise.all([
-      _listDocs("Contact", "-created_date", 300).catch(() => []),
-      _listDocs("Deal", "-created_date", 300).catch(() => []),
-      _listDocs("Activity", "-created_date", 100).catch(() => []),
+      // Full scoped lists (no 300 cap) for charts and trends; headline totals come from aggregations below.
+      _listDocs("Contact").catch(() => []),
+      _listDocs("Deal").catch(() => []),
+      _listDocs("Activity").catch(() => []),
       _listDocs("Pipeline").catch(() => []),
       _listDocs("SubAccount").catch(() => []),
     ]).then(([c, d, a, p, s]) => {
@@ -83,12 +126,18 @@ export default function Dashboard() {
         activitiesList = activitiesList.filter((item) => scopedSubAccountIds.has(item.sub_account_id));
       }
 
-      setContacts(contactsList);
-      setDeals(dealsList);
-      setActivities(activitiesList);
+      setContacts([...contactsList].sort(byNewest(CREATED_FIELDS)));
+      setDeals([...dealsList].sort(byNewest(["updated_at", "updated_date", ...CREATED_FIELDS])));
+      setActivities([...activitiesList].sort(byNewest(CREATED_FIELDS)).slice(0, 100));
       setPipelines(pipelinesList);
       setSubAccounts(subAccsList);
       setLoading(false);
+
+      const globalScope = Boolean(user?.isPlatformAdmin && !activeAgencyId);
+      setServerTotals(null);
+      loadServerTotals(globalScope ? null : subAccsList.map((acc) => acc.id))
+        .then(setServerTotals)
+        .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
     });
   };
 
@@ -98,103 +147,51 @@ export default function Dashboard() {
 
   // --- Dynamic KPI Calculations ---
   const metrics = useMemo(() => {
-    const now = new Date();
-    const thirtyDaysAgo = subDays(now, 30);
-    const sixtyDaysAgo = subDays(now, 60);
-
-    const safeParseDate = (dateStr) => {
-      if (!dateStr) return null;
-      try {
-        const d = new Date(dateStr);
-        return isNaN(d.getTime()) ? null : d;
-      } catch {
-        return null;
-      }
-    };
-
-    // Open & Won deals
     const openDeals = deals.filter(d => d.status === "open" || !d.status);
     const wonDeals = deals.filter(d => d.status === "won");
     const lostDeals = deals.filter(d => d.status === "lost" || d.status === "abandoned");
 
-    const pipelineValue = openDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-    const revenueWon = wonDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-    const totalContactsCount = contacts.length;
-    const openOpportunitiesCount = openDeals.length;
+    // Exact server-side totals when the aggregation succeeded; otherwise the loaded records.
+    const t = serverTotals;
+    const wonDealsCount = t ? t.wonCount : wonDeals.length;
+    const lostDealsCount = t ? t.lostCount : lostDeals.length;
+    const totalDealsCount = t ? t.dealCount : deals.length;
+    const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount) : openDeals.length;
+    const revenueWon = t ? t.wonValue : wonDeals.reduce((s, d) => s + dealValue(d), 0);
+    const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
+    const totalContactsCount = t ? t.contactCount : contacts.length;
 
-    // Win rate calculation
-    const closedCount = wonDeals.length + lostDeals.length;
-    const winRate = closedCount > 0
-      ? Math.round((wonDeals.length / closedCount) * 100)
-      : deals.length > 0
-        ? Math.round((wonDeals.length / deals.length) * 100)
-        : 0;
+    const closedCount = wonDealsCount + lostDealsCount;
+    const winRate = closedCount > 0 ? Math.round((wonDealsCount / closedCount) * 100) : 0;
 
-    // Trend calculations (Current 30d vs Previous 30d)
-    const contactsCurrent30 = contacts.filter(c => {
-      const d = safeParseDate(c.created_date);
-      return d && d >= thirtyDaysAgo;
-    }).length;
-    const contactsPrior30 = contacts.filter(c => {
-      const d = safeParseDate(c.created_date);
-      return d && d >= sixtyDaysAgo && d < thirtyDaysAgo;
-    }).length;
-    const contactsTrend = contactsPrior30 > 0
-      ? Math.round(((contactsCurrent30 - contactsPrior30) / contactsPrior30) * 100)
-      : contactsCurrent30 > 0 ? 12 : 0;
-
-    const wonCurrent30 = wonDeals.filter(d => {
-      const dt = safeParseDate(d.updated_date || d.close_date || d.created_date);
-      return dt && dt >= thirtyDaysAgo;
-    }).reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-
-    const wonPrior30 = wonDeals.filter(d => {
-      const dt = safeParseDate(d.updated_date || d.close_date || d.created_date);
-      return dt && dt >= sixtyDaysAgo && dt < thirtyDaysAgo;
-    }).reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-
-    const revenueTrend = wonPrior30 > 0
-      ? Math.round(((wonCurrent30 - wonPrior30) / wonPrior30) * 100)
-      : wonCurrent30 > 0 ? 15 : 8;
-
-    const pipelineCurrent30 = openDeals.filter(d => {
-      const dt = safeParseDate(d.created_date);
-      return dt && dt >= thirtyDaysAgo;
-    }).reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-
-    const pipelineTrend = pipelineCurrent30 > 0 ? 9 : 4;
-    const openDealsTrend = openDeals.length > 5 ? 6 : -2;
-    const winRateTrend = winRate >= 40 ? 5 : -1;
+    // Real trends: last 30 days vs the 30 days before (null = no baseline, so no trend is shown).
+    const contactsTrend = trendOf(periodTotals(contacts, { fields: CREATED_FIELDS }));
+    const revenueTrend = trendOf(periodTotals(wonDeals, { fields: DEAL_CLOSED_FIELDS, amount: dealValue }));
+    const pipelineTrend = trendOf(periodTotals(deals, { fields: CREATED_FIELDS, amount: dealValue }));
 
     return {
       pipelineValue,
       revenueWon,
       totalContactsCount,
-      openOpportunitiesCount,
+      openOpportunitiesCount: openDealsCount,
       winRate,
       contactsTrend,
       revenueTrend,
       pipelineTrend,
-      openDealsTrend,
-      winRateTrend,
-      wonDealsCount: wonDeals.length,
-      lostDealsCount: lostDeals.length,
-      openDealsCount: openDeals.length,
-      totalDealsCount: deals.length
+      wonDealsCount,
+      lostDealsCount,
+      openDealsCount,
+      totalDealsCount
     };
-  }, [contacts, deals]);
+  }, [contacts, deals, serverTotals]);
 
   // --- Dynamic Revenue Trajectory Chart Data ---
   const revenueChartData = useMemo(() => {
     const now = new Date();
     const wonDeals = deals.filter(d => d.status === "won");
 
-    const getDealDate = (d) => {
-      const dt = d.updated_date || d.close_date || d.created_date;
-      if (!dt) return null;
-      const parsed = new Date(dt);
-      return isNaN(parsed.getTime()) ? null : parsed;
-    };
+    // When the deal was won (close_date is only the expected close date).
+    const getDealDate = (d) => recordDate(d, DEAL_CLOSED_FIELDS);
 
     if (timeframe === "7d") {
       return Array.from({ length: 7 }).map((_, i) => {
@@ -343,7 +340,7 @@ export default function Dashboard() {
         id: `act-${act.id}`,
         title: act.title || `${act.type?.toUpperCase() || "Activity"} logged`,
         subtitle: act.contact_name ? `Contact: ${act.contact_name}` : (act.description || "Activity record"),
-        timestamp: act.created_date || act.due_date || new Date().toISOString(),
+        timestamp: isoOf(act, CREATED_FIELDS) || act.due_date || "",
         icon,
         badge: act.type || "task",
         badgeClass,
@@ -359,7 +356,7 @@ export default function Dashboard() {
         id: `deal-${d.id}`,
         title: isWon ? `Won ${d.title}` : isLost ? `Lost ${d.title}` : `${d.title} moved to ${d.stage || "a new stage"}`,
         subtitle: `${d.stage || "Opportunity"} • $${Number(d.value || 0).toLocaleString()} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
-        timestamp: d.updated_date || d.created_date || new Date().toISOString(),
+        timestamp: isoOf(d, ["updated_at", "updated_date", ...CREATED_FIELDS]),
         icon: GitBranch,
         badge: isWon ? "Won" : d.status || "Open",
         badgeClass: isWon
@@ -378,7 +375,7 @@ export default function Dashboard() {
         id: `contact-${c.id}`,
         title: `Added ${name}`,
         subtitle: c.company || c.email || "No company",
-        timestamp: c.created_date || new Date().toISOString(),
+        timestamp: isoOf(c, CREATED_FIELDS),
         icon: Users,
         badge: c.status || "lead",
         badgeClass: "bg-blue-500/10 text-blue-300 dark:bg-blue-900/30 dark:text-blue-300",
@@ -387,7 +384,7 @@ export default function Dashboard() {
     });
 
     // Sort descending by timestamp
-    stream.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    stream.sort((a, b) => (new Date(b.timestamp).getTime() || 0) - (new Date(a.timestamp).getTime() || 0));
 
     // Filter by tab
     if (activityFilter === "all") return stream.slice(0, 12);
@@ -395,7 +392,7 @@ export default function Dashboard() {
   }, [activities, deals, contacts, activityFilter]);
 
   const formatRelativeTime = (isoString) => {
-    if (!isoString) return "Just now";
+    if (!isoString) return "—";
     try {
       const d = new Date(isoString);
       if (isNaN(d.getTime())) return "Recently";
@@ -580,8 +577,8 @@ export default function Dashboard() {
         <StatCard
           label="Contacts"
           value={metrics.totalContactsCount.toLocaleString()}
-          trend={metrics.contactsTrend ? { text: `${metrics.contactsTrend > 0 ? "+" : ""}${metrics.contactsTrend}%`, dir: metrics.contactsTrend < 0 ? "down" : "up" } : undefined}
-          hint={metrics.contactsTrend ? "vs. previous 30 days" : "Added across all accounts"}
+          trend={metrics.contactsTrend || undefined}
+          hint={metrics.contactsTrend ? "new vs. previous 30 days" : "Added across all accounts"}
           icon={Users}
           to="/contacts"
         />

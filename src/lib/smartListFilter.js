@@ -6,7 +6,11 @@
  * Groups are combined with the top-level `match`; conditions inside a group with the group's `match`.
  * Fields: any standard contact field, `custom.<customFieldId>`, `tags`, `created`, `last_activity`.
  * Older lists (status / tag / source / hasPhone / hasEmail / contact_ids) still work: see legacyToFilters.
+ * `assigned_to` holds a team member's uid (older contacts: an email or name). Pass the team list
+ * (listAssignees) to buildFieldCatalog so a condition typed as a name / email / uid matches all three forms.
  */
+
+import { resolveAssignee } from "./assignees.js";
 
 export const STANDARD_FIELDS = [
   { key: "first_name", label: "First Name", type: "text" },
@@ -18,7 +22,7 @@ export const STANDARD_FIELDS = [
   { key: "job_title", label: "Job Title", type: "text" },
   { key: "status", label: "Contact Status", type: "select", options: ["lead", "prospect", "customer", "churned", "unqualified"] },
   { key: "source", label: "Source", type: "text" },
-  { key: "assigned_to", label: "Assigned To", type: "text" },
+  { key: "assigned_to", label: "Assigned To", type: "text", assignee: true },
   { key: "address", label: "Street Address", type: "text" },
   { key: "city", label: "City", type: "text" },
   { key: "state", label: "State / Region", type: "text" },
@@ -27,6 +31,7 @@ export const STANDARD_FIELDS = [
   { key: "website", label: "Website", type: "text" },
   { key: "timezone", label: "Timezone", type: "text" },
   { key: "date_of_birth", label: "Date of Birth", type: "date" },
+  { key: "lead_score", label: "Lead Score", type: "number" },
   { key: "tags", label: "Tags", type: "tags" },
   { key: "created", label: "Date Created", type: "date" },
   { key: "last_activity", label: "Last Activity", type: "date" },
@@ -73,14 +78,19 @@ export const OPERATORS = {
 
 const DAY = 86400000;
 
-/** Field catalogue: standard fields plus the sub-account's contact custom fields. */
-export function buildFieldCatalog(customFields = []) {
+/**
+ * Field catalogue: standard fields plus the sub-account's contact custom fields.
+ * `members` (the team list: [{ id, name, email }]) lets `assigned_to` conditions resolve owners.
+ */
+export function buildFieldCatalog(customFields = [], { members = [] } = {}) {
   const custom = (customFields || []).map((cf) => {
     const t = String(cf.field_type || cf.type || cf.data_type || "").toLowerCase();
     const type = t.includes("date") ? "date" : t === "number" || t.includes("monetary") || t.includes("numeric") ? "number" : "text";
     return { key: `custom.${cf.id}`, label: cf.field_name || cf.name || cf.label || "Custom field", type, custom: true, altKey: cf.field_name || null };
   });
-  return [...STANDARD_FIELDS, ...custom];
+  const team = Array.isArray(members) ? members : [];
+  const standard = STANDARD_FIELDS.map((f) => (f.assignee ? { ...f, members: team } : f));
+  return [...standard, ...custom];
 }
 
 export function fieldDef(catalog, key) {
@@ -111,6 +121,8 @@ export function contactValue(contact, key, catalog = STANDARD_FIELDS) {
   if (key === "created") return c.created_date || c.created_at || c.createdAt || null;
   if (key === "last_activity") return c.last_contacted || c.last_activity_at || c.updated_at || null;
   if (key === "tags") return Array.isArray(c.tags) ? c.tags : [];
+  // The scoring backend writes `score`; older / manual records use `lead_score`.
+  if (key === "lead_score") return c.lead_score ?? c.score;
   if (key.startsWith("custom.")) {
     const id = key.slice(7);
     const cf = c.custom_fields || {};
@@ -123,6 +135,34 @@ export function contactValue(contact, key, catalog = STANDARD_FIELDS) {
 
 const isBlank = (v) => v === undefined || v === null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && v.length === 0);
 const asList = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
+
+const lower = (v) => String(v ?? "").trim().toLowerCase();
+
+/** Text forms an owner value can be matched by: the stored value plus the resolved member's uid, email and names. */
+function assigneeForms(value, members) {
+  const forms = new Set([lower(value)]);
+  const m = resolveAssignee(value, members);
+  if (m) [m.id, m.uid, m.email, m.name, m.full_name, m.display_name].forEach((v) => { if (v) forms.add(lower(v)); });
+  forms.delete("");
+  return forms;
+}
+
+/** `assigned_to` text operators, resolved through the team so uid / email / name records all match. */
+function evaluateAssignee(raw, cond, members) {
+  const want = lower(cond.value);
+  const have = assigneeForms(raw, members);
+  const target = resolveAssignee(cond.value, members);
+  const owner = resolveAssignee(raw, members);
+  const sameMember = Boolean(target && owner && (target === owner || ((target.id || target.uid) && (target.id || target.uid) === (owner.id || owner.uid))));
+  const same = sameMember || have.has(want);
+  const op = cond.operator;
+  if (op === "is") return same;
+  if (op === "is_not") return !same;
+  if (op === "contains") return [...have].some((f) => f.includes(want));
+  if (op === "not_contains") return ![...have].some((f) => f.includes(want));
+  if (op === "starts_with") return [...have].some((f) => f.startsWith(want));
+  return true;
+}
 
 /** Does one condition hold for the contact? Incomplete conditions (no value where one is needed) pass. */
 export function evaluateCondition(contact, cond, catalog = STANDARD_FIELDS, now = Date.now()) {
@@ -162,6 +202,7 @@ export function evaluateCondition(contact, cond, catalog = STANDARD_FIELDS, now 
     if (op === "lt") return a < b;
     return true;
   }
+  if (def.assignee || cond.field === "assigned_to") return evaluateAssignee(raw, cond, def.members || []);
   const a = String(raw ?? "").trim().toLowerCase();
   const b = String(cond.value ?? "").trim().toLowerCase();
   if (op === "is") return a === b;

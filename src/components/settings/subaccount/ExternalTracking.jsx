@@ -11,8 +11,9 @@ const EMPTY = { head_html: "", body_html: "" };
 
 /**
  * Tracking code (Google Analytics, Meta Pixel, etc.) stored as SubAccount.external_tracking
- * { head_html, body_html, updated_at }. The public sites/funnels/forms renderer injects head_html
- * before </head> and body_html right after <body> on every public page of this sub-account.
+ * { head_html, body_html, updated_at }. sitesPublic /page returns it for custom-domain requests and
+ * PublicSitePage adds head_html to <head> and body_html at the start of <body>. It is deliberately NOT added on
+ * pages served from the app's own origin (/s/, /f/, /book/): agency-supplied script must not run next to the CRM.
  */
 export default function ExternalTracking({ accountId, canEdit }) {
   const [form, setForm] = useState(EMPTY);
@@ -61,7 +62,7 @@ export default function ExternalTracking({ accountId, canEdit }) {
   return (
     <Section
       title="Tracking Code"
-      description="Added to every public site, funnel, form and booking page of this sub-account. Only paste code from providers you trust: it runs on your visitors' browsers."
+      description="Added to every page of the sites and funnels published on this sub-account's connected custom domains (not on the app's own preview links, forms or booking pages). Only paste code from providers you trust: it runs in your visitors' browsers."
     >
       <form onSubmit={save} className="space-y-4">
         <Field label="Head code" hint={`Placed inside <head>. ${form.head_html.length.toLocaleString()} / ${MAX.toLocaleString()} characters.`} error={form.head_html.length > MAX ? "Shorten this code." : null}>

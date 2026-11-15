@@ -19,6 +19,44 @@ function isValidEmail(value) {
   return typeof value === "string" && EMAIL_REGEX.test(value.trim());
 }
 
+const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const firstText = (...values) => values.map((v) => String(v ?? "").trim()).find(Boolean) || "";
+
+/**
+ * Default sender for a sub-account when the message itself names none (workflow email step, campaign, membership
+ * welcome, ...): the sub-account's own Email Settings, then the agency default Email Settings, then the
+ * sub-account's business name. Returns { name, email, hasSendGrid } - email is "" when nothing is configured.
+ */
+async function resolveDefaultSender(subAccountId, { subAccount = null } = {}) {
+  const { agencyDefaultKey, isAgencyDefaultKey } = require("./lib/guard");
+  let own = null;
+  let agency = null;
+  let sub = subAccount;
+  if (subAccountId) {
+    const doc = await getEmailSettingsDoc(subAccountId).catch(() => null);
+    if (doc && doc.sub_account_id === subAccountId) own = doc;
+    else agency = doc; // getEmailSettingsDoc already fell back to the agency (or legacy) default
+    if (!isAgencyDefaultKey(subAccountId)) {
+      if (!sub) {
+        const snap = await db.collection("SubAccount").doc(subAccountId).get().catch(() => null);
+        sub = snap?.exists ? snap.data() : null;
+      }
+      const agencyKey = sub?.agency_id ? agencyDefaultKey(sub.agency_id) : null;
+      if (agencyKey && agency?.sub_account_id !== agencyKey) {
+        agency = (await getEmailSettingsDoc(agencyKey).catch(() => null)) || agency;
+      }
+    }
+  } else {
+    agency = await getEmailSettingsDoc(null).catch(() => null);
+  }
+  const address = firstText(own?.from_email, agency?.from_email);
+  return {
+    name: firstText(own?.sender_name, agency?.sender_name, sub?.name, sub?.friendly_business_name, sub?.business_name) || DEFAULT_SENDER_NAME,
+    email: isValidEmail(address) ? address.toLowerCase() : "",
+    hasSendGrid: Boolean(own?.api_key || agency?.api_key || process.env.SENDGRID_API_KEY),
+  };
+}
+
 /**
  * Internal email sender used by Cloud Functions (e.g. team member invites,
  * system notifications).
@@ -39,7 +77,11 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
     throw new Error("No SendGrid API key configured. Add one in Email Settings.");
   }
 
-  const defaultFrom = settings?.from_email || DEFAULT_FROM_EMAIL;
+  // A sub-account key without its own from address / sender name falls back to the agency default sender.
+  const fallback = subAccountId && (!settings?.from_email || (!settings?.sender_name && !customSenderName))
+    ? await resolveDefaultSender(subAccountId).catch(() => null)
+    : null;
+  const defaultFrom = settings?.from_email || fallback?.email || DEFAULT_FROM_EMAIL;
   if (!isValidEmail(defaultFrom)) {
     throw new Error(`The configured "from" address (${defaultFrom}) isn't a valid email. Fix it in Email Settings.`);
   }
@@ -59,7 +101,7 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
     }
     fromEmail = cleanFrom;
   }
-  const senderName = customSenderName || settings?.sender_name || DEFAULT_SENDER_NAME;
+  const senderName = customSenderName || settings?.sender_name || fallback?.name || DEFAULT_SENDER_NAME;
   const emailHtml =
     html || `<div style="font-family: sans-serif; line-height: 1.6; color: #333;">${String(text || "").replace(/\n/g, "<br/>")}</div>`;
 
@@ -148,7 +190,8 @@ function senderIdentity(sender, data) {
  *     reply+<token>@INBOUND_EMAIL_DOMAIN Reply-To when inbound email is configured.
  */
 async function performEmailSend(scopedAccountId, sender, data = {}) {
-  const { to, subject, text, html, from, mailboxProvider, transport } = data;
+  const { to, from, mailboxProvider, transport } = data;
+  let { subject, text, html } = data;
   let { replyTo } = data;
 
   requireString(to, "to");
@@ -196,6 +239,23 @@ async function performEmailSend(scopedAccountId, sender, data = {}) {
   }
   if (contact && isChannelDnd(contact, "email")) {
     throw new HttpsError("failed-precondition", dndRefusalMessage(contact, "email"));
+  }
+
+  // Merge tags ({{contact.*}}, {{custom_values.*}}, {{location.*}}, {{user.*}}, {{trigger_link.*}}, ...) are rendered here,
+  // with the same shared renderer as workflows and campaigns. {{user.*}} = the contact's assigned user, else the sender.
+  if ([subject, text, html].some((v) => typeof v === "string" && v.includes("{{"))) {
+    const { loadMergeContext, renderTemplate } = require("./lib/templateRender");
+    const { isAgencyDefaultKey } = require("./lib/guard");
+    const profile = sender?.profile || {};
+    const ctx = await loadMergeContext({
+      subAccountId: scopedAccountId && !isAgencyDefaultKey(scopedAccountId) ? scopedAccountId : null,
+      contact,
+      fallbackUser: { ...profile, email: profile.email || sender?.token?.email || "", name: profile.display_name || profile.name || profile.full_name || sender?.token?.name || "" },
+      texts: [subject, text, html],
+    });
+    subject = renderTemplate(subject, ctx).replace(/[\r\n]+/g, " ").trim() || subject;
+    if (text) text = renderTemplate(text, ctx);
+    if (html) html = renderTemplate(html, ctx, { escape: escHtml });
   }
 
   const senderId = sender?.uid || null;
@@ -332,6 +392,8 @@ const saveEmailSettings = onCall(async (request) => {
     from_email: saved.from_email || DEFAULT_FROM_EMAIL,
     sender_name: saved.sender_name || DEFAULT_SENDER_NAME,
     connected: Boolean(saved.api_key),
+    // true while the sub-account sends with the agency's (inherited) SendGrid key rather than its own
+    inherited: Boolean(saved?.api_key_inherited || (saved && saved.sub_account_id !== accountId)),
   };
 });
 
@@ -347,6 +409,7 @@ const getEmailStatus = onCall(async (request) => {
 
   return {
     connected: Boolean(settings?.api_key),
+    inherited: Boolean(settings?.api_key_inherited || (settings && accountKey && settings.sub_account_id !== accountKey)),
     from_email: settings?.from_email || DEFAULT_FROM_EMAIL,
     sender_name: settings?.sender_name || DEFAULT_SENDER_NAME,
   };
@@ -403,4 +466,4 @@ const validateSendGridKey = onCall(async (request) => {
   throw new HttpsError("unavailable", `Could not verify SendGrid key (HTTP ${result.statusCode}).`);
 });
 
-module.exports = { sendEmail, sendEmailInternal, performEmailSend, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey };
+module.exports = { sendEmail, sendEmailInternal, performEmailSend, resolveDefaultSender, DEFAULT_SENDER_NAME, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey };

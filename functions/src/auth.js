@@ -1711,7 +1711,14 @@ const updateSubAccountStaff = onCall(async (request) => {
   }
 
   if (profile?.availability) await saveStaffSchedule(accId, targetUid, profile.availability, caller.subAccount?.agency_id || targetDoc.agency_id);
-  await db.collection("Users").doc(targetUid).set(patch, { merge: true });
+  // subaccount_access[accId] is written whole through a field path: set(..., { merge: true }) deep-merges maps, so
+  // a module or checkbox dropped from the new permissions would otherwise keep its old (possibly granting) value.
+  const { subaccount_access: nextSubAccess, ...flatPatch } = patch;
+  const userRef = db.collection("Users").doc(targetUid);
+  const batch = db.batch();
+  batch.set(userRef, flatPatch, { merge: true });
+  batch.update(userRef, { [`subaccount_access.${accId}`]: nextSubAccess[accId] });
+  await batch.commit();
   const prevRole = currentAccAccess.role || targetDoc.role;
   const permChanges = permissions !== undefined
     ? describePermissionChanges(currentAccAccess.permissions || targetDoc.permissions || {}, patch.subaccount_access[accId].permissions)
@@ -1770,17 +1777,15 @@ const removeSubAccountStaff = onCall(async (request) => {
 
   const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
   const nextAssigned = currentAssigned.filter((id) => id !== accId);
-  const nextSubAccess = { ...(targetDoc.subaccount_access || {}) };
-  delete nextSubAccess[accId];
 
-  await db.collection("Users").doc(targetUid).set(
-    {
-      assigned_subaccounts: nextAssigned,
-      subaccount_access: nextSubAccess,
-      updated_at: new Date().toISOString(),
-    },
-    { merge: true }
-  );
+  // update() with a field path really removes the entry. (set({ subaccount_access: {...} }, { merge: true }) deep-merges
+  // maps, so the removed person's subaccount_access[accId] - which alone grants access - used to survive the removal.)
+  const { FieldValue } = require("firebase-admin/firestore");
+  await db.collection("Users").doc(targetUid).update({
+    assigned_subaccounts: nextAssigned,
+    [`subaccount_access.${accId}`]: FieldValue.delete(),
+    updated_at: new Date().toISOString(),
+  });
 
   await writeAudit({
     agencyId: caller.subAccount?.agency_id || targetDoc.agency_id, subAccountId: accId, actor: caller, action: "team.staff_removed",
@@ -2432,7 +2437,12 @@ const acceptSubAccountInvite = onCall(async (request) => {
       userPatch.agency_id = inviteAgencyId;
     }
 
-    transaction.set(userDocRef, userPatch, { merge: true });
+    // mergeFields replaces each listed field whole: this sub-account's access entry and the permissions map are
+    // written as given, so boxes left over from an earlier membership don't carry over. Other sub-accounts' entries stay.
+    const writtenPatch = { ...userPatch, subaccount_access: { [accId]: nextSubAccess[accId] } };
+    const mergeFields = Object.keys(userPatch).filter((k) => k !== "subaccount_access");
+    mergeFields.push(`subaccount_access.${accId}`); // sub-account ids are plain document ids (no dots)
+    transaction.set(userDocRef, writtenPatch, { mergeFields });
     // The throw-away agency from sign-up goes away instead of lingering as an empty tenant.
     if (adoptsInvite && placeholderAgencyId) {
       transaction.delete(db.collection("Agency").doc(placeholderAgencyId));

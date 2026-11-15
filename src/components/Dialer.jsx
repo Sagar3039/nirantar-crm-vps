@@ -179,7 +179,7 @@ import {
   GripHorizontal,
   Pin, Maximize2, Minimize2, Check, MessageSquare, FileText,
   ArrowRightLeft, Pause, Play, Mic, MicOff, BookOpen, Hash, Loader2, AlertCircle,
-  Send, Settings, ExternalLink, Plus, PhoneCall
+  Send, Settings, ExternalLink, Plus
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -295,7 +295,7 @@ function InCallView({
   isExpanded = false,
 }) {
   const timer = useCallTimer(callState === "connected", onTickTimer);
-  const [activeDrawer, setActiveDrawer] = useState(null); // 'notes' | 'message' | 'scripts' | 'blind_transfer' | 'warm_transfer'
+  const [activeDrawer, setActiveDrawer] = useState(null); // 'notes' | 'message' | 'scripts' | 'blind_transfer'
   const [showDtmf, setShowDtmf] = useState(false);
   const [transferNum, setTransferNum] = useState("");
   const [transferring, setTransferring] = useState(false);
@@ -360,8 +360,7 @@ function InCallView({
     setSendingSms(true);
     const renderedMsg = renderTemplate(smsText.trim(), {
       contact: { phone: callee, name: callee },
-      user: user || auth?.currentUser || {},
-      location: { name: accountId }
+      user: user || auth?.currentUser || {}
     });
     try {
       const res = await httpsCallable(functions, "sendSms")({
@@ -400,7 +399,8 @@ function InCallView({
     { key: "notes", label: "Notes", icon: FileText, active: activeDrawer === "notes", onClick: () => toggleDrawer("notes") },
     { key: "message", label: "Message", icon: MessageSquare, active: activeDrawer === "message", onClick: () => toggleDrawer("message") },
     { key: "blind", label: "Transfer", icon: ArrowRightLeft, active: activeDrawer === "blind_transfer", onClick: () => toggleDrawer("blind_transfer") },
-    { key: "warm", label: "Warm Transfer", icon: PhoneCall, active: activeDrawer === "warm_transfer", onClick: () => toggleDrawer("warm_transfer") },
+    // No "Warm Transfer": the backend can only redirect the caller (same as Transfer). A real warm transfer
+    // needs a Twilio conference (hold caller, consult recipient, then bridge) - not built yet.
   ];
 
   const quickContactChips = quickContacts.length > 0 && !transferNum && (
@@ -610,69 +610,6 @@ function InCallView({
               {transferring ? "Transferring…" : "Transfer Call"}
             </Button>
           </div>
-        </InCallDrawer>
-      )}
-
-      {/* Drawer: Warm transfer */}
-      {activeDrawer === "warm_transfer" && (
-        <InCallDrawer
-          title="Warm Transfer"
-          description="Put the caller on hold, talk to the recipient, then connect them or resume."
-          onClose={() => setActiveDrawer(null)}
-        >
-          <div
-            className={cn(
-              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2",
-              held ? "border-amber-500/25 bg-amber-500/10" : "border-line bg-surface-1"
-            )}
-          >
-            <span className={cn("flex items-center gap-1.5 text-[12.5px] font-medium", held ? "text-amber-300" : "text-ink-2")}>
-              <Pause aria-hidden="true" className={cn("h-3.5 w-3.5", held ? "text-amber-300" : "text-ink-4")} />
-              {held ? "Caller is on hold" : "Caller is on the line"}
-            </span>
-            {!held && (
-              <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-[12px]" onClick={() => onHold(true)}>
-                Hold Caller
-              </Button>
-            )}
-          </div>
-
-          <div className="space-y-1">
-            <Field label="Destination number">
-              <input
-                type="tel"
-                autoComplete="off"
-                inputMode="tel"
-                value={transferNum}
-                onChange={(e) => setTransferNum(e.target.value.replace(/[^0-9+*#]/g, ""))}
-                placeholder="+1 555 000 0000"
-                className={cn(fieldClass, "h-9 tabular-nums")}
-              />
-            </Field>
-            {quickContactChips}
-          </div>
-
-          <div className="flex gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => {
-                if (held) onHold(false);
-                setActiveDrawer(null);
-              }}
-            >
-              {held ? "Resume Caller" : "Cancel"}
-            </Button>
-            <Button type="button" size="sm" className="flex-1" onClick={() => handleExecuteTransfer("warm")} disabled={!transferNum || transferring}>
-              <PhoneCall aria-hidden="true" className="!size-3.5" />
-              {transferring ? "Completing…" : "Complete Transfer"}
-            </Button>
-          </div>
-          {held && (
-            <p className="text-center text-[12px] text-ink-4">Complete Transfer connects the held caller to the recipient.</p>
-          )}
         </InCallDrawer>
       )}
 

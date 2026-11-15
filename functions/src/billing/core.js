@@ -84,14 +84,17 @@ const PLANS = [
   },
 ];
 
-/** Monthly add-ons billed with the subscription. */
+/**
+ * Monthly add-ons billed with the subscription. Only add-ons that really unlock something are
+ * sold: Conversation AI switches on the ai_agents module (checked by growth/aiAgents.js) and
+ * Workflow Premium is required + metered by billing/hooks.chargePremiumAction for webhook /
+ * custom-code / AI workflow steps. Former catalogue entries (advanced reporting, white-label
+ * mobile app, extra storage, number pack) unlocked nothing and were withdrawn; accounts that
+ * still carry those ids are no longer billed for them because getAddon() no longer knows them.
+ */
 const ADDONS = [
   { id: "workflow_premium", name: "Workflow Premium Actions", desc: "Webhooks, custom code and external AI actions inside workflows", price_monthly: 1000 },
-  { id: "advanced_reporting", name: "Advanced Reporting", desc: "Attribution, call and campaign reports with exports", price_monthly: 2900 },
   { id: "conversation_ai", name: "Conversation AI", desc: "AI agents that answer SMS, WhatsApp and email", price_monthly: 9900 },
-  { id: "white_label_app", name: "White-Label Mobile App", desc: "Custom branded mobile app for your clients", price_monthly: 49700 },
-  { id: "extra_storage", name: "Extra Media Storage (100 GB)", desc: "Additional file and recording storage", price_monthly: 1500 },
-  { id: "dedicated_numbers", name: "Dedicated Phone Numbers Pack", desc: "10 extra provisioned phone numbers", price_monthly: 1000 },
 ];
 
 /** Usage rate card. cost = units * micros. Platform admin can override per agency later. */
@@ -263,10 +266,8 @@ const withMarkup = (micros, markupPercent) =>
 const ADDON_UNLOCKS = {
   conversation_ai: { modules: ["ai_agents"], features: ["conversation_ai"] },
   workflow_premium: { features: ["workflow_premium"] },
-  white_label_app: { features: ["white_label_app"] },
-  advanced_reporting: { features: ["advanced_reporting"] },
 };
-const ADDON_FEATURES = ["conversation_ai", "workflow_premium", "white_label_app", "advanced_reporting"];
+const ADDON_FEATURES = ["conversation_ai", "workflow_premium"];
 
 /** Maps the SaaS-plan tool toggles to sub-account modules. */
 const SAAS_FEATURE_MODULES = {

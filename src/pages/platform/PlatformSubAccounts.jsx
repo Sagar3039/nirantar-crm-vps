@@ -25,6 +25,11 @@ const EMPTY_FORM = {
 import { cn } from "@/lib/utils";
 import { Page, PageHeader, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
 
+/** Pause / delete write lifecycle_status (functions/src/billing/lifecycle.js); older docs only have status. */
+const lifecycleOf = (acc) => acc?.lifecycle_status || acc?.status || "active";
+const LIFECYCLE_LABELS = { active: "Active", paused: "Paused", pending_deletion: "Pending deletion", suspended: "Suspended", trial: "Trial" };
+const lifecycleLabel = (s) => LIFECYCLE_LABELS[s] || String(s).replace(/_/g, " ");
+
 export default function PlatformSubAccounts() {
   const navigate = useNavigate();
   const [subAccounts, setSubAccounts] = useState([]);
@@ -32,6 +37,7 @@ export default function PlatformSubAccounts() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [selectedAgencyFilter, setSelectedAgencyFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingSubAccount, setEditingSubAccount] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -66,6 +72,7 @@ export default function PlatformSubAccounts() {
 
   const filteredAccounts = subAccounts.filter((acc) => {
     const matchesAgency = selectedAgencyFilter === "all" || acc.agency_id === selectedAgencyFilter;
+    const matchesStatus = statusFilter === "all" || lifecycleOf(acc) === statusFilter;
     const q = search.toLowerCase().trim();
     const matchesSearch =
       !q ||
@@ -73,7 +80,7 @@ export default function PlatformSubAccounts() {
       acc.city?.toLowerCase().includes(q) ||
       acc.business_type?.toLowerCase().includes(q) ||
       agencies.find((a) => a.id === acc.agency_id)?.name?.toLowerCase().includes(q);
-    return matchesAgency && matchesSearch;
+    return matchesAgency && matchesStatus && matchesSearch;
   });
 
   const handleSaveSubAccount = async (formData) => {
@@ -124,7 +131,8 @@ export default function PlatformSubAccounts() {
     }
   };
 
-  const statusTone = (s) => (s === "suspended" ? "red" : s === "trial" ? "blue" : s === "paused" ? "neutral" : "green");
+  const statusTone = (s) => (s === "suspended" || s === "pending_deletion" ? "red" : s === "trial" ? "blue" : s === "paused" ? "neutral" : "green");
+  const statusOptions = [...new Set(["active", "paused", "pending_deletion", ...subAccounts.map(lifecycleOf)])];
 
   return (
     <Page>
@@ -171,6 +179,20 @@ export default function PlatformSubAccounts() {
             />
           </div>
           <label className="ml-auto flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3">
+            Status
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by status"
+              className="h-full cursor-pointer bg-transparent pr-1 text-[12.5px] font-medium text-ink-2 outline-none"
+            >
+              <option value="all">All</option>
+              {statusOptions.map((s) => (
+                <option key={s} value={s}>{lifecycleLabel(s)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-1 pl-2.5 pr-1 text-[12.5px] text-ink-3">
             Agency
             <select
               value={selectedAgencyFilter}
@@ -230,7 +252,7 @@ export default function PlatformSubAccounts() {
                         <p className="text-[12px] capitalize text-ink-3">{acc.business_type?.replace(/_/g, " ") || "Business"}</p>
                       </td>
                       <td className="px-3">
-                        <StatusPill tone={statusTone(acc.status)} className="capitalize">{acc.status || "active"}</StatusPill>
+                        <StatusPill tone={statusTone(lifecycleOf(acc))}>{lifecycleLabel(lifecycleOf(acc))}</StatusPill>
                       </td>
                       <td className="px-5 text-right">
                         <div className="flex items-center justify-end gap-1">

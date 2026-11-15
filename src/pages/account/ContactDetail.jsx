@@ -22,11 +22,13 @@ import ContactDetailsPanel from "@/components/contacts/ContactDetailsPanel";
 import ConversationPanel from "@/components/contacts/ConversationPanel";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot, arrayUnion, arrayRemove } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { listAssignees, listContactPayments } from "@/lib/crmApi";
 import { combineDeals } from "@/lib/crmModel";
+import { assigneeUid, resolveAssignee } from "@/lib/assignees";
+import { dealStageName } from "@/components/pipeline/pipelineConstants";
 
 
 const _getDocs = async (coll, filters) => {
@@ -62,6 +64,30 @@ const _addDoc = async (coll, data) => {
 const _updateDoc = async (coll, id, data) => {
   await updateDoc(doc(db, coll, id), data);
   return { id, ...data };
+};
+
+/** Value equality for change detection (strings compared trimmed, missing == ""). */
+const normForDiff = (v) => (typeof v === "string" ? v.trim() : v ?? "");
+const sameValue = (a, b) => JSON.stringify(normForDiff(a)) === JSON.stringify(normForDiff(b));
+/** Firestore field-path segment that can be written as `parent.key` without escaping. */
+const SAFE_PATH_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Applies a partial update (which may contain dotted `parent.child` paths) to a local copy of a
+ * document, so state can be merged with what was written instead of being replaced by it.
+ */
+const applyPartial = (target, partial) => {
+  const next = { ...(target || {}) };
+  for (const [k, v] of Object.entries(partial || {})) {
+    if (k.includes(".")) {
+      const [parent, ...rest] = k.split(".");
+      const child = rest.join(".");
+      next[parent] = { ...(next[parent] && typeof next[parent] === "object" ? next[parent] : {}), [child]: v };
+    } else {
+      next[k] = v;
+    }
+  }
+  return next;
 };
 const _deleteDoc = async (coll, id) => {
   await deleteDoc(doc(db, coll, id));
@@ -220,6 +246,7 @@ export default function ContactDetail() {
 
   const bottomRef = useRef(null);
   const contactRef = useRef(null);
+  const baselineRef = useRef({});
   const selectedNumberRef = useRef("");
 
   useEffect(() => { contactRef.current = contact; }, [contact]);
@@ -251,7 +278,7 @@ export default function ContactDetail() {
 
       if (currentContact) {
         setContact(currentContact);
-        setForm({
+        const initialForm = {
           first_name: currentContact.first_name || "",
           last_name: currentContact.last_name || "",
           email: currentContact.email || "",
@@ -271,7 +298,11 @@ export default function ContactDetail() {
           linkedin: currentContact.linkedin || "",
           assigned_to: currentContact.assigned_to || "",
           followers: currentContact.followers || []
-        });
+        };
+        // Snapshot of what the form started from: Save writes only the fields the user changed
+        // since, so fields the backend changed meanwhile (DND opt-outs, workflow updates) survive.
+        baselineRef.current = { ...initialForm, custom_fields: { ...(currentContact.custom_fields || {}) } };
+        setForm(initialForm);
         setCustomValues(currentContact.custom_fields || {});
         setTags(Array.isArray(currentContact.tags) ? currentContact.tags : []);
         setDnd({ ...DEFAULT_DND, ...(currentContact.dnd_settings || {}) });
@@ -306,12 +337,18 @@ export default function ContactDetail() {
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
       // 6. Load associated deals
-      const [linkedDeals, legacyOpps, contactTasks] = await Promise.all([
+      const [linkedDeals, legacyOpps, contactTasks, pipelineDocs] = await Promise.all([
         _getDocs("Deal", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
         _getDocs("Opportunity", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
-        _getDocs("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => [])
+        _getDocs("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
+        _getDocs("Pipeline", { sub_account_id: accountId }).catch(() => [])
       ]);
-      setDeals(combineDeals(linkedDeals || [], legacyOpps || []));
+      // Show each deal's current stage name (resolved by stage_id, then by the stored name).
+      const pipes = pipelineDocs || [];
+      setDeals(combineDeals(linkedDeals || [], legacyOpps || [], pipes).map(d => {
+        const pipe = pipes.find(p => p.id === d.pipeline_id);
+        return pipe ? { ...d, stage: dealStageName(d, pipe.stages || []) || d.stage } : d;
+      }));
       setDirectTasks(contactTasks || []);
 
       // 7. Load appointments
@@ -477,6 +514,10 @@ export default function ContactDetail() {
       if (docSnap.exists()) {
         const data = { id: docSnap.id, ...docSnap.data() };
         setContact(prev => ({ ...prev, ...data }));
+        // Tags and DND are saved the moment they change, so the stored doc is authoritative
+        // (e.g. a STOP reply sets dnd_settings.sms on the server).
+        if (Array.isArray(data.tags)) setTags(data.tags);
+        if (data.dnd_settings && typeof data.dnd_settings === "object") setDnd({ ...DEFAULT_DND, ...data.dnd_settings });
         setForm(f => ({
           ...f,
           phone: f.phone ? f.phone : (data.phone || ""),
@@ -529,11 +570,21 @@ export default function ContactDetail() {
   };
 
   const persistTags = async (updated) => {
+    const previous = tags;
     setTags(updated);
+    // Add / remove only the tags that changed so tags added elsewhere meanwhile are kept.
+    const added = updated.filter(t => !previous.includes(t));
+    const removed = previous.filter(t => !updated.includes(t));
     try {
-      const saved = await _updateDoc("Contact", contact.id, { tags: updated });
-      setContact(saved);
+      const ref = doc(db, "Contact", contact.id);
+      if (removed.length) await updateDoc(ref, { tags: arrayRemove(...removed) });
+      if (added.length) await updateDoc(ref, { tags: arrayUnion(...added) });
+      setContact(prev => {
+        const cur = Array.isArray(prev?.tags) ? prev.tags : [];
+        return { ...prev, tags: [...cur.filter(t => !removed.includes(t)), ...added.filter(t => !cur.includes(t))] };
+      });
     } catch (err) {
+      setTags(previous);
       toast.error("Failed to save tags");
     }
   };
@@ -555,11 +606,20 @@ export default function ContactDetail() {
   };
 
   const persistDnd = async (next) => {
+    const previous = dnd;
     setDnd(next);
+    // Write only the channels that changed, so an opt-out recorded by the backend on another
+    // channel (STOP / unsubscribe) is not reverted by this toggle.
+    const patch = {};
+    for (const [ch, val] of Object.entries(next)) {
+      if (Boolean(previous?.[ch]) !== Boolean(val)) patch[`dnd_settings.${ch}`] = Boolean(val);
+    }
+    if (Object.keys(patch).length === 0) return;
     try {
-      const saved = await _updateDoc("Contact", contact.id, { dnd_settings: next });
-      setContact(saved);
+      await _updateDoc("Contact", contact.id, patch);
+      setContact(prev => applyPartial(prev, patch));
     } catch (err) {
+      setDnd(previous);
       toast.error("Failed to save DND settings");
     }
   };
@@ -583,7 +643,8 @@ export default function ContactDetail() {
   };
 
   const persistField = async (key, value) => {
-    if ((contact?.[key] ?? "") === (value ?? "")) return;
+    if (key === "assigned_to") value = assigneeUid(value, teamMembers);
+    if (sameValue(contact?.[key], value)) return;
 
     if (key === "phone" || key === "email") {
       const dupCheck = checkContactDuplicates({
@@ -600,17 +661,45 @@ export default function ContactDetail() {
     }
 
     try {
-      const saved = await _updateDoc("Contact", contact.id, { [key]: value });
-      setContact(saved);
+      await _updateDoc("Contact", contact.id, { [key]: value });
+      setContact(prev => ({ ...prev, [key]: value }));
+      baselineRef.current = { ...baselineRef.current, [key]: value };
+      if (key === "assigned_to") setForm(p => ({ ...p, assigned_to: value }));
     } catch (err) {
       toast.error("Failed to save changes");
     }
   };
 
+  /**
+   * Partial update for custom fields: only keys the user changed since load (differs from the
+   * baseline) that also differ from the current doc, so values set elsewhere meanwhile survive.
+   */
+  const customFieldsPatch = (values) => {
+    const current = contact?.custom_fields || {};
+    const loaded = baselineRef.current?.custom_fields || {};
+    const local = values || {};
+    const changed = Object.keys({ ...loaded, ...local })
+      .filter(k => !sameValue(local[k], loaded[k]) && !sameValue(local[k], current[k]));
+    if (changed.length === 0) return { patch: {}, changed };
+    const picked = Object.fromEntries(changed.map(k => [k, local[k] ?? ""]));
+    // Keys that are not plain identifiers cannot be used in a dotted path: write the merged map.
+    if (changed.some(k => !SAFE_PATH_KEY.test(k))) return { patch: { custom_fields: { ...current, ...picked } }, changed };
+    return { patch: Object.fromEntries(changed.map(k => [`custom_fields.${k}`, picked[k]])), changed };
+  };
+
+  const markCustomSaved = (values, changed) => {
+    const loaded = { ...(baselineRef.current?.custom_fields || {}) };
+    changed.forEach(k => { loaded[k] = values?.[k] ?? ""; });
+    baselineRef.current = { ...baselineRef.current, custom_fields: loaded };
+  };
+
   const persistCustomValues = async (values) => {
+    const { patch, changed } = customFieldsPatch(values);
+    if (changed.length === 0) return;
     try {
-      const saved = await _updateDoc("Contact", contact.id, { custom_fields: values });
-      setContact(saved);
+      await _updateDoc("Contact", contact.id, patch);
+      setContact(prev => applyPartial(prev, patch));
+      markCustomSaved(values, changed);
     } catch (err) {
       toast.error("Failed to save custom field");
     }
@@ -638,20 +727,51 @@ export default function ContactDetail() {
 
     setSaving(true);
     try {
-      const payload = {
+      const candidate = {
         ...form,
         first_name: form.first_name.trim(),
         last_name: (form.last_name || "").trim(),
         email: (form.email || "").trim(),
         phone: (form.phone || "").trim(),
         company: (form.company || "").trim(),
-        custom_fields: customValues,
-        tags,
-        dnd_settings: dnd
       };
 
-      const updated = await _updateDoc("Contact", contact.id, payload);
-      setContact(updated);
+      // Write only what the user changed since the form was loaded and that differs from the
+      // current doc. Tags and DND are saved as they change (persistTags / persistDnd), so they
+      // are never rewritten here: a stale copy would revert server-side opt-outs.
+      const base = baselineRef.current || {};
+      const payload = {};
+      for (const [k, v] of Object.entries(candidate)) {
+        if (k === "assigned_to") continue;
+        if (!sameValue(v, base[k]) && !sameValue(v, contact?.[k])) payload[k] = v;
+      }
+
+      // Owner: store the uid. A legacy email / name is upgraded when it resolves to a member.
+      const formOwner = assigneeUid(form.assigned_to, teamMembers);
+      const docOwner = contact?.assigned_to || "";
+      if (!sameValue(form.assigned_to, base.assigned_to)) {
+        if (!sameValue(formOwner, docOwner)) payload.assigned_to = formOwner || "";
+      } else if (docOwner) {
+        const member = resolveAssignee(docOwner, teamMembers);
+        const uid = member ? (member.id || member.uid) : null;
+        if (uid && uid !== docOwner) payload.assigned_to = uid;
+      }
+
+      const custom = customFieldsPatch(customValues);
+      Object.assign(payload, custom.patch);
+
+      if (Object.keys(payload).length === 0) {
+        toast.success("Contact is up to date");
+        return;
+      }
+      await _updateDoc("Contact", contact.id, payload);
+      // Merge what was written into state (never replace it with the write payload).
+      const updated = applyPartial(contact, payload);
+      setContact(prev => applyPartial(prev, payload));
+      const savedOwner = payload.assigned_to ?? form.assigned_to;
+      baselineRef.current = { ...baselineRef.current, ...candidate, assigned_to: savedOwner };
+      markCustomSaved(customValues, custom.changed);
+      if (payload.assigned_to !== undefined) setForm(p => ({ ...p, assigned_to: payload.assigned_to }));
 
       // Audit log activity
       await _addDoc("Activity", {
@@ -679,8 +799,8 @@ export default function ContactDetail() {
 
   const handleQuickUpdateField = async (field, value) => {
     try {
-      const updated = await _updateDoc("Contact", contact.id, { [field]: value });
-      setContact(updated);
+      await _updateDoc("Contact", contact.id, { [field]: value });
+      setContact(prev => ({ ...prev, [field]: value }));
       setForm(p => ({ ...p, [field]: value }));
       toast.success(`Updated ${field.replace("_", " ")}`);
     } catch (err) {
@@ -961,7 +1081,7 @@ export default function ContactDetail() {
         agency_id: subAccountData?.agency_id || null,
         due_date: taskDueDate || "",
         status: "pending",
-        assigned_to: authUser?.email || null,
+        assigned_to: authUser?.uid || auth.currentUser?.uid || authUser?.email || null,
         created_date: new Date().toISOString()
       });
       setTaskTitle("");

@@ -103,10 +103,15 @@ test("scoring: rules add up, negatives subtract, disabled and unknown rules are 
 
 test("scoring: update only when the score changes (no trigger loop)", () => {
   const rules = [{ type: "email_present", points: 5 }];
-  assert.deepEqual(scoreUpdate({ email: "a@b.c" }, rules), { score: 5 });
+  assert.deepEqual(scoreUpdate({ email: "a@b.c" }, rules), { score: 5, lead_score: 5 });
+  assert.equal(scoreUpdate({ email: "a@b.c", score: 5, lead_score: 5 }, rules), null);
+  // The trigger only reacts to a changed score (no loop); the explicit recompute backfills lead_score, which the UI reads.
   assert.equal(scoreUpdate({ email: "a@b.c", score: 5 }, rules), null);
+  assert.deepEqual(scoreUpdate({ email: "a@b.c", score: 5 }, rules, { clearWhenNoRules: true }), { score: 5, lead_score: 5 });
+  assert.equal(scoreUpdate({ email: "a@b.c", score: 5, lead_score: 5 }, rules, { clearWhenNoRules: true }), null);
   assert.equal(scoreUpdate({ email: "a@b.c", score: 12 }, []), null);
-  assert.deepEqual(scoreUpdate({ email: "a@b.c", score: 12 }, [], { clearWhenNoRules: true }), { score: 0 });
+  assert.deepEqual(scoreUpdate({ email: "a@b.c", score: 12 }, [], { clearWhenNoRules: true }), { score: 0, lead_score: 0 });
+  assert.deepEqual(scoreUpdate({ email: "a@b.c", lead_score: 12 }, [], { clearWhenNoRules: true }), { score: 0, lead_score: 0 });
   assert.equal(scoreUpdate({ email: "a@b.c" }, [], { clearWhenNoRules: true }), null);
 });
 

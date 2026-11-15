@@ -336,7 +336,15 @@ export function FormDialog({
   const width = size === "sm" ? "max-w-md" : size === "lg" ? "max-w-2xl" : size === "xl" ? "max-w-4xl" : "max-w-lg";
   const Body = onSubmit ? "form" : "div";
   const formProps = onSubmit
-    ? { onSubmit: (e) => { e.preventDefault(); if (!submitting && !submitDisabled) onSubmit(e); } }
+    ? {
+        onSubmit: (e) => {
+          e.preventDefault();
+          // The dialog is portalled, but React synthetic events bubble through the React tree:
+          // without this, a FormDialog opened from inside another <form> also submits the outer form.
+          e.stopPropagation();
+          if (!submitting && !submitDisabled) onSubmit(e);
+        },
+      }
     : {};
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

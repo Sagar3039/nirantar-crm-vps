@@ -20,7 +20,7 @@ import {
   Eye,
   Download, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { collection, addDoc, updateDoc, doc, getDocs, query, where, deleteDoc } from "firebase/firestore";
+import { collection, addDoc, updateDoc, doc, getDoc, getDocs, query, where, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import PhoneInput from "@/components/ui/phone-input";
 import { requestDialer } from "@/lib/dialerStore";
@@ -207,6 +207,27 @@ export default function CompaniesView({
     return contacts.filter((c) => !(c.company || c.business_name || "").trim());
   }, [contacts]);
 
+  /**
+   * Links a contact to a company. The company link (name) is always written; company details
+   * (website, address, ...) only fill fields the contact has left empty, so a contact's own data
+   * is never overwritten by the company's.
+   */
+  const linkContactToCompany = async (contactId, companyName, details = {}, companyId = null) => {
+    const ref = doc(db, "Contact", contactId);
+    const snap = await getDoc(ref).catch(() => null);
+    const current = snap?.exists() ? snap.data() : (contacts.find((c) => c.id === contactId) || {});
+    const isEmpty = (v) => !String(v ?? "").trim();
+    const patch = { company: companyName, business_name: companyName, updated_at: new Date().toISOString() };
+    if (companyId) patch.company_id = companyId;
+    for (const [field, raw] of Object.entries(details)) {
+      const value = String(raw ?? "").trim();
+      if (!value) continue;
+      const own = field === "address" ? current.address || current.street_address : current[field];
+      if (isEmpty(own)) patch[field] = value;
+    }
+    await updateDoc(ref, patch);
+  };
+
   // Open modal for creating new business
   const handleOpenAddModal = () => {
     setBForm({
@@ -273,6 +294,7 @@ export default function CompaniesView({
       };
 
       // Also create or update record in Company collection
+      let companyId = editingBusiness?.id || null;
       try {
         if (editingBusiness?.id) {
           await updateDoc(doc(db, "Company", editingBusiness.id), {
@@ -281,35 +303,41 @@ export default function CompaniesView({
             ...updates,
           });
         } else {
-          await addDoc(collection(db, "Company"), {
+          const ref = await addDoc(collection(db, "Company"), {
             name: bName,
             sub_account_id: accountId,
             ...updates,
             created_at: now,
           });
+          companyId = ref.id;
         }
       } catch (companyErr) {
         console.warn("Company collection write:", companyErr);
       }
 
+      // Company details only fill empty contact fields; the company link is always written.
+      const contactDetails = {
+        website: updates.website,
+        business_phone: updates.business_phone,
+        business_email: updates.business_email,
+        industry: updates.industry,
+        address: updates.address,
+        city: updates.city,
+        state: updates.state,
+        postal_code: updates.postal_code,
+        country: updates.country,
+      };
+
       // Update selected contacts in Contact collection
       const targetContactIds = bForm.selectedContactIds;
       if (targetContactIds.length > 0) {
-        await Promise.all(
-          targetContactIds.map(async (cid) => {
-            await updateDoc(doc(db, "Contact", cid), updates);
-          })
-        );
+        await Promise.all(targetContactIds.map((cid) => linkContactToCompany(cid, bName, contactDetails, companyId)));
       }
 
-      // If editing an existing business name, update all contacts associated with it
+      // If editing an existing business name, re-point the other contacts linked to it
       if (editingBusiness && editingBusiness.name !== bName) {
         const remainingContacts = editingBusiness.contacts.filter((c) => !targetContactIds.includes(c.id));
-        await Promise.all(
-          remainingContacts.map(async (c) => {
-            await updateDoc(doc(db, "Contact", c.id), updates);
-          })
-        );
+        await Promise.all(remainingContacts.map((c) => linkContactToCompany(c.id, bName, contactDetails, companyId)));
       }
 
       await fetchDbCompanies();
@@ -488,17 +516,13 @@ export default function CompaniesView({
   const handleLinkContact = async (contactId, businessName) => {
     try {
       const bObj = businessList.find((b) => b.name.toLowerCase() === businessName.toLowerCase());
-      const updates = {
-        company: businessName,
-        business_name: businessName,
-        website: bObj?.website || "",
-        business_phone: bObj?.phone || "",
-        address: bObj?.address || "",
-        city: bObj?.city || "",
-        state: bObj?.state || "",
-        updated_at: new Date().toISOString(),
-      };
-      await updateDoc(doc(db, "Contact", contactId), updates);
+      await linkContactToCompany(contactId, businessName, {
+        website: bObj?.website,
+        business_phone: bObj?.phone,
+        address: bObj?.address,
+        city: bObj?.city,
+        state: bObj?.state,
+      }, bObj?.id || null);
       toast.success(`Contact linked to ${businessName}`);
       setShowAddContactModal(null);
       onRefresh?.();

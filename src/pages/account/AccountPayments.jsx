@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { toast } from "sonner";
@@ -41,6 +41,7 @@ const Status = ({ s }) => {
 const copy = async (text, ok = "Link copied") => { try { await navigator.clipboard.writeText(text); toast.success(ok); } catch { toast.error("Could not copy. Select and copy the link manually."); } };
 const pageUrl = (type, token) => `${window.location.origin}/pay/${type}/${token}`;
 const today = () => new Date().toISOString().slice(0, 10);
+const addDaysYmd = (ymd, days) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const dollars = (cents) => (cents == null ? "" : String(cents / 100));
 const toCents = (v) => Math.round(Number(v || 0) * 100);
 const intervalLabel = (interval, count = 1) => (interval === "one_time" ? "One-time" : count > 1 ? `Every ${count} ${interval}s` : `${{ day: "Daily", week: "Weekly", month: "Monthly", year: "Yearly" }[interval] || interval}`);
@@ -246,13 +247,21 @@ function DocDialog({ kind, accountId, edit, setEdit, products, settings, onSaved
 function SendDialog({ target, onClose, onSend }) {
   const [ch, setCh] = useState({ email: true, sms: false });
   const [busy, setBusy] = useState(false);
+  // A ref, not just state: two clicks in the same frame both see busy === false.
+  const sendingRef = useRef(false);
   useEffect(() => { if (target) setCh({ email: Boolean(target.customer_email) || !target.customer_phone, sms: !target.customer_email && Boolean(target.customer_phone) }); }, [target]);
   if (!target) return null;
+  const sendOnce = async (channels) => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setBusy(true);
+    try { await onSend(channels); } finally { sendingRef.current = false; setBusy(false); }
+  };
   return (
     <FormDialog open onOpenChange={(v) => !v && !busy && onClose()} size="sm" title={`Send ${target.number}`} submitText="Send" submitting={busy}
       description={`${target.customer_name} gets a branded summary with a link to ${target.kind === "estimate" ? "review and accept" : "pay"} online.`}
-      onSubmit={async () => { setBusy(true); await onSend(ch); setBusy(false); }}
-      footerStart={<Button type="button" variant="ghost" size="sm" onClick={async () => { setBusy(true); await onSend({ email: false, sms: false }); setBusy(false); }}>Mark Sent Only</Button>}>
+      onSubmit={() => sendOnce(ch)}
+      footerStart={<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => sendOnce({ email: false, sms: false })}>Mark Sent Only</Button>}>
       <div className="space-y-3 text-[13px] text-ink-2">
         <label className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5"><span>Email {target.customer_email ? <span className="text-ink-3">({target.customer_email})</span> : <span className="text-ink-3">(uses the contact&apos;s email)</span>}</span><Switch checked={ch.email} onCheckedChange={(v) => setCh({ ...ch, email: v })} /></label>
         <label className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5"><span>SMS {target.customer_phone ? <span className="text-ink-3">({target.customer_phone})</span> : <span className="text-ink-3">(uses the contact&apos;s phone)</span>}</span><Switch checked={ch.sms} onCheckedChange={(v) => setCh({ ...ch, sms: v })} /></label>
@@ -351,7 +360,8 @@ function TransactionsTab({ accountId, isAdmin, reloadStatus }) {
 /* ================================================================ invoices */
 const blankDoc = (kind, settings) => ({
   customer_name: "", customer_email: "", customer_phone: "", contact_id: null, title: kind === "invoice" ? "Invoice" : "Estimate",
-  due_date: "", expires_on: "", discount_percent: 0, tax_rate_id: settings?.default_tax_rate_id || null, coupon_code: "", notes: "", items: [{ name: "", qty: 1, price: "" }],
+  // Invoices start with today + the account's payment terms (the server applies the same default when left empty).
+  due_date: kind === "invoice" ? addDaysYmd(today(), Number.isFinite(Number(settings?.payment_terms_days)) && settings?.payment_terms_days !== "" ? Number(settings.payment_terms_days) : 7) : "", expires_on: "", discount_percent: 0, tax_rate_id: settings?.default_tax_rate_id || null, coupon_code: "", notes: "", items: [{ name: "", qty: 1, price: "" }],
 });
 const docForEdit = (d) => ({ ...d, items: fromApiItems(d.items), recurring: d.recurring ? { ...d.recurring, enabled: true, end_date: d.recurring.end_date || "" } : null });
 

@@ -3,6 +3,8 @@ const twilio = require("twilio");
 const { db } = require("./lib/admin");
 const {
   requireAccountAccess,
+  requireSubAccountAdmin,
+  isAgencyDefaultKey,
   requireAdmin,
   isPlatformAdmin,
   agencyDefaultKey,
@@ -72,6 +74,19 @@ function toStatus(cred) {
   };
 }
 
+/**
+ * Twilio credentials are account settings: sub-account admins (and the agency owner / platform admin,
+ * whom requireSubAccountAdmin also admits) only. Agency-level keys are already restricted to the agency
+ * owner by requireAccountAccess.
+ */
+async function requireTwilioAdmin(request, rawAccountId) {
+  const accountId = await requireAccountAccess(request, rawAccountId);
+  if (!isAgencyDefaultKey(accountId) && accountId !== "validate") {
+    await requireSubAccountAdmin(request, accountId);
+  }
+  return accountId;
+}
+
 /** Masked status for one account - safe to send to the client. */
 const getTwilioStatus = onCall(async (request) => {
   const accountId = await requireAccountAccess(request, request.data?.accountId);
@@ -135,7 +150,7 @@ const listTwilioStatuses = onCall(async (request) => {
  * default). Fields left blank keep their previously saved value.
  */
 const saveTwilioCredentials = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const {
     accountName,
     account_sid,
@@ -235,7 +250,7 @@ const saveTwilioCredentials = onCall(async (request) => {
  * directly from Twilio using the stored Account SID and Auth Token.
  */
 const reprovisionTwilioVoice = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const existing = await getTwilioCredDocExact(accountId);
   if (!existing?.account_sid || !existing?.auth_token) {
     throw new HttpsError("failed-precondition", "Twilio Account SID and Auth Token are required. Please save credentials first.");
@@ -259,14 +274,14 @@ const reprovisionTwilioVoice = onCall(async (request) => {
 });
 
 const deleteTwilioCredentials = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const existing = await getTwilioCredDocExact(accountId);
   if (existing) await deleteTwilioCredDoc(existing.id);
   return { success: true };
 });
 
 const setDefaultCountryCode = onCall(async (request) => {
-  const accountId = await requireAccountAccess(request, request.data?.accountId);
+  const accountId = await requireTwilioAdmin(request, request.data?.accountId);
   const countryCode = requireString(request.data?.countryCode, "countryCode");
   const existing = await getTwilioCredDocExact(accountId);
   if (!existing) throw new HttpsError("failed-precondition", "Twilio is not configured for this account.");

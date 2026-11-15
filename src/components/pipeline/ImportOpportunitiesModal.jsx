@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { addDoc, collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
+import { findDealStage, stageWriteFields } from "./pipelineConstants";
 
 export default function ImportOpportunitiesModal({
   open,
@@ -116,7 +117,10 @@ export default function ImportOpportunitiesModal({
         "";
 
       const val = parseFloat((rowObj["value"] || "0").replace(/[^0-9.]/g, "")) || 0;
-      const stage = rowObj["stage"] || activePipeline?.stages?.[0]?.name || "Lead In";
+      const rawStage = rowObj["stage"] || activePipeline?.stages?.[0]?.name || "Lead In";
+      // Match the CSV stage to the pipeline's stage (case-insensitive) and store its id too.
+      const pipelineStages = activePipeline?.stages || [];
+      const stageFields = stageWriteFields(findDealStage({ stage: rawStage }, pipelineStages) || rawStage, pipelineStages);
       const status = (rowObj["status"] || "open").toLowerCase();
       const prob = parseInt(rowObj["probability"] || "50", 10) || 50;
       const closeDate = rowObj["close date"] || rowObj["expected close"] || "";
@@ -130,7 +134,7 @@ export default function ImportOpportunitiesModal({
         contact_phone: contactPhone,
         contact_company: company,
         value: val,
-        stage,
+        ...stageFields,
         status: ["open", "won", "lost", "abandoned"].includes(status) ? status : "open",
         probability: prob,
         close_date: closeDate,

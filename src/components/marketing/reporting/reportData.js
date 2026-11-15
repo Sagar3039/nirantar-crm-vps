@@ -36,6 +36,43 @@ export function recordDate(record, fields = CREATED_FIELDS) {
   return null;
 }
 
+/**
+ * When a deal was won / lost. The pipeline stamps last_status_change on every status move;
+ * close_date is the *expected* close date, so it is deliberately not used here.
+ */
+export const DEAL_CLOSED_FIELDS = ["last_status_change", "won_at", "closed_at", "updated_at", "updated_date", ...CREATED_FIELDS];
+
+/**
+ * Totals for two back-to-back windows of `days` ending at `now`: { current, previous }.
+ * `amount(row)` defaults to 1 (a count); pass e.g. (d) => Number(d.value) for sums.
+ */
+export function periodTotals(rows, { days = 30, fields = CREATED_FIELDS, amount = () => 1, now = new Date() } = {}) {
+  const end = now.getTime();
+  const mid = end - days * DAY;
+  const start = mid - days * DAY;
+  let current = 0;
+  let previous = 0;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const d = recordDate(r, fields);
+    if (!d) continue;
+    const t = d.getTime();
+    const v = Number(amount(r)) || 0;
+    if (t > mid && t <= end) current += v;
+    else if (t > start && t <= mid) previous += v;
+  }
+  return { current, previous };
+}
+
+/**
+ * Real period-over-period change for a StatCard: { text, dir } or null when there is no baseline
+ * (previous period empty), so the card shows no trend instead of a made-up one.
+ */
+export function trendOf({ current, previous }) {
+  if (!previous) return null;
+  const pct = Math.round(((current - previous) / previous) * 100);
+  return { text: `${pct > 0 ? "+" : ""}${pct}%`, dir: pct > 0 ? "up" : pct < 0 ? "down" : "flat", pct };
+}
+
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 
@@ -133,15 +170,27 @@ const countBy = (rows, fn) => {
 
 const clean = (v) => (v === undefined || v === null ? "" : String(v).trim());
 
-/** first / last touch from attribution objects or utm_* fields; falls back to the contact's source. */
+/**
+ * First / last touch for a contact. Prefers explicit first/last-touch objects; otherwise falls back
+ * to the flat utm_* fields that form submissions write (contact.attribution = { utm_source, ... },
+ * set once on the first tracked submission), then top-level / `utm` object utm_* fields, and finally
+ * the contact's source.
+ */
 export function touchOf(contact, which) {
-  const a = contact?.attribution?.[which === "first" ? "first_touch" : "last_touch"] || (which === "first" ? contact?.first_touch : contact?.last_touch);
+  const key = which === "first" ? "first_touch" : "last_touch";
   const pick = (o) => ({ source: clean(o?.utm_source || o?.source), medium: clean(o?.utm_medium || o?.medium), campaign: clean(o?.utm_campaign || o?.campaign) });
-  if (a && typeof a === "object") {
-    const t = pick(a);
+  const candidates = [
+    contact?.attribution?.[key],
+    contact?.[key],
+    contact?.attribution, // flat utm_* written by forms (functions/src/sites/api.js)
+    contact?.utm,
+    contact,
+  ];
+  for (const o of candidates) {
+    if (!o || typeof o !== "object") continue;
+    const t = pick(o === contact ? { utm_source: o.utm_source, utm_medium: o.utm_medium, utm_campaign: o.utm_campaign } : o);
     if (t.source || t.medium || t.campaign) return t;
   }
-  if (contact?.utm_source || contact?.utm_medium || contact?.utm_campaign) return pick(contact);
   return { source: clean(contact?.source), medium: "", campaign: "" };
 }
 

@@ -177,6 +177,16 @@ test("STOP sets SMS DND + logs a note + returns the confirmation; START clears i
   assert.equal(await handleOptKeyword({ accountId: "s1", contactId: "c1", body: "please stop by tomorrow" }), null);
 });
 
+test("custom opt-out keywords from Settings > Compliance opt the contact out too", async () => {
+  seed();
+  store.set("SubAccount/s1", { ...store.get("SubAccount/s1"), compliance: { a2p: { opt_out_keywords: "STOP, remove, start" } } });
+  assert.match(await handleOptKeyword({ accountId: "s1", contactId: "c1", body: "Remove!", isWhatsApp: false }), /unsubscribed.*Acme/);
+  assert.equal(store.get("Contact/c1").dnd_settings.sms, true);
+  // START can't be made an opt-out word; it still opts back in
+  assert.match(await handleOptKeyword({ accountId: "s1", contactId: "c1", body: "start", isWhatsApp: false }), /resubscribed/);
+  assert.equal(await handleOptKeyword({ accountId: "s1", contactId: "c1", body: "please remove me" }), null);
+});
+
 test("scheduled send: due messages go out once through the live path; DND at send time fails it; future ones wait", async () => {
   seed();
   const base = { sub_account_id: "s1", contact_id: "c1", created_by: "u1", created_by_name: "Agent One", attachments: [], status: "scheduled" };
@@ -247,4 +257,27 @@ test("mailbox poll: records contacts' emails in sub-accounts the owner can acces
   assert.equal(activities()[0].contact_id, "c1");
   assert.ok(store.get("OAuthConnections/u1_google").inbound_synced_at);
   assert.equal(await pollConnection(conn, { fetchMessages: async () => messages, getToken: async () => "t" }), 0, "dedupe on re-poll");
+});
+
+test("email: one-off sends render merge tags (contact, custom values, location, user); unknown tags are blank", async () => {
+  seed();
+  store.set("CustomValue/v1", { sub_account_id: "s1", name: "Promo Code", value: "SPRING10" });
+  await performEmailSend("s1", sender, {
+    to: "ann@x.com", contactId: "c1",
+    subject: "Hi {{contact.first_name}} from {{location.name}}",
+    text: "Code {{custom_values.promo_code}} - {{user.name}}{{nope}}",
+    html: "<p>{{contact.first_name}} {{custom_values.promo_code}}</p>",
+  });
+  assert.equal(sent.email[0].subject, "Hi Ann from Acme");
+  assert.equal(sent.email[0].text, "Code SPRING10 - Agent One");
+  assert.equal(sent.email[0].html, "<p>Ann SPRING10</p>");
+  assert.equal(activities()[0].title, "Hi Ann from Acme");
+});
+
+test("sms: one-off sends render location, custom values and user with the shared renderer", async () => {
+  seed();
+  store.set("SubAccount/s1", { agency_id: "ag1", name: "Acme", phone: "+15550001111" });
+  store.set("CustomValue/v1", { sub_account_id: "s1", name: "Promo Code", value: "SPRING10" });
+  await performSmsSend("s1", sender, { to: "+15551112222", message: "{{contact.first_name}}: {{custom_values.promo_code}} at {{location.name}} {{location.phone}} - {{user.name}}{{nope}}", contactId: "c1" });
+  assert.equal(sent.sms[0].body, "Ann: SPRING10 at Acme +15550001111 - Agent One");
 });

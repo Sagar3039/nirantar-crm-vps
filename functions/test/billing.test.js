@@ -44,6 +44,7 @@ function makeDb() {
     runTransaction: async (fn) => fn({
       get: (r) => r.get(),
       set: (r, d, o) => r.set(d, o),
+      update: (r, d) => r.update(d),
     }),
   };
 }

@@ -269,18 +269,26 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
       pipelineDoc = ps.docs.find((d) => d.data().is_default) || ps.docs[0] || null;
     }
     const stages = pipelineDoc ? [...(pipelineDoc.data().stages || [])].sort((a, c) => (a.order || 0) - (c.order || 0)) : [];
+    // Stages are { id, name } objects (very old pipelines: plain names). Deals store both the
+    // stage name and its id, so renaming a stage does not detach the deal.
+    const stageNameOf = (s) => (s && typeof s === "object" ? String(s.name ?? "") : String(s ?? ""));
+    const stageIdOf = (s) => (s && typeof s === "object" && s.id !== undefined && s.id !== null && s.id !== "" ? String(s.id) : null);
     let stageName = null;
+    let stageId = null;
     if (b.stage_id !== undefined) {
-      const st = stages.find((s) => String(s.id) === String(b.stage_id));
+      const st = stages.find((s) => stageIdOf(s) !== null && stageIdOf(s) === String(b.stage_id));
       if (!st) throw new ApiError(400, "invalid_stage", "stage_id is not a stage of that pipeline.");
-      stageName = st.name;
+      stageName = stageNameOf(st);
+      stageId = stageIdOf(st);
     } else if (b.stage !== undefined) {
       const want = str(b.stage, 120);
-      const st = stages.find((s) => String(s.name).toLowerCase() === String(want || "").toLowerCase());
-      if (stages.length && !st) throw new ApiError(400, "invalid_stage", `stage must be one of: ${stages.map((s) => s.name).join(", ")}.`);
-      stageName = st ? st.name : want;
+      const st = stages.find((s) => stageNameOf(s).toLowerCase() === String(want || "").toLowerCase());
+      if (stages.length && !st) throw new ApiError(400, "invalid_stage", `stage must be one of: ${stages.map(stageNameOf).join(", ")}.`);
+      stageName = st ? stageNameOf(st) : want;
+      stageId = st ? stageIdOf(st) : null;
     } else {
-      stageName = stages[0]?.name || null;
+      stageName = stages[0] ? stageNameOf(stages[0]) : null;
+      stageId = stages[0] ? stageIdOf(stages[0]) : null;
     }
 
     let contact = null;
@@ -292,6 +300,7 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
       value,
       status,
       stage: stageName,
+      stage_id: stageId,
       pipeline_id: pipelineDoc ? pipelineDoc.id : null,
       contact_id: contact ? contact.id : null,
       contact_name: cd ? cd.full_name || [cd.first_name, cd.last_name].filter(Boolean).join(" ") || cd.email || null : null,

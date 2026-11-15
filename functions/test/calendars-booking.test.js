@@ -250,6 +250,26 @@ test("public: unknown slugs, other accounts and inactive calendars are not found
   assert.equal(meta.consent.text, "OK to text me");
 });
 
+test("public: a calendar group slug lists the group's active calendars (calendar slugs win)", async () => {
+  seed();
+  store.set("CalendarGroup/g1", { sub_account_id: "s1", name: "Dental Team", slug: "team", description: "Pick a service" });
+  store.set("BookingCalendar/cal1", { ...store.get("BookingCalendar/cal1"), group: "g1" });
+  store.set("BookingCalendar/off", { ...store.get("BookingCalendar/off"), group: "g1" });
+  const g = await booking.getPublicBookingCalendar.run(req({ accountId: "s1", slug: "team" }));
+  assert.equal(g.kind, "group");
+  assert.equal(g.name, "Dental Team");
+  assert.deepEqual(g.calendars.map((c) => c.slug), ["consult"]); // inactive "old" is left out
+  // another account cannot open it, and an empty group is not a page
+  await assert.rejects(booking.getPublicBookingCalendar.run(req({ accountId: "s2", slug: "team" })), (e) => e.code === "not-found");
+  store.set("CalendarGroup/g2", { sub_account_id: "s1", name: "Empty", slug: "empty" });
+  await assert.rejects(booking.getPublicBookingCalendar.run(req({ accountId: "s1", slug: "empty" })), (e) => e.code === "not-found");
+  // a calendar with the same slug wins
+  store.set("CalendarGroup/g3", { sub_account_id: "s1", name: "Clash", slug: "consult" });
+  const meta = await booking.getPublicBookingCalendar.run(req({ accountId: "s1", slug: "consult" }));
+  assert.equal(meta.kind, undefined);
+  assert.equal(meta.name, "Consult");
+});
+
 test("public: book -> contact + mapped field + appointment + token; slot then taken; manage, reschedule, cancel", async () => {
   seed();
   const av = await booking.getPublicBookingAvailability.run(req({ accountId: "s1", slug: "consult", from: TARGET_DAY, to: TARGET_DAY }));

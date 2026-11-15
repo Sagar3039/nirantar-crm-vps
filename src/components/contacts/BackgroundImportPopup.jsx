@@ -122,9 +122,16 @@ export default function BackgroundImportPopup() {
       {isCompleted && (
         <div className="mt-2 text-[11px] text-ink-2">
           <p>
-            Successfully imported <span className="font-semibold text-ink">{importJob.result?.imported || importJob.done}</span> contact{importJob.result?.imported !== 1 ? "s" : ""}.
+            Successfully imported <span className="font-semibold text-ink">{importJob.result?.imported ?? importJob.done}</span> contact{importJob.result?.imported !== 1 ? "s" : ""}.
+            {Boolean(importJob.result?.updated) && (
+              <span> <span className="font-semibold text-ink">{importJob.result.updated}</span> existing contact{importJob.result.updated !== 1 ? "s" : ""} updated.</span>
+            )}
             {Boolean(importJob.result?.skippedDuplicates) && (
-              <span className="text-ink-3"> ({importJob.result.skippedDuplicates} duplicates skipped)</span>
+              <span className="text-ink-3">
+                {" "}({importJob.result.skippedNoMatch
+                  ? `${importJob.result.skippedDuplicates - importJob.result.skippedNoMatch} duplicates skipped, ${importJob.result.skippedNoMatch} without a matching contact skipped`
+                  : `${importJob.result.skippedDuplicates} duplicates skipped`})
+              </span>
             )}
           </p>
         </div>

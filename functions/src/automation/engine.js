@@ -121,6 +121,11 @@ function lc(v) {
   return v === undefined || v === null ? "" : String(v).trim().toLowerCase();
 }
 
+/** A stored id as a trimmed string ("" when absent). */
+function idOf(v) {
+  return v === undefined || v === null ? "" : String(v).trim();
+}
+
 function sameValue(a, b) {
   return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
 }
@@ -217,14 +222,25 @@ function detectDealEvents(dealId, before, after) {
   if (!before) {
     // Moving a legacy Opportunity into Deal (migrateOpportunities / migrate-on-edit) is not a new opportunity.
     if (after.migrated_from === "Opportunity") return [];
-    return [{ ...base, type: TRIGGER_TYPES.OPPORTUNITY_CREATED, payload: { stage: after.stage || "", pipeline_id: after.pipeline_id || "" } }];
+    return [{ ...base, type: TRIGGER_TYPES.OPPORTUNITY_CREATED, payload: { stage: after.stage || "", stage_id: idOf(after.stage_id), pipeline_id: after.pipeline_id || "" } }];
   }
   const events = [];
-  if (!sameValue(before.stage, after.stage)) {
+  // Deals store `stage_id` next to the stage name (older deals: the name only). When both versions carry an id,
+  // the id decides, so renaming a stage (which may rewrite the stored name) is not a move.
+  const beforeStageId = idOf(before.stage_id);
+  const afterStageId = idOf(after.stage_id);
+  const stageMoved = beforeStageId && afterStageId ? beforeStageId !== afterStageId : !sameValue(before.stage, after.stage);
+  if (stageMoved) {
     events.push({
       ...base,
       type: TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED,
-      payload: { from: before.stage || "", stage: after.stage || "", pipeline_id: after.pipeline_id || "" },
+      payload: {
+        from: before.stage || "",
+        from_stage_id: beforeStageId,
+        stage: after.stage || "",
+        stage_id: afterStageId,
+        pipeline_id: after.pipeline_id || "",
+      },
     });
   }
   if (!sameValue(before.status, after.status)) {
@@ -371,7 +387,34 @@ function optionalMatch(configValue, actual) {
   return lc(configValue) === lc(actual);
 }
 
-function triggerMatches(trigger, event) {
+/**
+ * "Pipeline stage changed" stage filter. The builder saves the stage name (`config.stage`) and,
+ * when available, its id (`config.stage_id`); events carry the deal's `stage` and `stage_id`.
+ *   - both sides have an id          -> the ids decide (a renamed stage still matches);
+ *   - otherwise                      -> the names match (case-insensitive), or, given the
+ *     pipeline's stages (`stages`), the stage the config names / ids is the deal's stage.
+ */
+function stageMatches(cfg, p, stages) {
+  const cfgId = idOf(cfg.stage_id);
+  const cfgName = lc(cfg.stage);
+  if (!cfgId && !cfgName) return true;
+  const dealId = idOf(p.stage_id);
+  if (cfgId && dealId) return cfgId === dealId;
+  if (cfgName && cfgName === lc(p.stage)) return true;
+  const list = Array.isArray(stages) ? stages.filter((s) => s && typeof s === "object") : [];
+  if (!list.length) return false;
+  // The config's stage, resolved by id first, then by name.
+  const cfgStage = (cfgId && list.find((s) => idOf(s.id) === cfgId)) || (cfgName && list.find((s) => lc(s.name) === cfgName)) || null;
+  if (!cfgStage) return false;
+  if (dealId) return idOf(cfgStage.id) === dealId;
+  return lc(cfgStage.name) === lc(p.stage);
+}
+
+/**
+ * Does the trigger accept the event? `ctx.pipeline` (the deal's pipeline doc, when the caller
+ * loaded it) lets stage triggers resolve a stage name to its id and back.
+ */
+function triggerMatches(trigger, event, ctx = null) {
   if (!trigger || typeof trigger !== "object" || trigger.type !== event.type) return false;
   const cfg = trigger.config || {};
   const p = event.payload || {};
@@ -386,7 +429,7 @@ function triggerMatches(trigger, event) {
     case TRIGGER_TYPES.OPPORTUNITY_CREATED:
       return optionalMatch(cfg.pipeline_id, p.pipeline_id);
     case TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED:
-      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && optionalMatch(cfg.stage, p.stage);
+      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && stageMatches(cfg, p, ctx?.pipeline?.stages);
     case TRIGGER_TYPES.OPPORTUNITY_STATUS_CHANGED:
     case TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED:
       return optionalMatch(cfg.status, p.status);
@@ -785,7 +828,7 @@ function isBirthdayToday(dateOfBirth, now = new Date()) {
 /** Which trigger of this workflow (if any) accepts the event, with its own filters applied. */
 function findMatchingTrigger(automation, event, ctx) {
   for (const trigger of getTriggers(automation)) {
-    if (!triggerMatches(trigger, event)) continue;
+    if (!triggerMatches(trigger, event, ctx)) continue;
     if (!evaluateConditions(trigger.conditions, trigger.condition_match, ctx)) continue;
     return trigger;
   }

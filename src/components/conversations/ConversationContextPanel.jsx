@@ -13,6 +13,10 @@ import {
 import { db, auth } from "@/lib/firebase";
 import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
+import { listAssignees } from "@/lib/crmApi";
+import { assigneeUid, resolveAssignee } from "@/lib/assignees";
+
+const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
 
 const SOURCE_OPTIONS = [
   { value: "website", label: "Website" },
@@ -173,20 +177,16 @@ export default function ConversationContextPanel({
   const [saving, setSaving] = useState(false);
   const [internalTeamMembers, setInternalTeamMembers] = useState([]);
 
-  // Self-heal team members if empty
+  // Self-heal team members if empty: the sub-account's team (crmListAssignees).
   useEffect(() => {
     if (teamMembers && teamMembers.length > 0) return;
-    Promise.all([
-      getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
-      getDocs(collection(db, "User")).catch(() => ({ docs: [] })),
-    ]).then(([s1, s2]) => {
-      const list = [
-        ...(s1.docs || []).map(d => ({ id: d.id, ...d.data() })),
-        ...(s2.docs || []).map(d => ({ id: d.id, ...d.data() })),
-      ];
-      if (list.length > 0) setInternalTeamMembers(list);
-    }).catch(() => {});
-  }, [teamMembers?.length]);
+    if (!accountId) return;
+    let cancelled = false;
+    listAssignees(accountId)
+      .then(list => { if (!cancelled && list?.length > 0) setInternalTeamMembers(list); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [teamMembers?.length, accountId]);
 
   const allTeamMembers = useMemo(() => {
     const list = [...(teamMembers || []), ...(internalTeamMembers || [])];
@@ -215,6 +215,15 @@ export default function ConversationContextPanel({
     });
     return result;
   }, [teamMembers, internalTeamMembers, currentUser]);
+
+  // Owner choices keyed by uid; an unresolvable legacy owner stays selectable so it is not lost.
+  const ownerOptions = useMemo(() => {
+    const opts = allTeamMembers.map(u => ({ value: memberKey(u), label: u.full_name || u.name || u.email }));
+    if (form.assigned_to && !resolveAssignee(form.assigned_to, allTeamMembers)) {
+      opts.push({ value: form.assigned_to, label: form.assigned_to });
+    }
+    return opts;
+  }, [allTeamMembers, form.assigned_to]);
 
   // Business state
   const [showBusinessDialog, setShowBusinessDialog] = useState(false);
@@ -709,9 +718,10 @@ export default function ConversationContextPanel({
             <label htmlFor="ctx-owner" className="mb-1 block text-[12px] font-medium text-ink-3">Owner</label>
             <div className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2 transition-colors hover:border-line-2 focus-within:border-primary/60">
               <User aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+              {/* Owner is stored as the member's uid; legacy email / name values resolve to the member. */}
               <select
                 id="ctx-owner"
-                value={form.assigned_to || ""}
+                value={assigneeUid(form.assigned_to, allTeamMembers)}
                 onChange={e => {
                   handleFieldChange("assigned_to", e.target.value);
                   persistField("assigned_to", e.target.value);
@@ -719,17 +729,11 @@ export default function ConversationContextPanel({
                 className="w-full cursor-pointer truncate border-0 bg-transparent text-[13px] text-ink focus-visible:outline-none"
               >
                 <option value="">Unassigned</option>
-                {allTeamMembers.map(u => {
-                  const val = u.full_name || u.name || u.email;
-                  return (
-                    <option key={u.id || u.email} value={val}>
-                      {val}
-                    </option>
-                  );
-                })}
-                {form.assigned_to && !allTeamMembers.some(u => (u.full_name === form.assigned_to || u.name === form.assigned_to || u.email === form.assigned_to)) && (
-                  <option value={form.assigned_to}>{form.assigned_to}</option>
-                )}
+                {ownerOptions.map(o => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -759,16 +763,18 @@ export default function ConversationContextPanel({
                   ) : (
                     allTeamMembers.map(u => {
                       const uName = u.full_name || u.name || u.email;
-                      const isChecked = (form.followers || []).includes(uName);
+                      const uId = memberKey(u);
+                      // Followers are stored as uids; legacy name / email entries still count.
+                      const isFollowerEntry = (x) => x === uId || memberKey(resolveAssignee(x, allTeamMembers)) === uId;
+                      const isChecked = (form.followers || []).some(isFollowerEntry);
                       return (
-                        <label key={u.id || u.email} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink">
+                        <label key={uId} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink">
                           <input
                             type="checkbox"
                             checked={isChecked}
                             onChange={e => {
-                              const next = e.target.checked
-                                ? [...(form.followers || []), uName]
-                                : (form.followers || []).filter(x => x !== uName);
+                              const rest = (form.followers || []).filter(x => !isFollowerEntry(x));
+                              const next = e.target.checked ? [...rest, uId] : rest;
                               handleFieldChange("followers", next);
                               persistField("followers", next);
                             }}
@@ -919,10 +925,10 @@ export default function ConversationContextPanel({
               {(!fieldSearch.trim() || "contact owner".includes(fieldSearch.toLowerCase()) || "owner".includes(fieldSearch.toLowerCase())) && (
                 <InlineSelectField
                   label="Contact Owner"
-                  value={form.assigned_to || ""}
+                  value={assigneeUid(form.assigned_to, allTeamMembers)}
                   onChange={v => handleFieldChange("assigned_to", v)}
                   onBlur={v => persistField("assigned_to", v)}
-                  options={allTeamMembers.map(u => ({ value: u.full_name || u.name || u.email, label: u.full_name || u.name || u.email }))}
+                  options={ownerOptions}
                   placeholder="Unassigned"
                 />
               )}

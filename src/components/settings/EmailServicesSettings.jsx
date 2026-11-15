@@ -48,8 +48,10 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
     }
     setSaving(true);
     try {
-      const result = await saveEmailSettings(activeSubAccountId, form);
-      setStatus(result);
+      // A blank key is never sent as a change: the server keeps the saved key, or the agency-level key this
+      // sub-account inherits, so changing only the sender name / address never asks for the key again.
+      const result = await saveEmailSettings(activeSubAccountId, { ...form, api_key: (form.api_key || "").trim() || undefined });
+      setStatus((prev) => ({ ...prev, ...result }));
       setForm((f) => ({ ...f, api_key: "" })); // never keep the typed key in state after save
       toast.success("Email settings saved successfully!");
     } catch (err) {
@@ -138,7 +140,7 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
                 autoComplete="off"
                 value={form.api_key}
                 onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))}
-                placeholder={status.connected ? "Saved. Leave blank to keep it." : "SG.…"}
+                placeholder={status.connected ? (status.inherited ? "Using the agency's key. Leave blank to keep using it." : "Saved. Leave blank to keep it.") : "SG.…"}
                 className="font-mono text-[12.5px]"
                 disabled={loading}
                 aria-describedby="sg-api-key-hint"

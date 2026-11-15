@@ -2,7 +2,8 @@
  * Conversation AI - per sub-account agents that answer inbound SMS / WhatsApp / email with Claude.
  *
  *   AIAgent       config (prompt, knowledge, channels, mode, business hours). Written only via aiAgentSave
- *                 so owner_uid (whose mailbox sends email replies) is stamped by the server.
+ *                 so owner_uid (whose mailbox sends email replies) is stamped by the server - once, by the
+ *                 creator; later edits by other people keep it.
  *   AISuggestion  a drafted reply waiting for a person (mode "suggest", outside business hours, handoff,
  *                 daily cap reached). Sent or dismissed via aiSuggestionSend / aiSuggestionDismiss.
  *   AIUsage       one doc per model call (tokens) for the usage view.
@@ -21,6 +22,7 @@ const net = require("node:net");
 const { db } = require("../lib/admin");
 const { requireAccountAccess, requirePermission, requireString } = require("../lib/guard");
 const engine = require("../automation/engine");
+const { isChannelDnd, parseOptKeyword } = require("../conversations/helpers");
 
 // Read from the environment (not a bound secret) so deploys succeed before the key exists; set it in
 // functions/.env.nirantarcrm or as a Cloud Run env var / secret mapped to ANTHROPIC_API_KEY (see DEPLOY.md).
@@ -272,7 +274,8 @@ function contactName(c) {
   return `${c?.first_name || ""} ${c?.last_name || ""}`.trim() || c?.email || c?.phone || "Contact";
 }
 
-const isDnd = (contact, channel) => Boolean(contact?.dnd_settings?.all || contact?.dnd_settings?.[channel === "whatsapp" ? "whatsapp" : channel]);
+// Same DND test as manual sends (conversations/helpers): dnd_settings plus the older `dnd` map, `all` blocks every channel.
+const isDnd = (contact, channel) => isChannelDnd(contact, channel);
 
 /** Send `text` to the contact on `channel` and record the outbound Activity. Throws Error with a readable reason. */
 async function sendReply({ subAccountId, agent, contact, channel, text, inbound, sentBy }) {
@@ -330,6 +333,9 @@ async function handleInboundActivity(activityId, activity) {
   const subAccountId = activity.sub_account_id;
   if (!subAccountId || !activity.contact_id) return "ignored";
   const channel = activity.type;
+  // A bare STOP / START (UNSUBSCRIBE, ...) is an opt-out / opt-in: the inbound webhook confirms it and flips DND,
+  // possibly after this trigger already fired, so the agent never answers one.
+  if (parseOptKeyword(activity.description)) return "opt_keyword";
 
   const agentsSnap = await db.collection("AIAgent").where("sub_account_id", "==", subAccountId).where("status", "==", "active").get();
   const agent = agentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).find((a) => (a.channels || []).includes(channel) && !a.deleted_at);
@@ -349,6 +355,8 @@ async function handleInboundActivity(activityId, activity) {
 
   const contact = await loadDoc("Contact", activity.contact_id);
   if (!contact || contact.sub_account_id !== subAccountId) return "no_contact";
+  // Opted out (STOP / unsubscribe / DND) on this channel: no reply and no drafted suggestion, like bulk sends.
+  if (isDnd(contact, channel)) return "dnd";
   const sub = await loadDoc("SubAccount", subAccountId);
 
   const historySnap = await db.collection("Activity").where("sub_account_id", "==", subAccountId).where("contact_id", "==", contact.id).get();
@@ -366,7 +374,6 @@ async function handleInboundActivity(activityId, activity) {
   if (agent.mode !== "auto") reasons.push("suggest_mode");
   if (!withinBusinessHours(agent, deps.now())) reasons.push("outside_hours");
   if (needsHandoff(agent, activity.description)) reasons.push("handoff");
-  if (isDnd(contact, channel)) reasons.push("dnd");
   if (agent.mode === "auto" && !reasons.length) {
     try { await deps.checkCanSend(subAccountId); } catch (err) { reasons.push(`sending_paused: ${err.message}`); }
   }
@@ -443,7 +450,7 @@ const aiAgentSave = onCall(async (request) => {
     const existing = await loadOwnAgent(accountId, request.data.agentId);
     // Knowledge URL snapshots stay unless the URL list changed.
     const snapshots = (existing.knowledge?.url_snapshots || []).filter((s) => clean.knowledge.urls.includes(s.url));
-    await db.collection("AIAgent").doc(existing.id).update({ ...clean, knowledge: { ...clean.knowledge, url_snapshots: snapshots }, owner_uid: caller.uid, updated_at: now });
+    await db.collection("AIAgent").doc(existing.id).update({ ...clean, knowledge: { ...clean.knowledge, url_snapshots: snapshots }, owner_uid: existing.owner_uid || caller.uid, updated_at: now });
     return { success: true, agentId: existing.id };
   }
   const ref = await db.collection("AIAgent").add({

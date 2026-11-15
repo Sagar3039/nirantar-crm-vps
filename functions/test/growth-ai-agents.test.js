@@ -155,8 +155,26 @@ test("no key, no agent for the channel, refusal and DND are handled without send
   assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "refused");
   seed();
   store.set("Contact/c1", { ...store.get("Contact/c1"), dnd_settings: { sms: true } });
-  assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "suggested");
+  assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "dnd");
+  // The older `dnd` map and the global switch count too (same test as manual sends).
+  seed();
+  store.set("Contact/c1", { ...store.get("Contact/c1"), dnd: { all: true } });
+  assert.strictEqual(await ai.handleInboundActivity("in1", inbound("hi")), "dnd");
   assert.strictEqual(sent.sms.length, 0);
+  assert.strictEqual(docs("AISuggestion").length, 0, "no reply is drafted for an opted-out contact");
+  assert.strictEqual(calls.length, 0, "the model is not called for an opted-out contact");
+});
+
+test("a bare STOP / START is never answered, even before the webhook turned DND on", async () => {
+  seed();
+  for (const word of ["STOP", "stop.", "Unsubscribe", "START"]) {
+    assert.strictEqual(await ai.handleInboundActivity("in1", inbound(word)), "opt_keyword");
+  }
+  assert.strictEqual(sent.sms.length, 0);
+  assert.strictEqual(calls.length, 0);
+  assert.strictEqual(docs("AISuggestion").length, 0);
+  // A message that merely contains the word is a normal message.
+  assert.strictEqual(await ai.handleInboundActivity("in2", inbound("please don't stop the reminders")), "sent");
 });
 
 test("email replies go out from the owner's mailbox with a Re: subject", async () => {

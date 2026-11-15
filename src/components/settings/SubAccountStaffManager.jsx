@@ -86,7 +86,8 @@ const DEFAULT_NOTIFICATIONS = {
   sms: false,
   new_lead: true,
   new_deal: true,
-  appointment_booked: true
+  appointment_booked: true,
+  in_app: true
 };
 
 /** Permission presets shared by "Add User" and invite links. */
@@ -1881,6 +1882,7 @@ export default function SubAccountStaffManager({ accountId }) {
 
                     <div className="space-y-3">
                       {[
+                        { key: "in_app", label: "In-app notifications (the bell in the top bar)" },
                         { key: "email", label: "Email notifications (master switch for the three below)" },
                         { key: "new_lead", label: "Email when a new contact is assigned to them" },
                         { key: "new_deal", label: "Email when a new opportunity is assigned to them" },

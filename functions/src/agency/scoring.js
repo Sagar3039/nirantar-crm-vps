@@ -61,15 +61,22 @@ function computeContactScore(contact, rules) {
   return Math.round(total);
 }
 
-/** Should the trigger write? Only when the stored score differs (prevents the write -> trigger loop). */
+/**
+ * Should the contact be written? The patch carries the score twice: `lead_score` is what the Contacts list,
+ * smart lists and filters read; `score` is kept for older readers. Writers should spread the whole patch.
+ * clearWhenNoRules marks the explicit "Recompute" run: with no rules it resets the score to 0, and it also
+ * backfills a missing / stale lead_score. The Contact trigger (default) only writes when `score` changed, so a
+ * writer that stores only `score` can never start a write -> trigger loop.
+ */
 function scoreUpdate(contact, rules, { clearWhenNoRules = false } = {}) {
   if (!contact) return null;
   const hasRules = Array.isArray(rules) && rules.length > 0;
+  const unset = (v) => v === undefined || v === null;
   // With no rules the trigger leaves the score alone; only an explicit recompute resets it to 0.
-  if (!hasRules && (!clearWhenNoRules || contact.score === undefined || contact.score === null)) return null;
+  if (!hasRules && (!clearWhenNoRules || (unset(contact.score) && unset(contact.lead_score)))) return null;
   const score = hasRules ? computeContactScore(contact, rules) : 0;
-  if (contact.score === score) return null;
-  return { score };
+  if (contact.score === score && (!clearWhenNoRules || contact.lead_score === score)) return null;
+  return { score, lead_score: score };
 }
 
 module.exports = { computeContactScore, ruleMatches, scoreUpdate, RULE_TYPES, MAX_RULES };

@@ -10,6 +10,8 @@ import {
   Instagram,
   Linkedin,
   Twitter,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { collection, query, where, getDocs, addDoc,
   updateDoc, deleteDoc, doc } from "firebase/firestore";
@@ -32,6 +34,11 @@ export default function SocialPlannerView({ accountId }) {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("list"); // "list" | "calendar"
   const [showModal, setShowModal] = useState(false);
+  // First day of the month shown in the calendar view.
+  const [calMonth, setCalMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   // Form State
   const [postName, setPostName] = useState("");
@@ -240,40 +247,93 @@ export default function SocialPlannerView({ accountId }) {
           ))}
         </div>
       ) : (
-        /* Calendar Grid Simulation */
-        <div className="panel overflow-hidden">
-          <div className="grid grid-cols-7 border-b border-line px-0 py-2 text-[12px] font-medium text-ink-3 [&>span]:px-2.5">
-            <span>Sun</span>
-            <span>Mon</span>
-            <span>Tue</span>
-            <span>Wed</span>
-            <span>Thu</span>
-            <span>Fri</span>
-            <span>Sat</span>
-          </div>
-          <div className="grid grid-cols-7">
-            {Array.from({ length: 28 }).map((_, idx) => {
-              const day = idx + 1;
-              const hasPost = posts.find((p) => {
-                const date = new Date(p.scheduled_at || p.created_at);
-                return date.getDate() === day;
-              });
-              return (
-                <div
-                  key={idx}
-                  className={`flex min-h-[88px] flex-col gap-1 p-1.5 ${(idx + 1) % 7 !== 0 ? "border-r border-line" : ""} ${idx < 21 ? "border-b border-line" : ""}`}
+        /* Month calendar: whole weeks of the selected month, each post on its real date. */
+        (() => {
+          const year = calMonth.getFullYear();
+          const month = calMonth.getMonth();
+          const lead = new Date(year, month, 1).getDay();
+          const daysInMonth = new Date(year, month + 1, 0).getDate();
+          const total = Math.ceil((lead + daysInMonth) / 7) * 7;
+          const cells = Array.from({ length: total }, (_, i) => new Date(year, month, 1 - lead + i));
+          const keyOf = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+          const byDay = new Map();
+          for (const p of posts) {
+            const d = new Date(p.scheduled_at || p.created_at);
+            if (Number.isNaN(d.getTime())) continue;
+            const k = keyOf(d);
+            if (!byDay.has(k)) byDay.set(k, []);
+            byDay.get(k).push(p);
+          }
+          for (const list of byDay.values()) list.sort((a, b) => new Date(a.scheduled_at || a.created_at) - new Date(b.scheduled_at || b.created_at));
+          const todayKey = keyOf(new Date());
+          const lastRowStart = total - 7;
+          return (
+            <div className="panel overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Previous month" onClick={() => setCalMonth(new Date(year, month - 1, 1))}>
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Next month" onClick={() => setCalMonth(new Date(year, month + 1, 1))}>
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+                <h3 className="text-[14px] font-semibold text-ink" aria-live="polite">
+                  {calMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+                </h3>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="ml-auto h-7"
+                  onClick={() => {
+                    const now = new Date();
+                    setCalMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+                  }}
                 >
-                  <span className="px-1 text-[12px] tabular-nums text-ink-3">{day}</span>
-                  {hasPost && (
-                    <div className="truncate rounded-md border border-line-2 bg-surface-3 px-1.5 py-[3px] text-[11.5px] text-ink-2">
-                      {hasPost.name}
-                    </div>
-                  )}
+                  Today
+                </Button>
+              </div>
+              <div className="overflow-x-auto">
+                <div className="min-w-[640px]">
+                  <div className="grid grid-cols-7 border-b border-line py-2 text-[12px] font-medium text-ink-3">
+                    {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+                      <span key={d} className="px-2.5">{d}</span>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7">
+                    {cells.map((date, idx) => {
+                      const inMonth = date.getMonth() === month;
+                      const dayPosts = byDay.get(keyOf(date)) || [];
+                      const isToday = keyOf(date) === todayKey;
+                      return (
+                        <div
+                          key={keyOf(date)}
+                          className={`flex min-h-[96px] min-w-0 flex-col gap-1 p-1.5 ${(idx + 1) % 7 !== 0 ? "border-r border-line" : ""} ${idx < lastRowStart ? "border-b border-line" : ""} ${inMonth ? "" : "bg-canvas/50"}`}
+                        >
+                          <span
+                            className={`grid h-6 min-w-6 place-self-start place-items-center rounded-full px-1 text-[12px] tabular-nums ${isToday ? "bg-primary font-semibold text-white" : inMonth ? "text-ink-3" : "text-ink-4/70"}`}
+                          >
+                            {date.getDate()}
+                          </span>
+                          {dayPosts.slice(0, 3).map((p) => (
+                            <div
+                              key={p.id}
+                              title={p.name}
+                              className={`truncate rounded-md border border-line-2 bg-surface-3 px-1.5 py-[3px] text-[11.5px] text-ink-2 ${inMonth ? "" : "opacity-60"}`}
+                            >
+                              {p.name}
+                            </div>
+                          ))}
+                          {dayPosts.length > 3 && (
+                            <span className="px-1.5 text-[11px] text-ink-3">{dayPosts.length - 3} more</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+              </div>
+            </div>
+          );
+        })()
       )}
 
       {/* Create Modal */}

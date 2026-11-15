@@ -74,25 +74,45 @@ export default function PublicPay() {
 
   const payer = () => ({ name: f.name, email: f.email, phone: f.phone || undefined, coupon_code: coupon.code || undefined });
 
+  // A double click / double Enter must not pay twice: a ref blocks re-entry within the same frame (state is too
+  // slow), and each attempt carries an idempotency key so a retried request is recorded once by the server.
+  const payingRef = useRef(false);
+  const attemptKeyRef = useRef("");
+  const newAttemptKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
   const payTest = async () => {
+    if (payingRef.current || done) return;
     setErr("");
     const digits = f.number.replace(/\D/g, "");
     if (!TEST_NUMBERS.has(digits)) { setErr("Test mode only accepts Stripe test cards, for example 4242 4242 4242 4242. Never enter a real card here."); return; }
     const [mm, yy] = f.expiry.replace(/\s/g, "").split("/");
+    payingRef.current = true;
+    if (!attemptKeyRef.current) attemptKeyRef.current = newAttemptKey();
     setBusy(true);
     try {
-      const r = await payPublic("pay", { type, token, card: { number: digits, exp_month: Number(mm), exp_year: Number(yy), cvc: f.cvc, name: f.name }, payer: payer() });
+      const r = await payPublic("pay", { type, token, card: { number: digits, exp_month: Number(mm), exp_year: Number(yy), cvc: f.cvc, name: f.name }, payer: { ...payer(), idempotency_key: attemptKeyRef.current } });
       setDone(r);
-    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e) {
+      setErr(e.message);
+      attemptKeyRef.current = ""; // a new card / retry is a new attempt
+      await load(coupon.code).catch(() => {}); // e.g. paid in another tab: show the paid state instead of the form
+    } finally { payingRef.current = false; setBusy(false); }
   };
 
   const payStripe = async () => {
+    if (payingRef.current) return;
+    payingRef.current = true;
     setErr("");
     setBusy(true);
     try {
       const r = await payPublic("checkout", { type, token, payer: payer() });
-      window.location.assign(r.url);
-    } catch (e) { setErr(e.message); setBusy(false); }
+      window.location.assign(r.url); // stays busy while the browser leaves for Stripe
+    } catch (e) {
+      setErr(e.message);
+      payingRef.current = false;
+      setBusy(false);
+      await load(coupon.code).catch(() => {});
+    }
   };
 
   const respond = async (accept) => {

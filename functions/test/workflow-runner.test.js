@@ -72,16 +72,27 @@ stub("../src/lib/admin.js", { db: fakeDb, admin: {} });
 require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue } };
 stub("../src/lib/rateLimit.js", { enforceRateLimit: async () => {} });
 stub("../src/twilioMessaging.js", { deliverSms: async (sub, { to, message }) => { sent.sms.push({ sub, to, message }); return { sid: "SM1", formattedTo: to, isWhatsApp: false }; } });
+const mailboxState = { connected: true };
 stub("../src/mailbox.js", {
   MAILBOX_SECRETS: [],
-  resolveSendingMailbox: async () => ({ provider: "gmail" }),
+  resolveSendingMailbox: async () => (mailboxState.connected ? { provider: "gmail" } : null),
   sendFromMailbox: async (mb, m) => { sent.email.push(m); return { from: "owner@x.com", provider: "gmail" }; },
+});
+// Platform sender (SendGrid) + default sender resolution: sub-account settings, then agency default.
+const senderState = { defaults: { name: "Sub One Team", email: "team@subone.com", hasSendGrid: true } };
+stub("../src/email.js", {
+  resolveDefaultSender: async () => senderState.defaults,
+  sendEmailInternal: async (m) => { sent.email.push({ ...m, via: "sendgrid" }); return { success: true, id: "sg1", from: m.from || senderState.defaults.email }; },
 });
 
 const runner = require("../src/automation/runner");
 const engine = require("../src/automation/engine");
 
-function reset() { store.clear(); sent.sms.length = 0; sent.email.length = 0; }
+function reset() {
+  store.clear(); sent.sms.length = 0; sent.email.length = 0;
+  mailboxState.connected = true;
+  senderState.defaults = { name: "Sub One Team", email: "team@subone.com", hasSendGrid: true };
+}
 function seed() {
   reset();
   store.set("SubAccount/s1", { agency_id: "ag1", name: "Sub One" });
@@ -694,4 +705,127 @@ test("re-sending the same bulk batch does not enroll twice (idempotent run id)",
   await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_7" });
   assert.strictEqual(await runner.manualEnroll(automation, manual(), { id: "s1" }, { batchId: "bulk_7" }), null);
   assert.strictEqual(runsOf().length, 1);
+});
+
+// ---- merge tags, sender fallback, wait relative to an appointment / date field ----
+
+test("workflow SMS / email render custom values, custom fields, location and assigned user; unknown tags are blank", async () => {
+  seed();
+  store.set("SubAccount/s1", { agency_id: "ag1", name: "Sub One", phone: "+15550001111" });
+  store.set("CustomValue/v1", { sub_account_id: "s1", name: "Promo Code", value: "SPRING10" });
+  store.set("CustomField/f1", { sub_account_id: "s1", field_name: "Favorite Color", unique_key: "{{contact.favorite_color}}" });
+  store.set("Users/rep", { display_name: "Rita Rep", email: "rita@x.com", status: "active", agency_id: "ag1", assigned_subaccounts: ["s1"] });
+  store.set("Contact/c1", { ...store.get("Contact/c1"), assigned_to: "rep", custom_fields: { f1: "Teal" } });
+  store.set("Snippet/t1", { sub_account_id: "s1", body: "Hi {{first_name}}, {{custom_values.promo_code}} for {{contact.favorite_color}} at {{location.name}} {{location.phone}} - {{user.name}}{{nope}}" });
+  store.set("EmailTemplate/e1", { sub_account_id: "s1", subject: "{{location.name}}: {{custom_fields.f1}}", body: "From {{user.first_name}}" });
+  putWf(wf({ steps: [
+    { id: "a", kind: "action", type: "send_sms", config: { template_id: "t1" } },
+    { id: "b", kind: "action", type: "send_email", config: { template_id: "e1" } },
+  ] }));
+  const [r] = await runner.processEvents([created()], "evMerge");
+  assert.strictEqual(r.status, "success");
+  assert.strictEqual(sent.sms[0].message, "Hi Jane, SPRING10 for Teal at Sub One +15550001111 - Rita Rep");
+  assert.strictEqual(sent.email[0].subject, "Sub One: Teal");
+  assert.strictEqual(sent.email[0].text, "From Rita");
+});
+
+test("workflow email without a from name uses the sub-account / agency default sender", async () => {
+  seed();
+  store.set("EmailTemplate/e1", { sub_account_id: "s1", subject: "Hello", body: "Body" });
+  putWf(wf({ steps: [{ id: "b", kind: "action", type: "send_email", config: { template_id: "e1" } }] }));
+  await runner.processEvents([created()], "evSender1");
+  assert.strictEqual(sent.email[0].fromName, "Sub One Team", "mailbox send uses the configured sender name");
+
+  // no synchronized mailbox: falls back to the platform sender instead of failing
+  reset(); seed();
+  mailboxState.connected = false;
+  store.set("EmailTemplate/e1", { sub_account_id: "s1", subject: "Hello", body: "Body" });
+  putWf(wf({ steps: [{ id: "b", kind: "action", type: "send_email", config: { template_id: "e1", from_name: "Promo Desk" } }] }));
+  const [r] = await runner.processEvents([created()], "evSender2");
+  assert.strictEqual(r.status, "success");
+  assert.strictEqual(sent.email[0].via, "sendgrid");
+  assert.strictEqual(sent.email[0].senderName, "Promo Desk");
+  assert.strictEqual(sent.email[0].subAccountId, "s1");
+
+  // nothing configured anywhere: a clear step failure, nothing sent
+  reset(); seed();
+  mailboxState.connected = false;
+  senderState.defaults = { name: "Nirantar CRM", email: "", hasSendGrid: false };
+  store.set("EmailTemplate/e1", { sub_account_id: "s1", subject: "Hello", body: "Body" });
+  putWf(wf({ steps: [{ id: "b", kind: "action", type: "send_email", config: { template_id: "e1" } }] }));
+  const [r3] = await runner.processEvents([created()], "evSender3");
+  assert.strictEqual(r3.status, "failed");
+  assert.strictEqual(sent.email.length, 0);
+  assert.match(getRun("evSender3_0_w1").steps[0].message, /no synchronized mailbox and no email sending service/);
+});
+
+test("Wait relative to the appointment start parks until that time; a passed time continues immediately", async () => {
+  seed();
+  const start = new Date(Date.now() + 3 * 86400000).toISOString();
+  store.set("Appointment/ap1", { sub_account_id: "s1", contact_id: "c1", start_time: start, status: "scheduled" });
+  putWf(wf({ triggers: [{ id: "t", type: "appointment_created", config: {} }], steps: [
+    { id: "w", kind: "wait", config: { mode: "event_time", anchor: "appointment", direction: "before", amount: 1, unit: "days" } },
+    { id: "a", kind: "action", type: "add_tag", config: { tag: "reminded" } },
+  ] }));
+  const ev = { subAccountId: "s1", contactId: "c1", collection: "Appointment", recordId: "ap1", type: "appointment_created", payload: {}, record: { id: "ap1", sub_account_id: "s1", start_time: start, status: "scheduled" } };
+  const [r] = await runner.processEvents([ev], "evAp1");
+  assert.strictEqual(r.status, "waiting");
+  const run = getRun("evAp1_0_w1");
+  assert.strictEqual(run.resume_at, new Date(Date.parse(start) - 86400000).toISOString());
+  assert.strictEqual(run.current_node_id, "a");
+
+  // 2 days before an appointment that is only 1 hour away: already passed -> continue now
+  reset(); seed();
+  const soon = new Date(Date.now() + 3600000).toISOString();
+  putWf(wf({ triggers: [{ id: "t", type: "appointment_created", config: {} }], steps: [
+    { id: "w", kind: "wait", config: { mode: "event_time", anchor: "appointment", direction: "before", amount: 2, unit: "days" } },
+    { id: "a", kind: "action", type: "add_tag", config: { tag: "reminded" } },
+  ] }));
+  const [r2] = await runner.processEvents([{ ...ev, record: { ...ev.record, start_time: soon } }], "evAp2");
+  assert.strictEqual(r2.status, "success");
+  assert.deepStrictEqual(store.get("Contact/c1").tags, ["reminded"]);
+
+  // no appointment at all (contact trigger): continue now
+  reset(); seed();
+  putWf(wf({ steps: [
+    { id: "w", kind: "wait", config: { mode: "event_time", anchor: "appointment", direction: "after", amount: 1, unit: "hours" } },
+    { id: "a", kind: "action", type: "add_tag", config: { tag: "x" } },
+  ] }));
+  const [r3] = await runner.processEvents([created()], "evAp3");
+  assert.strictEqual(r3.status, "success");
+});
+
+test("Wait relative to a contact date field uses midnight in the account's time zone", async () => {
+  seed();
+  store.set("SubAccount/s1", { agency_id: "ag1", name: "Sub One", timezone: "America/New_York" });
+  const future = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  store.set("Contact/c1", { ...store.get("Contact/c1"), custom_fields: { renew: future } });
+  putWf(wf({ steps: [
+    { id: "w", kind: "wait", config: { mode: "event_time", anchor: "contact_field", field: "custom_fields.renew", direction: "before", amount: 2, unit: "hours" } },
+    { id: "a", kind: "action", type: "add_tag", config: { tag: "x" } },
+  ] }));
+  const [r] = await runner.processEvents([created()], "evDate");
+  assert.strictEqual(r.status, "waiting");
+  const midnightNy = runner.parseAnchorDate(future, "America/New_York");
+  assert.ok([4, 5].includes((midnightNy - Date.parse(`${future}T00:00:00Z`)) / 3600000), "midnight New York is 4-5h after midnight UTC");
+  assert.strictEqual(getRun("evDate_0_w1").resume_at, new Date(midnightNy - 2 * 3600000).toISOString());
+});
+
+test("stage trigger saved with stage_id matches a deal event by name through the deal's pipeline (renamed stage)", async () => {
+  seed();
+  store.set("Pipeline/p1", { sub_account_id: "s1", name: "Sales", stages: [{ id: "st1", name: "Lead In" }, { id: "st2", name: "Proposal Sent" }] });
+  putWf(wf({ triggers: [{ id: "t", type: "opportunity_stage_changed", config: { pipeline_id: "p1", stage: "Proposal", stage_id: "st2" } }],
+    steps: [{ id: "a", kind: "action", type: "add_tag", config: { tag: "proposal" } }] }));
+  const ev = (stage) => ({ subAccountId: "s1", contactId: "c1", collection: "Deal", recordId: "d1", type: "opportunity_stage_changed",
+    payload: { pipeline_id: "p1", stage, from: "Lead In" }, record: { id: "d1", sub_account_id: "s1", pipeline_id: "p1", stage } });
+  assert.deepStrictEqual(await runner.processEvents([ev("Lead In")], "evStage0"), []);
+  const res = await runner.processEvents([ev("Proposal Sent")], "evStage1");
+  assert.deepStrictEqual(res.map((r) => r.status), ["success"]);
+  assert.deepStrictEqual(store.get("Contact/c1").tags, ["proposal"]);
+  // a pipeline of another sub-account is never used
+  store.set("Pipeline/p1", { ...store.get("Pipeline/p1"), sub_account_id: "s2" });
+  store.set("Contact/c1", { ...store.get("Contact/c1"), tags: [] });
+  putWf(wf({ settings: { allow_reenrollment: true }, triggers: [{ id: "t", type: "opportunity_stage_changed", config: { pipeline_id: "p1", stage: "Proposal", stage_id: "st2" } }],
+    steps: [{ id: "a", kind: "action", type: "add_tag", config: { tag: "proposal" } }] }));
+  assert.deepStrictEqual(await runner.processEvents([ev("Proposal Sent")], "evStage2"), []);
 });

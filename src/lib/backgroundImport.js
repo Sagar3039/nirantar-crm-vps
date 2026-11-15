@@ -1,9 +1,14 @@
 import { useState, useEffect } from "react";
 import { collection, addDoc, query, where, getDocs } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
-import { db, auth, functions } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { toast } from "sonner";
 import { batchImportContacts } from "@/utils/csvHelper";
+import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
+import { listAssignees } from "@/lib/crmApi";
+import { assigneeUid } from "@/lib/assignees";
+
+/** enrollContactsInWorkflow accepts at most this many contacts per call (MAX_BULK_ENROLL). */
+const ENROLL_CHUNK = 500;
 
 let currentImportJob = null;
 const subscribers = new Set();
@@ -44,13 +49,17 @@ export function useBackgroundImport() {
 
 /**
  * Runs contact import asynchronously in the background so the user is never blocked.
+ *
+ * importMode: "create" (new contacts only, duplicates skipped), "create_update" (update the
+ * contact matching on email then phone, create the rest), "update" (update matches only).
+ * When omitted, duplicates are skipped (the quick-import behaviour).
  */
 export async function runBackgroundImport({
   contactsToImport = [],
   accountId,
   file,
   fileName,
-  importMode = "create_update",
+  importMode = null,
   createSmartList = false,
   smartListName = "",
   addToWorkflow = false,
@@ -121,9 +130,21 @@ export async function runBackgroundImport({
       });
     }
 
-    // 3. Load existing contacts for deduplication if needed
+    // 2b. Contact owner: a CSV holds an email or a name; store the team member's uid when it resolves.
+    if (accountId && contactsToImport.some((c) => c.assigned_to)) {
+      try {
+        const team = await listAssignees(accountId);
+        contactsToImport.forEach((c) => {
+          if (c.assigned_to) c.assigned_to = assigneeUid(c.assigned_to, team);
+        });
+      } catch (e) {
+        console.warn("Could not resolve contact owners for import:", e);
+      }
+    }
+
+    // 3. Load existing contacts for duplicate matching (every mode needs them)
     let existing = [];
-    if (importMode !== "create" && accountId) {
+    if (accountId) {
       try {
         const q = query(collection(db, "Contact"), where("sub_account_id", "==", accountId));
         const snap = await getDocs(q);
@@ -134,7 +155,15 @@ export async function runBackgroundImport({
     }
 
     // 4. Batch import with live progress updates
-    const { imported, errors, skippedDuplicates, createdIds } = await batchImportContacts(
+    const {
+      imported,
+      updated = 0,
+      errors,
+      skippedDuplicates: skippedDup = 0,
+      skippedNoMatch = 0,
+      createdIds,
+      updatedIds = []
+    } = await batchImportContacts(
       contactsToImport,
       (done, total) => {
         if (currentImportJob && currentImportJob.status === "importing") {
@@ -148,15 +177,13 @@ export async function runBackgroundImport({
         }
       },
       existing,
-      deduplicationSettings || {
-        allow_duplicates: importMode === "create",
-        deduplicate_by: "email"
-      },
-      { fileName: displayName }
+      deduplicationSettings || null,
+      { fileName: displayName, mode: importMode || undefined }
     );
+    const skippedDuplicates = skippedDup + skippedNoMatch;
 
     const completedAt = new Date().toISOString();
-    const isSuccess = imported > 0 || (skippedDuplicates > 0 && errors === 0);
+    const isSuccess = imported > 0 || updated > 0 || (skippedDuplicates > 0 && errors === 0);
 
     // 5. Create SmartList in Firestore if configured
     let createdSmartListDoc = null;
@@ -177,28 +204,28 @@ export async function runBackgroundImport({
       }
     }
 
-    // 6. Workflow trigger enrollment
+    // 6. Workflow enrollment: the real enrollment callable (same path as "Add to workflow" in the
+    //    contact list), for every contact created or updated by this import.
     let workflowEnrolledCount = 0;
-    if (addToWorkflow && selectedWorkflowId && createdIds?.length > 0 && accountId && functions) {
-      try {
-        const enrollBatch = createdIds.slice(0, 50);
-        const enrollPromises = enrollBatch.map(async (cid) => {
-          try {
-            await httpsCallable(functions, "testWorkflow")({
-              accountId,
-              automationId: selectedWorkflowId,
-              contactId: cid
-            });
-            return true;
-          } catch (wErr) {
-            console.warn(`Could not trigger workflow for ${cid}:`, wErr);
-            return false;
-          }
-        });
-        const res = await Promise.allSettled(enrollPromises);
-        workflowEnrolledCount = res.filter((r) => r.status === "fulfilled" && r.value).length;
-      } catch (wErr) {
-        console.warn("Workflow triggering error:", wErr);
+    let workflowEnrollError = null;
+    const toEnroll = Array.from(new Set([...(createdIds || []), ...(updatedIds || [])]));
+    if (addToWorkflow && selectedWorkflowId && toEnroll.length > 0 && accountId) {
+      for (let i = 0; i < toEnroll.length; i += ENROLL_CHUNK) {
+        try {
+          const res = await enrollContactsInWorkflow({
+            accountId,
+            automationId: selectedWorkflowId,
+            contactIds: toEnroll.slice(i, i + ENROLL_CHUNK)
+          });
+          workflowEnrolledCount += Number(res?.enrolled) || 0;
+        } catch (wErr) {
+          console.warn("Workflow enrollment after import failed:", wErr);
+          workflowEnrollError = wErr?.message || "Workflow enrollment failed";
+          break;
+        }
+      }
+      if (workflowEnrollError) {
+        toast.error(`Contacts imported, but adding them to the workflow failed: ${workflowEnrollError}`);
       }
     }
 
@@ -216,6 +243,7 @@ export async function runBackgroundImport({
           status: isSuccess ? "completed" : "failed",
           objects: selectedObjects.map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(", "),
           records: imported,
+          updated,
           errors: errors,
           skipped: skippedDuplicates || 0,
           smartListCreated: Boolean(createdSmartListDoc),
@@ -223,6 +251,7 @@ export async function runBackgroundImport({
           workflowEnrolled: Boolean(addToWorkflow && selectedWorkflowId),
           workflowId: addToWorkflow ? selectedWorkflowId : null,
           workflowEnrolledCount,
+          workflowEnrollError,
           tagsAdded: addTags ? selectedTags : [],
           startedAt,
           completedAt,
@@ -243,8 +272,8 @@ export async function runBackgroundImport({
           stats: {
             total: contactsToImport.length,
             eligible: contactsToImport.length,
-            sent: imported,
-            delivered: imported,
+            sent: imported + updated,
+            delivered: imported + updated,
             failed: errors || 0,
             skipped: skippedDuplicates || 0
           }
@@ -256,9 +285,13 @@ export async function runBackgroundImport({
 
     const completedResult = {
       imported,
+      updated,
       errors,
       skippedDuplicates,
+      skippedNoMatch,
       createdIds,
+      updatedIds,
+      workflowEnrolledCount,
       total: contactsToImport.length,
       fileName: displayName,
       smartListName: createSmartList ? smartListName.trim() : null
@@ -283,7 +316,7 @@ export async function runBackgroundImport({
     }
 
     toast.success(
-      `Import complete! ${imported} contacts imported${skippedDuplicates ? `, ${skippedDuplicates} skipped` : ""}${errors ? `, ${errors} errors` : ""}`,
+      `Import complete! ${imported} contacts imported${updated ? `, ${updated} updated` : ""}${skippedDuplicates ? `, ${skippedDuplicates} skipped` : ""}${errors ? `, ${errors} errors` : ""}`,
       { duration: 6000 }
     );
 

@@ -117,7 +117,6 @@ export default function EmailStatisticsView({
       totalDelivered: kpis.delivered,
       totalOpened: kpis.opened,
       totalClicked: kpis.clicked,
-      totalOrdered: kpis.ordered,
     });
   }, [kpis]);
 
@@ -143,13 +142,7 @@ export default function EmailStatisticsView({
       percentage: funnelPercentages.clicked,
       color: "bg-primary",
     },
-    {
-      key: "ordered",
-      label: "Ordered",
-      count: kpis.ordered,
-      percentage: funnelPercentages.ordered,
-      color: "bg-primary",
-    },
+    // No "Ordered" stage: orders are not attributed to email campaigns, so it could only ever show 0.
   ], [kpis, funnelPercentages]);
 
   // KPI Cards Data from real production metrics
@@ -508,7 +501,7 @@ export default function EmailStatisticsView({
         </Section>
 
         {/* Funnel */}
-        <Section title="Engagement Funnel" description="Recipients from delivery to order.">
+        <Section title="Engagement Funnel" description="Recipients from delivery to click.">
           <ul className="flex flex-col gap-4">
             {funnelStages.map((stage) => (
               <li key={stage.key} className="flex flex-col gap-1.5">

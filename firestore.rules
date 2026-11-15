@@ -397,28 +397,9 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
+    // CalendarServiceMenu / CalendarRoom / CalendarEquipment: removed with their (never-used) settings screens;
+    // the catch-all deny now covers them. Old docs are still purged by billing/lifecycle.js.
     match /CalendarGroup/{docId} {
-      allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
-      allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
-    }
-
-    match /CalendarServiceMenu/{docId} {
-      allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
-      allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
-    }
-
-    match /CalendarRoom/{docId} {
-      allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
-      allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
-    }
-
-    match /CalendarEquipment/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'calendars', 'create');
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'calendars');
@@ -456,11 +437,25 @@ service cloud.firestore {
         || staffModulePermission(docSubAccount(data), 'automation', 'publish') != false;
     }
 
+    // owner_uid on a workflow / campaign picks whose mailbox and permissions the server sends with, so a browser may
+    // only name itself when creating one, and may never move it to someone else afterwards (a missing owner may be
+    // claimed by the editor, which is what the campaign editor does for old campaigns).
+    function namesCallerAsOwner(data) {
+      return data.get('owner_uid', null) in [request.auth.uid, null];
+    }
+
+    function keepsOwner(prev, next) {
+      return next.get('owner_uid', null) == prev.get('owner_uid', null)
+        || (prev.get('owner_uid', null) in [null, ''] && namesCallerAsOwner(next));
+    }
+
     match /Automation/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'automation', 'create')
+        && namesCallerAsOwner(request.resource.data)
         && (request.resource.data.get('status', '') != 'active' || canPublishWorkflow(request.resource.data));
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'automation')
+        && keepsOwner(resource.data, request.resource.data)
         && (request.resource.data.get('status', '') != 'active' || resource.data.get('status', '') == 'active'
             || canPublishWorkflow(resource.data));
       allow delete: if canWriteTenantDoc(resource.data, 'automation', 'delete');
@@ -522,8 +517,10 @@ service cloud.firestore {
 
     match /Campaign/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing');
+      allow create: if canWriteTenantDoc(request.resource.data, 'marketing', 'create')
+        && namesCallerAsOwner(request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'marketing')
+        && keepsOwner(resource.data, request.resource.data);
       allow delete: if canWriteTenantDoc(resource.data, 'marketing', 'delete');
     }
 
@@ -953,6 +950,16 @@ service cloud.firestore {
     match /AccountSnapshot/{docId} {
       allow read: if isPlatformAdmin() || (isActiveUser() && (resource.data.agency_id == null || sameAgency(resource.data.agency_id)));
       allow write: if false;
+    }
+
+    // In-app bell (functions/src/automation/staffNotify.js creates them). A user reads only their own and may only
+    // flip read / read_at. No get()/exists(): a few expressions per doc, so the bell's query stays cheap.
+    match /Notification/{docId} {
+      allow read: if isSignedIn() && resource.data.user_id == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.user_id == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'read_at'])
+        && request.resource.data.read is bool;
+      allow create, delete: if false;
     }
 
     // Fallback deny all

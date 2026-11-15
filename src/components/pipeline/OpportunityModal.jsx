@@ -25,6 +25,7 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import QuickContactModal from "./QuickContactModal";
+import { dealStageName, stageWriteFields } from "./pipelineConstants";
 import CustomizeCardDrawer from "./CustomizeCardDrawer";
 import { toast } from "sonner";
 import { confirmAction } from "@/components/app/confirm";
@@ -105,7 +106,9 @@ export default function OpportunityModal({
         setValue(deal.value !== undefined && deal.value !== null ? String(deal.value) : "");
         const targetPipeId = deal.pipeline_id || activePipelineId || pipelines[0]?.id || "";
         setSelectedPipelineId(targetPipeId);
-        setStage(deal.stage || "");
+        // Resolve by stage_id first so a renamed stage still shows as selected.
+        const dealPipe = pipelines.find((p) => p.id === targetPipeId);
+        setStage(dealStageName(deal, dealPipe?.stages || []) || "");
         setStatus(deal.status || "open");
         setExpectedCloseDate(deal.close_date ? deal.close_date.split("T")[0] : "");
         setBusinessName(deal.contact_company || "");
@@ -235,7 +238,7 @@ export default function OpportunityModal({
         value: numericValue,
         currency: "USD",
         pipeline_id: selectedPipelineId || activePipelineId || pipelines[0]?.id || "",
-        stage: stage || currentStages[0]?.name || "New Lead",
+        ...stageWriteFields(stage || currentStages[0]?.name || "New Lead", currentStages),
         status: status || "open",
         probability: status === "won" ? 100 : status === "lost" || status === "abandoned" ? 0
           : typeof deal?.probability === "number" && deal.probability > 0 && deal.probability < 100 ? deal.probability : 50,

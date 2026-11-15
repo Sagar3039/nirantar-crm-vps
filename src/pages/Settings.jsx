@@ -480,23 +480,6 @@ function MyProfile({ user, refreshUserProfile, logout }) {
               />
             </FieldRow>
 
-            <FieldRow label="Language" htmlFor="profile-language" description="The language Nirantar uses for you.">
-              <select
-                id="profile-language"
-                value={formData.language}
-                onChange={e => setFormData(p => ({ ...p, language: e.target.value }))}
-                className="h-9 w-full rounded-lg border border-line-2 bg-surface-1 px-3 text-[13.5px] text-ink transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25 sm:max-w-[260px]"
-              >
-                <option value="en">English</option>
-                <option value="en-US">English (United States)</option>
-                <option value="en-GB">English (UK)</option>
-                <option value="es">Spanish</option>
-                <option value="fr">French</option>
-                <option value="de">German</option>
-                <option value="it">Italian</option>
-                <option value="hi">Hindi</option>
-              </select>
-            </FieldRow>
           </div>
           <SectionFooter hint="Email and phone change only through a verified sign-in.">
             <Button type="submit" size="sm" disabled={savingProfile}>

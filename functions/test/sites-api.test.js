@@ -195,6 +195,74 @@ test("publishSite refuses legacy external links; custom domains are reserved but
   assert.equal((await api.getPublicPage({ host: "www.acme.com" })).status, 200);
 });
 
+test("custom domains answer URL redirects and carry the tracking code; app links do neither", async () => {
+  seed();
+  store.set("Site/site1", { ...JSON.parse(JSON.stringify(SITE)), domain: { name: "www.acme.com" } });
+  await api.publishSiteHandler({ auth: { uid: "owner" }, data: { accountId: "s1", siteId: "site1" } });
+  store.set("SiteDomain/www.acme.com", { ...store.get("SiteDomain/www.acme.com"), verified: true });
+  store.set("SubAccount/s1", { ...store.get("SubAccount/s1"), external_tracking: { head_html: "<script>window.t=1</script>", body_html: "" } });
+  store.set("UrlRedirect/r1", { sub_account_id: "s1", domain: null, path: "/old", target_url: "https://new.example.com/", code: 302, active: true });
+  store.set("UrlRedirect/r2", { sub_account_id: "s1", domain: "www.acme.com", path: "/promo", target_url: "https://acme.com/sale", code: 301, active: true });
+  store.set("UrlRedirect/r3", { sub_account_id: "s1", domain: "other.com", path: "/gone", target_url: "https://x.com", code: 301, active: true });
+  store.set("UrlRedirect/r4", { sub_account_id: "s1", domain: null, path: "/off", target_url: "https://x.com", code: 301, active: false });
+  store.set("UrlRedirect/r5", { sub_account_id: "s2", domain: null, path: "/theirs", target_url: "https://x.com", code: 301, active: true });
+
+  assert.deepEqual((await api.getPublicPage({ host: "www.acme.com", page: "old" })).body.redirect, { url: "https://new.example.com/", code: 302 });
+  assert.deepEqual((await api.getPublicPage({ host: "www.acme.com", page: "promo" })).body.redirect, { url: "https://acme.com/sale", code: 301 });
+  for (const page of ["gone", "off", "theirs"]) assert.equal((await api.getPublicPage({ host: "www.acme.com", page })).body.redirect, undefined);
+  const home = await api.getPublicPage({ host: "www.acme.com" });
+  assert.equal(home.body.tracking.head_html, "<script>window.t=1</script>");
+  const appLink = await api.getPublicPage({ accountId: "s1", site: home.body.site.slug });
+  assert.equal(appLink.status, 200);
+  assert.equal(appLink.body.tracking, undefined);
+});
+
+test("custom domains are released when the domain changes or is removed, or the site is deleted", async () => {
+  seed();
+  const pub = (id) => api.publishSiteHandler({ auth: { uid: "owner" }, data: { accountId: "s1", siteId: id } });
+  store.set("Site/site1", { ...JSON.parse(JSON.stringify(SITE)), domain: { name: "www.acme.com" } });
+  await pub("site1");
+  assert.ok(store.get("SiteDomain/www.acme.com"));
+
+  // Domain changed and republished: the old hostname is released, the new one claimed.
+  store.set("Site/site1", { ...store.get("Site/site1"), domain: { name: "shop.acme.com" } });
+  await pub("site1");
+  assert.equal(store.has("SiteDomain/www.acme.com"), false);
+  assert.equal(store.get("SiteDomain/shop.acme.com").site_id, "site1");
+
+  // Domain removed in the editor: the trigger releases it without a republish.
+  const before = store.get("Site/site1");
+  const after = { ...before, domain: { name: "" } };
+  store.set("Site/site1", after);
+  assert.equal(await api.onSiteWritten("site1", before, after), "domain_changed");
+  assert.equal(store.has("SiteDomain/shop.acme.com"), false);
+  assert.equal(await api.onSiteWritten("site1", after, { ...after, name: "Renamed" }), "unchanged");
+
+  // Site deleted: claim released, slug freed, pages no longer served.
+  store.set("Site/site1", { ...after, domain: { name: "www.acme.com" } });
+  await pub("site1");
+  const live = store.get("Site/site1");
+  assert.ok(store.get("SiteDomain/www.acme.com"));
+  store.delete("Site/site1");
+  assert.equal(await api.onSiteWritten("site1", live, null), "deleted");
+  assert.equal(store.has("SiteDomain/www.acme.com"), false);
+  assert.equal(store.has(`SiteSlug/s1__${live.published_slug}`), false);
+  assert.equal((await api.getPublicPage({ accountId: "s1", site: live.published_slug })).status, 404);
+
+  // A stale claim left by a deleted site (data from before releases existed) is taken over, unverified.
+  store.set("SiteDomain/old.acme.com", { sub_account_id: "s2", site_id: "gone", site_slug: "x", domain: "old.acme.com", verified: true });
+  store.set("Site/site3", { ...JSON.parse(JSON.stringify(SITE)), slug: "third", domain: { name: "old.acme.com" } });
+  const res = await pub("site3");
+  assert.equal(res.domain_warning, null);
+  assert.equal(store.get("SiteDomain/old.acme.com").site_id, "site3");
+  assert.equal(store.get("SiteDomain/old.acme.com").verified, false);
+
+  // A live claim of another site is still refused.
+  store.set("Site/site4", { ...JSON.parse(JSON.stringify(SITE)), slug: "fourth", domain: { name: "old.acme.com" } });
+  assert.match((await pub("site4")).domain_warning, /already claimed/);
+  assert.equal(store.get("SiteDomain/old.acme.com").site_id, "site3");
+});
+
 test("parseBody accepts JSON strings (sendBeacon) and rejects oversized bodies", () => {
   assert.deepEqual(api.parseBody({ body: '{"a":1}' }), { a: 1 });
   assert.equal(api.parseBody({ body: "x".repeat(70000) }), null);

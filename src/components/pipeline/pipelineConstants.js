@@ -414,3 +414,42 @@ export function getInitials(name) {
 export function getAvatarBgColor() {
   return "bg-surface-4";
 }
+
+/* ── Deal ↔ stage resolution ─────────────────────────────────────────────────────────────────
+ * Deals store `stage_id` (stable across renames) plus `stage` (the name, kept for older readers,
+ * exports, the public API and automations). Older deals only have the name, so reads resolve by
+ * id first and fall back to the name.
+ */
+
+const stageNameOf = (s) => (typeof s === "string" ? s : s?.name || "");
+
+/** The stage object (or name, for string stage lists) a deal is in, or null when it matches none. */
+export function findDealStage(deal, stages) {
+  if (!deal || !Array.isArray(stages) || stages.length === 0) return null;
+  if (deal.stage_id) {
+    const byId = stages.find((s) => s && typeof s === "object" && s.id && String(s.id) === String(deal.stage_id));
+    if (byId) return byId;
+  }
+  const name = deal.stage || deal.stage_name;
+  if (!name) return null;
+  const want = String(name).trim().toLowerCase();
+  return stages.find((s) => stageNameOf(s) === name)
+    || stages.find((s) => stageNameOf(s).trim().toLowerCase() === want)
+    || null;
+}
+
+/** Display name of a deal's stage: the current stage name when resolvable, else the stored name. */
+export function dealStageName(deal, stages) {
+  const st = findDealStage(deal, stages);
+  return st ? stageNameOf(st) : (deal?.stage || deal?.stage_name || "");
+}
+
+/** Fields to write for a deal placed in `stageOrName` (an object from `stages`, or a name). */
+export function stageWriteFields(stageOrName, stages = []) {
+  const st = typeof stageOrName === "object" && stageOrName
+    ? stageOrName
+    : (Array.isArray(stages) ? stages.find((s) => stageNameOf(s) === stageOrName) : null) || null;
+  const name = st ? stageNameOf(st) : String(stageOrName || "");
+  const id = st && typeof st === "object" && st.id ? String(st.id) : null;
+  return { stage: name, stage_id: id };
+}

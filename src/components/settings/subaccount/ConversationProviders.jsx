@@ -1,42 +1,30 @@
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Section, StatusPill, Field, NativeSelect } from "@/components/app/kit";
+import { Section, StatusPill } from "@/components/app/kit";
 import { getTwilioStatus } from "@/lib/twilioCredentialsService";
 import { getEmailStatus } from "@/lib/emailService";
 import { listMailboxConnections, MAILBOX_PROVIDERS } from "@/lib/mailboxService";
-import { toast } from "sonner";
-import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
 
 /**
- * Default providers for this sub-account's conversations, stored as SubAccount.conversation_providers
- * { sms: "twilio", email: "sendgrid" | "mailbox" }. Only providers that are actually connected can be picked.
- * "mailbox" means: send from the signed-in user's synchronized Gmail/Outlook mailbox when they have one,
- * falling back to SendGrid.
+ * Which messaging providers this sub-account has connected, and how Conversations routes sends
+ * (see functions/src/email.js performEmailSend). There is no saved "default provider" setting:
+ * routing is automatic, so this screen only reports it.
  */
-export default function ConversationProviders({ accountId, canEdit }) {
+export default function ConversationProviders({ accountId }) {
   const [loading, setLoading] = useState(true);
   const [twilio, setTwilio] = useState(null);
   const [email, setEmail] = useState(null);
   const [mailboxes, setMailboxes] = useState([]);
-  const [form, setForm] = useState({ sms: "twilio", email: "sendgrid" });
-  const [saved, setSaved] = useState({ sms: "twilio", email: "sendgrid" });
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
-      const [acc, tw, em, mb] = await Promise.all([
-        loadSubAccount(accountId).catch(() => null),
+      const [tw, em, mb] = await Promise.all([
         getTwilioStatus(accountId).catch(() => null),
         getEmailStatus(accountId).catch(() => null),
         listMailboxConnections().catch(() => null),
       ]);
       if (cancelled) return;
-      const current = { sms: "twilio", email: "sendgrid", ...(acc?.conversation_providers || {}) };
-      setForm(current);
-      setSaved(current);
       setTwilio(tw);
       setEmail(em);
       setMailboxes((mb?.connections || []).filter((c) => c.status !== "error"));
@@ -44,23 +32,6 @@ export default function ConversationProviders({ accountId, canEdit }) {
     })();
     return () => { cancelled = true; };
   }, [accountId]);
-
-  const dirty = form.sms !== saved.sms || form.email !== saved.email;
-
-  const save = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const next = { sms: form.sms, email: form.email };
-      await saveSubAccountFields(accountId, { conversation_providers: next });
-      setSaved(next);
-      toast.success("Conversation providers saved");
-    } catch (err) {
-      toast.error(errorText(err, "Could not save conversation providers."));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
 
@@ -97,27 +68,11 @@ export default function ConversationProviders({ accountId, canEdit }) {
         </ul>
       </Section>
 
-      <Section title="Default Providers" description="Used when someone in this sub-account sends a message from Conversations.">
-        <form onSubmit={save}>
-          <Field layout="row" label="SMS" hint="SMS and WhatsApp always go through Twilio.">
-            <NativeSelect value={form.sms} onChange={(e) => setForm((f) => ({ ...f, sms: e.target.value }))} disabled={!canEdit}>
-              <option value="twilio">Twilio{twilio?.connected ? "" : " (not connected)"}</option>
-            </NativeSelect>
-          </Field>
-          <Field layout="row" label="Email" hint="Your mailbox sends as the person writing; SendGrid sends as the sub-account sender.">
-            <NativeSelect value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} disabled={!canEdit}>
-              <option value="sendgrid" disabled={!sendgridConnected && form.email !== "sendgrid"}>SendGrid{sendgridConnected ? "" : " (not connected)"}</option>
-              <option value="mailbox">The sender&apos;s own mailbox, SendGrid as fallback</option>
-            </NativeSelect>
-          </Field>
-          <div className="flex justify-end gap-2 border-t border-line pt-4">
-            <Button type="button" variant="outline" size="sm" disabled={!dirty || saving} onClick={() => setForm(saved)}>Discard</Button>
-            <Button type="submit" size="sm" disabled={!canEdit || !dirty || saving}>
-              {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-              {saving ? "Saving…" : "Save Providers"}
-            </Button>
-          </div>
-        </form>
+      <Section title="How Messages Are Sent" description="The routing Conversations uses today. It is automatic, so there is nothing to choose here yet.">
+        <ul className="list-disc space-y-1.5 pl-5 text-[13px] text-ink-2">
+          <li>SMS, MMS, WhatsApp and calls go through Twilio.</li>
+          <li>Email goes from the sender&apos;s own connected Gmail / Outlook mailbox when they have one (they can pick which one in the composer), otherwise through SendGrid as this sub-account&apos;s sender.</li>
+        </ul>
       </Section>
     </>
   );

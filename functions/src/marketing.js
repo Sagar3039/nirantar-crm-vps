@@ -8,7 +8,7 @@ const { db } = require("./lib/admin");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { FieldValue } = require("firebase-admin/firestore");
 const { sendFromMailbox, resolveSendingMailbox, MAILBOX_SECRETS } = require("./mailbox");
-const { renderTemplate } = require("./lib/templateRender");
+const { renderTemplate, loadMergeContext, loadAccountMergeData } = require("./lib/templateRender");
 const { deliverSms } = require("./twilioMessaging");
 const { instrumentEmail, newToken } = require("./tracking");
 const { normalizeAbTest, assignVariants, pickWinner } = require("./growth/abTest");
@@ -73,11 +73,47 @@ function toEmailHtml(content) {
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${withLinks}</div>`;
 }
 
-/** Merge tags in HTML are escaped, so a contact named "<b>x" cannot inject markup into the email. */
-function renderHtml(content, contact) {
-  const safe = { ...contact };
-  for (const k of Object.keys(safe)) if (typeof safe[k] === "string" && k !== "id") safe[k] = escHtml(safe[k]);
-  return renderTemplate(content || "", safe);
+/**
+ * Merge tags in HTML are escaped, so a contact named "<b>x" cannot inject markup into the email.
+ * `contactOrContext` is a contact doc or a full merge context (see lib/templateRender loadMergeContext).
+ */
+function renderHtml(content, contactOrContext) {
+  return renderTemplate(content || "", contactOrContext, { escape: escHtml });
+}
+
+// One merge-data cache per campaign object (sub-account, custom values, custom fields, trigger links, default
+// sender), so a 2000-recipient send loads them once.
+const campaignMergeCache = new WeakMap();
+
+function campaignTexts(campaign) {
+  return [campaign.content, campaign.subject, campaign.name, campaign.preview_text, campaign.ab_test?.subject_b];
+}
+
+function mergeCacheFor(campaign, accountId) {
+  let c = campaignMergeCache.get(campaign);
+  if (!c) {
+    c = { account: {}, users: new Map(), ready: null, sender: null };
+    c.ready = loadAccountMergeData(accountId, { texts: campaignTexts(campaign), cache: c.account }).catch(() => null);
+    campaignMergeCache.set(campaign, c);
+  }
+  return c;
+}
+
+/** Merge context for one campaign recipient ({{user.*}} = the contact's assigned user, else the sender). */
+async function recipientContext(campaign, accountId, contact, sender) {
+  const c = mergeCacheFor(campaign, accountId);
+  await c.ready;
+  return loadMergeContext({
+    subAccountId: accountId, contact, texts: campaignTexts(campaign), account: c.account, userCache: c.users,
+    fallbackUser: sender && (sender.name || sender.email) ? { name: sender.name || "", email: sender.email || "" } : null,
+  });
+}
+
+/** Sub-account sender, then agency default sender (cached per campaign). */
+async function defaultSenderFor(campaign, accountId) {
+  const c = mergeCacheFor(campaign, accountId);
+  if (!c.sender) c.sender = require("./email").resolveDefaultSender(accountId).catch(() => ({ name: "", email: "" }));
+  return c.sender;
 }
 
 /** Rough text alternative for an HTML email (block builder output). */
@@ -104,13 +140,16 @@ async function sendEmailToContact({ campaign, contact, senderEmail, senderName, 
   const to = String(contact.email || "").trim();
   if (!isValidEmail(to)) return { ok: false, reason: "no_valid_email", contactId: contact.id };
 
-  const fromEmail = campaign.from_email || settings?.from_email || "";
-  const fromName = campaign.from_name || settings?.sender_name || senderName || "Nirantar CRM";
+  // No sender on the campaign: the sub-account's configured sender, then the agency default.
+  const defaults = (!campaign.from_email || !campaign.from_name) ? await defaultSenderFor(campaign, accountId) : {};
+  const fromEmail = campaign.from_email || settings?.from_email || defaults.email || "";
+  const fromName = campaign.from_name || settings?.sender_name || defaults.name || senderName || "Nirantar CRM";
 
-  let baseHtml = renderHtml(toEmailHtml(campaign.content || ""), contact);
-  if (campaign.preview_text) baseHtml = `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escHtml(renderPlain(campaign.preview_text, contact))}</div>${baseHtml}`;
-  const baseText = renderPlain(htmlToText(campaign.content || ""), contact).trim();
-  const subject = renderPlain(subjectOverride || campaign.subject || campaign.name || "", contact).trim() || "(no subject)";
+  const ctx = await recipientContext(campaign, accountId, contact, { name: senderName, email: senderEmail });
+  let baseHtml = renderHtml(toEmailHtml(campaign.content || ""), ctx);
+  if (campaign.preview_text) baseHtml = `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escHtml(renderPlain(campaign.preview_text, ctx))}</div>${baseHtml}`;
+  const baseText = renderPlain(htmlToText(campaign.content || ""), ctx).trim();
+  const subject = renderPlain(subjectOverride || campaign.subject || campaign.name || "", ctx).replace(/[\r\n]+/g, " ").trim() || "(no subject)";
   const { html, text, links } = instrumentEmail({ html: baseHtml, text: baseText, recipientId, unsubToken });
 
   let result;
@@ -154,7 +193,8 @@ const SMS_CAMPAIGN_MAX = 400; // 60 texts / minute and a 9 minute function limit
 async function sendSmsToContact({ campaign, contact, accountId, sender }) {
   const to = contact.phone;
   if (!to) return { ok: false, reason: "no_phone", contactId: contact.id };
-  const body = renderPlain(campaign.content || "", contact).trim();
+  const ctx = await recipientContext(campaign, accountId, contact, sender);
+  const body = renderPlain(campaign.content || "", ctx).trim();
   if (!body) return { ok: false, reason: "Message is empty after merge tags.", contactId: contact.id };
 
   // deliverSms formats the number (E.164), only accepts a sender number assigned to this sub-account and
@@ -441,6 +481,16 @@ async function deliverTestEmail({ accountId, caller, request, subject, html, tex
 
 const TEST_CONTACT = (email) => ({ id: "", first_name: "Alex", last_name: "Sample", full_name: "Alex Sample", email, phone: "+15551234567", company: "Sample Co", job_title: "Manager" });
 
+/** Test sends: a sample contact, but the real sub-account / custom values / trigger links, and the caller as {{user.*}}. */
+async function sampleContext(accountId, caller, request, texts) {
+  const email = caller.profile?.email || request.auth?.token?.email || "";
+  const p = caller.profile || {};
+  return loadMergeContext({
+    subAccountId: accountId, contact: TEST_CONTACT(email), texts,
+    user: { ...p, email, name: p.display_name || p.name || p.full_name || request.auth?.token?.name || "" },
+  });
+}
+
 /** Sends the caller a preview of an email campaign (sample contact, no tracking, no stats). */
 const sendCampaignTest = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
   const campaignId = requireString(request.data?.campaignId, "campaignId");
@@ -450,7 +500,7 @@ const sendCampaignTest = onCall({ secrets: MAILBOX_SECRETS }, async (request) =>
   if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Campaign not found.");
   const campaign = { id: snap.id, ...snap.data() };
   if (campaign.type !== "email") throw new HttpsError("failed-precondition", "Test sends are for email campaigns.");
-  const sample = TEST_CONTACT(caller.profile?.email || request.auth?.token?.email || "");
+  const sample = await sampleContext(accountId, caller, request, campaignTexts(campaign));
   return deliverTestEmail({
     accountId, caller, request,
     subject: `[Test] ${renderPlain(campaign.subject || campaign.name, sample)}`,
@@ -468,7 +518,7 @@ const sendTemplateTest = onCall({ secrets: MAILBOX_SECRETS }, async (request) =>
   const snap = await db.collection("EmailTemplate").doc(templateId).get();
   if (!snap.exists || snap.data().sub_account_id !== accountId) throw new HttpsError("not-found", "Template not found.");
   const t = snap.data();
-  const sample = TEST_CONTACT(caller.profile?.email || request.auth?.token?.email || "");
+  const sample = await sampleContext(accountId, caller, request, [t.subject, t.name, t.body]);
   // Block-builder templates (body_format "html") are sent as HTML; plain-text ones exactly as a workflow sends them.
   const isHtml = t.body_format === "html";
   const body = renderPlain(t.body || "", sample);

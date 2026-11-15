@@ -4,16 +4,33 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDocForInbound } = require("./lib/credentialsStore");
 const { getPhoneSearchCandidates } = require("./lib/guard");
-const { parseOptKeyword, applyOptKeyword, optConfirmationText, twimlMessage, twilioMediaAttachments } = require("./conversations/helpers");
+const { parseOptKeyword, optKeywordToken, customOptOutWords, applyOptKeyword, optConfirmationText, twimlMessage, twilioMediaAttachments } = require("./conversations/helpers");
 
 /**
- * STOP / UNSUBSCRIBE / CANCEL / END / QUIT -> Do Not Disturb on for the channel the keyword came in on (SMS or
- * WhatsApp); START / UNSTOP -> off again. Logs an internal note on the conversation and returns the confirmation
+ * STOP / UNSUBSCRIBE / CANCEL / END / QUIT (plus the sub-account's own opt-out keywords from Settings >
+ * Compliance) -> Do Not Disturb on for the channel the keyword came in on (SMS or WhatsApp); START / UNSTOP -> off again. Logs an internal note on the conversation and returns the confirmation
  * text to send back as the TwiML reply (null when the message is not a keyword).
  */
 async function handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp }) {
-  const keyword = parseOptKeyword(body);
-  if (!keyword || !contactId) return null;
+  if (!contactId) return null;
+  let subAccount; // read lazily: only one-word replies can be keywords
+  const loadSubAccount = async () => {
+    if (subAccount !== undefined) return subAccount;
+    try {
+      const sa = accountId ? await db.collection("SubAccount").doc(accountId).get() : null;
+      subAccount = sa && sa.exists ? sa.data() : null;
+    } catch (err) {
+      console.warn("[smsInbound] sub-account lookup failed:", err.message);
+      subAccount = null;
+    }
+    return subAccount;
+  };
+  let keyword = parseOptKeyword(body);
+  if (!keyword && optKeywordToken(body)) {
+    const custom = customOptOutWords((await loadSubAccount())?.compliance?.a2p?.opt_out_keywords);
+    if (custom.length) keyword = parseOptKeyword(body, { stopWords: custom });
+  }
+  if (!keyword) return null;
   const channel = isWhatsApp ? "whatsapp" : "sms";
   const ref = db.collection("Contact").doc(contactId);
   const snap = await ref.get();
@@ -23,13 +40,7 @@ async function handleOptKeyword({ accountId, contactId, contactName, body, isWha
   const now = new Date().toISOString();
   await ref.set({ dnd_settings: next, updated_date: now, ...(keyword === "stop" ? { [`${channel}_opted_out_at`]: now } : { [`${channel}_opted_in_at`]: now }) }, { merge: true });
 
-  let businessName = "";
-  try {
-    const sa = await db.collection("SubAccount").doc(accountId).get();
-    businessName = sa.exists ? sa.data().name || "" : "";
-  } catch (err) {
-    console.warn("[smsInbound] sub-account name lookup failed:", err.message);
-  }
+  const businessName = (await loadSubAccount())?.name || "";
   const reply = optConfirmationText(keyword, businessName);
   const label = isWhatsApp ? "WhatsApp" : "SMS";
   await db.collection("Activity").add({

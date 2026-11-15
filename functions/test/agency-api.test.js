@@ -108,10 +108,13 @@ test("api: opportunities resolve pipeline + stage and validate contact tenancy",
   assert.equal(a.code, 201);
   assert.equal(a.body.data.pipeline_id, "p1");
   assert.equal(a.body.data.stage, "New");
+  assert.equal(a.body.data.stage_id, "st1");
   assert.equal(a.body.data.contact_name, "Bo Ek");
   assert.ok(db.store.has(`Deal/${a.body.data.id}`));
 
-  assert.equal((await call("POST", "/v1/opportunities", { body: { title: "B", stage_id: "st2" } })).body.data.stage, "Won");
+  const byId = (await call("POST", "/v1/opportunities", { body: { title: "B", stage_id: "st2" } })).body.data;
+  assert.equal(byId.stage, "Won");
+  assert.equal(byId.stage_id, "st2");
   assert.equal((await call("POST", "/v1/opportunities", { body: { title: "B", stage: "nope" } })).body.error.code, "invalid_stage");
   assert.equal((await call("POST", "/v1/opportunities", { body: { title: "B", pipeline_id: "px" } })).code, 404);
   assert.equal((await call("POST", "/v1/opportunities", { body: { title: "B", contact_id: "c2" } })).code, 404);
@@ -120,6 +123,11 @@ test("api: opportunities resolve pipeline + stage and validate contact tenancy",
 
   const list = await call("GET", "/v1/opportunities", { query: { pipeline_id: "p1" } });
   assert.equal(list.body.data.length, 2);
+
+  // A stage given by name (any case) also stores the matched stage's id.
+  const byName = (await call("POST", "/v1/opportunities", { body: { title: "C", stage: "won" } })).body.data;
+  assert.equal(byName.stage, "Won");
+  assert.equal(byName.stage_id, "st2");
 });
 
 test("api: appointments date range with start_time cursor", async () => {

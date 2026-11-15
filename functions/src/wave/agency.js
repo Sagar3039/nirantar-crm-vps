@@ -206,7 +206,7 @@ const agencyContactScore = onDocumentWritten({ document: "Contact/{docId}", retr
     const rules = await scoringRulesFor(after.sub_account_id);
     const patch = scoreUpdate(after, rules);
     if (!patch) return;
-    await event.data.after.ref.set({ score: patch.score, score_updated_at: new Date().toISOString() }, { merge: true });
+    await event.data.after.ref.set({ score: patch.score, lead_score: patch.lead_score, score_updated_at: new Date().toISOString() }, { merge: true });
   } catch (err) {
     console.error("agencyContactScore failed", event.params?.docId, err);
   }
@@ -225,7 +225,7 @@ const recomputeContactScores = onCall({ timeoutSeconds: 300 }, async (request) =
   for (const d of snap.docs) {
     const patch = scoreUpdate(d.data(), rules, { clearWhenNoRules: true });
     if (!patch) continue;
-    batch.set(d.ref, { score: patch.score, score_updated_at: now }, { merge: true });
+    batch.set(d.ref, { score: patch.score, lead_score: patch.lead_score, score_updated_at: now }, { merge: true });
     updated++;
     if (++inBatch >= 400) {
       await batch.commit();

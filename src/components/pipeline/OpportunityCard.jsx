@@ -35,7 +35,8 @@ import {
   FIELD_DEFINITIONS,
   DEFAULT_CUSTOMIZE_CARD_CONFIG,
   DEFAULT_CARD_FIELDS,
-  migrateOldCardFields
+  migrateOldCardFields,
+  dealStageName
 } from "./pipelineConstants";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
@@ -163,7 +164,7 @@ export default function OpportunityCard({
       case "pipeline":
         return deal.pipeline_name || deal.pipeline || null;
       case "stage":
-        return deal.stage || null;
+        return dealStageName(deal, stages) || null;
       case "status":
         return statusInfo.label;
       case "created_on":
@@ -309,7 +310,7 @@ export default function OpportunityCard({
                   <DropdownMenuSubContent className="w-52">
                     {stages.map((stage) => {
                       const stageName = typeof stage === "string" ? stage : stage.name;
-                      const isCurrent = stageName === deal.stage;
+                      const isCurrent = stageName === dealStageName(deal, stages);
                       return (
                         <DropdownMenuItem
                           key={stageName}

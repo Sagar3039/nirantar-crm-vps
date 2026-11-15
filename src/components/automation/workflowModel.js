@@ -619,6 +619,14 @@ export function validateWorkflow(workflow, ctx = {}) {
         if (!Number.isFinite(Date.parse(c.until))) issues.push({ scope: "step", id: s.id, message: "Wait: choose a date and time." });
         continue;
       }
+      if (c.mode === "event_time") {
+        // X before / after an appointment start or a contact date field (0 = at that time).
+        const amt = Number(c.amount);
+        if (c.amount === "" || c.amount === undefined || !Number.isFinite(amt) || amt < 0) issues.push({ scope: "step", id: s.id, message: "Wait: enter an amount of 0 or more." });
+        else if (!WAIT_UNITS.includes(c.unit)) issues.push({ scope: "step", id: s.id, message: "Wait: choose a unit." });
+        if (c.anchor === "contact_field" && !c.field) issues.push({ scope: "step", id: s.id, message: "Wait: choose the contact date field." });
+        continue;
+      }
       if (c.mode === "click") {
         if (!c.link_id) { issues.push({ scope: "step", id: s.id, message: "Wait for link click: choose the trigger link." }); continue; }
         if (ctx.triggerLinkIds && !ctx.triggerLinkIds.has(c.link_id)) { issues.push({ scope: "step", id: s.id, message: "Wait for link click: the selected trigger link no longer exists." }); continue; }
@@ -659,6 +667,7 @@ export function validateWorkflow(workflow, ctx = {}) {
       case "send_email":
         if (!c.template_id) issues.push({ scope: "step", id: s.id, message: "Send email: choose an email template." });
         else if (ctx.emailTemplateIds && !ctx.emailTemplateIds.has(c.template_id)) issues.push({ scope: "step", id: s.id, message: "Send email: the selected template no longer exists." });
+        if (c.from_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.from_email).trim())) issues.push({ scope: "step", id: s.id, message: "Send email: the From email is not a valid address." });
         break;
       case "add_tag":
       case "remove_tag":
@@ -768,6 +777,16 @@ export function describeStep(step, lookups = {}) {
   const c = step.config || {};
   if (step.kind === "wait") {
     if (c.mode === "until") return c.until ? `Wait until ${new Date(c.until).toLocaleString()}` : "Choose a date and time";
+    if (c.mode === "event_time") {
+      const amt = Number(c.amount);
+      const unit = Number.isFinite(amt) && amt === 1 ? String(c.unit || "").replace(/s$/, "") : c.unit;
+      const target = c.anchor === "contact_field"
+        ? (c.field ? (c.field === "date_of_birth" ? "date of birth" : String(c.field).startsWith("custom_fields.") ? `“${lookups.customFields?.[String(c.field).slice(14)] || "custom field"}”` : c.field) : "")
+        : "appointment start";
+      if (!target) return "Choose a contact date field";
+      if (!Number.isFinite(amt) || c.amount === "" || c.amount === undefined || !c.unit) return `Set a time relative to ${target}`;
+      return amt === 0 ? `Wait until ${target}` : `Wait until ${amt} ${unit} ${c.direction === "after" ? "after" : "before"} ${target}`;
+    }
     const span = c.amount ? `${c.amount} ${Number(c.amount) === 1 ? String(c.unit).replace(/s$/, "") : c.unit}` : "";
     if (c.mode === "reply") return span ? `Wait for reply, up to ${span}` : "Set a timeout";
     if (c.mode === "click") return c.link_id ? `Wait for “${lookups.triggerLinks?.[c.link_id] || "missing link"}” click, up to ${span || "?"}` : "Choose a trigger link";

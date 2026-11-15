@@ -77,10 +77,9 @@ export const TIMEZONES = [
   { value: "America/Los_Angeles", label: "GMT-08:00 America/Los_Angeles (PST)" },
   { value: "America/Denver", label: "GMT-07:00 America/Denver (MST)" },
   { value: "America/Chicago", label: "GMT-06:00 America/Chicago (CST)" },
-  { value: "America/New_York", label: "GMT-05:00 America/New_York (EST)" },
+  { value: "America/New_York", label: "GMT-05:00 America/New_York (Eastern, EST/EDT)" },
   { value: "America/Caracas", label: "GMT-04:30 America/Caracas (VEST)" },
   { value: "America/Halifax", label: "GMT-04:00 America/Halifax (AST)" },
-  { value: "America/New_York_EDT", label: "GMT-04:00 America/New_York (EDT)" },
   { value: "America/Sao_Paulo", label: "GMT-03:00 America/Sao_Paulo (BRT)" },
   { value: "America/St_Johns", label: "GMT-03:30 America/St_Johns (NST)" },
   { value: "Atlantic/Azores", label: "GMT-01:00 Atlantic/Azores (AZOT)" },
@@ -102,6 +101,18 @@ export const TIMEZONES = [
   { value: "Pacific/Noumea", label: "GMT+11:00 Pacific/Noumea (NFT)" },
   { value: "Pacific/Auckland", label: "GMT+12:00 Pacific/Auckland (NZST)" }
 ];
+
+// Legacy, non-IANA values that older builds saved. They break Intl/date-fns-tz,
+// so map them to the real zone whenever a saved value is read.
+const LEGACY_TIMEZONE_MAP = {
+  "America/New_York_EDT": "America/New_York",
+};
+
+/** Normalise a saved time zone to a valid IANA name (falls back to `fallback`). */
+export function normalizeTimezone(tz, fallback = "America/New_York") {
+  if (!tz || typeof tz !== "string") return fallback;
+  return LEGACY_TIMEZONE_MAP[tz] || tz;
+}
 
 // Returns the dial code (with +) for a given country name or ISO code.
 export function getDialCodeForCountry(countryValue) {

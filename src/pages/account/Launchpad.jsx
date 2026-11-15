@@ -25,11 +25,13 @@ import {
   getDocs,
   doc,
   getDoc,
-  updateDoc,
   addDoc,
+  getCountFromServer,
 } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
+import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
+import { getEmailStatus } from "@/lib/emailService";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -38,24 +40,23 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Page, PageHeader, Section, Segmented, EmptyState, StatusPill } from "@/components/app/kit";
 
-const DEFAULT_PERMISSIONS_BY_ROLE = {
-  staff: {
-    calling: { make_calls: true, receive_calls: true, recordings: false },
-    conversations: { view: true, send: true, delete: false },
-    contacts: { view: true, create: true, edit: true, delete: false, export_import: false },
-    calendars: { view: true, book: true, delete: false },
-    opportunities: { view: true, edit: true, delete: false },
-    marketing: { view: false, edit: false },
-  },
-  sub_account_admin: {
-    calling: { make_calls: true, receive_calls: true, recordings: true },
-    conversations: { view: true, send: true, delete: true },
-    contacts: { view: true, create: true, edit: true, delete: true, export_import: true },
-    calendars: { view: true, book: true, delete: true },
-    opportunities: { view: true, edit: true, delete: true },
-    marketing: { view: true, edit: true },
-  },
-};
+/**
+ * Same presets My Staff (SubAccountStaffManager) uses for new people: Staff gets the "standard"
+ * modules, a Sub-Account Admin gets everything.
+ */
+const STANDARD_MODULES = new Set(["contacts", "conversations", "calendars", "opportunities"]);
+function permissionsForRole(role) {
+  const out = {};
+  for (const m of MODULE_PERMISSIONS_CONFIG) {
+    const on = role === "sub_account_admin" || STANDARD_MODULES.has(m.id);
+    out[m.id] = { enabled: on };
+    for (const sp of m.subPermissions) out[m.id][sp.id] = on;
+  }
+  return out;
+}
+
+/** Count matching docs without downloading them (0 if the query is not allowed). */
+const countOf = (q) => getCountFromServer(q).then((s) => s.data().count).catch(() => 0);
 
 const getChecklistTemplate = (accId) => [
   {
@@ -238,50 +239,23 @@ export default function Launchpad() {
       }
       setAssignedPhoneNumbers(assignedNums);
 
-      // 3. Fetch Contacts
-      const contactsSnap = await getDocs(
-        query(collection(db, "Contact"), where("sub_account_id", "==", accountId))
-      ).catch(() => ({ docs: [] }));
-      const numContacts = contactsSnap.docs?.length || 0;
-      setContactsCount(numContacts);
-
-      // 4. Fetch Opportunities
-      const dealsSnap = await getDocs(
-        query(collection(db, "Deal"), where("sub_account_id", "==", accountId))
-      ).catch(() => ({ docs: [] }));
-      const numDeals = dealsSnap.docs?.length || 0;
-      setDealsCount(numDeals);
-
-      // 5. Fetch Activities (Conversations, Calls, Tasks)
-      const [convsSnap, tasksSnap] = await Promise.all([
-        getDocs(
-          query(
-            collection(db, "Activity"),
-            where("sub_account_id", "==", accountId),
-            where("type", "in", ["sms", "call", "voice", "email", "message"])
-          )
-        ).catch(() => ({ docs: [] })),
-        getDocs(
-          query(
-            collection(db, "Activity"),
-            where("sub_account_id", "==", accountId),
-            where("type", "==", "task")
-          )
-        ).catch(() => ({ docs: [] })),
+      // 3-6. Counts (aggregation queries: nothing is downloaded)
+      const byAccount = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
+      const [numContacts, numDeals, numConvs, numTasks, numAutos, emailStatus] = await Promise.all([
+        countOf(byAccount("Contact")),
+        countOf(byAccount("Deal")),
+        countOf(byAccount("Activity", where("type", "in", ["sms", "call", "voice", "email", "message"]))),
+        countOf(byAccount("Activity", where("type", "==", "task"))),
+        countOf(byAccount("Automation")),
+        getEmailStatus(accountId).catch(() => null),
       ]);
-      const numConvs = convsSnap.docs?.length || 0;
-      const numTasks = tasksSnap.docs?.length || 0;
+      setContactsCount(numContacts);
+      setDealsCount(numDeals);
       setConversationsCount(numConvs);
       setTasksDueCount(numTasks);
-
-      // 6. Fetch Automations
-      const autoSnap = await getDocs(
-        query(collection(db, "Automation"), where("sub_account_id", "==", accountId))
-      ).catch(() => ({ docs: [] }));
-      const numAutos = autoSnap.docs?.length || 0;
       setAutomationsCount(numAutos);
 
-      // 7. Fetch Staff / Assigned Users
+      // 7. Staff: people assigned to this sub-account other than its owner.
       let numStaff = 0;
       try {
         const usersSnap = await getDocs(
@@ -289,10 +263,10 @@ export default function Launchpad() {
             collection(db, "Users"),
             where("assigned_subaccounts", "array-contains", accountId)
           )
-        ).catch(() => ({ docs: [] }));
-        numStaff = usersSnap.docs?.length || (accData?.owner_uid || accData?.owner_email ? 1 : 0);
+        );
+        numStaff = (usersSnap.docs || []).filter((d) => d.id !== accData?.owner_uid).length;
       } catch (uErr) {
-        numStaff = accData?.owner_uid || accData?.owner_email ? 1 : 0;
+        console.warn("Could not count staff:", uErr.message);
       }
       setStaffCount(numStaff);
 
@@ -328,22 +302,19 @@ export default function Launchpad() {
       const hasContacts = numContacts > 0;
       const hasOpportunities = numDeals > 0;
       const hasConversations = numConvs > 0;
-      const hasAutomations =
-        numAutos > 0 || Boolean(accData?.launchpad_steps?.automation_workflow);
-      const hasEmailSettings = Boolean(
-        accData?.sender_email || accData?.email || accData?.launchpad_steps?.email_settings
-      );
-      const hasStaff = numStaff > 0 || Boolean(accData?.owner_uid || accData?.owner_email) || Boolean(accData?.launchpad_steps?.team_staff);
+      const hasAutomations = numAutos > 0;
+      // A sender is set up in Settings > Email Services (the business email alone does not count).
+      const senderEmail = (emailStatus?.connected && emailStatus?.from_email) || accData?.sender_email || "";
+      const hasEmailSettings = Boolean(senderEmail);
+      const hasStaff = numStaff > 0;
 
-      const manualSteps = accData?.launchpad_steps || {};
-
-      // Update state with live verification
+      // Completion is derived from real data only (steps can't be ticked by hand).
       setChecklist(
         getChecklistTemplate(accountId).map((step) => {
           if (step.id === "business_profile") {
             return {
               ...step,
-              done: hasBusinessProfile || Boolean(manualSteps.business_profile),
+              done: hasBusinessProfile,
               autoDetected: hasBusinessProfile,
               detailBadge: hasBusinessProfile ? "Profile complete" : "Profile incomplete",
             };
@@ -351,7 +322,7 @@ export default function Launchpad() {
           if (step.id === "twilio_phone") {
             return {
               ...step,
-              done: hasPhoneAssigned || Boolean(manualSteps.twilio_phone),
+              done: hasPhoneAssigned,
               autoDetected: hasPhoneAssigned,
               detailBadge: hasPhoneAssigned
                 ? `${assignedNums[0] || "Active Number"}`
@@ -361,7 +332,7 @@ export default function Launchpad() {
           if (step.id === "first_contact") {
             return {
               ...step,
-              done: hasContacts || Boolean(manualSteps.first_contact),
+              done: hasContacts,
               autoDetected: hasContacts,
               detailBadge: hasContacts
                 ? `${numContacts} contact${numContacts === 1 ? "" : "s"}`
@@ -371,7 +342,7 @@ export default function Launchpad() {
           if (step.id === "first_opportunity") {
             return {
               ...step,
-              done: hasOpportunities || Boolean(manualSteps.first_opportunity),
+              done: hasOpportunities,
               autoDetected: hasOpportunities,
               detailBadge: hasOpportunities
                 ? `${numDeals} opportunit${numDeals === 1 ? "y" : "ies"}`
@@ -381,7 +352,7 @@ export default function Launchpad() {
           if (step.id === "first_conversation") {
             return {
               ...step,
-              done: hasConversations || Boolean(manualSteps.first_conversation),
+              done: hasConversations,
               autoDetected: hasConversations,
               detailBadge: hasConversations
                 ? `${numConvs} conversation${numConvs === 1 ? "" : "s"} logged`
@@ -391,7 +362,7 @@ export default function Launchpad() {
           if (step.id === "automation_workflow") {
             return {
               ...step,
-              done: hasAutomations || Boolean(manualSteps.automation_workflow),
+              done: hasAutomations,
               autoDetected: hasAutomations,
               detailBadge: hasAutomations ? "Workflow set up" : "No workflow yet",
             };
@@ -399,17 +370,15 @@ export default function Launchpad() {
           if (step.id === "email_settings") {
             return {
               ...step,
-              done: hasEmailSettings || Boolean(manualSteps.email_settings),
+              done: hasEmailSettings,
               autoDetected: hasEmailSettings,
-              detailBadge: hasEmailSettings
-                ? accData?.sender_email || "Sender set up"
-                : "No sender yet",
+              detailBadge: hasEmailSettings ? senderEmail : "No sender yet",
             };
           }
           if (step.id === "team_staff") {
             return {
               ...step,
-              done: hasStaff || Boolean(manualSteps.team_staff),
+              done: hasStaff,
               autoDetected: hasStaff,
               detailBadge: hasStaff ? `${numStaff} team member${numStaff === 1 ? "" : "s"}` : "No team members yet",
             };
@@ -434,29 +403,6 @@ export default function Launchpad() {
     setRefreshing(true);
     await evaluateSteps();
     toast.success("Checklist updated");
-  };
-
-  // Toggle step completion manually and persist in Firestore
-  const toggleStepDone = async (stepId) => {
-    const updated = checklist.map((s) =>
-      s.id === stepId ? { ...s, done: !s.done } : s
-    );
-    setChecklist(updated);
-
-    const stepsMap = {};
-    updated.forEach((s) => {
-      stepsMap[s.id] = s.done;
-    });
-
-    try {
-      await updateDoc(doc(db, "SubAccount", accountId), {
-        launchpad_steps: stepsMap,
-        updated_at: new Date().toISOString(),
-      });
-      toast.success("Step updated");
-    } catch (err) {
-      console.warn("Error updating launchpad step:", err);
-    }
   };
 
   const handleCreateTask = async (e) => {
@@ -487,9 +433,11 @@ export default function Launchpad() {
     }
   };
 
-  // Invite new staff member via cloud function addTeamMember
+  // Invite new staff with the same callable My Staff uses (inviteSubAccountStaff): it creates or
+  // reuses the user, assigns them here and emails a set-password link.
   const handleInviteNewStaff = async (e) => {
     e.preventDefault();
+    e.stopPropagation();
     if (!inviteEmail.trim()) {
       toast.error("Please enter an email address");
       return;
@@ -497,32 +445,31 @@ export default function Launchpad() {
 
     setSendingInvite(true);
     try {
-      const targetAgencyId = account?.agency_id || user?.agency_id || null;
       const rawInvitePhone = (invitePhone || "").trim();
       const cleanInvitePhone = rawInvitePhone
         ? (rawInvitePhone.startsWith("+")
             ? `+${rawInvitePhone.slice(1).replace(/\D/g, "")}`
             : `+91${rawInvitePhone.replace(/\D/g, "")}`)
         : null;
+      const email = inviteEmail.trim().toLowerCase();
 
-      const res = await httpsCallable(
-        functions,
-        "addTeamMember"
-      )({
-        firstName: inviteFirstName.trim() || "Staff",
-        lastName: inviteLastName.trim() || "Member",
-        email: inviteEmail.trim().toLowerCase(),
+      const res = await httpsCallable(functions, "inviteSubAccountStaff")({
+        accountId,
+        email,
         phoneNumber: cleanInvitePhone,
         role: inviteRole,
-        agencyId: targetAgencyId,
-        assignedSubaccounts: [accountId],
-        permissions: DEFAULT_PERMISSIONS_BY_ROLE[inviteRole] || {},
+        firstName: inviteFirstName.trim(),
+        lastName: inviteLastName.trim(),
+        permissions: permissionsForRole(inviteRole),
       });
 
       if (res.data?.success) {
-        toast.success(`Staff member ${inviteEmail} invited successfully!`);
-        setCreatedMemberResult(res.data);
-        await toggleStepDone("team_staff");
+        if (res.data?.emailSent === false) {
+          toast.warning(`${email} was added, but the invite email couldn't be sent. Resend it from My Staff.`);
+        } else {
+          toast.success(res.data?.isNew ? `Invite sent to ${email}` : `${email} now has access to this account`);
+        }
+        setCreatedMemberResult({ email, isNew: Boolean(res.data?.isNew), emailSent: res.data?.emailSent !== false });
         evaluateSteps();
       } else {
         throw new Error(res.data?.message || "Failed to invite staff member");
@@ -538,6 +485,7 @@ export default function Launchpad() {
   // Assign existing agency member to this sub-account
   const handleAssignExistingStaff = async (e) => {
     e.preventDefault();
+    e.stopPropagation();
     if (!selectedExistingMemberId) {
       toast.error("Please select a team member");
       return;
@@ -555,7 +503,6 @@ export default function Launchpad() {
       toast.success("Team member assigned to this workspace successfully!");
       setShowInviteModal(false);
       setSelectedExistingMemberId("");
-      await toggleStepDone("team_staff");
       evaluateSteps();
     } catch (err) {
       console.error("Error assigning staff:", err);
@@ -713,19 +660,19 @@ export default function Launchpad() {
                   )}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3.5">
-                    <button
-                      type="button"
-                      onClick={() => toggleStepDone(step.id)}
-                      aria-pressed={step.done}
-                      aria-label={step.done ? `Mark "${step.title}" as not done` : `Mark "${step.title}" as done`}
-                      className="mt-0.5 shrink-0 rounded-full transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    {/* Status only: a step completes when the setup is detected, not by clicking. */}
+                    <span
+                      role="img"
+                      aria-label={step.done ? "Done" : "Not done yet"}
+                      title={step.done ? "Done" : "Not done yet"}
+                      className="mt-0.5 shrink-0"
                     >
                       {step.done ? (
                         <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-emerald-400" />
                       ) : (
-                        <Circle aria-hidden="true" className="h-5 w-5 text-ink-4 transition-colors hover:text-ink-2" />
+                        <Circle aria-hidden="true" className="h-5 w-5 text-ink-4" />
                       )}
-                    </button>
+                    </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h3 className={cn("text-[14px] font-medium", step.done ? "text-ink-3" : "text-ink")}>{step.title}</h3>
@@ -843,9 +790,15 @@ export default function Launchpad() {
               <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-4">
                 <p className="flex items-center gap-2 text-[13px] font-medium text-emerald-300">
                   <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
-                  Member created and assigned
+                  {createdMemberResult.isNew ? "Member added and invited" : "Member now has access"}
                 </p>
-                <p className="mt-1 text-[12.5px] text-ink-3">Share these sign-in details with {createdMemberResult.email}.</p>
+                <p className="mt-1 text-[12.5px] text-ink-3">
+                  {createdMemberResult.emailSent
+                    ? createdMemberResult.isNew
+                      ? `We emailed ${createdMemberResult.email} a link to set their password.`
+                      : `We let ${createdMemberResult.email} know by email.`
+                    : `The email to ${createdMemberResult.email} couldn't be sent. Resend it from My Staff.`}
+                </p>
                 <dl className="mt-3 divide-y divide-line rounded-lg border border-line bg-surface-1 text-[13px]">
                   <div className="flex items-center justify-between gap-3 px-3 py-2">
                     <dt className="text-ink-3">Email</dt>

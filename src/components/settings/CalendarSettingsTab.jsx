@@ -1,6 +1,6 @@
 /**
- * Settings > Calendars: bookable calendars (with service menus, rooms, equipment), app and widget
- * preferences, per-staff availability schedules, and calendar / video connections.
+ * Settings > Calendars: bookable calendars and calendar groups (one shared booking page per group),
+ * app and widget preferences, per-staff availability schedules, and calendar / video connections.
  */
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
@@ -15,21 +15,17 @@ import {
   Pencil,
   MoreHorizontal,
   CheckCircle2,
-  DoorOpen,
-  Wrench,
   Power,
   Info,
   X,
   BookOpen,
   Loader2,
-  RotateCcw,
-  LayoutList
+  RotateCcw
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   PageHeader,
   PageTabs,
-  Segmented,
   Section,
   StatusPill,
   Toolbar,
@@ -76,11 +72,9 @@ import {
   theadClass,
   tdClass,
   SaveFooter,
-  ToggleRow,
   StaffPicker
 } from "./calendar/parts";
 import WeeklyHoursEditor from "./calendar/WeeklyHoursEditor";
-import ResourceList, { statusCell } from "./calendar/ResourceList";
 import CalendarEditorDialog, { CALENDAR_TYPES, typeLabel } from "./calendar/CalendarEditorDialog";
 import { listCalendarConnections } from "@/lib/calendarSyncApi";
 
@@ -103,10 +97,12 @@ export default function CalendarSettingsTab({ accountId }) {
   const { user } = useAuth();
 
   // Top-level tab: 'calendars' | 'preferences' | 'availability' | 'connections'
-  const [primaryTab, setPrimaryTab] = useState("calendars");
+  // ?section=connections (etc.) deep-links here, e.g. from Settings > Integrations.
+  const [primaryTab, setPrimaryTab] = useState(() => {
+    const section = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("section") : null;
+    return ["calendars", "preferences", "availability", "connections"].includes(section) ? section : "calendars";
+  });
 
-  // Resource switch under Calendars: 'calendars' | 'service_menu' | 'rooms' | 'equipment'
-  const [secondaryTab, setSecondaryTab] = useState("calendars");
 
   // Sub-view under Connections: 'calendars' | 'video' | 'google_organic'
   const [connSubTab, setConnSubTab] = useState("calendars");
@@ -134,23 +130,6 @@ export default function CalendarSettingsTab({ accountId }) {
   const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false);
   const [groupForm, setGroupForm] = useState({ name: "", slug: "", description: "" });
 
-  // Service menu items from Firestore
-  const [serviceMenus, setServiceMenus] = useState([]);
-  const [serviceSearch, setServiceSearch] = useState("");
-  const [createServiceModalOpen, setCreateServiceModalOpen] = useState(false);
-  const [serviceForm, setServiceForm] = useState({ name: "", status: "Active" });
-
-  // Rooms items from Firestore
-  const [rooms, setRooms] = useState([]);
-  const [roomSearch, setRoomSearch] = useState("");
-  const [createRoomModalOpen, setCreateRoomModalOpen] = useState(false);
-  const [roomForm, setRoomForm] = useState({ name: "", capacity: 10, status: "Active" });
-
-  // Equipment items from Firestore
-  const [equipmentList, setEquipmentList] = useState([]);
-  const [equipmentSearch, setEquipmentSearch] = useState("");
-  const [createEquipmentModalOpen, setCreateEquipmentModalOpen] = useState(false);
-  const [equipmentForm, setEquipmentForm] = useState({ name: "", quantity: 5, status: "Active" });
 
   // Create / Edit calendar modal
   const [createCalModalOpen, setCreateCalModalOpen] = useState(false);
@@ -183,15 +162,9 @@ export default function CalendarSettingsTab({ accountId }) {
   // ================= 1. LIVE PREFERENCES (Firestore doc: CalendarPreferences) =================
   const [preferences, setPreferences] = useState({
     in_app: {
-      week_starts_on: "Sunday",
-      services: {
-        service_menu: true,
-        rooms: true,
-        equipments: true
-      }
+      week_starts_on: "Sunday"
     },
     widget: {
-      language: "English",
       time_format: "1:30 PM",
       week_starts_on: "Sunday"
     }
@@ -301,23 +274,6 @@ export default function CalendarSettingsTab({ accountId }) {
     }
   }, [accountId]);
 
-  // ================= FETCH SERVICES, ROOMS, EQUIPMENT =================
-  const fetchSubServices = useCallback(async () => {
-    if (!accountId) return;
-    try {
-      const [smSnap, rSnap, eqSnap] = await Promise.all([
-        getDocs(query(collection(db, "CalendarServiceMenu"), where("sub_account_id", "==", accountId))),
-        getDocs(query(collection(db, "CalendarRoom"), where("sub_account_id", "==", accountId))),
-        getDocs(query(collection(db, "CalendarEquipment"), where("sub_account_id", "==", accountId)))
-      ]);
-      setServiceMenus(smSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setRooms(rSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setEquipmentList(eqSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    } catch (err) {
-      console.warn("Could not load sub services:", err);
-    }
-  }, [accountId]);
-
   // ================= FETCH LIVE PREFERENCES =================
   const fetchPreferences = useCallback(async () => {
     if (!accountId) return;
@@ -327,15 +283,9 @@ export default function CalendarSettingsTab({ accountId }) {
         const d = prefDoc.data();
         setPreferences({
           in_app: {
-            week_starts_on: d.in_app?.week_starts_on || "Sunday",
-            services: {
-              service_menu: d.in_app?.services?.service_menu !== false,
-              rooms: d.in_app?.services?.rooms !== false,
-              equipments: d.in_app?.services?.equipments !== false
-            }
+            week_starts_on: d.in_app?.week_starts_on || "Sunday"
           },
           widget: {
-            language: d.widget?.language || "English",
             time_format: d.widget?.time_format || "1:30 PM",
             week_starts_on: d.widget?.week_starts_on || "Sunday"
           }
@@ -382,9 +332,8 @@ export default function CalendarSettingsTab({ accountId }) {
     fetchStaff();
     fetchCalendars();
     fetchGroups();
-    fetchSubServices();
     fetchPreferences();
-  }, [fetchStaff, fetchCalendars, fetchGroups, fetchSubServices, fetchPreferences]);
+  }, [fetchStaff, fetchCalendars, fetchGroups, fetchPreferences]);
 
   // Reload schedule when staff changes
   useEffect(() => {
@@ -530,6 +479,31 @@ export default function CalendarSettingsTab({ accountId }) {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   const groupName = (id) => groups.find((g) => g.id === id)?.name || id;
+  const selectedGroup = groups.find((g) => g.id === selectedGroupFilter) || null;
+  const groupShareUrl = selectedGroup ? `${origin}/book/${accountId}/${selectedGroup.slug || selectedGroup.id}` : "";
+
+  // Deleting a group ungroups its calendars (they keep their own booking links) and retires the group link.
+  const handleDeleteGroup = async (grp) => {
+    const inGroup = calendars.filter((c) => c.group === grp.id);
+    const ok = await confirmAction({
+      title: `Delete the “${grp.name}” group?`,
+      description: `Its group booking link stops working.${inGroup.length ? ` ${inGroup.length} calendar${inGroup.length === 1 ? "" : "s"} in it become “Not Grouped”` : ""} No calendar or appointment is deleted.`,
+      confirmText: "Delete Group",
+      tone: "danger"
+    });
+    if (!ok) return;
+    try {
+      await Promise.all(inGroup.map((c) => updateDoc(doc(db, "BookingCalendar", c.id), { group: "", updated_at: new Date().toISOString() })));
+      await deleteDoc(doc(db, "CalendarGroup", grp.id));
+      setSelectedGroupFilter("all");
+      toast.success("Group deleted");
+      fetchGroups();
+      fetchCalendars();
+    } catch (err) {
+      console.error("Failed to delete group:", err);
+      toast.error("Could not delete the group. Try again.");
+    }
+  };
   const filtersActive = selectedGroupFilter !== "all" || statusFilter !== "all" || typeFilter !== "all" || ownedByFilter !== "anyone" || searchQuery.trim() !== "";
   const clearCalendarFilters = () => {
     setSelectedGroupFilter("all");
@@ -622,11 +596,6 @@ export default function CalendarSettingsTab({ accountId }) {
   };
 
   const setInApp = (patch) => setPreferences({ ...preferences, in_app: { ...preferences.in_app, ...patch } });
-  const setService = (key, checked) =>
-    setPreferences({
-      ...preferences,
-      in_app: { ...preferences.in_app, services: { ...preferences.in_app.services, [key]: checked } }
-    });
   const setWidget = (patch) => setPreferences({ ...preferences, widget: { ...preferences.widget, ...patch } });
 
   const savePrefsButton = (
@@ -658,19 +627,6 @@ export default function CalendarSettingsTab({ accountId }) {
       {/* ================= CALENDARS ================= */}
       {primaryTab === "calendars" && (
         <div className="flex flex-col gap-4">
-          <Segmented
-            aria-label="Calendar resources"
-            value={secondaryTab}
-            onChange={setSecondaryTab}
-            items={[
-              { key: "calendars", label: "Calendars" },
-              { key: "service_menu", label: "Service Menus" },
-              { key: "rooms", label: "Rooms" },
-              { key: "equipment", label: "Equipment" }
-            ]}
-          />
-
-          {secondaryTab === "calendars" && (
             <div className="grid items-start gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
               {/* Group filter */}
               <nav aria-label="Calendar groups" className="flex flex-col gap-0.5">
@@ -700,6 +656,27 @@ export default function CalendarSettingsTab({ accountId }) {
               </nav>
 
               <Section flush className="min-w-0 overflow-hidden">
+                {selectedGroup && (
+                  <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 text-[13px]">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-ink">Group booking page</p>
+                      <p className="truncate font-mono text-[12px] text-ink-3">{groupShareUrl}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        navigator.clipboard.writeText(groupShareUrl);
+                        toast.success("Group link copied");
+                      }}
+                    >
+                      <Copy aria-hidden="true" />
+                      Copy Link
+                    </Button>
+                    <IconAction label={`Open the ${selectedGroup.name} group page`} icon={ExternalLink} onClick={() => window.open(groupShareUrl, "_blank")} />
+                    <IconAction label={`Delete the ${selectedGroup.name} group`} icon={Trash2} onClick={() => handleDeleteGroup(selectedGroup)} />
+                  </div>
+                )}
                 <Toolbar className="border-b border-line px-5 py-3">
                   <SearchInput
                     value={searchQuery}
@@ -870,120 +847,13 @@ export default function CalendarSettingsTab({ accountId }) {
                 )}
               </Section>
             </div>
-          )}
-
-          {secondaryTab === "service_menu" && (
-            <ResourceList
-              title="Service Menus"
-              description="Bundle calendar groups into a menu contacts pick a service from."
-              rows={serviceMenus}
-              search={serviceSearch}
-              onSearchChange={setServiceSearch}
-              searchPlaceholder="Search service menus…"
-              addLabel="New Service Menu"
-              onAdd={() => setCreateServiceModalOpen(true)}
-              columns={[
-                { key: "name", label: "Name", className: "font-medium text-ink" },
-                { key: "date_updated", label: "Updated", render: (r) => r.date_updated || "Recently" },
-                { key: "status", label: "Status", render: statusCell, className: "" }
-              ]}
-              emptyIcon={LayoutList}
-              emptyTitle="No service menus yet"
-              emptyBody="Create a service menu, then add calendar groups to it."
-              deleteLabel={(sm) => `Delete ${sm.name}`}
-              onDelete={async (sm) => {
-                const ok = await confirmAction({
-                  title: `Delete the “${sm.name}” service menu?`,
-                  description: "It disappears from your booking pages. The calendars in it are not deleted. This can't be undone.",
-                  confirmText: "Delete Service Menu",
-                  tone: "danger"
-                });
-                if (!ok) return;
-                await deleteDoc(doc(db, "CalendarServiceMenu", sm.id));
-                fetchSubServices();
-                toast.success("Service menu deleted");
-              }}
-            />
-          )}
-
-          {secondaryTab === "rooms" && (
-            <ResourceList
-              title="Rooms"
-              description="Meeting and conference rooms that appointments can reserve."
-              rows={rooms}
-              search={roomSearch}
-              onSearchChange={setRoomSearch}
-              searchPlaceholder="Search rooms…"
-              addLabel="New Room"
-              onAdd={() => setCreateRoomModalOpen(true)}
-              columns={[
-                { key: "name", label: "Name", className: "font-medium text-ink" },
-                { key: "capacity", label: "Capacity", align: "right", className: "tabular-nums text-ink-2" },
-                { key: "services", label: "Used By", render: () => "—" },
-                { key: "status", label: "Status", render: statusCell, className: "" },
-                { key: "date_updated", label: "Updated", render: (r) => r.date_updated || "Recently" }
-              ]}
-              emptyIcon={DoorOpen}
-              emptyTitle="No rooms yet"
-              emptyBody="Add a room so appointments can reserve it."
-              deleteLabel={(r) => `Delete ${r.name}`}
-              onDelete={async (r) => {
-                const ok = await confirmAction({
-                  title: `Delete the room “${r.name}”?`,
-                  description: "It can no longer be reserved for appointments. This can't be undone.",
-                  confirmText: "Delete Room",
-                  tone: "danger"
-                });
-                if (!ok) return;
-                await deleteDoc(doc(db, "CalendarRoom", r.id));
-                fetchSubServices();
-                toast.success("Room deleted");
-              }}
-            />
-          )}
-
-          {secondaryTab === "equipment" && (
-            <ResourceList
-              title="Equipment"
-              description="Equipment that can be booked alongside appointments."
-              rows={equipmentList}
-              search={equipmentSearch}
-              onSearchChange={setEquipmentSearch}
-              searchPlaceholder="Search equipment…"
-              addLabel="New Equipment"
-              onAdd={() => setCreateEquipmentModalOpen(true)}
-              columns={[
-                { key: "name", label: "Name", className: "font-medium text-ink" },
-                { key: "quantity", label: "Quantity", align: "right", className: "tabular-nums text-ink-2" },
-                { key: "services", label: "Used By", render: () => "—" },
-                { key: "status", label: "Status", render: statusCell, className: "" },
-                { key: "date_updated", label: "Updated", render: (r) => r.date_updated || "Recently" }
-              ]}
-              emptyIcon={Wrench}
-              emptyTitle="No equipment yet"
-              emptyBody="Add equipment so appointments can book it."
-              deleteLabel={(eq) => `Delete ${eq.name}`}
-              onDelete={async (eq) => {
-                const ok = await confirmAction({
-                  title: `Delete “${eq.name}”?`,
-                  description: "This equipment can no longer be booked with appointments. This can't be undone.",
-                  confirmText: "Delete Equipment",
-                  tone: "danger"
-                });
-                if (!ok) return;
-                await deleteDoc(doc(db, "CalendarEquipment", eq.id));
-                fetchSubServices();
-                toast.success("Equipment deleted");
-              }}
-            />
-          )}
         </div>
       )}
 
       {/* ================= PREFERENCES ================= */}
       {primaryTab === "preferences" && (
         <div className="flex max-w-[880px] flex-col gap-6">
-          <Section flush title="App Preferences" description="How calendars look in the app and which booking extras your team uses.">
+          <Section flush title="App Preferences" description="How calendars look in the app.">
             <div className="border-t border-line px-5">
               <Field layout="row" label="Week starts on" hint="First day shown in calendar views.">
                 <NativeSelect value={preferences.in_app.week_starts_on} onChange={(e) => setInApp({ week_starts_on: e.target.value })}>
@@ -991,39 +861,11 @@ export default function CalendarSettingsTab({ accountId }) {
                 </NativeSelect>
               </Field>
             </div>
-            <ul className="divide-y divide-line border-t border-line">
-              <ToggleRow
-                id="pref-service-menu"
-                title="Service menus"
-                description="Let contacts pick a service before choosing a time."
-                checked={preferences.in_app.services.service_menu}
-                onCheckedChange={(checked) => setService("service_menu", checked)}
-              />
-              <ToggleRow
-                id="pref-rooms"
-                title="Rooms"
-                description="Reserve a room with each appointment."
-                checked={preferences.in_app.services.rooms}
-                onCheckedChange={(checked) => setService("rooms", checked)}
-              />
-              <ToggleRow
-                id="pref-equipments"
-                title="Equipment"
-                description="Book equipment alongside appointments."
-                checked={preferences.in_app.services.equipments}
-                onCheckedChange={(checked) => setService("equipments", checked)}
-              />
-            </ul>
             <SaveFooter>{savePrefsButton}</SaveFooter>
           </Section>
 
-          <Section flush title="Booking Widget" description="Language and formats contacts see on your booking pages.">
+          <Section flush title="Booking Widget" description="Formats contacts see on your booking pages.">
             <div className="divide-y divide-line border-t border-line px-5">
-              <Field layout="row" label="Language">
-                <NativeSelect value={preferences.widget.language} onChange={(e) => setWidget({ language: e.target.value })}>
-                  {optionsWithCurrent(["English", "Spanish", "French", "German", "Portuguese", "Hindi", "Japanese"], preferences.widget.language)}
-                </NativeSelect>
-              </Field>
               <Field layout="row" label="Time format">
                 <NativeSelect value={preferences.widget.time_format} onChange={(e) => setWidget({ time_format: e.target.value })}>
                   {optionsWithCurrent(
@@ -1344,15 +1186,25 @@ export default function CalendarSettingsTab({ accountId }) {
         onOpenChange={setCreateGroupModalOpen}
         size="sm"
         title="New Calendar Group"
-        description="Group calendars together under one shared booking link."
+        description="Group calendars together under one shared booking link. Visitors pick a calendar from the group, then a time."
         submitText="Create Group"
         onSubmit={async (e) => {
           e.preventDefault();
           if (!groupForm.name.trim()) return;
+          const groupSlug = (groupForm.slug.trim() || groupForm.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          if (!groupSlug) {
+            toast.error("Enter a URL slug with letters or numbers.");
+            return;
+          }
+          // The group page shares /book/:accountId/:slug with calendars, so the slug must be unique across both.
+          if (calendars.some((c) => c.slug === groupSlug) || groups.some((g) => g.slug === groupSlug)) {
+            toast.error(`The slug “${groupSlug}” is already used by a calendar or group. Pick another one.`);
+            return;
+          }
           try {
             await addDoc(collection(db, "CalendarGroup"), {
               name: groupForm.name.trim(),
-              slug: groupForm.slug.trim() || groupForm.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              slug: groupSlug,
               description: groupForm.description.trim(),
               sub_account_id: accountId,
               created_at: new Date().toISOString()
@@ -1397,149 +1249,6 @@ export default function CalendarSettingsTab({ accountId }) {
               value={groupForm.description}
               onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
               className="resize-none"
-            />
-          </Field>
-        </div>
-      </FormDialog>
-
-      {/* ================= DIALOG: NEW SERVICE MENU ================= */}
-      <FormDialog
-        open={createServiceModalOpen}
-        onOpenChange={setCreateServiceModalOpen}
-        size="sm"
-        title="New Service Menu"
-        description="A menu contacts pick a service from before booking."
-        submitText="Create Service Menu"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!serviceForm.name.trim()) return;
-          try {
-            await addDoc(collection(db, "CalendarServiceMenu"), {
-              name: serviceForm.name.trim(),
-              status: serviceForm.status,
-              sub_account_id: accountId,
-              date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
-              created_at: new Date().toISOString()
-            });
-            toast.success("Service menu created");
-            setCreateServiceModalOpen(false);
-            setServiceForm({ name: "", status: "Active" });
-            fetchSubServices();
-          } catch (err) {
-            toast.error("Could not create service menu");
-          }
-        }}
-      >
-        <Field label="Name" required>
-          <Input
-            required
-            autoComplete="off"
-            placeholder="e.g. Consultations and Demos"
-            value={serviceForm.name}
-            onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
-          />
-        </Field>
-      </FormDialog>
-
-      {/* ================= DIALOG: NEW ROOM ================= */}
-      <FormDialog
-        open={createRoomModalOpen}
-        onOpenChange={setCreateRoomModalOpen}
-        size="sm"
-        title="New Room"
-        description="A meeting or conference room appointments can reserve."
-        submitText="Create Room"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!roomForm.name.trim()) return;
-          try {
-            await addDoc(collection(db, "CalendarRoom"), {
-              name: roomForm.name.trim(),
-              capacity: Number(roomForm.capacity) || 1,
-              status: roomForm.status,
-              sub_account_id: accountId,
-              date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
-              created_at: new Date().toISOString()
-            });
-            toast.success("Room created");
-            setCreateRoomModalOpen(false);
-            setRoomForm({ name: "", capacity: 10, status: "Active" });
-            fetchSubServices();
-          } catch (err) {
-            toast.error("Could not create room");
-          }
-        }}
-      >
-        <div className="flex flex-col gap-4">
-          <Field label="Room name" required>
-            <Input
-              required
-              autoComplete="off"
-              placeholder="e.g. Conference Room A"
-              value={roomForm.name}
-              onChange={(e) => setRoomForm({ ...roomForm, name: e.target.value })}
-            />
-          </Field>
-          <Field label="Capacity" hint="How many people the room holds.">
-            <Input
-              type="number"
-              inputMode="numeric"
-              min="1"
-              value={roomForm.capacity}
-              onChange={(e) => setRoomForm({ ...roomForm, capacity: Number(e.target.value) })}
-              className="tabular-nums"
-            />
-          </Field>
-        </div>
-      </FormDialog>
-
-      {/* ================= DIALOG: NEW EQUIPMENT ================= */}
-      <FormDialog
-        open={createEquipmentModalOpen}
-        onOpenChange={setCreateEquipmentModalOpen}
-        size="sm"
-        title="New Equipment"
-        description="Equipment that can be booked alongside appointments."
-        submitText="Create Equipment"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!equipmentForm.name.trim()) return;
-          try {
-            await addDoc(collection(db, "CalendarEquipment"), {
-              name: equipmentForm.name.trim(),
-              quantity: Number(equipmentForm.quantity) || 1,
-              status: equipmentForm.status,
-              sub_account_id: accountId,
-              date_updated: new Date().toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }),
-              created_at: new Date().toISOString()
-            });
-            toast.success("Equipment created");
-            setCreateEquipmentModalOpen(false);
-            setEquipmentForm({ name: "", quantity: 5, status: "Active" });
-            fetchSubServices();
-          } catch (err) {
-            toast.error("Could not create equipment");
-          }
-        }}
-      >
-        <div className="flex flex-col gap-4">
-          <Field label="Equipment name" required>
-            <Input
-              required
-              autoComplete="off"
-              placeholder="e.g. Projector and screen"
-              value={equipmentForm.name}
-              onChange={(e) => setEquipmentForm({ ...equipmentForm, name: e.target.value })}
-            />
-          </Field>
-          <Field label="Quantity" hint="How many units you have.">
-            <Input
-              type="number"
-              inputMode="numeric"
-              min="1"
-              value={equipmentForm.quantity}
-              onChange={(e) => setEquipmentForm({ ...equipmentForm, quantity: Number(e.target.value) })}
-              className="tabular-nums"
             />
           </Field>
         </div>

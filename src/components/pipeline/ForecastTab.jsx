@@ -7,7 +7,7 @@ import {
   Hash,
   Calendar
 } from "lucide-react";
-import { formatCurrency, formatCompactCurrency } from "./pipelineConstants";
+import { formatCurrency, formatCompactCurrency, dealStageName } from "./pipelineConstants";
 import { StatCard, Section, EmptyState, StatusPill } from "@/components/app/kit";
 
 export default function ForecastTab({
@@ -55,7 +55,7 @@ export default function ForecastTab({
     return stages.map((st) => {
       const stName = typeof st === "string" ? st : st.name;
       const stageDeals = deals.filter(
-        (d) => (d.stage || stages[0]?.name) === stName && (d.status === "open" || !d.status)
+        (d) => (dealStageName(d, stages) || stages[0]?.name) === stName && (d.status === "open" || !d.status)
       );
       const totalSum = stageDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
       const weightedSum = stageDeals.reduce((sum, d) => {

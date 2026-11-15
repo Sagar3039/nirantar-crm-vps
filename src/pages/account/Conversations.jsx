@@ -58,6 +58,8 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { confirmAction } from "@/components/app/confirm";
+import { listAssignees } from "@/lib/crmApi";
+import { assigneeLabel, isAssignedTo } from "@/lib/assignees";
 
 /* ── Firestore helpers ─────────────────────────── */
 
@@ -360,6 +362,8 @@ export default function Conversations() {
 
   const [contacts, setContacts] = useState([]);
   const [staffList, setStaffList] = useState([]);
+  // The sub-account's team (crmListAssignees): who can own a conversation / contact.
+  const [assignees, setAssignees] = useState([]);
   const [snippetsList, setSnippetsList] = useState([]);
   const [selected, setSelected] = useState(null);
   const [message, setMessage] = useState("");
@@ -400,7 +404,8 @@ export default function Conversations() {
   // Bulk action modals
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [showTagModal, setShowTagModal] = useState(false);
-  const [selectedStaffEmail, setSelectedStaffEmail] = useState("");
+  // uid of the team member picked in the bulk-assign modal (assigned_to is stored as a uid).
+  const [selectedStaffId, setSelectedStaffId] = useState("");
   const [showBulkSms, setShowBulkSms] = useState(false);
   const [showBulkEmail, setShowBulkEmail] = useState(false);
   const [showBulkWorkflow, setShowBulkWorkflow] = useState(false);
@@ -411,6 +416,12 @@ export default function Conversations() {
   useEffect(() => {
     setUser(auth.currentUser || null);
   }, []);
+
+  // The signed-in user as { uid, email } for owner matching (uid is what assigned_to stores).
+  const myself = useMemo(() => {
+    const u = user || auth.currentUser;
+    return u ? { uid: u.uid || myUid || null, email: u.email || null } : null;
+  }, [user, myUid]);
 
   /* ── Canonical Contact & Message Unification ─── */
 
@@ -659,17 +670,15 @@ export default function Conversations() {
 
   const loadContactsAndStaff = useCallback(async () => {
     try {
-      const [cList, uSnap1, uSnap2, snipList] = await Promise.all([
+      const [cList, uSnap1, snipList] = await Promise.all([
         _getDocs("Contact", { sub_account_id: accountId }),
         getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
-        getDocs(collection(db, "User")).catch(() => ({ docs: [] })),
         _getDocs("Snippet", { sub_account_id: accountId }).catch(() => [])
       ]);
       setContacts(cList || []);
 
       const rawUsers = [
         ...(uSnap1.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
-        ...(uSnap2.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
       ];
 
       const u = auth.currentUser;
@@ -705,6 +714,39 @@ export default function Conversations() {
       console.warn("Failed to load contacts or staff:", err);
     }
   }, [accountId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setAssignees([]);
+    if (!accountId) return undefined;
+    listAssignees(accountId)
+      .then((list) => { if (!cancelled) setAssignees(Array.isArray(list) ? list : []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [accountId]);
+
+  // Members used to pick and resolve owners: the account team first, then any other known users
+  // (so legacy email / name owners still resolve), deduplicated by uid / email.
+  const teamMembers = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    [...assignees, ...staffList].forEach((m) => {
+      const id = m?.id || m?.uid;
+      const email = (m?.email || "").toLowerCase();
+      if ((id && seen.has(`id:${id}`)) || (email && seen.has(`em:${email}`))) return;
+      if (!id && !email) return;
+      if (id) seen.add(`id:${id}`);
+      if (email) seen.add(`em:${email}`);
+      out.push(m);
+    });
+    return out;
+  }, [assignees, staffList]);
+
+  // Bulk-assign choices: the account team when available, else the users we could load.
+  const assignChoices = useMemo(() => {
+    const base = assignees.length > 0 ? assignees : staffList;
+    return base.filter((m) => m?.id || m?.uid);
+  }, [assignees, staffList]);
 
   /* ── Real-time messages via onSnapshot ───────── */
 
@@ -812,9 +854,9 @@ export default function Conversations() {
     const files = attachments.filter((a) => a.path && a.url);
     if (!message.trim() && !(files.length && channel !== "Note")) return null;
     const u = auth.currentUser;
-    const text = renderTemplate(message.trim(), { contact: targetContact, user: u, location: { name: accountId } });
+    const text = renderTemplate(message.trim(), { contact: targetContact, user: u });
     const subject = emailSubject.trim()
-      ? renderTemplate(emailSubject.trim(), { contact: targetContact, user: u, location: { name: accountId } })
+      ? renderTemplate(emailSubject.trim(), { contact: targetContact, user: u })
       : "";
     if (channel === "Email") {
       if (!targetContact.email) { setMsgError("This contact has no email address. Add one to send an email."); return null; }
@@ -1206,7 +1248,7 @@ export default function Conversations() {
   };
 
   const executeBulkAssign = async () => {
-    if (!selectedStaffEmail || checked.length === 0) {
+    if (!selectedStaffId || checked.length === 0) {
       toast.error("Please select a staff member");
       return;
     }
@@ -1221,19 +1263,19 @@ export default function Conversations() {
       await Promise.all(
         allTargetDocIds.map((cid) =>
           _updateDoc("Contact", cid, {
-            assigned_to: selectedStaffEmail,
+            assigned_to: selectedStaffId,
             updated_at: new Date().toISOString()
           })
         )
       );
 
       setContacts((prev) =>
-        prev.map((c) => (allTargetDocIds.includes(c.id) ? { ...c, assigned_to: selectedStaffEmail } : c))
+        prev.map((c) => (allTargetDocIds.includes(c.id) ? { ...c, assigned_to: selectedStaffId } : c))
       );
 
-      toast.success(`Assigned ${checked.length} contacts to ${selectedStaffEmail}`);
+      toast.success(`Assigned ${checked.length} contacts to ${assigneeLabel(selectedStaffId, teamMembers, "team member")}`);
       setShowAssignModal(false);
-      setSelectedStaffEmail("");
+      setSelectedStaffId("");
       setChecked([]);
     } catch (err) {
       toast.error("Failed to assign contacts");
@@ -1355,7 +1397,8 @@ export default function Conversations() {
 
   const items = useMemo(() => {
     const filtered = allRows.filter((r) => {
-      if (railFilter === "mine" && r.contact.assigned_to !== user?.email) return false;
+      // Owners are uids; legacy email / name owners still count as "mine".
+      if (railFilter === "mine" && !isAssignedTo(r.contact.assigned_to, myself, teamMembers)) return false;
       if (railFilter === "unassigned" && r.contact.assigned_to) return false;
       if (railFilter === "unanswered" && r.last?.from !== "contact") return false;
       if (railFilter === "internal") {
@@ -1378,7 +1421,7 @@ export default function Conversations() {
     });
 
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [allRows, inboxTab, starred, railFilter, search, user, canonicalMessages, activeSelected?.id]);
+  }, [allRows, inboxTab, starred, railFilter, search, myself, teamMembers, canonicalMessages, activeSelected?.id]);
 
   const unreadCount = useMemo(() => countUnreadConversations(allRows), [allRows]);
 
@@ -1652,7 +1695,7 @@ export default function Conversations() {
                         onClose={toggleContextPanel}
                         visible={showContextPanel}
                         allContacts={canonicalContacts}
-                        teamMembers={staffList}
+                        teamMembers={teamMembers}
                         currentUser={user || auth.currentUser}
                         onDelete={deleteConversation}
                         onOpenContact={() => activeSelected && navigate(`/account/${accountId}/contacts/${activeSelected.id}`)}
@@ -1776,17 +1819,19 @@ export default function Conversations() {
 
               <select
                 id="assign-staff-select"
-                value={selectedStaffEmail}
-                onChange={(e) => setSelectedStaffEmail(e.target.value)}
+                value={selectedStaffId}
+                onChange={(e) => setSelectedStaffId(e.target.value)}
                 className="h-9 w-full bg-surface-2 border border-line-2 rounded-lg px-3 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <option value="">Select a team member…</option>
-                {staffList.map((s) => (
-                  <option key={s.id} value={s.email}>
+                {assignChoices.map((s) => (
+                  <option key={s.id || s.uid} value={s.id || s.uid}>
                     {s.name || s.email} ({s.role || "Staff"})
                   </option>
                 ))}
-                {user?.email && <option value={user.email}>Myself ({user.email})</option>}
+                {myself?.uid && !assignChoices.some((s) => (s.id || s.uid) === myself.uid) && (
+                  <option value={myself.uid}>Myself ({myself.email || myself.uid})</option>
+                )}
               </select>
 
               <div className="flex items-center justify-end gap-2 pt-1">

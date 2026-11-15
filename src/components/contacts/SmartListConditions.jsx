@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { emptyCondition, fieldDef, operatorsFor } from "@/lib/smartListFilter";
+import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 
 const input = cn(fieldClass, "h-8 text-[13px]");
 
@@ -28,6 +29,24 @@ function ValueInput({ def, cond, onChange, tagsList, idPrefix }) {
           {tagsList.map((t) => <option key={t} value={t} />)}
         </datalist>
       </>
+    );
+  }
+  // "Assigned To" is / is not: pick a team member (stored as the uid). A legacy email / name value
+  // shows as the member it resolves to; an unresolvable one stays listed so it is not lost.
+  // The text operators (contains, starts with) keep the free-text box.
+  const members = Array.isArray(def.members) ? def.members.filter((m) => m?.id || m?.uid) : [];
+  if (def.assignee && members.length > 0 && (cond.operator === "is" || cond.operator === "is_not")) {
+    const raw = typeof cond.value === "string" ? cond.value : String(cond.value ?? "");
+    const legacy = raw.trim() && !resolveAssignee(raw, members) ? raw : "";
+    return (
+      <NativeSelect id={id} size="sm" aria-label="Team member" value={assigneeUid(raw, members)} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Choose a team member…</option>
+        {members.map((m) => {
+          const uid = m.id || m.uid;
+          return <option key={uid} value={uid}>{m.name || m.full_name || m.email || uid}</option>;
+        })}
+        {legacy && <option value={legacy}>{legacy}</option>}
+      </NativeSelect>
     );
   }
   if (def.type === "select") {

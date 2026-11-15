@@ -61,6 +61,37 @@ describe('smart list conditions', () => {
     assert.equal(S.matchesSmartList(ann, { contact_ids: ['b'] }, catalog), false);
     assert.equal(S.matchesSmartList(ann, { filters: S.emptyFilters() }, catalog), true);
   });
+
+  it('matches assigned_to by uid, email or name through the team list', () => {
+    const members = [{ id: 'u1', name: 'Jane Doe', email: 'jane@x.com' }, { id: 'u2', name: 'Raj', email: 'raj@x.com' }];
+    const team = S.buildFieldCatalog([], { members });
+    const byUid = { assigned_to: 'u1' };
+    const byEmail = { assigned_to: 'JANE@x.com' };
+    const byName = { assigned_to: 'Jane Doe' };
+    const other = { assigned_to: 'u2' };
+    for (const value of ['u1', 'jane@x.com', 'jane doe']) {
+      const cond = { field: 'assigned_to', operator: 'is', value };
+      assert.equal(S.evaluateCondition(byUid, cond, team), true, value);
+      assert.equal(S.evaluateCondition(byEmail, cond, team), true, value);
+      assert.equal(S.evaluateCondition(byName, cond, team), true, value);
+      assert.equal(S.evaluateCondition(other, cond, team), false, value);
+      assert.equal(S.evaluateCondition(other, { ...cond, operator: 'is_not' }, team), true, value);
+      assert.equal(S.evaluateCondition(byUid, { ...cond, operator: 'is_not' }, team), false, value);
+    }
+    assert.equal(S.evaluateCondition(byUid, { field: 'assigned_to', operator: 'contains', value: 'jane' }, team), true);
+    assert.equal(S.evaluateCondition(other, { field: 'assigned_to', operator: 'not_contains', value: 'jane' }, team), true);
+    // Without a team list the raw stored text is still compared.
+    assert.equal(S.evaluateCondition(byEmail, { field: 'assigned_to', operator: 'is', value: 'jane@x.com' }, catalog), true);
+    assert.equal(S.evaluateCondition({ assigned_to: 'Someone Old' }, { field: 'assigned_to', operator: 'is', value: 'someone old' }, team), true);
+  });
+
+  it('reads lead score from lead_score, falling back to score', () => {
+    const cond = { field: 'lead_score', operator: 'gt', value: 50 };
+    assert.equal(S.evaluateCondition({ score: 80 }, cond, catalog), true);
+    assert.equal(S.evaluateCondition({ lead_score: 10, score: 80 }, cond, catalog), false);
+    assert.equal(S.evaluateCondition({ lead_score: 0, score: 80 }, cond, catalog), false);
+    assert.equal(S.evaluateCondition({}, { field: 'lead_score', operator: 'is_empty' }, catalog), true);
+  });
 });
 
 describe('duplicate contacts', () => {
