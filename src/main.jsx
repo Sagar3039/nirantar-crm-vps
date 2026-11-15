@@ -3,14 +3,15 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { preloadLandingAssets } from '@/pages/landing/assets'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
-import { isAppHost, isVisitorPath } from '@/lib/publicPaths'
+import { isAppHost, isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/lib/publicPaths'
 import '@/index.css'
 
 // Force neutral Nirantar branding (overrides platform-injected "Base44" title/favicon)
 const FAVICON_HREF = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 23V9h3.2l7.6 9.4V9H23v14h-3.2l-7.6-9.4V23H9z' fill='white'/%3E%3C/svg%3E";
 
 const applyBranding = () => {
-  if (document.title !== "Nirantar") document.title = "Nirantar";
+  // Only replace a missing or platform-injected title; pages that set their own (e.g. /pricing) keep it.
+  if (!document.title || /base44/i.test(document.title)) document.title = "Nirantar";
   let icon = document.querySelector("link[rel='icon']");
   if (!icon) {
     icon = document.createElement("link");
@@ -35,13 +36,13 @@ if (!ownBranding) {
   setTimeout(applyBranding, 500);
 }
 
-// Fast start for public pages. On the landing page ("/") and on visitor pages (hosted checkout, booking,
+// Fast start for public pages. On the marketing pages ("/", product pages, pricing, FAQ, legal) and on visitor pages (hosted checkout, booking,
 // appointment manage links, forms, published sites, member portal) only React + that page's chunk download.
 // The full app (auth, the signed-in shell, every provider) is fetched only when needed and takes over the moment
 // the visitor navigates anywhere else. Every other URL boots the full app straight away.
 const loadApp = () => import('@/App.jsx');
 const App = lazy(loadApp);
-const LandingPage = lazy(() => import('@/pages/LandingPage'));
+const MarketingPage = lazy(() => import('@/pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const PublicPay = lazy(() => import('@/pages/PublicPay'));
 const PublicBooking = lazy(() => import('@/pages/PublicBooking'));
 const AppointmentManage = lazy(() => import('@/pages/public/AppointmentManage'));
@@ -49,10 +50,10 @@ const PublicForm = lazy(() => import('@/pages/public/sites/PublicForm'));
 const PublicSitePage = lazy(() => import('@/pages/public/sites/PublicSitePage'));
 const MemberPortal = lazy(() => import('@/pages/portal/MemberPortal'));
 
-const startsOnLanding = path === '/' && !onUnknownHost;
+const startsOnLanding = isMarketingPath(path) && !onUnknownHost;
 const startsOnVisitorPage = isVisitorPath(path);
 const startsLight = startsOnLanding || startsOnVisitorPage || mayBeCustomDomainSite;
-const isLightPath = (p) => p === '/' || isVisitorPath(p);
+const isLightPath = (p) => isMarketingPath(p) || isVisitorPath(p);
 
 if (!startsLight) loadApp(); // start the download before React even renders
 else if (startsOnLanding) {
@@ -61,7 +62,7 @@ else if (startsOnLanding) {
   // The moment a visitor points at, focuses or taps an in-app link, fetch the app so the click is instant.
   const onIntent = (e) => {
     const a = e.target?.closest?.("a[href^='/']");
-    if (!a || a.getAttribute('href') === '/') return;
+    if (!a || isMarketingPath(a.getAttribute('href').split('#')[0])) return;
     loadApp();
     for (const t of ['pointerover', 'focusin', 'touchstart']) document.removeEventListener(t, onIntent, true);
   };
@@ -80,13 +81,13 @@ function Leave({ onLeave }) {
   return null;
 }
 
-/** "/" and visitor pages without App.jsx. */
+/** Marketing pages and visitor pages without App.jsx. */
 function LightRoutes({ onLeave }) {
   return (
     <BrowserRouter>
       <Suspense fallback={null}>
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          {MARKETING_PATHS.map((p) => <Route key={p} path={p} element={<MarketingPage key={p} path={p} />} />)}
           <Route path="/pay/:type/:token" element={<PublicPay />} />
           <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
@@ -143,7 +144,7 @@ function Root() {
         if (err?.name === 'AbortError') return;
         loadApp();
         applyBranding();
-        setMode(path === '/' || isVisitorPath(path) ? 'light' : 'app');
+        setMode(isMarketingPath(path) || isVisitorPath(path) ? 'light' : 'app');
       });
     return () => ctrl.abort();
   }, [mode]);

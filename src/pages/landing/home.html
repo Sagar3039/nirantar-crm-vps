@@ -1,62 +1,12 @@
 <!-- type: software
-     deal: hero split, nav nav-mega, close close-word, footer footer-statement, rhythm space, buttons solid (dealt pill;
+     deal: hero split, nav nav-mega (src/pages/landing/chrome.js), close close-word, footer footer-statement (chrome.js), rhythm space, buttons solid (dealt pill;
            overridden by the client's Linear-style DESIGN.md: CTAs are 8px, never pill), mark wordmark, grounds none
      palette: brand (client): Linear-style dark ladder #08090a / #0f1011 with the client's own Electric Blue #2563eb
      type: manrope (Manrope + JetBrains Mono)
      moments: line-carries-colour on #integrations (its own ground), counter-rolls on the plain facts in #questions
      voice: technical-dry; the product is the subject; prices and terms exactly as the billing code states them -->
-<header class="nav">
-  <div class="wrap nav__bar">
-    <a class="skip-link" href="#top">Skip to content</a>
-    <a class="nav__logo" href="#top">Nirantar</a>
-    <nav class="nav__links" aria-label="Main">
-      <div class="nav__item">
-        <a class="nav__link" href="#inbox">Product <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-        <div class="nav__menu">
-          <div class="wrap grid">
-            <div class="menu-col span-3">
-              <p class="t-label">Client accounts</p>
-              <a href="#inbox">Inbox<span>SMS, WhatsApp, email and calls</span></a>
-              <a href="#features">Bookings<span>A public page per calendar</span></a>
-              <a href="#features">Payments<span>Invoices and payment links</span></a>
-            </div>
-            <div class="menu-col span-3">
-              <p class="t-label">Agency</p>
-              <a href="#features">Workflows<span>Texts and emails on triggers</span></a>
-              <a href="#integrations">Integrations<span>Twilio, Stripe, Gmail, Outlook</span></a>
-              <a href="#features">Team roles<span>Admin, staff or viewer</span></a>
-            </div>
-            <a class="menu-card span-3 start-10" href="#pricing">
-              <div class="panel">
-                <div class="stage stage--fade-br"><div class="at-corner" style="--ax:24px;--ay:24px">
-                  <div class="ui ui-notify" data-ui="notify" data-ui-still>
-                    <ul class="ui-notify__list" data-notify-list>
-                      <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="4">AP</span><span class="ui-note__text"><span class="ui-note__title">New plan sold<time>now</time></span><span class="ui-note__body">Growth plan, $149 a month</span></span></li>
-                    </ul>
-                  </div>
-                </div></div>
-              </div>
-              <span class="t-card">SaaS mode</span>
-              <span class="t-small muted">Sell your own plans</span>
-            </a>
-          </div>
-        </div>
-      </div>
-      <div class="nav__item"><a class="nav__link" href="#integrations">Integrations</a></div>
-      <div class="nav__item"><a class="nav__link" href="#pricing">Pricing</a></div>
-      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
-    </nav>
-    <div class="nav__actions">
-      <a class="nav__link" href="/login">Sign in</a>
-      <a class="btn btn--primary" href="/signup">Start a free trial</a>
-    </div>
-    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-    </button>
-  </div>
-</header>
 
-<main id="top">
+
   <section class="hero hero--split" data-enter aria-labelledby="hero-h">
     <div class="wrap"><div class="hero-text grid hero__grid">
       <div class="hero__text span-5">
@@ -118,7 +68,10 @@
         <h2 class="span-5" id="inbox-h">One CRM inbox for every client conversation</h2>
         <div class="span-6 start-7 stack-4">
           <p>Texts, WhatsApp messages, emails and recorded calls land in the client&rsquo;s sub-account. Pick a thread on the left and reply on the right; the contact&rsquo;s history stays with it.</p>
-          <a class="link" href="#features">See what else a sub-account holds</a>
+          <div style="display:flex;flex-wrap:wrap;gap:var(--s-4) var(--s-6)">
+            <a class="link" href="/product/inbox">More about the inbox</a>
+            <a class="link" href="#features">See what else a sub-account holds</a>
+          </div>
         </div>
       </div>
       <div class="ui app fill" role="img" aria-label="The Riverside Dental inbox: a list of conversations beside an open SMS thread about moving a cleaning" data-ui-pause-host>
@@ -201,7 +154,7 @@
         <div class="grid">
           <article class="card card--row span-6">
             <h3>Takes bookings on a public page</h3>
-            <p>Every calendar gets a booking link. The slot lands in the calendar and the contact gets a text reminder.</p>
+            <p>Every calendar gets a booking link. The slot lands in the calendar and the contact gets a text reminder. <a class="link" href="/product/bookings">Bookings</a></p>
             <div class="panel panel--flush">
               <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:calc(100% - 180px);--ay-sm:calc(100% - 180px)">
                 <div class="ui ui-notify" data-ui="notify">
@@ -216,7 +169,7 @@
           </article>
           <article class="card card--row span-6">
             <h3>Sends invoices and payment links</h3>
-            <p>Send an invoice or a payment link by text or email; the client is paid by card through Stripe.</p>
+            <p>Send an invoice or a payment link by text or email; the client is paid by card through Stripe. <a class="link" href="/product/payments">Payments</a></p>
             <div class="panel panel--flush">
               <div class="stage stage--fade-b"><div class="at-rise to-edge" style="--w:400px;--ax:max(24px, 50% - 200px);--ay:56px;--ay-sm:24px">
                 <div class="ui ui-panel ui-stat" data-ui="stat" data-ui-opts='{"fill":true}' data-from="3120" data-to="4280" data-prefix="$">
@@ -247,7 +200,7 @@
       <div class="grid">
         <article class="card card--row span-6">
           <h3>Follows up on every new lead</h3>
-          <p>A workflow starts when a form is filled: a text within 5 minutes, an email the next day, a task for sales.</p>
+          <p>A workflow starts when a form is filled: a text within 5 minutes, an email the next day, a task for sales. <a class="link" href="/product/workflows">Workflows</a></p>
           <div class="panel panel--flush">
             <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:56px;--ay-sm:24px" data-ui-loop>
               <div class="ui ui-panel ui-checks" data-ui="checklist">
@@ -269,7 +222,7 @@
         </article>
         <article class="card card--row span-6">
           <h3>Sets what each person can do</h3>
-          <p>Invite the client&rsquo;s staff as admins, staff or viewers; they only ever see their own sub-account.</p>
+          <p>Invite the client&rsquo;s staff as admins, staff or viewers; they only ever see their own sub-account. <a class="link" href="/product/team-roles">Team roles</a></p>
           <div class="panel panel--flush">
             <div class="stage stage--fade-b"><div class="at-right to-edge" style="--ax:32px;--ay:56px">
               <div class="ui ui-panel ui-toggles" data-ui="toggles">
@@ -305,7 +258,10 @@
             <li><span class="rows__name">Outbound calls</span><span class="rows__value">$0.018 a minute</span></li>
             <li><span class="rows__name">Email</span><span class="rows__value">$0.675 per 1,000</span></li>
           </ul>
-          <a class="link" href="#pricing">See plan prices</a>
+          <div style="display:flex;flex-wrap:wrap;gap:var(--s-4) var(--s-6)">
+            <a class="link" href="/integrations">All integrations</a>
+            <a class="link" href="/pricing#usage">All usage prices</a>
+          </div>
         </div>
         <div class="frame frame--split frame--lit span-6 start-7">
           <div class="dg" data-diagram='{"layout":"hub","alt":"Nirantar connects Twilio, WhatsApp, Stripe, Gmail, SendGrid and Google Calendar.","center":{"label":"Nirantar","icon":"ui:layers"},"spokes":[{"label":"Twilio","icon":"twilio"},{"label":"WhatsApp","icon":"whatsapp"},{"label":"Stripe","icon":"stripe"},{"label":"Gmail","icon":"gmail"},{"label":"SendGrid","icon":"sendgrid"},{"label":"Google Calendar","icon":"google-calendar"}]}'></div>
@@ -318,6 +274,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="pricing-h">Prices per agency. <span class="muted">Try any plan free for 14 days.</span></h2>
+        <a class="link" href="/pricing#compare">Compare plans in detail</a>
       </div>
       <div class="grid">
         <article class="card card--plan span-4">
@@ -370,6 +327,7 @@
         <div class="span-5 stack-6">
           <h2 id="questions-h">Questions</h2>
           <p>Trials, failed payments, pausing and your data.</p>
+          <a class="link" href="/faq">All questions</a>
           <dl class="stats" data-moment="counter-rolls">
             <div><dt class="t-small muted">due today on a trial</dt><dd class="t-stat">$0</dd></div>
             <div><dt class="t-small muted">days of free trial</dt><dd class="t-stat">14</dd></div>
@@ -386,31 +344,3 @@
       </div>
     </div>
   </section>
-</main>
-
-<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
-  <div class="wrap">
-    <div class="closing__cta close--word">
-      <div class="section-head--split">
-        <div><h2 id="close-h">Start a free trial</h2><p class="t-lead">14 days on any plan, $0 today.</p></div>
-        <a class="btn btn--primary" href="/signup">Start a free trial<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-      </div>
-      <p class="close__word" aria-hidden="true">Nirantar</p>
-    </div>
-    <div class="closing__links">
-      <div class="grid">
-        <div class="span-4 stack-4">
-          <p class="footer__lede">CRM with a sub-account per client, for marketing agencies.</p>
-        </div>
-        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="#inbox">Inbox</a></li><li><a href="#features">Bookings</a></li><li><a href="#features">Workflows</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Connect</h3><ul><li><a href="#integrations">Integrations</a></li><li><a href="#integrations">Usage prices</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Plans</h3><ul><li><a href="#pricing">Pricing</a></li><li><a href="#questions">Questions</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Account</h3><ul><li><a href="/login">Sign in</a></li><li><a href="/signup">Create an account</a></li></ul></div>
-      </div>
-      <div class="footer__legal">
-        <span>&copy; 2026 Nirantar</span>
-        <span class="t-small">Product names and logos are trademarks of their owners.</span>
-      </div>
-    </div>
-  </div>
-</footer>

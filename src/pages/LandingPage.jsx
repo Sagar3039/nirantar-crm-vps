@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import pageHtml from "./landing/home.html?raw";
+import { useLocation, useNavigate } from "react-router-dom";
 import { BASE, STYLES, MODULES, preloadLandingAssets } from "./landing/assets";
+import { NAV_HTML, FOOTER_HTML } from "./landing/chrome";
+import { MARKETING_PAGES } from "./landing/pages";
 
 /**
- * Public home page, built with the Taste Skill kit (public/taste/assets) in a Linear-style dark
- * system with the brand's Electric Blue. The page itself is plain HTML (./landing/home.html) so the
- * kit's own checks can read it; this component only mounts it:
+ * Public marketing pages (home, product pages, pricing, FAQ, legal), built with the Taste Skill kit (public/taste/assets) in a Linear-style dark
+ * system with the brand's Electric Blue. Each page is plain HTML (./landing/home.html, ./landing/pages/*)
+ * between the shared navbar and footer (./landing/chrome.js); this component only mounts it:
  *   - sets the <html> attributes and head tags the kit expects, and puts them back on leave
  *   - loads the kit's CSS first (nothing shows unstyled), then injects the page and starts the kit's
  *     modules (system, motion, layout, diagrams) - they own every behaviour, add no React state to it
- *   - routes clicks on /login and /signup through the SPA router
+ *   - routes clicks on in-app links (other pages, /login, /signup) through the SPA router
  */
 
 /* The palette start.mjs printed for the client's colours (keep as printed). */
@@ -58,16 +59,42 @@ const TOKENS = `:root {
 /* the integrations diagram fills its screen at desktop, so the section ends on its picture */
 @media (min-width: 1024px) { #integrations .frame { aspect-ratio: auto; height: calc(100svh - var(--padt) - var(--padb) - 8px); } }
 /* on a phone the hero window shows only the rows that sit above its fade */
-@media (max-width: 639px) { .hero__media .ui-win__row:nth-child(n+5) { display: none; } #features .panel { --p-h: 140px; } }`;
+@media (max-width: 639px) { .hero__media .ui-win__row:nth-child(n+5) { display: none; } #features .panel { --p-h: 140px; } }
+/* inner pages: sections take their natural height (the kit's one-section-per-screen rhythm is for the
+   home page's showcase), a text hero under the fixed nav, and alternate sections on the surface tone */
+main.page > :is(section, .section) { height: auto; min-height: 0; padding: clamp(56px, 6vw, 88px) 0; }
+main.page > :is(section, .section) > .wrap { height: auto; }
+main.page > .section:nth-of-type(even) { background: var(--p-surface); }
+main.page > .page-hero { padding-top: calc(var(--nav, 64px) + clamp(48px, 7vw, 104px)); padding-bottom: clamp(40px, 5vw, 72px); }
+.page-hero h1 { max-width: 20ch; }
+.page-hero .btn-row { margin-top: var(--s-3, 12px); }
+.card > .link { align-self: flex-start; }
+.nav a[aria-current="page"] { color: var(--p-ink); }
+.footer a[aria-current="page"] { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.footer__legal a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+/* plan comparison table */
+.cmp { overflow-x: auto; border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 12px; }
+.cmp:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+.cmp__table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 15px; }
+.cmp__table th, .cmp__table td { padding: 14px 18px; text-align: left; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); vertical-align: top; }
+.cmp__table thead th { font-weight: 600; color: var(--p-ink); }
+.cmp__table tbody th { font-weight: 400; color: var(--p-muted); width: 46%; }
+.cmp__table tbody tr:last-child > * { border-bottom: 0; }
+@media (max-width: 639px) { .cmp__table { min-width: 0; font-size: 13px; } .cmp__table th, .cmp__table td { padding: 10px 8px; } .cmp__table tbody th { width: 40%; } }
+/* legal text */
+.legal { display: grid; gap: var(--s-4, 16px); }
+.legal h2 { font-size: clamp(20px, 1vw + 16px, 24px); margin-top: var(--s-6, 32px); }
+.legal ul { display: grid; gap: var(--s-2, 8px); padding-left: 1.2em; margin: 0; list-style: disc; }
+.legal p, .legal li { color: var(--p-muted); line-height: 1.65; }
+.legal strong { color: var(--p-ink); font-weight: 600; }
+.legal a { color: var(--p-ink); text-decoration: underline; text-underline-offset: 3px; }`;
 
 const HTML_ATTRS = { lang: "en", "data-type": "software", "data-radius": "soft", "data-buttons": "solid", "data-ground": "sky", "data-motion": "" };
 const META = [
-  ["description", "CRM for marketing agencies: a sub-account per client with contacts, pipelines, calendars and one inbox for SMS, WhatsApp, email and calls."],
   ["theme-color", "#08090a"],
   ["site-kind", "software"],
   ["page-type", "software"],
 ];
-const TITLE = "Nirantar: CRM for marketing agencies and their clients";
 
 /** Loaded modules are cached by the browser; on a later visit we call their init() again. */
 let modulesLoaded = false;
@@ -86,10 +113,21 @@ function addStyle(href) {
   });
 }
 
-export default function LandingPage() {
+/** Marks links to the page being shown, so the navbar and footer show where you are. */
+function markCurrent(host, pathname) {
+  host.querySelectorAll("a[href^='/']").forEach((a) => {
+    const href = a.getAttribute("href").split("#")[0];
+    if (href === pathname && pathname !== "/") a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+}
+
+export function MarketingPage({ path = "/" }) {
+  const page = MARKETING_PAGES[path] || MARKETING_PAGES["/"];
   const hostRef = useRef(null);
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     let cancelled = false;
@@ -102,8 +140,8 @@ export default function LandingPage() {
     root.classList.add("m-enter", "mo-js");
     const enterDone = setTimeout(() => root.classList.add("m-enter-done"), 700);
     const moSafe = setTimeout(() => root.classList.add("mo-safe"), 2500);
-    document.title = TITLE;
-    for (const [name, content] of META) {
+    document.title = page.title;
+    for (const [name, content] of [["description", page.description], ...META]) {
       let el = document.head.querySelector(`meta[name="${name}"]`);
       const created = !el;
       if (!el) { el = document.createElement("meta"); el.name = name; document.head.appendChild(el); }
@@ -138,9 +176,20 @@ export default function LandingPage() {
       for (const m of prev.metas) { if (m.created) m.el.remove(); else m.el.content = m.content; }
       document.title = prev.title;
     };
-  }, []);
+  }, [page]);
 
-  // In-app links (/login, /signup) go through the router instead of reloading the app.
+  // A new page starts at the top, or at the section named in the URL (/pricing#usage).
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!ready || !host) return;
+    markCurrent(host, path);
+    const id = decodeURIComponent((location.hash || "").slice(1));
+    const target = id && document.getElementById(id);
+    if (target) requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
+    else window.scrollTo(0, 0);
+  }, [ready, path, location.hash]);
+
+  // In-app links (other pages, /login, /signup) go through the router instead of reloading the app.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
@@ -157,5 +206,11 @@ export default function LandingPage() {
   if (!ready) {
     return <div style={{ position: "fixed", inset: 0, background: "#08090a" }} aria-busy="true" aria-label="Loading" />;
   }
-  return <div ref={hostRef} className="taste-page" dangerouslySetInnerHTML={{ __html: pageHtml }} />;
+  const html = `${NAV_HTML}<main id="top"${path === "/" ? "" : ' class="page"'}>${page.html}</main>${FOOTER_HTML}`;
+  return <div ref={hostRef} className="taste-page" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** The home page ("/"). */
+export default function LandingPage() {
+  return <MarketingPage path="/" />;
 }

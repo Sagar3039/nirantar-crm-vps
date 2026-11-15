@@ -12,6 +12,30 @@ export function isVisitorPath(pathname = '') {
 }
 
 /**
+ * Public marketing pages (home, product pages, pricing, FAQ, legal). Their content is registered in
+ * src/pages/landing/pages.js; they boot without the signed-in app, like the home page.
+ */
+export const MARKETING_PATHS = [
+  '/',
+  '/product/inbox',
+  '/product/bookings',
+  '/product/payments',
+  '/product/workflows',
+  '/product/team-roles',
+  '/product/saas-mode',
+  '/integrations',
+  '/pricing',
+  '/faq',
+  '/privacy',
+  '/terms',
+];
+
+export function isMarketingPath(pathname = '') {
+  const p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return MARKETING_PATHS.includes(p);
+}
+
+/**
  * Hosts that serve the app itself. Any other host is a customer's custom domain pointed at a published site.
  * VITE_APP_HOSTS (comma-separated) adds hosts; Firebase Hosting defaults and preview channels are always app hosts.
  */

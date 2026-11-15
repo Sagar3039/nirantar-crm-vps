@@ -20,7 +20,7 @@ import PlatformLayout from './components/PlatformLayout';
 import NoSubAccountAssigned from './components/NoSubAccountAssigned';
 import FirstLoginPasswordModal from './components/auth/FirstLoginPasswordModal';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
-import { isVisitorPath } from '@/lib/publicPaths';
+import { isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/lib/publicPaths';
 
 // Every page is its own chunk, downloaded the first time it is opened (see lazyWithRetry).
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
@@ -68,7 +68,7 @@ const AddOns = lazyWithRetry(() => import('./pages/AddOns'));
 const AffiliatePortal = lazyWithRetry(() => import('./pages/AffiliatePortal'));
 const TemplateLibrary = lazyWithRetry(() => import('./pages/TemplateLibrary'));
 const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
-const LandingPage = lazyWithRetry(() => import('./pages/LandingPage'));
+const MarketingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const Login = lazyWithRetry(() => import('./pages/Login'));
 const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'));
 const OnboardingWizard = lazyWithRetry(() => import('./components/onboarding/OnboardingWizard'));
@@ -110,7 +110,7 @@ const AuthenticatedApp = () => {
   const isPortalRoute = location.pathname.startsWith('/portal/');
   // The landing page and the visitor pages never read the login state, so they render straight away instead of
   // waiting behind a spinner for Firebase Auth to start.
-  const isStaticPublicRoute = location.pathname === '/' || isVisitorRoute;
+  const isStaticPublicRoute = isMarketingPath(location.pathname) || isVisitorRoute;
 
   // Show loading spinner while checking app public settings or auth
   if ((isLoadingPublicSettings || isLoadingAuth) && !isInviteRoute && !isStaticPublicRoute) {
@@ -139,7 +139,7 @@ const AuthenticatedApp = () => {
 
   // Public routes allowed without login: landing page (/), login (/login), signup (/signup), hosted checkout (/pay/), and public calendar booking (/book/, /booking/)
   const isPublicRoute =
-    location.pathname === '/' ||
+    isMarketingPath(location.pathname) ||
     location.pathname === '/login' ||
     location.pathname === '/signup' ||
     isVisitorRoute ||
@@ -177,7 +177,7 @@ const AuthenticatedApp = () => {
     <OnboardingGate show={showOnboarding} onDone={() => setDismissedOnboarding(true)} />
     <Suspense fallback={<PageLoader fullScreen />}>
     <Routes>
-      <Route path="/" element={<LandingPage />} />
+      {MARKETING_PATHS.map((p) => <Route key={p} path={p} element={<MarketingPage key={p} path={p} />} />)}
       <Route path="/login" element={<Login defaultMode="login" />} />
       <Route path="/signup" element={<Login defaultMode="signup" />} />
       <Route path="/join/:token" element={<AcceptInvitation />} />

@@ -1,0 +1,93 @@
+/**
+ * Every link on the public marketing pages (navbar, footer and page bodies) must lead somewhere real:
+ * another marketing page (and, with "#id", a section that exists on it), a section on the same page,
+ * or the sign-in / sign-up screens. Prices on the pages must match what billing charges.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { MARKETING_PATHS, isMarketingPath } from '../src/lib/publicPaths.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const landingDir = path.join(__dirname, '../src/pages/landing');
+const require = createRequire(import.meta.url);
+const { PLANS, RATE_CARD, ADDONS, PAUSE_PRICE_CENTS } = require('../functions/src/billing/core.js');
+
+// pages.js imports HTML with Vite's ?raw, so read its route -> file table as text.
+const pagesSrc = fs.readFileSync(path.join(landingDir, 'pages.js'), 'utf8');
+const importFile = Object.fromEntries([...pagesSrc.matchAll(/import (\w+) from "\.\/([^"?]+)\?raw";/g)].map((m) => [m[1], m[2]]));
+const routeVar = Object.fromEntries([...pagesSrc.matchAll(/"([^"]+)": \{\s*html: (\w+),/g)].map((m) => [m[1], m[2]]));
+
+const chromeSrc = fs.readFileSync(path.join(landingDir, 'chrome.js'), 'utf8');
+const pageHtml = Object.fromEntries(Object.entries(routeVar).map(([route, v]) => [route, fs.readFileSync(path.join(landingDir, importFile[v]), 'utf8')]));
+const fullHtml = (route) => chromeSrc + pageHtml[route];
+
+const hrefs = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]).concat('top'));
+const APP_LINKS = new Set(['/login', '/signup']);
+
+describe('marketing pages: routes', () => {
+  it('every route in MARKETING_PATHS has content in pages.js, and nothing extra', () => {
+    assert.deepEqual(Object.keys(routeVar).sort(), [...MARKETING_PATHS].sort());
+    for (const v of Object.values(routeVar)) assert.ok(importFile[v], `${v} is imported`);
+  });
+
+  it('isMarketingPath accepts the routes (with or without a trailing slash) and nothing else', () => {
+    for (const p of MARKETING_PATHS) assert.ok(isMarketingPath(p), p);
+    assert.ok(isMarketingPath('/pricing/'));
+    for (const p of ['/login', '/dashboard', '/product', '/product/nope', '/account/x/dashboard']) assert.equal(isMarketingPath(p), false, p);
+  });
+});
+
+describe('marketing pages: no dead links', () => {
+  for (const route of MARKETING_PATHS) {
+    it(`${route}: every link resolves`, () => {
+      const html = fullHtml(route);
+      const here = ids(html);
+      for (const href of hrefs(html)) {
+        if (href.startsWith('#')) {
+          assert.ok(here.has(href.slice(1)), `${route}: ${href} has no matching id on the page`);
+          continue;
+        }
+        const [p, hash] = href.split('#');
+        if (APP_LINKS.has(p)) continue;
+        assert.ok(isMarketingPath(p), `${route}: ${href} is not a page`);
+        if (hash) assert.ok(ids(fullHtml(p)).has(hash), `${route}: ${href} - no #${hash} on ${p}`);
+      }
+    });
+  }
+
+  it('the navbar and footer link to every page', () => {
+    const linked = new Set(hrefs(chromeSrc).map((h) => h.split('#')[0]));
+    for (const p of MARKETING_PATHS) assert.ok(linked.has(p), `${p} is not linked from the navbar or footer`);
+  });
+});
+
+describe('marketing pages: prices match billing', () => {
+  const money = (cents) => `$${(cents / 100).toLocaleString('en-US')}`;
+  const pricing = pageHtml['/pricing'];
+  for (const plan of PLANS) {
+    it(`${plan.name} monthly and yearly prices`, () => {
+      for (const route of ['/', '/pricing']) {
+        assert.ok(pageHtml[route].includes(`<span class="t-stat">${money(plan.price_monthly)}</span>`), `${route}: ${plan.name} monthly`);
+        assert.ok(pageHtml[route].includes(`or ${money(plan.price_yearly)} a year`), `${route}: ${plan.name} yearly`);
+      }
+    });
+  }
+  it('usage rates, add-ons and the pause plan', () => {
+    const rate = (key) => `$${(RATE_CARD[key].micros / 1e6).toString()}`;
+    for (const key of ['sms_outbound', 'mms_outbound', 'mms_inbound', 'whatsapp', 'call_outbound', 'call_inbound', 'call_recording', 'workflow_premium', 'ai_agent']) {
+      assert.ok(pricing.includes(rate(key)), `usage rate ${key} (${rate(key)})`);
+    }
+    assert.equal(RATE_CARD.sms_inbound.micros, RATE_CARD.sms_outbound.micros, 'SMS is listed once for sent and received');
+    assert.ok(pricing.includes(`$${(RATE_CARD.email.micros * 1000 / 1e6).toString()} per 1,000`), 'email per 1,000');
+    for (const id of ['conversation_ai', 'workflow_premium']) {
+      const a = ADDONS.find((x) => x.id === id);
+      assert.ok(pricing.includes(`${money(a.price_monthly)} a month`), `add-on ${id}`);
+    }
+    assert.ok(pricing.includes(`${money(PAUSE_PRICE_CENTS)} a month`), 'pause plan');
+  });
+});
