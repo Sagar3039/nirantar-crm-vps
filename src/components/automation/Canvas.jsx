@@ -1,4 +1,4 @@
-import { AlertTriangle, Copy, GripVertical, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, GripVertical, Hourglass, Plus, Trash2, UserCheck } from "lucide-react";
 import { dropKey } from "./useStepDrag";
 import { cn } from "@/lib/utils";
 import { STEP_BY_TYPE, TRIGGER_BY_TYPE, describeStep, describeTrigger, flattenSteps, stepLabel } from "./workflowModel";
@@ -17,6 +17,7 @@ function Line({ className }) {
 }
 
 function AddButton({ onClick, label = "Add action", loc, ctx }) {
+  if (ctx.readOnly) return <Line className="h-10" />;
   const dragging = Boolean(ctx.drag);
   const valid = dragging && loc && ctx.isValidTarget(loc);
   const target = valid && ctx.drag.targetKey === dropKey(loc);
@@ -49,7 +50,27 @@ function AddButton({ onClick, label = "Add action", loc, ctx }) {
   );
 }
 
-function NodeCard({ tone, icon, title, subtitle, selected, hasIssue, highlight, onClick, onDuplicate, onDelete, nodeId, triggerId, onPointerDown, dragging, kind }) {
+/** "3 waiting · 120 passed" on a step card (from the workflow's runs). */
+function CountBadges({ counts }) {
+  if (!counts || (!counts.waiting && !counts.passed)) return null;
+  const fmt = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+  return (
+    <span className="pointer-events-none absolute -top-2.5 left-3 z-10 flex gap-1">
+      {counts.waiting > 0 && (
+        <span title={`${counts.waiting} contact${counts.waiting === 1 ? " is" : "s are"} waiting at this step`} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-[#2a2213] px-1.5 py-px text-[10.5px] font-medium tabular-nums text-amber-300">
+          <Hourglass aria-hidden="true" className="h-2.5 w-2.5" /> {fmt(counts.waiting)}<span className="sr-only"> waiting</span>
+        </span>
+      )}
+      {counts.passed > 0 && (
+        <span title={`${counts.passed} contact${counts.passed === 1 ? " has" : "s have"} gone through this step (recent enrollments)`} className="inline-flex items-center gap-1 rounded-full border border-line-2 bg-surface-2 px-1.5 py-px text-[10.5px] font-medium tabular-nums text-ink-2">
+          <UserCheck aria-hidden="true" className="h-2.5 w-2.5" /> {fmt(counts.passed)}<span className="sr-only"> went through</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function NodeCard({ tone, icon, title, subtitle, selected, hasIssue, highlight, onClick, onDuplicate, onDelete, nodeId, triggerId, onPointerDown, dragging, kind, counts, onFocusVisible }) {
   return (
     <div
       data-node-id={nodeId || undefined}
@@ -57,7 +78,14 @@ function NodeCard({ tone, icon, title, subtitle, selected, hasIssue, highlight, 
       data-node-kind={kind}
       onPointerDown={onPointerDown}
       className={cn("group relative w-[300px] rounded-xl border bg-surface-1 transition-[border-color,background-color,opacity]", dragging && "opacity-40", onPointerDown && "cursor-grab active:cursor-grabbing", selected ? "border-primary ring-2 ring-primary/25" : highlight ? "border-amber-400/70 ring-2 ring-amber-400/25" : "border-line-2 hover:border-[#3e3e44] hover:bg-surface-2")}>
-      <button type="button" onClick={onClick} className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
+      <CountBadges counts={counts} />
+      <button
+        type="button"
+        onClick={onClick}
+        // Tabbing to a card that is off screen scrolls the canvas to it.
+        onFocus={(e) => { if (onFocusVisible && e.currentTarget.matches?.(":focus-visible")) onFocusVisible(); }}
+        className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+      >
         {onPointerDown && <GripVertical className="-ml-1.5 h-4 w-4 shrink-0 text-ink-3 group-hover:text-ink-3" aria-hidden />}
         <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-3", KIND_TONE[tone])}>
           <StepIcon name={icon} className="h-4 w-4" />
@@ -68,12 +96,16 @@ function NodeCard({ tone, icon, title, subtitle, selected, hasIssue, highlight, 
         </span>
         {hasIssue && <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-label="Needs attention" />}
       </button>
-      <div data-nodrag className="absolute -right-2 -top-2 hidden gap-1 group-hover:flex group-focus-within:flex">
-        {onDuplicate && (
-          <button type="button" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate} className="rounded-full border border-line-2 bg-surface-2 p-1.5 text-ink-3 transition-colors hover:text-ink"><Copy aria-hidden="true" className="h-3 w-3" /></button>
-        )}
-        <button type="button" aria-label="Delete" title="Delete" onClick={onDelete} className="rounded-full border border-line-2 bg-surface-2 p-1.5 text-ink-3 transition-colors hover:text-red-300"><Trash2 aria-hidden="true" className="h-3 w-3" /></button>
-      </div>
+      {(onDuplicate || onDelete) && (
+        <div data-nodrag className="absolute -right-2 -top-2 hidden gap-1 group-hover:flex group-focus-within:flex">
+          {onDuplicate && (
+            <button type="button" aria-label={`Duplicate ${title}`} title="Duplicate" onClick={onDuplicate} className="rounded-full border border-line-2 bg-surface-2 p-1.5 text-ink-3 transition-colors hover:text-ink"><Copy aria-hidden="true" className="h-3 w-3" /></button>
+          )}
+          {onDelete && (
+            <button type="button" aria-label={`Delete ${title}`} title="Delete" onClick={onDelete} className="rounded-full border border-line-2 bg-surface-2 p-1.5 text-ink-3 transition-colors hover:text-red-300"><Trash2 aria-hidden="true" className="h-3 w-3" /></button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -108,16 +140,18 @@ function StepNode({ step, ctx }) {
       nodeId={step.id}
       kind={step.kind}
       dragging={ctx.drag?.kind === "move" && ctx.drag.id === step.id}
-      onPointerDown={(e) => { if (ctx.panMode || e.target.closest("[data-nodrag]")) return; ctx.startMove(e, step, stepLabel(step), def?.icon); }}
+      counts={ctx.counts?.[step.id]}
+      onFocusVisible={() => ctx.onFocusNode?.(step.id)}
+      onPointerDown={ctx.readOnly ? undefined : (e) => { if (ctx.panMode || e.target.closest("[data-nodrag]")) return; ctx.startMove(e, step, stepLabel(step), def?.icon); }}
       onClick={() => { if (!ctx.wasDragged()) ctx.onSelect({ kind: "step", id: step.id }); }}
-      onDuplicate={() => ctx.onDuplicate(step.id)}
-      onDelete={() => ctx.onDelete(step.id)}
+      onDuplicate={ctx.readOnly ? undefined : () => ctx.onDuplicate(step.id)}
+      onDelete={ctx.readOnly ? undefined : () => ctx.onDelete(step.id)}
     />
   );
   if (step.kind !== "if_else") return card;
 
   const columns = [
-    ...step.branches.map((b) => ({ key: b.id, slot: b.id, title: step.split ? `${b.name} · ${Number(b.percent) || 0}%` : b.name, steps: b.steps })),
+    ...(step.branches || []).map((b) => ({ key: b.id, slot: b.id, title: step.split ? `${b.name} · ${Number(b.percent) || 0}%` : b.name, steps: b.steps || [] })),
     { key: "else", slot: "else", title: step.split ? "Remainder" : "Else", steps: step.else_steps || [] },
   ];
   return (
@@ -146,7 +180,7 @@ function StepNode({ step, ctx }) {
   );
 }
 
-export default function Canvas({ workflow, selected, issues, lookups, highlightIds, drag, startMove, wasDragged, isValidTarget, panMode, onSelect, onAddTrigger, onAddStep, onDuplicate, onDelete, onDeleteTrigger }) {
+export default function Canvas({ workflow, selected, issues, lookups, highlightIds, drag, startMove, wasDragged, isValidTarget, panMode, onSelect, onAddTrigger, onAddStep, onDuplicate, onDelete, onDeleteTrigger, readOnly = false, counts = null, onFocusNode }) {
   const triggers = workflow.triggers || [];
   const issueIds = new Set(issues.filter((i) => i.id).map((i) => i.id));
   const lookupNames = {
@@ -158,8 +192,11 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
     stepNames: Object.fromEntries(flattenSteps(workflow.steps || []).map((x) => [x.id, stepLabel(x)])),
     pipelines: Object.fromEntries((lookups.pipelines || []).map((p) => [p.id, p.name])),
     staff: Object.fromEntries((lookups.staff || []).map((m) => [m.id, m.label || m.name || m.email])),
+    // older "Assign to user" steps saved a name or an email instead of the uid
+    staffAlias: Object.fromEntries((lookups.staff || []).flatMap((m) => [m.name, m.label, m.email].filter(Boolean).map((k) => [String(k).trim().toLowerCase(), m.label || m.name || m.email]))),
+    timezone: lookups.timezone || "",
   };
-  const ctx = { selected, issueIds, drag, startMove, wasDragged, isValidTarget, panMode, highlightIds: highlightIds || new Set(), lookupNames, onSelect, onAddStep, onDuplicate, onDelete };
+  const ctx = { selected, issueIds, drag, startMove, wasDragged, isValidTarget, panMode, readOnly, counts, onFocusNode, highlightIds: highlightIds || new Set(), lookupNames, onSelect, onAddStep, onDuplicate, onDelete };
 
   return (
     <div className="flex flex-col items-center px-24 pb-24 pt-14">
@@ -177,12 +214,13 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
               kind="trigger"
               selected={selected?.kind === "trigger" && selected.id === t.id}
               hasIssue={issueIds.has(t.id)}
+              onFocusVisible={() => onFocusNode?.(t.id)}
               onClick={() => onSelect({ kind: "trigger", id: t.id })}
-              onDelete={() => onDeleteTrigger(t.id)}
+              onDelete={readOnly ? undefined : () => onDeleteTrigger(t.id)}
             />
           );
         })}
-        <button
+        {!readOnly && <button
           type="button"
           onClick={onAddTrigger}
           className={cn(
@@ -191,7 +229,7 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
           )}
         >
           <Plus aria-hidden="true" className="h-4 w-4" /> {triggers.length ? "Add trigger" : "Add new trigger"}
-        </button>
+        </button>}
       </div>
 
       {triggers.length > 0 && (
@@ -200,7 +238,7 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
           <span className="rounded-full bg-surface-4 px-3 py-1 text-xs font-medium text-ink-2">END</span>
         </>
       )}
-      {triggers.length === 0 && <p className="mt-4 max-w-xs text-center text-sm text-ink-3">Start with a trigger. It decides when a contact enters this workflow.</p>}
+      {triggers.length === 0 && <p className="mt-4 max-w-xs text-center text-sm text-ink-3">{readOnly ? "This workflow has no trigger yet." : "Start with a trigger. It decides when a contact enters this workflow."}</p>}
     </div>
   );
 }

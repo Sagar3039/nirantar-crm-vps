@@ -17,7 +17,11 @@ const { db } = require("../lib/admin");
 const engine = require("./engine");
 const { processEvents } = require("./runner");
 
-const options = (document) => ({ document, secrets: MAILBOX_SECRETS, retry: false });
+// Same budget as triggers.js: inline runs stop starting steps after TRIGGER_BUDGET_MS and the resume worker continues.
+const TRIGGER_BUDGET_MS = 420000;
+// Firestore triggers run in us-central1, which sits near its Cloud Run CPU quota: keep the default memory (CPU is
+// sized from it). Long runs are bounded by the trigger time budget instead, which parks the rest for the resume worker.
+const options = (document) => ({ document, secrets: MAILBOX_SECRETS, retry: false, timeoutSeconds: 540 });
 
 function snapshotData(snap) {
   return snap && snap.exists ? snap.data() : null;
@@ -41,6 +45,7 @@ async function resolveContactId(event) {
 /** Shared handler: detect events, resolve contacts, run workflows. Exported for tests. */
 function growthHandler(detect) {
   return async (event) => {
+    const deadline = Date.now() + TRIGGER_BUDGET_MS;
     const before = snapshotData(event.data?.before);
     const after = snapshotData(event.data?.after);
     const docId = event.params.docId;
@@ -53,7 +58,7 @@ function growthHandler(detect) {
         const { contactEmail, ...rest } = e; // eslint-disable-line no-unused-vars
         events.push({ ...rest, contactId, record: after ? { id: docId, ...after } : null });
       }
-      if (events.length) await processEvents(events, event.id);
+      if (events.length) await processEvents(events, event.id, { deadline });
     } catch (err) {
       console.error(`[automation] growth trigger failed for ${event.document || docId}:`, err);
     }
@@ -65,12 +70,19 @@ const automationOnCampaignRecipient = onDocumentWritten(options("CampaignRecipie
 const automationOnPayTransaction = onDocumentWritten(options("PayTransaction/{docId}"), growthHandler(engine.detectPaymentEvents));
 const automationOnPayInvoice = onDocumentWritten(options("PayInvoice/{docId}"), growthHandler(engine.detectInvoiceEvents));
 
+// Workflow callables added after functions/index.js stopped listing automation exports one by one: exported here so
+// the wave loader (src/wave/growth.js) deploys them (regions: functionRegions.json, us-east1).
+const workflowCallables = require("./workflowCallables");
+
 module.exports = {
   cloudFunctions: {
     automationOnFormSubmission,
     automationOnCampaignRecipient,
     automationOnPayTransaction,
     automationOnPayInvoice,
+    transferWorkflowOwner: workflowCallables.transferWorkflowOwner,
+    retryWorkflowRun: workflowCallables.retryWorkflowRun,
+    getWorkflowWebhookUrl: workflowCallables.getWorkflowWebhookUrl,
   },
   growthHandler,
   resolveContactId,

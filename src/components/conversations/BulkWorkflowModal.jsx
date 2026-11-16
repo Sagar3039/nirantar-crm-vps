@@ -51,7 +51,7 @@ export default function BulkWorkflowModal({ open, onClose, accountId, contacts =
     if (!chosen || problems.length) return;
     setSaving(true);
     try {
-      const res = await enrollContactsInWorkflow({ accountId, automationId: chosen.id, contactIds: contacts.map((c) => c.id) });
+      const res = await enrollContactsInWorkflow({ accountId, automationId: chosen.id, contactIds: contacts.map((c) => c.id), source: "conversations" });
       const parts = [`${res.enrolled} added to "${res.workflowName || chosen.name}"`];
       if (res.skipped) parts.push(`${res.skipped} already in it`);
       if (res.failed) parts.push(`${res.failed} failed`);

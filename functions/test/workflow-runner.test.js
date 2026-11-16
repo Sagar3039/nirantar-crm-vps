@@ -24,6 +24,7 @@ function docRef(coll, id) {
     async set(data) { store.set(key, JSON.parse(JSON.stringify(data))); },
     async create(data) { if (store.has(key)) { const e = new Error("already exists"); e.code = 6; throw e; } store.set(key, JSON.parse(JSON.stringify(data))); },
     async update(upd) { if (!store.has(key)) throw new Error("not found"); store.set(key, applyUpdate(store.get(key), upd)); },
+    async delete() { store.delete(key); },
   };
 }
 function query(coll, filters = [], lim = Infinity) {
@@ -51,12 +52,12 @@ function query(coll, filters = [], lim = Infinity) {
 }
 const fakeDb = {
   collection: (coll) => ({
-    doc: (id) => docRef(coll, id),
+    doc: (id) => docRef(coll, id === undefined ? `auto_${Math.random().toString(36).slice(2, 10)}` : id),
     where: (...a) => query(coll).where(...a),
     async add(data) { const id = `auto_${store.size}_${Math.random().toString(36).slice(2, 8)}`; store.set(`${coll}/${id}`, JSON.parse(JSON.stringify(data))); return { id }; },
   }),
   async runTransaction(fn) {
-    return fn({ get: (ref) => ref.get(), update: (ref, upd) => ref.update(upd) });
+    return fn({ get: (ref) => ref.get(), update: (ref, upd) => ref.update(upd), set: (ref, data) => ref.set(data), delete: (ref) => ref.delete() });
   },
 };
 
@@ -520,9 +521,10 @@ test("Go To jumps back, and loops are capped", async () => {
 
 test("add note, assign / unassign user, DND on and off", async () => {
   seed();
+  store.set("Users/priya", { display_name: "Priya Das", email: "priya@x.com", status: "active", agency_id: "ag1", role: "staff", assigned_subaccounts: ["s1"] });
   putWf(wf({ steps: [
     { id: "n", kind: "action", type: "add_note", config: { body: "Welcome {{first_name}}" } },
-    { id: "a", kind: "action", type: "assign_user", config: { user: "Priya Das" } },
+    { id: "a", kind: "action", type: "assign_user", config: { user: "Priya Das" } }, // a legacy name still resolves to the member
     { id: "d", kind: "action", type: "set_dnd", config: { channel: "sms", enabled: true } },
   ] }));
   const [r] = await runner.processEvents([created()], "crm1");
@@ -530,8 +532,18 @@ test("add note, assign / unassign user, DND on and off", async () => {
   const note = [...store.entries()].find(([k, v]) => k.startsWith("Activity/") && v.type === "note")[1];
   assert.strictEqual(note.description, "Welcome Jane");
   assert.strictEqual(note.contact_id, "c1");
-  assert.strictEqual(store.get("Contact/c1").assigned_to, "Priya Das");
+  assert.strictEqual(store.get("Contact/c1").assigned_to, "priya", "stored as the member's user id");
+  assert.match(getRun("crm1_0_w1").steps[1].message, /Assigned to Priya Das/);
   assert.strictEqual(store.get("Contact/c1").dnd_settings.sms, true);
+
+  // someone who is not on this sub-account's team is never assigned
+  seed();
+  store.set("Users/stranger", { display_name: "Stranger", email: "s@y.com", status: "active", agency_id: "ag9", role: "staff", assigned_subaccounts: ["s9"] });
+  putWf(wf({ steps: [{ id: "a", kind: "action", type: "assign_user", config: { user: "stranger" } }] }));
+  const [r0] = await runner.processEvents([created()], "crm0");
+  assert.strictEqual(r0.status, "failed");
+  assert.match(getRun("crm0_0_w1").steps[0].message, /not an active member/);
+  assert.strictEqual(store.get("Contact/c1").assigned_to, undefined);
 
   seed();
   store.set("Contact/c1", { ...store.get("Contact/c1"), assigned_to: "Priya Das", dnd_settings: { sms: true } });
@@ -726,7 +738,7 @@ test("workflow SMS / email render custom values, custom fields, location and ass
   assert.strictEqual(r.status, "success");
   assert.strictEqual(sent.sms[0].message, "Hi Jane, SPRING10 for Teal at Sub One +15550001111 - Rita Rep");
   assert.strictEqual(sent.email[0].subject, "Sub One: Teal");
-  assert.strictEqual(sent.email[0].text, "From Rita");
+  assert.match(sent.email[0].text, /^From Rita\n\nUnsubscribe: https:\/\/.+\/unsubscribe\//, "tracked like campaigns: unsubscribe link added");
 });
 
 test("workflow email without a from name uses the sub-account / agency default sender", async () => {

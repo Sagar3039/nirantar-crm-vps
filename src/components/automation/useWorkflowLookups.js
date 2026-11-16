@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
-import { collection, doc, getDoc, getDocs, query, where, limit } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
 
 /**
  * Everything the builder needs to offer real choices: saved email templates,
- * SMS snippets, pipelines (+ their stages), tags, custom fields and a sample
- * of contacts for test runs. Every query is scoped to one sub-account.
+ * SMS snippets, pipelines (+ their stages), tags, custom fields, the team and
+ * the sub-account's time zone. Every query is scoped to one sub-account.
+ * (Contacts are searched on the server where needed - e.g. the Test dialog - so none are loaded here; `contacts`
+ * stays an empty list for older callers.)
  */
 export function useWorkflowLookups(accountId) {
-  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], opportunityCustomFields: [], lostReasons: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [] });
+  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], opportunityCustomFields: [], lostReasons: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [], timezone: "" });
 
   useEffect(() => {
     if (!accountId) return undefined;
@@ -17,20 +19,19 @@ export function useWorkflowLookups(accountId) {
     const scoped = (coll, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((err) => { console.warn(`[workflow] could not load ${coll}:`, err?.message); return []; });
 
     (async () => {
-      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, contacts, workflows, staffRes, triggerLinks, forms, campaigns, subAccount] = await Promise.all([
+      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, workflows, staffRes, triggerLinks, forms, campaigns, subAccount] = await Promise.all([
         scoped("EmailTemplate"),
         scoped("SmsTemplate"),
         scoped("Snippet"),
         scoped("Pipeline"),
         scoped("Tag"),
         scoped("CustomField"),
-        scoped("Contact", limit(200)),
         scoped("Automation"),
         httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => []),
         scoped("TriggerLink"),
         scoped("Form"),
         scoped("Campaign"),
-        // Lost reasons for the opportunity steps (a pipeline's own list, else the sub-account's).
+        // Lost reasons for the opportunity steps (a pipeline's own list, else the sub-account's) and the time zone.
         getDoc(doc(db, "SubAccount", accountId)).then((s) => (s.exists() ? s.data() : {})).catch(() => ({})),
       ]);
       // The Send SMS step accepts SMS templates and text snippets (same rule as the backend).
@@ -47,7 +48,8 @@ export function useWorkflowLookups(accountId) {
         tags: tags.map((t) => t.name).filter(Boolean),
         customFields: customFields.filter((f) => (f.object_type || "Contact") === "Contact").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
         opportunityCustomFields: customFields.filter((f) => f.object_type === "Opportunity").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
-        contacts,
+        contacts: [],
+        timezone: typeof subAccount?.timezone === "string" ? subAccount.timezone : "",
         staff: staffRes
           .filter((m) => m.email && (m.status || "active") === "active")
           // `name` is what older steps saved (Assign to user stores it); `label` is the person's display name for new pickers.

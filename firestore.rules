@@ -413,11 +413,21 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'calendars', 'delete');
     }
 
-    // Turning a workflow on ("active") needs My Staff > Automation > "Publish and activate workflows".
+    // Turning a workflow on ("active") - or changing what a live workflow does - needs My Staff > Automation >
+    // "Publish and activate workflows" (stored as publish_workflows; the server also writes the generic `publish` key).
     // Only staff are limited by the checkbox (the write itself was already checked by canWriteTenantDoc).
     function canPublishWorkflow(data) {
       return roleFor(docSubAccount(data)) != 'staff'
-        || staffModulePermission(docSubAccount(data), 'automation', 'publish') != false;
+        || (staffModulePermission(docSubAccount(data), 'automation', 'publish_workflows') != false
+            && staffModulePermission(docSubAccount(data), 'automation', 'publish') != false);
+    }
+
+    // The fields that decide what a published workflow does. Staff without publish permission may save drafts and
+    // rename / move an active workflow, but not change these while it is live.
+    function changesLiveWorkflow(prev, next) {
+      return next.get('status', '') == 'active'
+        && (prev.get('status', '') != 'active'
+            || next.diff(prev).affectedKeys().hasAny(['steps', 'triggers', 'trigger', 'trigger_types', 'actions', 'settings', 'conditions', 'condition_match']));
     }
 
     // owner_uid on a workflow / campaign picks whose mailbox and permissions the server sends with, so a browser may
@@ -439,8 +449,7 @@ service cloud.firestore {
         && (request.resource.data.get('status', '') != 'active' || canPublishWorkflow(request.resource.data));
       allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'automation')
         && keepsOwner(resource.data, request.resource.data)
-        && (request.resource.data.get('status', '') != 'active' || resource.data.get('status', '') == 'active'
-            || canPublishWorkflow(resource.data));
+        && (!changesLiveWorkflow(resource.data, request.resource.data) || canPublishWorkflow(resource.data));
       allow delete: if canWriteTenantDoc(resource.data, 'automation', 'delete');
     }
 
@@ -455,6 +464,13 @@ service cloud.firestore {
     match /AutomationRun/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow write: if false;
+    }
+
+    // Inbound-webhook secrets of workflows: server only (getWorkflowWebhookUrl returns the URL to editors), so people
+    // who may only view a workflow can never read its webhook URL. (AutomationLock - enrollment locks - has no rule:
+    // denied to browsers.)
+    match /AutomationSecret/{docId} {
+      allow read, write: if false;
     }
 
     match /EmailTemplate/{docId} {
@@ -687,11 +703,22 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'conversations', 'delete');
     }
 
+    // Folders of every kind: sub-account admins. Workflow folders (folder_type "workflow", which also carry parent_id /
+    // updated_at for nesting) also for staff with My Staff > Automation > "Create and edit workflows"
+    // (for workflow folders canWriteTenantDoc already passes admins; the second clause keeps every other folder admin-only).
+    function isWorkflowFolder(data) {
+      return data.get('folder_type', '') == 'workflow';
+    }
+
     match /Folder/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canFullyWriteTenantDoc(request.resource.data);
-      allow update: if canFullyUpdateTenantDoc(resource.data, request.resource.data);
-      allow delete: if canFullyWriteTenantDoc(resource.data);
+      allow create: if (isWorkflowFolder(request.resource.data) && canWriteTenantDoc(request.resource.data, 'automation', 'edit'))
+        || canFullyWriteTenantDoc(request.resource.data);
+      allow update: if (isWorkflowFolder(resource.data) && isWorkflowFolder(request.resource.data)
+          && canUpdateTenantDoc(resource.data, request.resource.data, 'automation'))
+        || canFullyUpdateTenantDoc(resource.data, request.resource.data);
+      allow delete: if (isWorkflowFolder(resource.data) && canWriteTenantDoc(resource.data, 'automation', 'edit'))
+        || canFullyWriteTenantDoc(resource.data);
     }
 
     match /MediaFile/{docId} {

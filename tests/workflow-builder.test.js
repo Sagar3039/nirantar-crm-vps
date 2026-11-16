@@ -118,16 +118,21 @@ describe('validation', () => {
     assert.notEqual(a.config.webhook_secret, b.config.webhook_secret);
     assert.equal(M.buildWebhookUrl('https://x.net/', 'wf1', 's3'), 'https://x.net/automationWebhook/wf1/s3');
   });
-  it('every starter template is valid once its message / email is chosen', () => {
+  it('every starter template is valid once its choices (message, email, recipients, team member, trigger link) are made', () => {
     for (const t of WORKFLOW_TEMPLATES) {
       const body = t.build();
+      // the choices a recipe leaves for the person to make
       const fill = (list) => list.map((s) => {
-        if (s.kind === 'if_else') return { ...s, branches: s.branches.map((b) => ({ ...b, steps: fill(b.steps) })), else_steps: fill(s.else_steps) };
-        if (s.type === 'send_sms') return { ...s, config: { template_id: 't1' } };
-        if (s.type === 'send_email') return { ...s, config: { template_id: 'e1' } };
+        if (s.kind === 'if_else') return { ...s, branches: (s.branches || []).map((b) => ({ ...b, steps: fill(b.steps || []) })), else_steps: fill(s.else_steps || []) };
+        if (s.type === 'send_sms') return { ...s, config: { ...s.config, template_id: 't1' } };
+        if (s.type === 'send_email') return { ...s, config: { ...s.config, template_id: 'e1' } };
+        if (s.type === 'internal_notification') return { ...s, config: { ...s.config, recipients: s.config?.recipients?.length ? s.config.recipients : ['a@b.com'] } };
+        if (s.type === 'assign_user') return { ...s, config: { ...s.config, user: s.config?.user || 'u1' } };
+        if (s.kind === 'wait' && s.config?.mode === 'click') return { ...s, config: { ...s.config, link_id: s.config.link_id || 'l1' } };
         return s;
       });
-      const wf = { triggers: body.triggers, steps: fill(body.steps) };
+      const fillTrigger = (tr) => (tr.type === 'trigger_link_clicked' ? { ...tr, config: { ...tr.config, link_id: tr.config?.link_id || 'l1' } } : tr);
+      const wf = { triggers: (body.triggers || []).map(fillTrigger), steps: fill(body.steps) };
       assert.deepEqual(M.validateWorkflow(wf, ctx), [], t.id);
       // and the unfilled template is correctly refused for publishing
       if (JSON.stringify(body.steps).includes('"template_id":""')) assert.ok(M.validateWorkflow(body, ctx).length > 0, `${t.id} should need a template`);
@@ -219,7 +224,9 @@ describe('HighLevel-parity steps: validation of the newer steps', () => {
     const w = (tw) => ({ ...wfWith(sms()), settings: { time_window: tw } });
     assert.deepEqual(M.validateWorkflow(w({ enabled: false, days: [] }), ctx), []);
     assert.match(msgs(w({ enabled: true, days: [], start: '09:00', end: '18:00', timezone: 'UTC' }), ctx), /at least one day/);
-    assert.match(msgs(w({ enabled: true, days: [1], start: '18:00', end: '09:00', timezone: 'UTC' }), ctx), /start time must be before/);
+    // an end before the start is an overnight window (22:00 - 06:00); only identical times are refused
+    assert.deepEqual(M.validateWorkflow(w({ enabled: true, days: [1], start: '18:00', end: '09:00', timezone: 'UTC' }), ctx), []);
+    assert.match(msgs(w({ enabled: true, days: [1], start: '09:00', end: '09:00', timezone: 'UTC' }), ctx), /can't be the same/);
     assert.match(msgs(w({ enabled: true, days: [1], start: '09:00', end: '18:00', timezone: 'Mars/Base' }), ctx), /valid time zone/);
     assert.deepEqual(M.validateWorkflow(w({ enabled: true, days: [1, 2], start: '09:00', end: '18:00', timezone: 'Asia/Kolkata' }), ctx), []);
   });
@@ -415,5 +422,177 @@ describe('opportunity triggers, steps and conditions', () => {
     assert.equal(up.allow_backward, true);
     assert.equal(M.upgradeOpportunityConfig({ ...old, stage: 'Won', status: 'lost', title: 'Deal' }, pipes).stage_id, 'st2');
     assert.equal(M.upgradeOpportunityConfig(up, pipes), up); // already new: unchanged
+  });
+});
+
+describe('builder audit: cloning, limits, drafts, secrets, time zones, runs', () => {
+  const wf = (...steps) => ({ triggers: [M.createTrigger('contact_created')], steps });
+  const msgs = (w, c = ctx) => M.validateWorkflow(w, c).map((i) => i.message).join(' | ');
+  const tag = (name) => ({ ...M.createStep('add_tag'), name, config: { tag: name } });
+
+  it('cloneSteps gives fresh ids and re-points Go-to jumps inside the copy', () => {
+    const a = tag('a');
+    const jump = { ...M.createStep('go_to'), config: { target_step_id: a.id } };
+    const outside = tag('outside');
+    const toOutside = { ...M.createStep('go_to'), config: { target_step_id: outside.id } };
+    const ie = M.createStep('if_else');
+    ie.branches[0].steps = [a, jump, toOutside];
+    const [copy] = M.cloneSteps([ie]);
+    const [ca, cj, co] = copy.branches[0].steps;
+    assert.notEqual(ca.id, a.id);
+    assert.equal(cj.config.target_step_id, ca.id); // jumps to the copied step, not the original
+    assert.equal(co.config.target_step_id, outside.id); // a jump out of the copied set keeps its target
+    assert.equal(ie.branches[0].steps[1].config.target_step_id, a.id); // the original is untouched
+    // a whole workflow (Duplicate workflow): a loop back to an earlier root step follows the copy
+    const first = tag('first');
+    const loop = { ...M.createStep('go_to'), config: { target_step_id: first.id } };
+    const steps = M.cloneSteps([first, loop]);
+    assert.equal(steps[1].config.target_step_id, steps[0].id);
+    assert.deepEqual(M.validateWorkflow(wf(...steps), ctx), []);
+    engine.compileProgram(steps);
+  });
+  it('cloneStep tolerates an If / Else saved without an else path or branch steps', () => {
+    const broken = { id: 'x', kind: 'if_else', name: 'Old', branches: [{ id: 'b', name: 'B', conditions: [] }] };
+    const copy = M.cloneStep(broken);
+    assert.deepEqual(copy.else_steps, []);
+    assert.deepEqual(copy.branches[0].steps, []);
+    assert.notEqual(copy.branches[0].id, 'b');
+    assert.equal(M.countSteps([broken]), 1);
+    assert.equal(M.cloneStep({ id: 'y', kind: 'if_else' }).branches.length, 0);
+  });
+  it('cloneTriggers gives fresh ids and a new webhook secret', () => {
+    const hook = M.createTrigger('inbound_webhook');
+    const [copy] = M.cloneTriggers([hook]);
+    assert.notEqual(copy.id, hook.id);
+    assert.notEqual(copy.config.webhook_secret, hook.config.webhook_secret);
+  });
+  it('more than 200 steps is an issue', () => {
+    const many = Array.from({ length: 201 }, (_, i) => tag(`t${i}`));
+    assert.match(msgs(wf(...many)), /limit is 200/);
+    assert.doesNotMatch(msgs(wf(...many.slice(0, 200))), /limit is 200/);
+  });
+  it('waits longer than 365 days are refused', () => {
+    const wait = (config) => ({ ...M.createStep('wait'), config });
+    assert.match(msgs(wf(wait({ mode: 'duration', amount: 366, unit: 'days' }))), /365 days/);
+    assert.match(msgs(wf(wait({ mode: 'duration', amount: 53, unit: 'weeks' }))), /365 days/);
+    assert.deepEqual(M.validateWorkflow(wf(wait({ mode: 'duration', amount: 52, unit: 'weeks' })), ctx), []);
+    assert.match(msgs(wf(wait({ mode: 'reply', amount: 400, unit: 'days' }))), /365 days/);
+    assert.match(msgs(wf(wait({ mode: 'event_time', anchor: 'appointment', direction: 'before', amount: 9000, unit: 'hours' }))), /365 days/);
+    assert.match(msgs(wf(wait({ mode: 'until', until: new Date(Date.now() + 400 * 86400000).toISOString() }))), /within the next 365 days/);
+  });
+  it('webhook URLs may be http or https, and the message says so', () => {
+    const hook = (url) => ({ ...M.createStep('custom_webhook'), config: { method: 'POST', url, headers: [] } });
+    assert.deepEqual(M.validateWorkflow(wf(hook('http://example.com/x')), ctx), []);
+    assert.match(msgs(wf(hook('ftp://example.com'))), /http:\/\/ or https:\/\//);
+  });
+  it('overnight time windows', () => {
+    assert.ok(M.timeWindowHoursValid({ start: '22:00', end: '06:00' }));
+    assert.ok(M.isOvernightWindow({ start: '22:00', end: '06:00' }));
+    assert.ok(!M.isOvernightWindow({ start: '09:00', end: '18:00' }));
+    assert.ok(!M.timeWindowHoursValid({ start: '09:00', end: '09:00' }));
+    assert.ok(!M.timeWindowHoursValid({ start: '9am', end: '18:00' }));
+    const w = { ...wf(sms()), settings: { time_window: { enabled: true, days: [1, 2], start: '22:00', end: '06:00', timezone: 'Asia/Kolkata' } } };
+    assert.deepEqual(M.validateWorkflow(w, ctx), []);
+  });
+  it('the inbound webhook secret is not required by the validator (the server issues it)', () => {
+    const t = M.createTrigger('inbound_webhook');
+    delete t.config.webhook_secret;
+    assert.deepEqual(M.validateWorkflow({ triggers: [t], steps: [sms()] }, ctx), []);
+  });
+  it('versions never keep webhook secrets; restoring keeps the current one', () => {
+    const current = M.createTrigger('inbound_webhook');
+    const old = { ...current, config: { webhook_secret: 'old-secret' } };
+    assert.equal(M.stripWebhookSecrets([old])[0].config.webhook_secret, undefined);
+    assert.equal(M.keepWebhookSecrets([old], [current], { restore: true })[0].config.webhook_secret, current.config.webhook_secret);
+    // a version whose trigger id differs still gets the current URL; without a current one a fresh secret is made
+    const other = { ...old, id: 'trg_other' };
+    assert.equal(M.keepWebhookSecrets([other], [current], { restore: true })[0].config.webhook_secret, current.config.webhook_secret);
+    assert.match(M.keepWebhookSecrets([other], [], { restore: true })[0].config.webhook_secret, /^[0-9a-f]{36}$/);
+    // saving: a secret rotated on the server meanwhile wins over the copy loaded in the browser
+    const rotated = { ...current, config: { webhook_secret: 'rotated-on-server' } };
+    assert.equal(M.keepWebhookSecrets([current], [rotated])[0].config.webhook_secret, 'rotated-on-server');
+    // ... unless it was rotated in this browser later (servers without getWorkflowWebhookUrl)
+    const local = { ...current, config: { webhook_secret: 'rotated-here', webhook_secret_rotated_at: '2026-01-02T00:00:00.000Z' } };
+    assert.equal(M.keepWebhookSecrets([local], [rotated])[0].config.webhook_secret, 'rotated-here');
+    const tag1 = M.createTrigger('tag_added');
+    assert.equal(M.keepWebhookSecrets([tag1], [rotated])[0], tag1);
+  });
+  it('draft vs live: sameContent ignores key order; applyDraft shows the draft', () => {
+    const steps = [tag('a')];
+    const a = { triggers: [], steps, settings: { allow_reenrollment: true, stop_on_response: false } };
+    const b = { steps: JSON.parse(JSON.stringify(steps)), settings: { stop_on_response: false, allow_reenrollment: true }, triggers: [], notes: [] };
+    assert.ok(M.sameContent(a, b));
+    assert.ok(!M.sameContent(a, { ...b, notes: [{ id: 'n', x: 0, y: 0, text: 'hi', color: 'yellow' }] }));
+    const doc = { status: 'active', name: 'Live', steps, triggers: [], settings: {}, draft: { steps: [], triggers: [], settings: { stop_on_response: true }, updated_at: 'x' } };
+    const working = M.applyDraft(doc);
+    assert.deepEqual(working.steps, []);
+    assert.equal(working.settings.stop_on_response, true);
+    assert.equal(working.name, 'Live');
+    assert.equal(M.applyDraft({ steps }).steps, steps);
+    assert.ok(M.hasSavedDraft(doc));
+    assert.ok(!M.hasSavedDraft({ draft: null }));
+  });
+  it('team members resolve by uid, email or (older steps) name', () => {
+    const staff = [{ id: 'u1', email: 'pat@x.com', name: 'Pat Lee', label: 'Pat' }];
+    assert.equal(M.resolveStaffMember('u1', staff).id, 'u1');
+    assert.equal(M.resolveStaffMember('PAT@x.com', staff).id, 'u1');
+    assert.equal(M.resolveStaffMember('Pat Lee', staff).id, 'u1');
+    assert.equal(M.resolveStaffMember('Someone', staff), null);
+    const step = { ...M.createStep('assign_user'), config: { user: 'Pat Lee' } };
+    assert.equal(M.describeStep(step, { staff: { u1: 'Pat' }, staffAlias: { 'pat lee': 'Pat' } }), 'Pat');
+    assert.equal(M.describeStep({ ...step, config: { user: 'u1' } }, { staff: { u1: 'Pat' } }), 'Pat');
+    const assigned = M.CONDITION_FIELDS.find((f) => f.value === 'contact.assigned_to');
+    assert.equal(assigned.optionsFrom, 'staff');
+    assert.ok(engine.evaluateConditions([{ field: 'contact.assigned_to', operator: 'equals', value: 'u1' }], 'all', { contact: { assigned_to: 'u1' } }));
+  });
+  it('wall-clock times in the sub-account time zone', () => {
+    assert.equal(M.zonedLocalToIso('2026-03-01T09:30', 'Asia/Kolkata'), '2026-03-01T04:00:00.000Z');
+    assert.equal(M.zonedLocalToIso('2026-07-01T09:30', 'America/New_York'), '2026-07-01T13:30:00.000Z'); // daylight saving
+    assert.equal(M.zonedLocalToIso('2026-01-15T09:30', 'America/New_York'), '2026-01-15T14:30:00.000Z');
+    assert.equal(M.isoToZonedLocal('2026-03-01T04:00:00.000Z', 'Asia/Kolkata'), '2026-03-01T09:30');
+    assert.equal(M.zonedLocalToIso('', 'UTC'), '');
+    assert.equal(M.defaultSettings('Asia/Kolkata').time_window.timezone, 'Asia/Kolkata');
+    assert.equal(M.defaultSettings('Not/AZone').time_window.timezone, M.browserTimeZone());
+  });
+  it('step counts from runs: waiting at a step vs gone through it', () => {
+    const runs = [
+      { status: 'waiting', current_node_id: 'c', steps: [{ node_id: 'a', status: 'success' }, { node_id: 'w', status: 'waiting' }] },
+      { status: 'success', steps: [{ node_id: 'a', status: 'success' }, { node_id: 'w', status: 'waiting' }, { node_id: 'c', status: 'success' }] },
+      { status: 'success', is_test: true, steps: [{ node_id: 'a', status: 'success' }] },
+      { status: 'success', steps: [{ node_id: 'a', status: 'success' }, { node_id: 'a', status: 'success' }] }, // a go-to loop counts once
+    ];
+    const c = M.stepRunCounts(runs);
+    assert.deepEqual(c.a, { waiting: 0, passed: 3 });
+    assert.deepEqual(c.w, { waiting: 1, passed: 1 });
+    assert.deepEqual(c.c, { waiting: 0, passed: 1 });
+  });
+  it('imported references that could not be re-linked ("missing:") and dead trigger filters are issues', () => {
+    const t = { ...M.createTrigger('opportunity_created'), config: { pipeline_id: 'missing:pipeline:Sales' } };
+    const step = { ...tag('x'), config: { tag: 'x', note: 'missing:custom_field:Score' } };
+    const ie = M.createStep('if_else');
+    ie.branches[0].conditions = [{ field: 'opportunity.pipeline', operator: 'equals', value: 'missing:pipeline:Sales' }];
+    const all = msgs({ triggers: [t], steps: [step, ie] }, { ...ctx, pipelines: [{ id: 'p1', stages: [] }] });
+    assert.match(all, /Pipeline “Sales” was not found in this sub-account - choose it again/);
+    assert.match(all, /Custom field “Score” was not found/);
+    assert.doesNotMatch(all, /the selected pipeline no longer exists/); // the missing marker is reported once, not twice
+    assert.ok(M.isMissingReference('missing:form:Contact us'));
+    // a filter that points at a pipeline / form / campaign that was deleted
+    const gonePipeline = { ...M.createTrigger('opportunity_created'), config: { pipeline_id: 'p9' } };
+    assert.match(msgs({ triggers: [gonePipeline], steps: [sms()] }, { ...ctx, pipelines: [{ id: 'p1', stages: [] }] }), /Opportunity created: the selected pipeline no longer exists/);
+    const goneForm = { ...M.createTrigger('form_submitted'), config: { form_id: 'f9' } };
+    assert.match(msgs({ triggers: [goneForm], steps: [sms()] }, { ...ctx, formIds: new Set(['f1']) }), /the selected form no longer exists/);
+    assert.deepEqual(M.validateWorkflow({ triggers: [goneForm], steps: [sms()] }, ctx), []); // no form list: not judged
+    const goneCampaign = { ...M.createTrigger('email_opened'), config: { campaign_id: 'c9' } };
+    assert.match(msgs({ triggers: [goneCampaign], steps: [sms()] }, { ...ctx, campaignIds: new Set(['c1']) }), /the selected campaign no longer exists/);
+  });
+  it('run source labels', () => {
+    assert.equal(M.runSourceLabel({ trigger_type: 'manual_test' }), 'Test run');
+    assert.equal(M.runSourceLabel({ trigger_type: 'manual_bulk_enroll', trigger_payload: { source: 'conversations_bulk' } }), 'Added from Conversations');
+    assert.equal(M.runSourceLabel({ trigger_type: 'manual_bulk_enroll', trigger_payload: { source: 'pipeline' } }), 'Added from Opportunities');
+    assert.equal(M.runSourceLabel({ trigger_type: 'manual_bulk_enroll', source: 'builder' }), 'Added in the workflow builder');
+    assert.match(M.runSourceLabel({ trigger_type: 'added_from_workflow', trigger_payload: { from_workflow_name: 'Nurture' } }), /Added by workflow .Nurture./);
+    assert.equal(M.runSourceLabel({ trigger_type: 'tag_added' }), 'Contact tag added');
+    assert.equal(M.runSourceKey({ trigger_type: 'tag_added', source: 'trigger' }), 'tag_added');
+    assert.equal(M.runSourceKey({ trigger_type: 'manual_bulk_enroll', trigger_payload: { source: 'import' } }), 'source:import');
   });
 });

@@ -1,20 +1,28 @@
-import { useMemo, useState } from "react";
-import { Copy, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Copy, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
+import { httpsCallable } from "@/lib/callable";
+import { functions } from "@/lib/firebase";
 import {
   ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS, WAIT_UNITS,
   buildWebhookUrl, newWebhookSecret, newId, CONTACT_STATUSES, STANDARD_CONTACT_FIELDS, DND_CHANNELS, SETTABLE_APPOINTMENT_STATUSES,
   FORMATTER_OPERATIONS, OPPORTUNITY_STATUSES, OPPORTUNITY_CHANGE_FIELDS, CONTACT_OWNER, upgradeOpportunityConfig,
+  countSteps, isValidTimeZone, isoToZonedLocal, resolveStaffMember, zonedLocalToIso,
 } from "./workflowModel";
 import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
 import ConditionsEditor from "./ConditionsEditor";
+import { EXTRA_FIELD_KINDS } from "./catalog/extraTriggerFields";
 import { confirmAction } from "@/components/app/confirm";
 import { Field as KitField, NativeSelect as KitSelect, Segmented, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 
-export function PanelShell({ title, subtitle, onClose, children, footer }) {
+/**
+ * Right-hand side panel of the builder. Below 768px it covers the canvas (full width). readOnly: every control inside
+ * is disabled (a <fieldset disabled>) and the footer (delete) is hidden.
+ */
+export function PanelShell({ title, subtitle, onClose, children, footer, readOnly = false }) {
   return (
-    <aside className="flex h-full w-[420px] max-w-full shrink-0 flex-col border-l border-line bg-surface-1">
+    <aside className="flex h-full w-full shrink-0 flex-col border-l border-line bg-surface-1 max-md:absolute max-md:inset-0 max-md:z-40 max-md:border-l-0 md:w-[420px] md:max-w-full">
       <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
         <div className="min-w-0">
           <h2 className="truncate text-[14px] font-semibold text-ink">{title}</h2>
@@ -24,8 +32,11 @@ export function PanelShell({ title, subtitle, onClose, children, footer }) {
           <X aria-hidden="true" className="h-4 w-4" />
         </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-      {footer && <footer className="border-t border-line px-5 py-3">{footer}</footer>}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {readOnly && <p className="mb-4 rounded-lg border border-line bg-surface-2 px-3 py-2 text-xs text-ink-3">View only. You don't have permission to change this workflow.</p>}
+        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">{children}</fieldset>
+      </div>
+      {footer && !readOnly && <footer className="border-t border-line px-5 py-3">{footer}</footer>}
     </aside>
   );
 }
@@ -191,12 +202,19 @@ function TriggerField({ def, value, onChange, lookups, config }) {
         </NativeSelect>
       );
     }
-    default:
+    default: {
+      const Extra = EXTRA_FIELD_KINDS[def.kind];
+      if (Extra) return <Extra def={def} value={value} onChange={onChange} lookups={lookups} config={config} />;
       return <TextInput value={value || ""} onChange={(e) => onChange(e.target.value)} />;
+    }
   }
 }
 
-export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, onChange, onDelete, onClose }) {
+/**
+ * readOnly: view only. webhook: { accountId, canSee, notLiveYet, beforeFetch, onRotated } for the inbound webhook URL
+ * (issued by the server; people who can't edit the workflow never see it).
+ */
+export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, onChange, onDelete, onClose, readOnly = false, webhook = {} }) {
   const def = TRIGGER_BY_TYPE[trigger.type];
   const config = trigger.config || {};
   const setConfig = (patch) => onChange({ ...trigger, config: { ...config, ...patch } });
@@ -206,6 +224,7 @@ export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, 
       title={def.label}
       subtitle={def.desc}
       onClose={onClose}
+      readOnly={readOnly}
       footer={
         <button type="button" onClick={onDelete} className="inline-flex items-center gap-1.5 text-sm font-medium text-red-400 hover:text-red-300">
           <Trash2 className="h-4 w-4" /> Delete trigger
@@ -219,7 +238,19 @@ export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, 
           </Field>
         ))}
 
-        {def.special === "webhook" && <WebhookInfo workflowId={workflowId} secret={config.webhook_secret} baseUrl={functionsBaseUrl} onRotate={() => setConfig({ webhook_secret: newWebhookSecret() })} />}
+        {def.special === "webhook" && (
+          <WebhookInfo
+            accountId={webhook.accountId}
+            workflowId={workflowId}
+            canSee={Boolean(webhook.canSee)}
+            notLiveYet={Boolean(webhook.notLiveYet)}
+            beforeFetch={webhook.beforeFetch}
+            onRotated={webhook.onRotated}
+            secret={config.webhook_secret}
+            baseUrl={functionsBaseUrl}
+            onRotateLocal={() => setConfig({ webhook_secret: newWebhookSecret(), webhook_secret_rotated_at: new Date().toISOString() })}
+          />
+        )}
 
         <div className="border-t border-line pt-4">
           <h3 className="text-sm font-semibold text-ink">Workflow trigger filters</h3>
@@ -241,35 +272,98 @@ export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, 
   );
 }
 
-function WebhookInfo({ workflowId, secret, baseUrl, onRotate }) {
-  const url = buildWebhookUrl(baseUrl, workflowId, secret || "");
+/** Callable errors that mean "this callable is not deployed yet" rather than a real answer. */
+const notDeployed = (err) => ["functions/not-found", "functions/unimplemented", "functions/internal"].includes(err?.code) && !/workflow/i.test(err?.message || "");
+
+/**
+ * The inbound webhook URL. The secret in it is issued and kept by the server (getWorkflowWebhookUrl), so the URL is
+ * fetched - only for people who may edit the workflow - and rotated there. Until that callable is deployed the URL is
+ * built from the trigger's own secret, as before.
+ */
+function WebhookInfo({ accountId, workflowId, canSee, notLiveYet, beforeFetch, onRotated, secret, baseUrl, onRotateLocal }) {
+  const [state, setState] = useState({ loading: canSee, url: "", error: "", local: false });
+  const [rotating, setRotating] = useState(false);
+
+  useEffect(() => {
+    if (!canSee) return undefined;
+    let cancelled = false;
+    setState((st) => ({ ...st, loading: true, error: "" }));
+    (async () => {
+      try {
+        if (beforeFetch) await beforeFetch(); // a trigger added a moment ago must be saved before the server can see it
+        const res = await httpsCallable(functions, "getWorkflowWebhookUrl")({ accountId, automationId: workflowId });
+        if (!cancelled) setState({ loading: false, url: res.data?.url || "", error: res.data?.url ? "" : "No URL was returned. Try again.", local: false });
+      } catch (err) {
+        if (cancelled) return;
+        if (notDeployed(err) && secret) setState({ loading: false, url: "", error: "", local: true });
+        else setState({ loading: false, url: "", error: err?.code === "functions/permission-denied" ? "You don't have permission to see this URL." : err?.message || "Could not load the URL.", local: false });
+      }
+    })();
+    return () => { cancelled = true; };
+    // The URL belongs to the workflow: it is fetched again only for another workflow.
+  }, [canSee, accountId, workflowId]);
+
+  if (!canSee) {
+    return <p className="rounded-lg border border-line bg-surface-2 p-3 text-xs text-ink-3">Only people who can edit this workflow can see its webhook URL.</p>;
+  }
+
+  // Fallback (callable not deployed): built from the trigger's own secret, so a rotation here shows at once.
+  const url = state.local ? buildWebhookUrl(baseUrl, workflowId, secret || "") : state.url;
   const sample = `curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"first_name":"Asha","last_name":"Roy","email":"asha@example.com","phone":"+919800000000","tags":["web-lead"]}'`;
   const copy = async (text, label) => {
     try { await navigator.clipboard.writeText(text); toast.success(`${label} copied`); } catch { toast.error("Could not copy - select and copy manually."); }
   };
+  const rotate = async () => {
+    if (!(await confirmAction({ title: "Generate a new URL?", description: "The old URL stops working immediately. Update every system that posts to it.", confirmText: "Generate New URL" }))) return;
+    if (state.local) { onRotateLocal(); toast.success("New URL generated."); return; }
+    setRotating(true);
+    try {
+      const res = await httpsCallable(functions, "getWorkflowWebhookUrl")({ accountId, automationId: workflowId, rotate: true });
+      setState({ loading: false, url: res.data?.url || "", error: "", local: false });
+      onRotated?.();
+      toast.success("New URL generated. The old one no longer works.");
+    } catch (err) {
+      toast.error(err?.code === "functions/permission-denied" ? "You don't have permission to change this URL." : err?.message || "Could not generate a new URL.");
+    } finally {
+      setRotating(false);
+    }
+  };
+
   return (
     <div className="space-y-3 rounded-lg border border-blue-500/30 bg-blue-500/5 p-3">
       <Field label="Webhook URL" hint="POST JSON or form fields here. Needs an email or phone; the contact is created, or matched by email/phone, then enrolled.">
-        <div className="flex gap-2">
-          <TextInput readOnly value={url} onFocus={(e) => e.target.select()} className="font-mono text-xs" />
-          <button type="button" aria-label="Copy URL" onClick={() => copy(url, "URL")} className="shrink-0 rounded-md border border-line-2 bg-surface-1 p-2 text-ink-2 hover:bg-surface-2"><Copy aria-hidden="true" className="h-4 w-4" /></button>
-        </div>
+        {state.loading ? (
+          <span className="flex h-9 items-center gap-2 text-xs text-ink-3"><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> Loading the URL…</span>
+        ) : state.error ? (
+          <span className="block text-xs text-red-300">{state.error}</span>
+        ) : (
+          <span className="flex gap-2">
+            <TextInput readOnly value={url} onFocus={(e) => e.target.select()} className="font-mono text-xs" aria-label="Webhook URL" />
+            <button type="button" aria-label="Copy URL" title="Copy URL" onClick={() => copy(url, "URL")} className="shrink-0 rounded-md border border-line-2 bg-surface-1 p-2 text-ink-2 hover:bg-surface-2"><Copy aria-hidden="true" className="h-4 w-4" /></button>
+          </span>
+        )}
       </Field>
+      {notLiveYet && <p className="text-xs text-amber-300">This trigger is part of your unpublished changes: the URL starts enrolling contacts once you publish them.</p>}
       <p className="text-xs text-amber-300">The workflow must be Published for the URL to accept requests. Anyone with this URL can enroll contacts - treat it like a password.</p>
-      <div className="flex flex-wrap gap-3 text-sm font-medium">
-        <button type="button" onClick={() => copy(sample, "Example")} className="text-blue-400 hover:text-blue-300">Copy cURL example</button>
-        <button type="button" onClick={async () => { if (await confirmAction({ title: "Generate a new URL?", description: "The old URL stops working immediately.", confirmText: "Generate New URL" })) onRotate(); }} className="inline-flex items-center gap-1 text-ink-2 hover:text-ink"><RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> Rotate secret</button>
-      </div>
+      {!state.loading && !state.error && url && (
+        <div className="flex flex-wrap gap-3 text-sm font-medium">
+          <button type="button" onClick={() => copy(sample, "Example")} className="text-blue-400 hover:text-blue-300">Copy cURL example</button>
+          <button type="button" disabled={rotating} onClick={rotate} className="inline-flex items-center gap-1 text-ink-2 hover:text-ink disabled:opacity-50">
+            <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${rotating ? "animate-spin" : ""}`} /> {rotating ? "Generating…" : "Rotate URL"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 // ---- Step config -----------------------------------------------------------
 
-export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange, onDelete, onClose }) {
+export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange, onDelete, onClose, readOnly = false }) {
   const def = STEP_BY_TYPE[step.type || step.kind];
   const config = step.config || {};
   const setConfig = (patch) => onChange({ ...step, config: { ...config, ...patch } });
+  const tz = lookups.timezone && isValidTimeZone(lookups.timezone) ? lookups.timezone : "";
 
   let body = null;
   if (step.kind === "wait") {
@@ -327,8 +421,8 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
           </Field>
         )}
         {mode === "until" ? (
-          <Field label="Continue at" hint="Your browser's time zone. A date in the past continues immediately.">
-            <TextInput type="datetime-local" value={toLocalInput(config.until)} onChange={(e) => setConfig({ until: e.target.value ? new Date(e.target.value).toISOString() : "" })} />
+          <Field label="Continue at" hint={`${tz ? `In the sub-account's time zone (${tz})` : "In your browser's time zone"}. A date in the past continues immediately. Up to 365 days ahead.`}>
+            <TextInput type="datetime-local" value={isoToZonedLocal(config.until, tz)} onChange={(e) => setConfig({ until: e.target.value ? zonedLocalToIso(e.target.value, tz) : "" })} />
           </Field>
         ) : mode === "event_time" ? null : (
           <Field label={mode === "reply" || mode === "click" ? "Give up waiting after" : "Wait for"}>
@@ -342,7 +436,7 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
         )}
         <p className="text-xs text-ink-3">
           {mode === "reply"
-            ? "The contact continues as soon as they reply by SMS or WhatsApp, or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)” to treat the two cases differently."
+            ? "The contact continues as soon as they send a text, WhatsApp or email reply, or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)” to treat the two cases differently."
             : mode === "click"
             ? "The contact continues as soon as they click the trigger link (sent to them personally), or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)”."
             : mode === "event_time"
@@ -375,6 +469,7 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
       title={def?.label || "Step"}
       subtitle={def?.desc}
       onClose={onClose}
+      readOnly={readOnly}
       footer={
         <button type="button" onClick={onDelete} className="inline-flex items-center gap-1.5 text-sm font-medium text-red-400 hover:text-red-300">
           <Trash2 className="h-4 w-4" /> Delete step
@@ -389,14 +484,6 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
       </div>
     </PanelShell>
   );
-}
-
-function toLocalInput(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function ActionFields({ step, config, setConfig, lookups, workflowId }) {
@@ -485,16 +572,20 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
           <TextArea value={config.body || ""} onChange={(e) => setConfig({ body: e.target.value })} />
         </Field>
       );
-    case "assign_user":
+    case "assign_user": {
+      // Saved as the member's uid. Steps saved before stored the name (or email): shown as that member, upgraded on change.
+      const member = resolveStaffMember(config.user, lookups.staff);
+      const value = member?.id || config.user || "";
       return (
-        <Field label="Team member" hint={lookups.staff.length ? undefined : "No team members found for this sub-account."}>
-          <NativeSelect value={config.user || ""} onChange={(e) => setConfig({ user: e.target.value })}>
+        <Field label="Team member" hint={lookups.staff.length ? "The contact's “Assigned to” becomes this team member." : "No team members found for this sub-account."}>
+          <NativeSelect value={value} onChange={(e) => setConfig({ user: e.target.value })}>
             <option value="">Select a team member…</option>
-            {config.user && !lookups.staff.some((m) => m.name === config.user) && <option value={config.user}>{config.user} (no longer on the team)</option>}
-            {lookups.staff.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+            {config.user && !member && <option value={config.user}>{config.user} (no longer on the team)</option>}
+            {lookups.staff.map((m) => <option key={m.id} value={m.id}>{m.label || m.name}{m.email && m.email !== (m.label || m.name) ? ` (${m.email})` : ""}</option>)}
           </NativeSelect>
         </Field>
       );
+    }
     case "remove_assigned_user":
       return <p className="text-sm text-ink-2">Clears the “Assigned to” field on the contact. Nothing to configure.</p>;
     case "set_dnd":
@@ -877,8 +968,20 @@ function FormatterFields({ config, setConfig, lookups }) {
   );
 }
 
-function SplitConfig({ step, onChange }) {
+/** Ask before deleting a branch / path (with the steps inside it). Undo still works afterwards. */
+async function confirmRemoveBranch(b, noun) {
+  const n = countSteps(b.steps || []);
+  return confirmAction({
+    title: `Delete ${noun} “${b.name || noun}”?`,
+    description: `${n ? `The ${n} step${n === 1 ? "" : "s"} inside it ${n === 1 ? "is" : "are"} deleted too. ` : ""}You can undo this with Ctrl+Z.`,
+    confirmText: noun === "path" ? "Delete Path" : "Delete Branch",
+  });
+}
+
+function SplitConfig({ step: rawStep, onChange }) {
+  const step = { ...rawStep, branches: rawStep.branches || [] };
   const setBranch = (id, patch) => onChange({ ...step, branches: step.branches.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+  const removePath = async (b) => { if (await confirmRemoveBranch(b, "path")) onChange({ ...step, branches: step.branches.filter((x) => x.id !== b.id) }); };
   const used = step.branches.reduce((a, b) => a + (Number(b.percent) || 0), 0);
   const remainder = Math.max(0, 100 - used);
   return (
@@ -892,7 +995,7 @@ function SplitConfig({ step, onChange }) {
           <Field label="Share %" className="w-24">
             <TextInput type="number" min="1" max="100" placeholder="50" value={b.percent ?? ""} onChange={(e) => setBranch(b.id, { percent: e.target.value === "" ? "" : Number(e.target.value) })} />
           </Field>
-          <button type="button" disabled={step.branches.length <= 1} aria-label="Delete path" onClick={() => onChange({ ...step, branches: step.branches.filter((x) => x.id !== b.id) })} className="mb-1 shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-3">
+          <button type="button" disabled={step.branches.length <= 1} aria-label={`Delete path ${b.name}`} onClick={() => removePath(b)} className="mb-1 shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-3">
             <Trash2 aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
@@ -905,9 +1008,11 @@ function SplitConfig({ step, onChange }) {
   );
 }
 
-function IfElseConfig({ step, lookups, onChange }) {
-  if (step.split) return <SplitConfig step={step} onChange={onChange} />;
+function IfElseConfig({ step: rawStep, lookups, onChange }) {
+  if (rawStep.split) return <SplitConfig step={rawStep} onChange={onChange} />;
+  const step = { ...rawStep, branches: rawStep.branches || [] };
   const setBranch = (id, patch) => onChange({ ...step, branches: step.branches.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+  const removeBranch = async (b) => { if (await confirmRemoveBranch(b, "branch")) onChange({ ...step, branches: step.branches.filter((x) => x.id !== b.id) }); };
   return (
     <div className="space-y-5">
       <p className="text-xs text-ink-3">Branches are checked top to bottom. The contact follows the first branch they match; if none match they follow <strong>Else</strong>. All paths then continue below the If / Else.</p>
@@ -915,13 +1020,13 @@ function IfElseConfig({ step, lookups, onChange }) {
         <section key={b.id} className="rounded-lg border border-line p-3">
           <div className="mb-3 flex items-center gap-2">
             <TextInput aria-label="Branch name" value={b.name} onChange={(e) => setBranch(b.id, { name: e.target.value })} />
-            <button type="button" disabled={step.branches.length <= 1} aria-label="Delete branch" title={step.branches.length <= 1 ? "An If / Else needs at least one branch" : "Delete branch"} onClick={() => onChange({ ...step, branches: step.branches.filter((x) => x.id !== b.id) })} className="shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-3">
+            <button type="button" disabled={step.branches.length <= 1} aria-label="Delete branch" title={step.branches.length <= 1 ? "An If / Else needs at least one branch" : "Delete branch"} onClick={() => removeBranch(b)} className="shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-3">
               <Trash2 aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
           <ConditionsEditor
             scope="ifelse"
-            conditions={b.conditions}
+            conditions={b.conditions || []}
             match={b.match}
             tags={lookups.tags}
             customFields={lookups.customFields}

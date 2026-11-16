@@ -1,3 +1,4 @@
+import { EXTRA_TRIGGER_GROUPS } from "./catalog/extraTriggers.js";
 /**
  * Workflow builder - pure logic (no React, no Firestore).
  *
@@ -25,6 +26,11 @@ export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "rescheduled", "c
 export const SETTABLE_APPOINTMENT_STATUSES = APPOINTMENT_STATUSES.filter((st) => st !== "rescheduled");
 export const MESSAGE_CHANNELS = ["sms", "whatsapp", "email"];
 export const WAIT_UNITS = ["minutes", "hours", "days", "weeks"];
+export const WAIT_UNIT_MS = { minutes: 60000, hours: 3600000, days: 86400000, weeks: 604800000 };
+/** The longest a contact can be held in one Wait step (same limit as the engine). */
+export const MAX_WAIT_DAYS = 365;
+/** More steps than this make a workflow hard to follow and slow to run: split it with "Add to workflow". */
+export const MAX_STEPS = 200;
 
 export const STANDARD_CONTACT_FIELDS = [
   { value: "first_name", label: "First name" },
@@ -69,7 +75,8 @@ export const CONDITION_FIELDS = [
   { value: "contact.company", label: "Company" },
   { value: "contact.job_title", label: "Job title" },
   { value: "contact.source", label: "Lead source" },
-  { value: "contact.assigned_to", label: "Assigned user" },
+  // value = team member uid (contacts saved before the picker may hold an email or a name; resolveStaffMember matches those)
+  { value: "contact.assigned_to", label: "Assigned user", operators: ["equals", "not_equals", "is_empty", "is_not_empty"], optionsFrom: "staff" },
   // Opportunity: the opportunity that started the workflow (or that a Create / update opportunity step wrote), else
   // the contact's latest one. Same paths the backend engine resolves (engine.js OPPORTUNITY_FIELDS).
   //   optionsFrom: "pipelines" (value = pipeline id) | "stages" (value = stage name, any pipeline) | "staff" (value = uid)
@@ -147,7 +154,7 @@ export function operatorNeedsValue(operator) {
 const anyOption = { value: "", label: "Any" };
 const toOptions = (list) => list.map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) }));
 
-export const TRIGGER_CATALOG = [
+const BASE_TRIGGER_CATALOG = [
   {
     group: "Contact",
     items: [
@@ -291,6 +298,18 @@ export const TRIGGER_CATALOG = [
     ],
   },
 ];
+
+/** Built-in triggers plus catalog/extraTriggers.js (same group name → appended to that group). */
+function mergeTriggerGroups(base, extra) {
+  const out = base.map((g) => ({ ...g, items: [...g.items] }));
+  for (const g of extra || []) {
+    const hit = out.find((x) => x.group === g.group);
+    if (hit) hit.items.push(...(g.items || []));
+    else out.push({ ...g, items: [...(g.items || [])] });
+  }
+  return out;
+}
+export const TRIGGER_CATALOG = mergeTriggerGroups(BASE_TRIGGER_CATALOG, EXTRA_TRIGGER_GROUPS);
 
 export const TRIGGER_BY_TYPE = Object.fromEntries(TRIGGER_CATALOG.flatMap((g) => g.items.map((t) => [t.type, t])));
 
@@ -457,12 +476,16 @@ export function browserTimeZone() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
 }
 
-/** Same defaults as HighLevel: contacts enter once unless "Allow re-entry" is switched on. */
-export function defaultSettings() {
-  return { allow_reenrollment: false, stop_on_response: false, time_window: { enabled: false, days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", timezone: browserTimeZone() } };
+/**
+ * Same defaults as HighLevel: contacts enter once unless "Allow re-entry" is switched on. The time window uses the
+ * sub-account's time zone when it is known (pass it in), else the browser's.
+ */
+export function defaultSettings(timezone) {
+  const tz = timezone && isValidTimeZone(timezone) ? timezone : browserTimeZone();
+  return { allow_reenrollment: false, stop_on_response: false, time_window: { enabled: false, days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", timezone: tz } };
 }
 
-export function emptyWorkflow({ name, subAccountId, ownerUid, folderId = null }) {
+export function emptyWorkflow({ name, subAccountId, ownerUid, folderId = null, timezone }) {
   const now = new Date().toISOString();
   return {
     name,
@@ -473,7 +496,8 @@ export function emptyWorkflow({ name, subAccountId, ownerUid, folderId = null })
     triggers: [],
     trigger_types: [],
     steps: [],
-    settings: defaultSettings(),
+    settings: defaultSettings(timezone),
+    notes: [],
     enrolled_total: 0,
     enrolled_active: 0,
     run_count: 0,
@@ -494,7 +518,7 @@ function slotList(steps, parentId, slot) {
   const parent = findStep(steps, parentId)?.step;
   if (!parent || parent.kind !== "if_else") return null;
   if (slot === "else") return parent.else_steps || [];
-  return parent.branches.find((b) => b.id === slot)?.steps || null;
+  return (parent.branches || []).find((b) => b.id === slot)?.steps || null;
 }
 
 export function findStep(steps, id) {
@@ -538,7 +562,7 @@ function replaceSlot(steps, parentId, slot, list) {
   return mapSteps(steps, (s) => {
     if (s.id !== parentId) return s;
     if (slot === "else") return { ...s, else_steps: list };
-    return { ...s, branches: s.branches.map((b) => (b.id === slot ? { ...b, steps: list } : b)) };
+    return { ...s, branches: (s.branches || []).map((b) => (b.id === slot ? { ...b, steps: list } : b)) };
   });
 }
 
@@ -548,7 +572,7 @@ export function removeStep(steps, id) {
       .filter((s) => s.id !== id)
       .map((s) =>
         s.kind === "if_else"
-          ? { ...s, branches: s.branches.map((b) => ({ ...b, steps: filter(b.steps) })), else_steps: filter(s.else_steps) }
+          ? { ...s, branches: (s.branches || []).map((b) => ({ ...b, steps: filter(b.steps) })), else_steps: filter(s.else_steps) }
           : s
       );
   return filter(steps);
@@ -612,35 +636,68 @@ export function moveStep(steps, id, loc) {
 }
 
 export function addBranch(steps, ifElseId) {
-  return updateStep(steps, ifElseId, (s) => ({
-    branches: [...s.branches, { id: newId("brn"), name: `Branch ${s.branches.length + 1}`, match: "all", conditions: [{ field: "contact.tags", operator: "has_tag", value: "" }], steps: [] }],
-  }));
+  return updateStep(steps, ifElseId, (s) => {
+    const branches = s.branches || [];
+    return { branches: [...branches, { id: newId("brn"), name: `Branch ${branches.length + 1}`, match: "all", conditions: [{ field: "contact.tags", operator: "has_tag", value: "" }], steps: [] }] };
+  });
 }
 
 export function removeBranch(steps, ifElseId, branchId) {
-  return updateStep(steps, ifElseId, (s) => (s.branches.length <= 1 ? {} : { branches: s.branches.filter((b) => b.id !== branchId) }));
+  return updateStep(steps, ifElseId, (s) => ((s.branches || []).length <= 1 ? {} : { branches: s.branches.filter((b) => b.id !== branchId) }));
 }
 
-/** Deep copy with fresh ids (duplicate step). */
-export function cloneStep(step) {
-  const copy = JSON.parse(JSON.stringify(step));
+/**
+ * Deep copies of a list of steps with fresh ids for every step and branch (duplicate, paste, "Duplicate workflow").
+ * A Go-to inside the copied steps that jumps to another copied step is pointed at that step's copy; a jump to a step
+ * outside the copied set keeps its target. If / Else steps saved without branches or an else path are tolerated.
+ */
+export function cloneSteps(steps) {
+  const copy = JSON.parse(JSON.stringify(Array.isArray(steps) ? steps : []));
+  const idMap = new Map();
   const reid = (s) => {
-    s.id = newId("stp");
+    if (!s || typeof s !== "object") return;
+    const fresh = newId("stp");
+    if (s.id) idMap.set(s.id, fresh);
+    s.id = fresh;
     if (s.kind === "if_else") {
-      s.branches.forEach((b) => { b.id = newId("brn"); b.steps.forEach(reid); });
+      s.branches = (Array.isArray(s.branches) ? s.branches : []).map((b) => ({ ...(b || {}), id: newId("brn"), steps: Array.isArray(b?.steps) ? b.steps : [] }));
+      s.else_steps = Array.isArray(s.else_steps) ? s.else_steps : [];
+      s.branches.forEach((b) => b.steps.forEach(reid));
       s.else_steps.forEach(reid);
     }
   };
-  reid(copy);
-  return copy;
+  const remap = (list) => list.forEach((s) => {
+    if (!s || typeof s !== "object") return;
+    if (s.kind === "go_to" && s.config?.target_step_id && idMap.has(s.config.target_step_id)) s.config.target_step_id = idMap.get(s.config.target_step_id);
+    if (s.kind === "if_else") {
+      s.branches.forEach((b) => remap(b.steps));
+      remap(s.else_steps);
+    }
+  });
+  copy.forEach(reid);
+  remap(copy);
+  return copy.filter((s) => s && typeof s === "object");
+}
+
+/** Deep copy of one step (with everything inside it) with fresh ids. */
+export function cloneStep(step) {
+  return cloneSteps([step])[0];
+}
+
+/** Copies of triggers with fresh ids; an inbound webhook gets a new secret (a copy must never share the old URL). */
+export function cloneTriggers(triggers) {
+  return JSON.parse(JSON.stringify(Array.isArray(triggers) ? triggers : []))
+    .filter((t) => t && typeof t === "object")
+    .map((t) => ({ ...t, id: newId("trg"), config: TRIGGER_BY_TYPE[t.type]?.special === "webhook" ? { ...(t.config || {}), webhook_secret: newWebhookSecret() } : t.config || {} }));
 }
 
 export function flattenSteps(steps) {
   const out = [];
   const walk = (list) => (list || []).forEach((s) => {
+    if (!s) return;
     out.push(s);
     if (s.kind === "if_else") {
-      s.branches.forEach((b) => walk(b.steps));
+      (s.branches || []).forEach((b) => walk(b?.steps));
       walk(s.else_steps);
     }
   });
@@ -657,12 +714,44 @@ export function triggerTypesOf(workflow) {
 // ---- Validation ------------------------------------------------------------
 
 /**
+ * A JSON import / copy writes "missing:<kind>:<name>" where it could not re-link a reference in this sub-account (see
+ * list/workflowTransfer.js), so a trigger for pipeline "Sales" never silently becomes "any pipeline". Such a value
+ * must be chosen again before the workflow can run. (Same wording as list/workflowListModel.referenceIssues.)
+ */
+const MISSING_REF_PREFIX = "missing:";
+const MISSING_REF_LABELS = {
+  pipeline: "Pipeline", stage: "Pipeline stage", form: "Form", campaign: "Campaign", staff: "Team member",
+  custom_field: "Custom field", trigger_link: "Trigger link", workflow: "Workflow", email_template: "Email template", sms_template: "SMS message",
+};
+export const isMissingReference = (v) => typeof v === "string" && v.startsWith(MISSING_REF_PREFIX);
+
+/** "missing:pipeline:Sales" -> "Pipeline “Sales” was not found in this sub-account - choose it again." */
+export function missingReferenceMessage(v) {
+  const [, kind = "", ...rest] = String(v).split(":");
+  const name = rest.join(":");
+  return `${MISSING_REF_LABELS[kind] || "Item"}${name ? ` “${name}”` : ""} was not found in this sub-account - choose it again.`;
+}
+
+/** Every "missing:" value anywhere inside `value` (config objects, condition lists) -> one issue each. */
+function collectMissingReferences(value, scope, id, issues, seen) {
+  if (isMissingReference(value)) {
+    const message = missingReferenceMessage(value);
+    const key = `${id}|${message}`;
+    if (!seen.has(key)) { seen.add(key); issues.push({ scope, id, message }); }
+    return;
+  }
+  if (Array.isArray(value)) value.forEach((v) => collectMissingReferences(v, scope, id, issues, seen));
+  else if (value && typeof value === "object") Object.values(value).forEach((v) => collectMissingReferences(v, scope, id, issues, seen));
+}
+
+/**
  * Problems that would stop a workflow from doing what it says. A workflow with
  * issues can be saved as a draft but cannot be published.
  * ctx: { emailTemplateIds, smsTemplateIds, pipelines:[{id,stages:[{name}]}], workflowIds:Set, staffEmails:Set }  (optional - skips existence checks when absent)
  */
 export function validateWorkflow(workflow, ctx = {}) {
   const issues = [];
+  const seenMissing = new Set();
   const triggers = workflow.triggers || [];
   if (!triggers.length) issues.push({ scope: "workflow", message: "Add a trigger - it decides when contacts enter this workflow." });
 
@@ -675,7 +764,7 @@ export function validateWorkflow(workflow, ctx = {}) {
     if (t.type === "trigger_link_clicked" && t.config?.link_id && ctx.triggerLinkIds && !ctx.triggerLinkIds.has(t.config.link_id)) {
       issues.push({ scope: "trigger", id: t.id, message: "Trigger link clicked: the selected trigger link no longer exists." });
     }
-    if (def.special === "webhook" && !t.config?.webhook_secret) issues.push({ scope: "trigger", id: t.id, message: "Inbound webhook has no secret. Re-add the trigger." });
+    // (The inbound webhook's secret is issued and kept by the server - getWorkflowWebhookUrl - so it is not checked here.)
     if (t.type === "opportunity_stale") {
       const days = Number(t.config?.days);
       if (!Number.isInteger(days) || days < 1) issues.push({ scope: "trigger", id: t.id, message: "Stale opportunity: enter how many days (1 or more) a deal may stay in a stage." });
@@ -684,25 +773,40 @@ export function validateWorkflow(workflow, ctx = {}) {
       const problem = conditionProblem(c);
       if (problem) issues.push({ scope: "trigger", id: t.id, message: `${def.label} filter: ${problem}` });
     }
+    // References an import could not re-link, and filters pointing at a pipeline / form / campaign that is gone
+    // (such a trigger would silently never fire). ctx.formIds is optional (validationContext has no forms yet).
+    collectMissingReferences(t.config, "trigger", t.id, issues, seenMissing);
+    collectMissingReferences(t.conditions, "trigger", t.id, issues, seenMissing);
+    const tc = t.config || {};
+    if (tc.pipeline_id && !isMissingReference(tc.pipeline_id) && ctx.pipelines && !ctx.pipelines.some((p) => p.id === tc.pipeline_id)) issues.push({ scope: "trigger", id: t.id, message: `${def.label}: the selected pipeline no longer exists.` });
+    if (tc.form_id && !isMissingReference(tc.form_id) && ctx.formIds && !ctx.formIds.has(tc.form_id)) issues.push({ scope: "trigger", id: t.id, message: `${def.label}: the selected form no longer exists.` });
+    if (tc.campaign_id && !isMissingReference(tc.campaign_id) && ctx.campaignIds && !ctx.campaignIds.has(tc.campaign_id)) issues.push({ scope: "trigger", id: t.id, message: `${def.label}: the selected campaign no longer exists.` });
   }
 
   const tw = workflow.settings?.time_window;
   if (tw?.enabled) {
     if (!Array.isArray(tw.days) || !tw.days.length) issues.push({ scope: "workflow", message: "Time window: choose at least one day." });
-    else if (!(tw.start && tw.end && tw.start < tw.end)) issues.push({ scope: "workflow", message: "Time window: the start time must be before the end time." });
+    else if (!timeWindowHoursValid(tw)) issues.push({ scope: "workflow", message: "Time window: choose a start and an end time - they can't be the same." });
     if (!isValidTimeZone(tw.timezone)) issues.push({ scope: "workflow", message: "Time window: choose a valid time zone." });
   }
 
   const steps = workflow.steps || [];
-  const allIds = new Set(flattenSteps(steps).map((x) => x.id));
+  const all = flattenSteps(steps);
+  const allIds = new Set(all.map((x) => x.id));
   if (!steps.length) issues.push({ scope: "workflow", message: "Add at least one action." });
+  if (all.length > MAX_STEPS) issues.push({ scope: "workflow", message: `This workflow has ${all.length} steps - the limit is ${MAX_STEPS}. Move part of it into another workflow and connect them with an "Add to workflow" step.` });
+  const tooLong = (amount, unit) => Number(amount) * (WAIT_UNIT_MS[unit] || 0) > MAX_WAIT_DAYS * WAIT_UNIT_MS.days;
 
-  for (const s of flattenSteps(steps)) {
+  for (const s of all) {
     const label = s.name || STEP_BY_TYPE[s.type || s.kind]?.label || s.kind;
     const c = s.config || {};
+    collectMissingReferences(s.config, "step", s.id, issues, seenMissing);
+    if (s.kind === "if_else") (s.branches || []).forEach((b) => collectMissingReferences(b?.conditions, "step", s.id, issues, seenMissing));
     if (s.kind === "wait") {
       if (c.mode === "until") {
-        if (!Number.isFinite(Date.parse(c.until))) issues.push({ scope: "step", id: s.id, message: "Wait: choose a date and time." });
+        const at = Date.parse(c.until);
+        if (!Number.isFinite(at)) issues.push({ scope: "step", id: s.id, message: "Wait: choose a date and time." });
+        else if (at - Date.now() > MAX_WAIT_DAYS * WAIT_UNIT_MS.days) issues.push({ scope: "step", id: s.id, message: `Wait: choose a date within the next ${MAX_WAIT_DAYS} days.` });
         continue;
       }
       if (c.mode === "event_time") {
@@ -710,6 +814,7 @@ export function validateWorkflow(workflow, ctx = {}) {
         const amt = Number(c.amount);
         if (c.amount === "" || c.amount === undefined || !Number.isFinite(amt) || amt < 0) issues.push({ scope: "step", id: s.id, message: "Wait: enter an amount of 0 or more." });
         else if (!WAIT_UNITS.includes(c.unit)) issues.push({ scope: "step", id: s.id, message: "Wait: choose a unit." });
+        else if (tooLong(amt, c.unit)) issues.push({ scope: "step", id: s.id, message: `Wait: the longest wait is ${MAX_WAIT_DAYS} days.` });
         if (c.anchor === "contact_field" && !c.field) issues.push({ scope: "step", id: s.id, message: "Wait: choose the contact date field." });
         continue;
       }
@@ -721,6 +826,7 @@ export function validateWorkflow(workflow, ctx = {}) {
       const what = c.mode === "reply" || c.mode === "click" ? "Wait: enter a timeout greater than 0." : "Wait: enter an amount greater than 0.";
       if (!Number.isFinite(amount) || amount <= 0) issues.push({ scope: "step", id: s.id, message: what });
       else if (!WAIT_UNITS.includes(c.unit)) issues.push({ scope: "step", id: s.id, message: "Wait: choose a unit." });
+      else if (tooLong(amount, c.unit)) issues.push({ scope: "step", id: s.id, message: `Wait: the longest wait is ${MAX_WAIT_DAYS} days.` });
       continue;
     }
     if (s.kind === "go_to") {
@@ -817,7 +923,7 @@ export function validateWorkflow(workflow, ctx = {}) {
         else if (c.workflow_id !== "all" && ctx.workflowIds && !ctx.workflowIds.has(c.workflow_id)) issues.push({ scope: "step", id: s.id, message: `${label}: the selected workflow no longer exists.` });
         break;
       case "custom_webhook":
-        if (!/^https?:\/\/.+/i.test(String(c.url || "").trim())) issues.push({ scope: "step", id: s.id, message: "Webhook: enter a URL starting with https://." });
+        if (!/^https?:\/\/.+/i.test(String(c.url || "").trim())) issues.push({ scope: "step", id: s.id, message: "Webhook: enter a URL starting with http:// or https://." });
         break;
       case "send_review_request":
         if (!["sms", "email"].includes(c.channel)) issues.push({ scope: "step", id: s.id, message: "Send review request: choose SMS or email." });
@@ -847,6 +953,18 @@ export function validateWorkflow(workflow, ctx = {}) {
   }
   return issues;
 }
+
+/**
+ * A time window needs a start and an end in HH:MM that are not the same. The end may be earlier than the start: that is
+ * an overnight window (e.g. 22:00 - 06:00 runs from 10 pm until 6 am the next morning).
+ */
+export function timeWindowHoursValid(tw) {
+  const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  return Boolean(tw && hm.test(String(tw.start || "")) && hm.test(String(tw.end || "")) && tw.start !== tw.end);
+}
+
+/** Does this time window run past midnight (end earlier than start)? */
+export const isOvernightWindow = (tw) => timeWindowHoursValid(tw) && tw.end < tw.start;
 
 export function isValidTimeZone(tz) {
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return Boolean(tz); } catch { return false; }
@@ -887,7 +1005,7 @@ export function describeTrigger(t, names = {}) {
 export function describeStep(step, lookups = {}) {
   const c = step.config || {};
   if (step.kind === "wait") {
-    if (c.mode === "until") return c.until ? `Wait until ${new Date(c.until).toLocaleString()}` : "Choose a date and time";
+    if (c.mode === "until") return c.until ? `Wait until ${formatInZone(c.until, lookups.timezone)}` : "Choose a date and time";
     if (c.mode === "event_time") {
       const amt = Number(c.amount);
       const unit = Number.isFinite(amt) && amt === 1 ? String(c.unit || "").replace(/s$/, "") : c.unit;
@@ -916,7 +1034,7 @@ export function describeStep(step, lookups = {}) {
     case "update_contact_field": return c.field ? `${c.field.replace("custom_fields.", "")} = ${c.value || "(empty)"}` : "Choose a field";
     case "create_task": return c.title || "Enter a title";
     case "add_note": return c.body ? c.body.slice(0, 60) : "Write a note";
-    case "assign_user": return c.user || "Choose a team member";
+    case "assign_user": return c.user ? lookups.staff?.[c.user] || lookups.staffAlias?.[String(c.user).trim().toLowerCase()] || c.user : "Choose a team member";
     case "remove_assigned_user": return "Clear the assigned user";
     case "set_dnd": return `${c.enabled === false ? "Turn off" : "Turn on"} DND · ${c.channel || "?"}`;
     case "internal_notification": return (c.recipients || []).length ? `To ${c.recipients.length} team member${c.recipients.length > 1 ? "s" : ""}` : "Choose recipients";
@@ -977,4 +1095,217 @@ export function upgradeLegacyWorkflow(w) {
 export function toSavePayload(w) {
   const { id: _id, ...rest } = w;
   return { ...rest, trigger_types: triggerTypesOf(w), updated_at: new Date().toISOString() };
+}
+
+// ---- Team members ----------------------------------------------------------
+
+/**
+ * The team member a stored value points at: a uid (what pickers save now), else an email or a name (what older
+ * "Assign to user" steps and contacts saved). staff: [{ id, email, name, label }]. Returns the member or null.
+ */
+export function resolveStaffMember(value, staff = []) {
+  const v = String(value ?? "").trim();
+  if (!v) return null;
+  const low = v.toLowerCase();
+  const list = Array.isArray(staff) ? staff : [];
+  return list.find((m) => m.id === v)
+    || list.find((m) => String(m.email || "").toLowerCase() === low)
+    || list.find((m) => String(m.name || "").trim().toLowerCase() === low || String(m.label || "").trim().toLowerCase() === low)
+    || null;
+}
+
+// ---- Draft vs live (published workflows) -----------------------------------
+//
+// A published workflow keeps the edits in `draft` = { triggers, steps, settings, notes, updated_at, updated_by } until
+// someone presses "Publish changes"; the runner only ever reads the live fields. Name and description are not part of
+// the draft (they change nothing about what runs).
+
+export const DRAFT_FIELDS = ["triggers", "steps", "settings", "notes"];
+
+/** The parts of a workflow that decide what runs (plus the canvas notes), with empty defaults. */
+export function workflowContent(w) {
+  return {
+    triggers: Array.isArray(w?.triggers) ? w.triggers : [],
+    steps: Array.isArray(w?.steps) ? w.steps : [],
+    settings: w?.settings && typeof w.settings === "object" ? w.settings : {},
+    notes: Array.isArray(w?.notes) ? w.notes : [],
+  };
+}
+
+function stableStringify(v) {
+  if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stableStringify(v[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v === undefined ? null : v);
+}
+
+/** Do two workflows have the same triggers, steps, settings and notes (key order does not matter)? */
+export function sameContent(a, b) {
+  return stableStringify(workflowContent(a)) === stableStringify(workflowContent(b));
+}
+
+export const hasSavedDraft = (w) => Boolean(w?.draft && typeof w.draft === "object" && !Array.isArray(w.draft));
+
+/** What the builder shows: the saved draft (when there is one) over the live fields. */
+export function applyDraft(w) {
+  if (!hasSavedDraft(w)) return w;
+  const out = { ...w };
+  for (const f of DRAFT_FIELDS) if (w.draft[f] !== undefined) out[f] = w.draft[f];
+  return out;
+}
+
+// ---- Inbound webhook secrets -----------------------------------------------
+
+const isWebhookTrigger = (t) => TRIGGER_BY_TYPE[t?.type]?.special === "webhook";
+
+/** Triggers without their webhook secrets (saved versions never store a secret). */
+export function stripWebhookSecrets(triggers) {
+  return (Array.isArray(triggers) ? triggers : []).map((t) => {
+    if (!isWebhookTrigger(t) || !t.config || !("webhook_secret" in t.config)) return t;
+    const { webhook_secret: _secret, ...config } = t.config;
+    return { ...t, config };
+  });
+}
+
+/**
+ * Inbound webhook triggers in `next` get the secret the same trigger has in `current` (the saved workflow), so a URL
+ * that was rotated meanwhile, or a version being restored, never brings back an old secret.
+ *   restore: true  -> never keep a secret from `next` (an old version); a webhook trigger the current workflow does
+ *                     not have reuses the current workflow's secret, else gets a new one.
+ */
+export function keepWebhookSecrets(next, current, { restore = false } = {}) {
+  const pool = (Array.isArray(current) ? current : []).filter((t) => isWebhookTrigger(t) && t.config?.webhook_secret);
+  const used = new Set();
+  return (Array.isArray(next) ? next : []).map((t) => {
+    if (!isWebhookTrigger(t)) return t;
+    const saved = pool.find((c) => c.id === t.id);
+    // A secret rotated in this browser (servers without getWorkflowWebhookUrl) wins over the saved one.
+    const rotatedHere = !restore && t.config?.webhook_secret && t.config?.webhook_secret_rotated_at
+      && String(t.config.webhook_secret_rotated_at) > String(saved?.config.webhook_secret_rotated_at || "");
+    let secret = rotatedHere ? t.config.webhook_secret : saved?.config.webhook_secret;
+    if (!secret && !restore) secret = t.config?.webhook_secret;
+    if (!secret && restore) secret = pool.find((c) => !used.has(c.config.webhook_secret))?.config.webhook_secret || newWebhookSecret();
+    if (!secret) return t;
+    used.add(secret);
+    return { ...t, config: { ...(t.config || {}), webhook_secret: secret } };
+  });
+}
+
+// ---- Time zones ------------------------------------------------------------
+
+function zoneParts(ms, tz) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(new Date(ms));
+  const get = (type) => Number(parts.find((p) => p.type === type)?.value);
+  return { y: get("year"), mo: get("month"), d: get("day"), h: get("hour") % 24, mi: get("minute"), s: get("second") };
+}
+
+function zoneOffsetMs(ms, tz) {
+  const p = zoneParts(ms, tz);
+  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000;
+}
+
+/** "2026-03-01T09:30" read as a wall-clock time in `tz` -> ISO instant. Without a valid tz: the browser's time zone. */
+export function zonedLocalToIso(local, tz) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(local || ""));
+  if (!m) return "";
+  if (!tz || !isValidTimeZone(tz)) {
+    const d = new Date(local);
+    return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+  }
+  const wall = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+  let ts = wall - zoneOffsetMs(wall, tz);
+  ts = wall - zoneOffsetMs(ts, tz); // second pass: the offset at the real instant (daylight saving changes)
+  return new Date(ts).toISOString();
+}
+
+/** ISO instant -> "YYYY-MM-DDTHH:MM" wall-clock time in `tz` (for a datetime-local input). */
+export function isoToZonedLocal(iso, tz) {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  if (!tz || !isValidTimeZone(tz)) {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  const p = zoneParts(ms, tz);
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}`;
+}
+
+function formatInZone(iso, tz) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an invalid date";
+  try {
+    return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", ...(tz && isValidTimeZone(tz) ? { timeZone: tz } : {}) });
+  } catch {
+    return d.toLocaleString();
+  }
+}
+
+// ---- Runs (enrollment history, canvas counts) ------------------------------
+
+/**
+ * Per-step numbers for the canvas badges, from AutomationRun docs (test runs are ignored):
+ *   waiting - contacts held at the step right now (a Wait, or an action waiting for the time window);
+ *   passed  - contacts whose run went through the step (counted once per run).
+ * Returns { [stepId]: { waiting, passed } }.
+ */
+export function stepRunCounts(runs) {
+  const out = {};
+  const bump = (id, key) => {
+    if (!id) return;
+    if (!out[id]) out[id] = { waiting: 0, passed: 0 };
+    out[id][key] += 1;
+  };
+  for (const r of Array.isArray(runs) ? runs : []) {
+    if (!r || r.is_test) continue;
+    const log = Array.isArray(r.steps) ? r.steps : [];
+    let waitingAt = null;
+    if (r.status === "waiting") {
+      for (let i = log.length - 1; i >= 0; i--) {
+        if (log[i]?.status === "waiting" && log[i].node_id) { waitingAt = log[i].node_id; break; }
+      }
+      waitingAt = waitingAt || r.current_node_id || null;
+    }
+    const seen = new Set(log.map((x) => x?.node_id).filter(Boolean));
+    seen.forEach((id) => { if (id !== waitingAt) bump(id, "passed"); });
+    if (waitingAt) bump(waitingAt, "waiting");
+  }
+  return out;
+}
+
+/** Where a manual enrollment came from (enrollContactsInWorkflow `source`). */
+export const ENROLL_SOURCE_LABELS = {
+  contacts: "Added from Contacts",
+  pipeline: "Added from Opportunities",
+  import: "Added by a contact import",
+  conversations: "Added from Conversations",
+  conversations_bulk: "Added from Conversations",
+  builder: "Added in the workflow builder",
+  api: "Added through the API",
+};
+
+const MANUAL_RUN_TYPES = new Set(["manual_bulk_enroll", "manual_enroll"]);
+
+/** Filter key of a run: its trigger type, or "source:<source>" for contacts someone added by hand. */
+export function runSourceKey(run) {
+  const type = run?.trigger_type || "";
+  const source = run?.source || run?.trigger_payload?.source || "";
+  const manual = MANUAL_RUN_TYPES.has(type) || (source && !TRIGGER_BY_TYPE[type] && type !== "manual_test" && type !== "added_from_workflow");
+  if (manual) return `source:${source || "manual"}`;
+  return type || "unknown";
+}
+
+/** Plain-language "how did this contact get here" for a run. */
+export function runSourceLabel(run) {
+  const type = run?.trigger_type || "";
+  const payload = run?.trigger_payload || {};
+  if (type === "manual_test") return "Test run";
+  if (type === "added_from_workflow") return payload.from_workflow_name ? `Added by workflow “${payload.from_workflow_name}”` : "Added by another workflow";
+  const key = runSourceKey(run);
+  if (key.startsWith("source:")) return ENROLL_SOURCE_LABELS[key.slice(7)] || "Added by a team member";
+  return TRIGGER_BY_TYPE[type]?.label || (type ? type.replace(/_/g, " ").replace(/^./, (ch) => ch.toUpperCase()) : "—");
 }

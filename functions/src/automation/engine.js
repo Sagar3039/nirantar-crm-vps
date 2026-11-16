@@ -105,7 +105,7 @@ const OPERATORS = Object.freeze([
   "not_has_tag",
 ]);
 
-/** Standard contact fields whose changes the engine reports. */
+/** Standard contact fields whose changes the engine reports (Contact Changed / Field Changed triggers). */
 const CONTACT_WATCHED_FIELDS = Object.freeze([
   "first_name",
   "last_name",
@@ -115,6 +115,13 @@ const CONTACT_WATCHED_FIELDS = Object.freeze([
   "job_title",
   "status",
   "source",
+  "assigned_to",
+  "date_of_birth",
+  "address",
+  "city",
+  "state",
+  "postal_code",
+  "country",
 ]);
 
 /** Fields the "Update Contact Field" action may write (plus custom_fields.<id>). */
@@ -161,10 +168,11 @@ function applyTagChange(tags, tag, add) {
 }
 
 /**
- * Writes made BY the engine stamp `automation_meta` ({ last_run_id, write_id, updated_at, ... }). A contact write
- * stamped this way never fires workflows again - that is what prevents "tag added -> add tag" or "contact updated ->
- * update field" from looping forever. A second write by the same run carries a new write_id and a newer updated_at,
- * so it counts too; a person saving an older copy of the record (same or older stamp) does not.
+ * Writes made BY the engine stamp `automation_meta` ({ last_run_id, write_id, automation_id, hops, updated_at }). Such
+ * a write never re-triggers the workflow that made it, and once a chain of workflow-made changes reaches
+ * MAX_AUTOMATION_HOPS it triggers nothing - that is what stops "tag added -> add tag" or two workflows changing the
+ * same record back and forth from looping forever. A second write by the same run carries a new write_id and a newer
+ * updated_at, so it counts too; a person saving an older copy of the record (same or older stamp) does not.
  */
 function isAutomationWrite(before, after) {
   const prev = before?.automation_meta || null;
@@ -196,6 +204,19 @@ function dealWriteSource(before, after) {
   }
   if (!isAutomationWrite(before, after)) return null;
   return { automationId: after.automation_meta.automation_id || null, hops: automationHops(after) };
+}
+
+/**
+ * Contacts / appointments: same idea as deals. A write stamped by a workflow ({ automation_id, hops }) triggers every
+ * OTHER workflow (the writer is skipped, see runner.processEvents) until the chain reaches MAX_AUTOMATION_HOPS.
+ * Returns null for people / other code, { legacy: true } for stamps written before workflows named themselves
+ * (those never triggered anything and still don't), else { automationId, hops }.
+ */
+function recordWriteSource(before, after) {
+  if (!after || !before || !isAutomationWrite(before, after)) return null;
+  const automationId = after.automation_meta.automation_id || null;
+  if (!automationId) return { legacy: true, automationId: null, hops: MAX_AUTOMATION_HOPS };
+  return { automationId, hops: automationHops(after) };
 }
 
 /** The deal's owner (team member uid). Older deals used assigned_to / owner_uid / assigned_user_id. */
@@ -248,16 +269,29 @@ function dealChangedFields(before, after) {
 
 // ---- Event detection -------------------------------------------------------
 
+/**
+ * Contact written -> contact events.
+ *   created -> contact_created + tag_added for each initial tag (nothing for imports marked skip_automation)
+ *   updated -> contact_updated / contact_field_changed / contact_status_changed / tag_added / tag_removed / contact_dnd
+ * A workflow's own write carries `sourceAutomationId` (that workflow is not re-triggered) and `hops` (loop guard).
+ */
 function detectContactEvents(contactId, before, after) {
   if (!after) return []; // deletions are not a trigger
   const subAccountId = after.sub_account_id || "";
   if (!subAccountId) return [];
-  const base = { subAccountId, contactId, collection: "Contact" };
 
   if (!before) {
-    return [{ ...base, type: TRIGGER_TYPES.CONTACT_CREATED, payload: {} }];
+    // CSV import with "Don't trigger workflows" (later edits trigger as usual).
+    if (after.skip_automation === true) return [];
+    const base = { subAccountId, contactId, collection: "Contact", sourceAutomationId: null, hops: 0 };
+    return [
+      { ...base, type: TRIGGER_TYPES.CONTACT_CREATED, payload: {} },
+      ...normalizeTags(after.tags).map((tag) => ({ ...base, type: TRIGGER_TYPES.TAG_ADDED, payload: { tag, on_create: true } })),
+    ];
   }
-  if (isAutomationWrite(before, after)) return [];
+  const source = recordWriteSource(before, after);
+  if (source && source.hops >= MAX_AUTOMATION_HOPS) return []; // loop guard (and legacy stamps)
+  const base = { subAccountId, contactId, collection: "Contact", sourceAutomationId: source?.automationId || null, hops: source?.hops || 0 };
 
   const events = [];
   const changedFields = [];
@@ -402,7 +436,13 @@ function detectAppointmentEvents(appointmentId, before, after) {
   if (!after) return [];
   const subAccountId = after.sub_account_id || "";
   if (!subAccountId) return [];
-  const base = { subAccountId, contactId: after.contact_id || null, collection: "Appointment", recordId: appointmentId };
+  // A workflow's "Update appointment status" write: never re-triggers that workflow, and chains stop at the hop limit.
+  const source = recordWriteSource(before, after);
+  if (source && source.hops >= MAX_AUTOMATION_HOPS) return [];
+  const base = {
+    subAccountId, contactId: after.contact_id || null, collection: "Appointment", recordId: appointmentId,
+    ...(source ? { sourceAutomationId: source.automationId, hops: source.hops } : {}),
+  };
 
   if (after.automation_skip) return []; // one-way / "disabled triggers" calendar imports never run workflows
   if (!before) {
@@ -436,8 +476,10 @@ function detectActivityEvents(activityId, before, after) {
   const base = { subAccountId, contactId: after.contact_id, collection: "Activity", recordId: activityId };
   const events = [];
   // Inbound email is written by the conversations mailbox sync with the same shape (type email, direction inbound).
+  // STOP / opt-out keywords (smsInbound marks them opt_keyword: "stop") are flagged so they never count as a reply.
   if (!before && after.direction === "inbound" && (after.type === "sms" || after.type === "whatsapp" || after.type === "email") && !after.automated) {
-    events.push({ ...base, type: TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED, payload: { channel: after.type } });
+    const optOut = after.opt_keyword === "stop";
+    events.push({ ...base, type: TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED, payload: { channel: after.type, ...(optOut ? { opt_out: true } : {}) } });
   }
   // Calls: the voice webhooks open the Activity as "ringing"/"initiated" and finalise it as completed / missed.
   if (after.type === "call" && (before?.status || "") !== (after.status || "")) {
@@ -487,7 +529,13 @@ function detectFormSubmissionEvents(submissionId, before, after) {
 function detectCampaignRecipientEvents(recipientId, before, after) {
   if (!after || !after.contact_id || !after.sub_account_id) return [];
   const base = { subAccountId: after.sub_account_id, contactId: after.contact_id, collection: "CampaignRecipient", recordId: recipientId };
-  const payload = { campaign_id: after.campaign_id || "", channel: after.channel || "email", source: after.parent_collection === "BulkAction" ? "bulk" : "campaign" };
+  // Workflow emails get a recipient row too (runner.actionSendEmail, parent_collection "Automation").
+  const fromWorkflow = after.parent_collection === "Automation";
+  const payload = {
+    campaign_id: after.campaign_id || "", channel: after.channel || "email",
+    source: fromWorkflow ? "workflow" : after.parent_collection === "BulkAction" ? "bulk" : "campaign",
+    ...(fromWorkflow ? { workflow_id: after.automation_id || "" } : {}),
+  };
   const events = [];
   const flipped = (k) => Boolean(after[k]) && !(before && before[k]);
   if (flipped("opened")) events.push({ ...base, type: TRIGGER_TYPES.EMAIL_OPENED, payload });
@@ -624,7 +672,8 @@ function triggerMatches(trigger, event, ctx = null) {
     case TRIGGER_TYPES.EMAIL_OPENED:
     case TRIGGER_TYPES.EMAIL_CLICKED:
     case TRIGGER_TYPES.EMAIL_BOUNCED:
-      return optionalMatch(cfg.campaign_id, p.campaign_id);
+      // Optional filters: one campaign, one workflow's emails, or one kind ("campaign" | "bulk" | "workflow").
+      return optionalMatch(cfg.campaign_id, p.campaign_id) && optionalMatch(cfg.workflow_id, p.workflow_id) && optionalMatch(cfg.source, p.source);
     case TRIGGER_TYPES.CALL_MISSED:
     case TRIGGER_TYPES.CALL_COMPLETED: {
       if (!optionalMatch(cfg.direction, p.direction)) return false;
@@ -667,6 +716,9 @@ const OPPORTUNITY_FIELDS = Object.freeze({
 
 function resolveField(path, ctx) {
   if (typeof path !== "string" || !path.includes(".")) return undefined;
+  // contact.assigned_to: the contact may store a uid, an email or a name; the runner resolves the team member and
+  // passes every way of naming them (ctx.assignedAliases), so "is <uid>" matches older email / name values too.
+  if (path === "contact.assigned_to" && Array.isArray(ctx.assignedAliases) && ctx.assignedAliases.length) return ctx.assignedAliases;
   const [root, ...rest] = path.split(".");
   if (root === "opportunity" && rest.length === 1 && OPPORTUNITY_FIELDS[rest[0]]) {
     return ctx.opportunity ? OPPORTUNITY_FIELDS[rest[0]](ctx.opportunity) : undefined;
@@ -704,9 +756,11 @@ function evaluateCondition(condition, ctx) {
     }
     case "greater_than":
     case "less_than": {
-      const a = Number(actual);
-      const b = Number(expected);
-      if (Number.isNaN(a) || Number.isNaN(b)) return false;
+      // An empty field / empty compare value is "unknown", never 0: "score less than 5" is false for a blank score.
+      if (isEmptyValue(actual) || isEmptyValue(expected) || Array.isArray(actual)) return false;
+      const a = Number(String(actual).trim());
+      const b = Number(String(expected).trim());
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
       return operator === "greater_than" ? a > b : a < b;
     }
     default:
@@ -843,11 +897,49 @@ function computeResumeAt(config, now = Date.now()) {
 
 // ---- Time window (business hours) ------------------------------------------
 
+// Intl.DateTimeFormat is expensive to build: one cached formatter per time zone.
+const ZONE_FORMATTERS = new Map();
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function zoneFormatter(timeZone) {
+  let fmt = ZONE_FORMATTERS.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone, hourCycle: "h23", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    ZONE_FORMATTERS.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+/** Wall-clock parts of instant `ms` in `timeZone`: { year, month (1-12), day, hour, minute, second, weekday (0 = Sun) }. */
+function zonedParts(ms, timeZone) {
+  const p = {};
+  for (const x of zoneFormatter(timeZone).formatToParts(new Date(ms))) p[x.type] = x.value;
+  return {
+    year: Number(p.year), month: Number(p.month), day: Number(p.day), hour: Number(p.hour) % 24,
+    minute: Number(p.minute), second: Number(p.second), weekday: WEEKDAYS.indexOf(p.weekday),
+  };
+}
+
+/** Offset (ms) of `timeZone` from UTC at instant `ms`. */
+function tzOffsetMs(ms, timeZone) {
+  const z = zonedParts(ms, timeZone);
+  return Date.UTC(z.year, z.month - 1, z.day, z.hour, z.minute, z.second) - Math.floor(ms / 1000) * 1000;
+}
+
+/** Epoch ms of the local wall-clock time year-month-day hour:minute in `timeZone` (DST-safe). */
+function zonedTimeToUtc(year, month, day, hour, minute, timeZone) {
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  let t = guess - tzOffsetMs(guess, timeZone);
+  const second = guess - tzOffsetMs(t, timeZone); // DST edge
+  if (second !== t) t = second;
+  return t;
+}
+
 function localParts(ms, timeZone) {
-  const fmt = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const parts = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
-  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday);
-  return { day, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+  const z = zonedParts(ms, timeZone);
+  return { day: z.weekday, minutes: z.hour * 60 + z.minute };
 }
 
 function parseHm(v, fallback) {
@@ -856,29 +948,50 @@ function parseHm(v, fallback) {
 }
 
 function validTimeZone(tz) {
-  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+  if (!tz || typeof tz !== "string") return false;
+  try { zoneFormatter(tz); return true; } catch { return false; }
 }
 
-/** settings.time_window = { enabled, days: [0..6 Sun..Sat], start: "09:00", end: "18:00", timezone } */
+/**
+ * settings.time_window = { enabled, days: [0..6 Sun..Sat], start: "09:00", end: "18:00", timezone }.
+ * start > end is an overnight window ("22:00" - "06:00": opens on a listed day, closes the next morning);
+ * start == end means the whole day.
+ */
 function windowActive(tw) {
   return Boolean(tw && tw.enabled && Array.isArray(tw.days) && tw.days.length && validTimeZone(tw.timezone));
+}
+
+function windowBounds(tw) {
+  return { start: parseHm(tw.start, 0), end: parseHm(tw.end, 1440), days: tw.days.map(Number) };
 }
 
 function inTimeWindow(tw, now = Date.now()) {
   if (!windowActive(tw)) return true;
   const { day, minutes } = localParts(now, tw.timezone);
-  return tw.days.includes(day) && minutes >= parseHm(tw.start, 0) && minutes < parseHm(tw.end, 1440);
+  const { start, end, days } = windowBounds(tw);
+  if (start === end) return days.includes(day);
+  if (start < end) return days.includes(day) && minutes >= start && minutes < end;
+  return (days.includes(day) && minutes >= start) || (days.includes((day + 6) % 7) && minutes < end);
 }
 
-/** First moment (ISO, minute precision) at or after `now` inside the window. */
+/**
+ * First moment (ISO) at or after `now` inside the window. Jumps day by day to the window's opening time instead of
+ * testing every minute (the window only ever opens at its start time on a listed day).
+ */
 function nextWindowOpen(tw, now = Date.now()) {
-  if (inTimeWindow(tw, now)) return new Date(now).toISOString();
-  const start = Math.floor(now / 60000) * 60000;
-  for (let i = 1; i <= 8 * 24 * 60; i++) {
-    const t = start + i * 60000;
+  if (!windowActive(tw) || inTimeWindow(tw, now)) return new Date(now).toISOString();
+  const { start, end, days } = windowBounds(tw);
+  const opensAt = start === end ? 0 : start;
+  const today = zonedParts(now, tw.timezone);
+  for (let i = 0; i <= 8; i++) {
+    const date = new Date(Date.UTC(today.year, today.month - 1, today.day + i));
+    if (!days.includes(date.getUTCDay())) continue;
+    let t = zonedTimeToUtc(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), Math.floor(opensAt / 60), opensAt % 60, tw.timezone);
+    if (t <= now) continue;
+    if (!inTimeWindow(tw, t)) t += 3600000; // the opening time fell into a DST gap
     if (inTimeWindow(tw, t)) return new Date(t).toISOString();
   }
-  return new Date(now + 3600000).toISOString(); // empty window (start >= end): retry hourly rather than hang
+  return new Date(now + 3600000).toISOString(); // should not happen: retry hourly rather than hang
 }
 
 /**
@@ -955,17 +1068,25 @@ function applyFormatter(op, input, operand, options = {}) {
     return { ok: true, value: String(round(out)) };
   }
   if (op.startsWith("date_")) {
-    const t = String(input ?? "").trim().toLowerCase() === "now" || String(input ?? "").trim() === "" && op === "date_add_days" ? Date.now() : parseDateValue(input);
+    const raw = String(input ?? "").trim();
+    const isNow = raw.toLowerCase() === "now" || (raw === "" && op === "date_add_days");
+    const t = isNow ? Number(options.now ?? Date.now()) : parseDateValue(input);
     if (!Number.isFinite(t)) return { ok: false, error: `"${input}" is not a date.` };
+    // The calendar date in the account's time zone ("now" at 23:30 in New York is still today there, not tomorrow
+    // in UTC). Date-only inputs ("2026-03-14") are calendar dates already.
+    const tz = validTimeZone(options.timeZone) ? options.timeZone : null;
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+    const local = tz && !dateOnly ? zonedParts(t, tz) : null;
+    const cal = local ? new Date(Date.UTC(local.year, local.month - 1, local.day)) : new Date(t);
     if (op === "date_add_days") {
       const days = toNumber(operand);
       if (Number.isNaN(days)) return { ok: false, error: `"${operand}" is not a number of days.` };
-      return { ok: true, value: new Date(t + days * 86400000).toISOString().slice(0, 10) };
+      return { ok: true, value: new Date(Date.UTC(cal.getUTCFullYear(), cal.getUTCMonth(), cal.getUTCDate()) + Math.floor(days) * 86400000).toISOString().slice(0, 10) };
     }
     const d = new Date(t);
-    const y = d.getUTCFullYear();
-    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-    const day = String(d.getUTCDate()).padStart(2, "0");
+    const y = cal.getUTCFullYear();
+    const m = String(cal.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(cal.getUTCDate()).padStart(2, "0");
     const fmt = String(operand || "YYYY-MM-DD");
     if (fmt === "iso") return { ok: true, value: d.toISOString() };
     if (fmt === "DD/MM/YYYY") return { ok: true, value: `${day}/${m}/${y}` };
@@ -1013,16 +1134,61 @@ function goalMet(node, ctx) {
   return real.length > 0 && evaluateConditions(real, node.config?.match, ctx);
 }
 
-/** Is today (UTC) the contact's birthday? Feb-29 birthdays fire on Feb-28 in non-leap years. */
-function isBirthdayToday(dateOfBirth, now = new Date()) {
+/** Is calendar date { year, month (1-12), day } the birthday of `dateOfBirth` ("YYYY-MM-DD...")? Feb-29 birthdays fire on Feb-28 in non-leap years. */
+function isBirthdayOn(dateOfBirth, { year, month, day }) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateOfBirth || ""));
   if (!m) return false;
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  const year = now.getUTCFullYear();
+  const bMonth = Number(m[2]);
+  const bDay = Number(m[3]);
   const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  const effDay = month === 2 && day === 29 && !leap ? 28 : day;
-  return now.getUTCMonth() + 1 === month && now.getUTCDate() === effDay;
+  const effDay = bMonth === 2 && bDay === 29 && !leap ? 28 : bDay;
+  return month === bMonth && day === effDay;
+}
+
+/** Is today (UTC) the contact's birthday? */
+function isBirthdayToday(dateOfBirth, now = new Date()) {
+  return isBirthdayOn(dateOfBirth, { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1, day: now.getUTCDate() });
+}
+
+const pad2 = (n) => String(n).padStart(2, "0");
+
+/**
+ * The local calendar dates whose `hour`:00 (in `timeZone`) falls inside [fromMs, toMs). The daily birthday sweep uses
+ * it to queue each sub-account's birthday runs for 9:00 in that sub-account's own time zone.
+ * Returns [{ year, month, day, date: "YYYY-MM-DD", at: epoch ms }].
+ */
+function localTimesInRange(timeZone, fromMs, toMs, hour = 9) {
+  const tz = validTimeZone(timeZone) ? timeZone : "UTC";
+  const start = zonedParts(fromMs, tz);
+  const out = [];
+  for (let i = -1; i <= 2; i++) {
+    const d = new Date(Date.UTC(start.year, start.month - 1, start.day + i));
+    const year = d.getUTCFullYear();
+    const month = d.getUTCMonth() + 1;
+    const day = d.getUTCDate();
+    const at = zonedTimeToUtc(year, month, day, hour, 0, tz);
+    if (at >= fromMs && at < toMs) out.push({ year, month, day, date: `${year}-${pad2(month)}-${pad2(day)}`, at });
+  }
+  return out;
+}
+
+// ---- Transient send failures -------------------------------------------------
+
+const RETRYABLE_CODES = new Set(["resource-exhausted", "unavailable", "deadline-exceeded", "aborted", 4, 8, 10, 14, 20429]);
+const RETRYABLE_MESSAGE = /too many requests|rate.?limit|timed? ?out|temporarily unavailable|service unavailable|bad gateway|gateway time-?out|internal server error|econnreset|econnrefused|etimedout|eai_again|socket hang up|network error|fetch failed|\b(?:http|status|code)\s*:?\s*(?:429|5\d\d)\b/i;
+
+/**
+ * Is this error worth retrying later (rate limits, provider 429 / 5xx, timeouts, network blips, Firestore
+ * contention)? Our own step failures are permanent unless they were marked `retryable` (webhook 429 / 5xx).
+ */
+function isRetryableError(err) {
+  if (!err) return false;
+  if (typeof err.retryable === "boolean") return err.retryable;
+  if (err.isStepFailure) return false;
+  if (RETRYABLE_CODES.has(err.code)) return true;
+  const status = Number(err.status ?? err.statusCode ?? err.response?.status);
+  if (status === 429 || (status >= 500 && status <= 599)) return true;
+  return RETRYABLE_MESSAGE.test(String(err.message || ""));
 }
 
 function flattenStepTree(steps, out = []) {
@@ -1070,6 +1236,7 @@ module.exports = {
   normalizeTags,
   applyTagChange,
   isAutomationWrite,
+  recordWriteSource,
   MAX_AUTOMATION_HOPS,
   automationHops,
   dealOwner,
@@ -1107,8 +1274,15 @@ module.exports = {
   nextWindowOpen,
   windowActive,
   validTimeZone,
+  zonedParts,
+  tzOffsetMs,
+  zonedTimeToUtc,
   isBirthdayToday,
+  isBirthdayOn,
+  localTimesInRange,
+  isRetryableError,
   findMatchingTrigger,
   workflowNeedsContact,
   usesOpportunity,
+  flattenStepTree,
 };

@@ -7,6 +7,24 @@ const NO_PAN = "[data-node-id],[data-trigger-id],button,a,input,select,textarea,
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+// Elements where Space / Delete / Backspace mean something of their own (press a button, flip a switch, type...).
+const INTERACTIVE = "button,a[href],input,select,textarea,label,summary,[role=button],[role=switch],[role=checkbox],[role=radio],[role=menuitem],[role=option],[role=combobox],[role=tab],[role=slider],[contenteditable=''],[contenteditable=true]";
+
+/**
+ * Should a canvas shortcut (Space to pan, Delete / Backspace to delete the selected step) handle this key event?
+ * Only while focus is on the page itself or on the canvas - never on a button, switch, checkbox or field (header,
+ * side panel, dialogs, sticky notes), where the key already does something.
+ *   allowCards: also from a focused step / trigger card on the canvas (clicking a card focuses it), for Delete.
+ */
+export function isCanvasKeyTarget(e, { allowCards = false } = {}) {
+  const t = e?.target;
+  if (!t || typeof t.closest !== "function" || t === document.body || t === document.documentElement) return true;
+  if (t.isContentEditable) return false;
+  if (!t.closest("[data-canvas-viewport]")) return false;
+  if (allowCards && t.tagName === "BUTTON" && t.closest("[data-node-id],[data-trigger-id]") && !t.closest("[data-nodrag]")) return true;
+  return !t.closest(INTERACTIVE);
+}
+
 /**
  * Pan / zoom for the workflow canvas (what n8n and HighLevel's builder do):
  *   drag the background (or hold Space, or use the middle button) to pan
@@ -122,7 +140,9 @@ export function useCanvasViewport({ resetKey, onBackgroundClick }) {
     if (!vp.w || !content.w) return;
     if (initialised.current === resetKey) return;
     initialised.current = resetKey;
-    apply({ k: Math.min(1, (vp.w - 48) / content.w), x: Math.max(24, (vp.w - content.w * Math.min(1, (vp.w - 48) / content.w)) / 2), y: 48 });
+    // 100% when it fits; a wide workflow on a small screen is zoomed out, but never below the minimum zoom
+    const k = clamp((vp.w - 48) / content.w, MIN_ZOOM, 1);
+    apply({ k, x: Math.max(24, (vp.w - content.w * k) / 2), y: 48 });
   }, [vp.w, vp.h, content.w, content.h, resetKey, apply]);
 
   // wheel: scroll pans, Ctrl/⌘ (or a trackpad pinch, which arrives as ctrl+wheel) zooms toward the cursor
@@ -147,10 +167,9 @@ export function useCanvasViewport({ resetKey, onBackgroundClick }) {
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoomAt, panBy]);
 
-  // hold Space to pan from anywhere (also over steps)
+  // hold Space to pan from anywhere on the canvas (also over steps) - not while a button / switch / field has focus
   useEffect(() => {
-    const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
-    const down = (e) => { if (e.code === "Space" && !typing(e) && !e.repeat) { e.preventDefault(); setSpaceHeld(true); } };
+    const down = (e) => { if (e.code === "Space" && !e.repeat && isCanvasKeyTarget(e)) { e.preventDefault(); setSpaceHeld(true); } };
     const up = (e) => { if (e.code === "Space") setSpaceHeld(false); };
     const blur = () => setSpaceHeld(false);
     window.addEventListener("keydown", down);

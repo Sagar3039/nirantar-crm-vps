@@ -11,10 +11,10 @@ const { parseOptKeyword, optKeywordToken, customOptOutWords, applyOptKeyword, op
  * Compliance) -> Do Not Disturb on for the channel the keyword came in on (SMS or WhatsApp); START / UNSTOP -> off again. Logs an internal note on the conversation and returns the confirmation
  * text to send back as the TwiML reply (null when the message is not a keyword).
  */
-async function handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp }) {
-  if (!contactId) return null;
-  let subAccount; // read lazily: only one-word replies can be keywords
-  const loadSubAccount = async () => {
+/** A lazily loaded sub-account (only one-word replies can be keywords, so most messages never read it). */
+function subAccountLoader(accountId) {
+  let subAccount;
+  return async () => {
     if (subAccount !== undefined) return subAccount;
     try {
       const sa = accountId ? await db.collection("SubAccount").doc(accountId).get() : null;
@@ -25,11 +25,23 @@ async function handleOptKeyword({ accountId, contactId, contactName, body, isWha
     }
     return subAccount;
   };
+}
+
+/** "stop" | "start" | null for an inbound message (standard keywords plus the sub-account's own opt-out words). */
+async function resolveOptKeyword(body, loadSubAccount) {
   let keyword = parseOptKeyword(body);
   if (!keyword && optKeywordToken(body)) {
     const custom = customOptOutWords((await loadSubAccount())?.compliance?.a2p?.opt_out_keywords);
     if (custom.length) keyword = parseOptKeyword(body, { stopWords: custom });
   }
+  return keyword;
+}
+
+/** `keyword` may be passed in when the caller already resolved it (smsInbound does, to tag the inbound Activity). */
+async function handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp, keyword: known }) {
+  if (!contactId) return null;
+  const loadSubAccount = subAccountLoader(accountId);
+  const keyword = known === undefined ? await resolveOptKeyword(body, loadSubAccount) : known;
   if (!keyword) return null;
   const channel = isWhatsApp ? "whatsapp" : "sms";
   const ref = db.collection("Contact").doc(contactId);
@@ -170,8 +182,20 @@ const smsInbound = onRequest(async (req, res) => {
       console.log(`[smsInbound] Created new contact ${contactId} (${contactName}) for sub_account: ${accountId}`);
     }
 
+    // STOP / START first: Do Not Disturb must already be on when the inbound Activity below starts "Customer replied"
+    // workflows, so none of them can text back after an opt-out. The Activity is tagged (opt_keyword) so an
+    // opt-out never counts as a reply for "Wait for reply" / "Stop on response".
+    let optKeyword = null;
+    try {
+      optKeyword = await resolveOptKeyword(body, subAccountLoader(accountId));
+      if (optKeyword) replyText = await handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp, keyword: optKeyword });
+    } catch (err) {
+      console.error("[smsInbound] STOP/START handling failed:", err);
+    }
+
     const attachments = twilioMediaAttachments(req.body || {});
     await activityRef.set({
+      ...(optKeyword ? { opt_keyword: optKeyword } : {}),
       type: isWhatsApp ? "whatsapp" : "sms",
       title: `${isWhatsApp ? "WhatsApp" : attachments.length ? "MMS" : "SMS"} Received from ${displayFrom}`,
       ...(attachments.length ? { attachments } : {}),
@@ -189,12 +213,6 @@ const smsInbound = onRequest(async (req, res) => {
       updated_date: new Date().toISOString(),
     });
     console.log(`[smsInbound] Saved inbound Activity ${activityRef.id} for contact ${contactId}`);
-
-    try {
-      replyText = await handleOptKeyword({ accountId, contactId, contactName, body, isWhatsApp });
-    } catch (err) {
-      console.error("[smsInbound] STOP/START handling failed:", err);
-    }
   } catch (err) {
     console.error("Failed to save inbound message:", err);
   }
@@ -272,4 +290,4 @@ const smsStatusCallback = onRequest(async (req, res) => {
   res.status(200).send("OK");
 });
 
-module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery, handleOptKeyword };
+module.exports = { smsInbound, smsStatusCallback, recordBulkDelivery, handleOptKeyword, resolveOptKeyword };

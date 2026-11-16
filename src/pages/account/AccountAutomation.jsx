@@ -1,25 +1,43 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, updateDoc, where } from "firebase/firestore";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Filter, Folder, FolderInput, FolderPlus, List, Loader2, MoreVertical, Plus, RotateCcw, Search, Trash2, X, Zap } from "lucide-react";
+import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from "firebase/firestore";
+import {
+  AlertTriangle, BookOpen, ChevronDown, ChevronRight, Clock, Copy, Download, Eye, Filter, Folder, FolderInput, FolderPlus, Home, List,
+  Pencil, Play, Plus, RotateCcw, Search, Share2, Square, Trash2, Upload, X, Zap,
+} from "lucide-react";
 import { toast } from "sonner";
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { canPerform, getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Page, PageHeader, PageTabs, Segmented, Section, StatCard, StatGrid, EmptyState, Toolbar } from "@/components/app/kit";
-import { NativeSelect, StatusPill, TextInput, formatDateTime } from "@/components/automation/ui";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Page, PageHeader, PageTabs, Segmented, Section, EmptyState, Toolbar, SearchInput, NativeSelect, Pagination, StatusPill as Pill } from "@/components/app/kit";
+import { StatusPill, TextInput, formatDateTime } from "@/components/automation/ui";
 import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
-import { WORKFLOW_TEMPLATES } from "@/components/automation/workflowTemplates";
+import { validationContext } from "@/components/automation/validationContext";
+import { saveVersion } from "@/components/automation/BuilderExtras";
 import {
-  TRIGGER_BY_TYPE, TRIGGER_CATALOG, defaultSettings, activeEnrolled, cloneStep, emptyWorkflow, isPublished, statusLabel, totalEnrolled, triggerTypesOf,
-  upgradeLegacyWorkflow, validateWorkflow, newId, newWebhookSecret,
+  TRIGGER_CATALOG, cloneSteps, cloneTriggers, defaultSettings, emptyWorkflow, isPublished, triggerTypesOf, upgradeLegacyWorkflow,
 } from "@/components/automation/workflowModel";
 import { confirmAction } from "@/components/app/confirm";
+import {
+  canMoveFolder, childFolders, copyName, editableConfig, folderDeletePlan, folderLabel, folderPath, folderStats, friendlyError,
+  hasUnpublishedChanges, matchesSearch, needsReview, normalizeFolders, ownerName, reviewIssues, sortWorkflows, summarizeBulk,
+  triggerSummary, triggersOf, workflowCounts,
+} from "@/components/automation/list/workflowListModel";
+import { buildImportDocs, describeUnresolved, exportBundle, exportFileName } from "@/components/automation/list/workflowTransfer";
+import { createWorkflowDocs, downloadJson, failedRunsByWorkflow, newAutomationId, useRecentRuns, useTeam } from "@/components/automation/list/workflowData";
+import { NumCell, RowMenu, SortTh, TableSkeleton, thClass } from "@/components/automation/list/ListUi";
+import RecipePicker from "@/components/automation/list/RecipePicker";
+import { DeleteFolderDialog, FolderNameDialog, FolderPickerDialog } from "@/components/automation/list/FolderDialogs";
+import { BulkResultDialog, CopyToAccountsDialog, ImportDialog } from "@/components/automation/list/TransferDialogs";
+import WorkflowStats from "@/components/automation/list/WorkflowStats";
 
-const PAGE_SIZES = [10, 20, 50];
-const th = "h-9 px-3 text-left text-[12px] font-medium text-ink-3";
+const DRAG_WORKFLOWS = "application/x-nirantar-workflows";
+const DRAG_FOLDER = "application/x-nirantar-folder";
+const nowIso = () => new Date().toISOString();
 
 export default function AccountAutomation() {
   const { accountId } = useParams();
@@ -27,35 +45,51 @@ export default function AccountAutomation() {
   const [params, setParams] = useSearchParams();
   const { user } = useAuth();
   const lookups = useWorkflowLookups(accountId);
-  // Permissions for THIS sub-account (a person can be staff here and admin elsewhere).
+  const team = useTeam(accountId);
+  const recent = useRecentRuns(accountId, 30);
+
+  // Permissions for THIS sub-account (a person can be staff here and admin elsewhere). Viewers are read-only.
   const scopedUser = getScopedUser(user, accountId);
   const canCreate = canPerform(scopedUser, "automation", "create");
   const canEdit = canPerform(scopedUser, "automation", "edit");
   const canDelete = canPerform(scopedUser, "automation", "delete");
-  const canPublish = hasSubPermission(scopedUser, "automation", "publish_workflows");
+  const canPublish = canEdit && hasSubPermission(scopedUser, "automation", "publish_workflows");
+  const canCopyAcross = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
+  const readOnly = !canCreate && !canEdit && !canDelete;
+  const uid = auth.currentUser?.uid || null;
 
   const section = params.get("view") === "overview" ? "overview" : "workflows";
+  const folderId = params.get("folder") || null;
+  const setFolderId = useCallback((id) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    if (id) n.set("folder", id); else n.delete("folder");
+    return n;
+  }), [setParams]);
+
   const [workflows, setWorkflows] = useState([]);
-  const [folders, setFolders] = useState([]);
+  const [rawFolders, setRawFolders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
   const [listTab, setListTab] = useState("all"); // all | review | deleted
-  const [folderId, setFolderId] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sort, setSort] = useState({ key: "updated_at", dir: "desc" });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(20);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [adv, setAdv] = useState({ trigger: "", from: "", to: "" });
-  const [flat, setFlat] = useState(false); // list every workflow, ignoring folders
+  const [flat, setFlat] = useState(false); // every workflow in one list, ignoring folders
+  const [dropTarget, setDropTarget] = useState(undefined); // folder id (null = Home) under a dragged row
 
-  const [createMenu, setCreateMenu] = useState(false);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [recipesOpen, setRecipesOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [folderDialog, setFolderDialog] = useState(null); // { mode: "create" } | { mode: "rename", folder }
-  const [moveDialog, setMoveDialog] = useState(null); // array of workflow ids
+  const [moveDialog, setMoveDialog] = useState(null); // { workflowIds } | { folder }
+  const [deleteFolderDialog, setDeleteFolderDialog] = useState(null); // folder
+  const [copyItems, setCopyItems] = useState(null); // workflows to copy to other sub-accounts
+  const [bulkResult, setBulkResult] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -66,7 +100,7 @@ export default function AccountAutomation() {
         getDocs(query(collection(db, "Folder"), where("sub_account_id", "==", accountId))),
       ]);
       setWorkflows(wSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setFolders(fSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => f.folder_type === "workflow"));
+      setRawFolders(fSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => f.folder_type === "workflow"));
       setLoadError(false);
     } catch (err) {
       console.error("Failed to load workflows:", err);
@@ -81,157 +115,347 @@ export default function AccountAutomation() {
   useEffect(() => { const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
   useEffect(() => { setPage(1); setSelectedIds(new Set()); }, [listTab, folderId, search, statusFilter, pageSize, section, adv, flat]);
 
-  const checkCtx = useMemo(() => ({
-    emailTemplateIds: new Set(lookups.emailTemplates.map((t) => t.id)),
-    smsTemplateIds: new Set(lookups.smsTemplates.map((t) => t.id)),
-    pipelines: lookups.pipelines,
-    triggerLinkIds: new Set(lookups.triggerLinks.map((l) => l.id)),
-      campaignIds: new Set((lookups.campaigns || []).map((c) => c.id)),
-    workflowIds: new Set(lookups.workflows.map((w) => w.id)),
-    staffEmails: lookups.staff.length ? new Set(lookups.staff.map((m) => m.email)) : undefined,
-  }), [lookups]);
+  // ---- derived ----------------------------------------------------------------
+  const folders = useMemo(() => normalizeFolders(rawFolders), [rawFolders]);
+  const folderIds = useMemo(() => new Set(folders.map((f) => f.id)), [folders]);
+  // A workflow whose folder was deleted shows at Home rather than vanishing.
+  const folderOf = useCallback((w) => (w.folder_id && folderIds.has(w.folder_id) ? w.folder_id : null), [folderIds]);
+  const labelOf = useCallback((w) => folderLabel(folders, folderOf(w)), [folders, folderOf]);
+  // A link to a folder that was deleted (or moved away by someone else) lands at Home.
+  useEffect(() => { if (!loading && !loadError && folderId && !folderIds.has(folderId)) setFolderId(null); }, [loading, loadError, folderId, folderIds, setFolderId]);
 
-  const withIssues = useMemo(() => {
-    if (lookups.loading) return new Set();
-    return new Set(workflows.filter((w) => !w.deleted_at && isPublished(w) && validateWorkflow(upgradeLegacyWorkflow(w), checkCtx).length).map((w) => w.id));
-  }, [workflows, lookups.loading, checkCtx]);
+  // null while the lookups load: no "Needs review" / publish verdicts until then (else every template looks missing)
+  const ctx = useMemo(() => validationContext(lookups), [lookups]);
+  const refs = useMemo(() => (lookups.loading ? {} : {
+    pipelineIds: new Set(lookups.pipelines.map((p) => p.id)),
+    formIds: new Set((lookups.forms || []).map((f) => f.id)),
+    campaignIds: new Set((lookups.campaigns || []).map((c) => c.id)),
+  }), [lookups]);
+  const people = useMemo(() => (lookups.staff.length ? lookups.staff : team), [lookups.staff, team]);
+  const sourceLookups = useMemo(() => ({ ...lookups, staff: people }), [lookups, people]);
+  const failedRecent = useMemo(() => failedRunsByWorkflow(recent.runs), [recent.runs]);
 
   const live = useMemo(() => workflows.filter((w) => !w.deleted_at), [workflows]);
+  const reviewMap = useMemo(() => {
+    if (!ctx) return null;
+    const map = new Map();
+    for (const w of live) {
+      const issues = reviewIssues(w, ctx, refs);
+      if (needsReview(w, issues)) map.set(w.id, issues);
+    }
+    return map;
+  }, [live, ctx, refs]);
+
+  const needle = search.trim();
   const advActive = Boolean(adv.trigger || adv.from || adv.to);
+  // Inside a folder (the status filter keeps you there); searching, filters, "one list" and the other tabs span all folders.
+  const inFolder = listTab === "all" && !needle && !flat && !advActive;
   const rows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    let list = listTab === "deleted" ? workflows.filter((w) => w.deleted_at) : listTab === "review" ? live.filter((w) => withIssues.has(w.id)) : live;
-    if (listTab === "all" && !needle && !flat && !advActive) list = list.filter((w) => (w.folder_id || null) === folderId);
-    if (adv.trigger) list = list.filter((w) => (Array.isArray(w.triggers) && w.triggers.length ? w.triggers : w.trigger ? [w.trigger] : []).some((t) => t.type === adv.trigger));
+    let list = listTab === "deleted" ? workflows.filter((w) => w.deleted_at) : listTab === "review" ? live.filter((w) => reviewMap?.has(w.id)) : live;
+    if (inFolder) list = list.filter((w) => folderOf(w) === folderId);
+    if (adv.trigger) list = list.filter((w) => triggersOf(w).some((t) => t.type === adv.trigger));
     if (adv.from) list = list.filter((w) => String(w.created_at || "").slice(0, 10) >= adv.from);
     if (adv.to) list = list.filter((w) => String(w.created_at || "").slice(0, 10) <= adv.to);
-    if (needle) list = list.filter((w) => (w.name || "").toLowerCase().includes(needle));
-    if (statusFilter !== "all") list = list.filter((w) => (statusFilter === "published" ? isPublished(w) : !isPublished(w)));
-    const val = (w) => (sort.key === "name" ? String(w.name || "").toLowerCase() : sort.key === "enrolled_total" ? totalEnrolled(w) : sort.key === "enrolled_active" ? activeEnrolled(w) : sort.key === "status" ? (isPublished(w) ? 1 : 0) : String(w[sort.key] || ""));
-    return [...list].sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * (sort.dir === "asc" ? 1 : -1));
-  }, [workflows, live, listTab, folderId, search, statusFilter, sort, withIssues, adv, advActive, flat]);
+    if (needle) list = list.filter((w) => matchesSearch(w, needle, { folderLabel: labelOf(w) }));
+    if (statusFilter === "published") list = list.filter(isPublished);
+    else if (statusFilter === "draft") list = list.filter((w) => !isPublished(w));
+    else if (statusFilter === "changes") list = list.filter(hasUnpublishedChanges);
+    return sortWorkflows(list, sort, { failedRecent, team: people, folderLabel: labelOf });
+  }, [workflows, live, listTab, reviewMap, inFolder, folderOf, folderId, needle, adv, labelOf, statusFilter, sort, failedRecent, people]);
 
-  const subFolders = listTab === "all" && !search.trim() && !folderId && !flat && !advActive ? folders : [];
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const subFolders = inFolder && statusFilter === "all" ? childFolders(folders, folderId) : [];
   const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
-  const currentFolder = folders.find((f) => f.id === folderId);
+  const crumbs = folderPath(folders, folderId);
+  const currentFolder = crumbs[crumbs.length - 1] || null;
+  const selected = useMemo(() => workflows.filter((w) => selectedIds.has(w.id)), [workflows, selectedIds]);
+  const showFolderColumn = !inFolder;
 
-  // ---- actions --------------------------------------------------------------
-  const guard = (fn) => async (...args) => {
+  // ---- helpers ----------------------------------------------------------------
+  const guard = (fn, { folder = false } = {}) => async (...args) => {
     setBusy(true);
-    try { await fn(...args); } catch (err) { console.error(err); toast.error(err?.code === "permission-denied" ? "You don't have permission to do that." : "Something went wrong. Please try again."); } finally { setBusy(false); }
+    try { return await fn(...args); } catch (err) {
+      console.error(err);
+      const denied = String(err?.code || "").includes("permission-denied");
+      toast.error(denied && folder ? "You don't have permission to change folders here. Ask a sub-account admin." : friendlyError(err));
+      return undefined;
+    } finally { setBusy(false); }
   };
 
-  const createWorkflow = guard(async (template) => {
-    const base = emptyWorkflow({ name: template?.name || `New Workflow : ${Date.now()}`, subAccountId: accountId, ownerUid: auth.currentUser?.uid, folderId });
-    const body = template ? template.build() : {};
-    const full = { ...base, ...body, ...(template?.settings ? { settings: { ...defaultSettings(), ...template.settings } } : {}), description: template?.desc || "" };
+  /** Run `fn` for each workflow; fn returns { skipped: reason } to skip. Shows a toast, or a dialog when some didn't go through. */
+  const runBulk = async (verb, list, fn) => {
+    setBusy(true);
+    try {
+      const results = await Promise.all(list.map(async (w) => {
+        const name = w.name || "Untitled workflow";
+        try {
+          const r = await fn(w);
+          return r?.skipped ? { name, status: "skipped", reason: r.skipped } : { name, status: "ok" };
+        } catch (err) {
+          return { name, status: "failed", reason: friendlyError(err) };
+        }
+      }));
+      const summary = summarizeBulk(verb, results);
+      if (summary.clean) toast.success(summary.title);
+      else if (results.length === 1) toast.error(`${results[0].name}: ${results[0].reason}`);
+      else setBulkResult(summary);
+      setSelectedIds(new Set());
+      await load();
+      return summary;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openWorkflow = (w, tab) => navigate(`/account/${accountId}/automation/${w.id}${tab ? `?tab=${tab}` : ""}`);
+
+  // ---- create -------------------------------------------------------------------
+  const createWorkflow = guard(async (recipe) => {
+    const tz = lookups.timezone || undefined;
+    const base = emptyWorkflow({ name: recipe?.name || `New Workflow : ${Date.now()}`, subAccountId: accountId, ownerUid: uid, folderId, timezone: tz });
+    const body = recipe ? recipe.build() : {};
+    const full = {
+      ...base, ...body,
+      settings: { ...defaultSettings(tz), ...(recipe?.settings || {}) },
+      description: recipe?.desc || "",
+      ...(recipe ? { recipe_id: recipe.id } : {}),
+    };
     full.trigger_types = triggerTypesOf(full);
     const ref = await addDoc(collection(db, "Automation"), full);
+    setRecipesOpen(false);
     navigate(`/account/${accountId}/automation/${ref.id}`);
   });
 
-  const setStatus = guard(async (w, status) => {
-    if (status === "active" && !canPublish) { toast.error("You don't have permission to publish workflows. Ask an admin."); return; }
-    if (status === "active") {
-      const issues = validateWorkflow(upgradeLegacyWorkflow(w), checkCtx);
-      if (issues.length) { toast.error(`Can't publish "${w.name}"`, { description: issues[0].message }); return; }
-      if (!Array.isArray(w.steps)) {
-        // legacy workflow: publish in the new shape so the builder and engine agree
-        const up = upgradeLegacyWorkflow(w);
-        await updateDoc(doc(db, "Automation", w.id), { triggers: up.triggers, steps: up.steps, trigger_types: up.trigger_types, trigger: null, actions: [], conditions: [], condition_match: "all", settings: up.settings });
-      }
-    }
-    await updateDoc(doc(db, "Automation", w.id), { status, updated_at: new Date().toISOString(), ...(status === "active" ? { published_at: new Date().toISOString() } : {}) });
-    toast.success(status === "active" ? `"${w.name}" published` : `"${w.name}" unpublished`);
-    await load();
-  });
-
-  const duplicate = guard(async (w) => {
+  // ---- per-workflow operations (used by the row menus and the bulk bar) ----------
+  const publishOne = async (w) => {
+    if (w.deleted_at) return { skipped: "It's deleted." };
+    if (isPublished(w)) return { skipped: hasUnpublishedChanges(w) ? "Already published - open it to publish its latest changes." : "Already published." };
+    if (hasUnpublishedChanges(w)) return { skipped: "It has saved edits - open it and publish from the builder." };
+    const issues = reviewIssues(w, ctx, refs) || [];
+    if (issues.length) return { skipped: `${issues[0].message}${issues.length > 1 ? ` (+${issues.length - 1} more)` : ""}` };
     const up = upgradeLegacyWorkflow(w);
-    const copy = {
-      ...emptyWorkflow({ name: `${w.name || "Workflow"} (Copy)`, subAccountId: accountId, ownerUid: auth.currentUser?.uid, folderId: w.folder_id || null }),
-      description: w.description || "", settings: up.settings,
-      // a copy gets its own webhook secret - two workflows must never share one URL secret
-      triggers: up.triggers.map((t) => ({ ...t, id: newId("trg"), config: { ...t.config, ...(t.config?.webhook_secret ? { webhook_secret: newWebhookSecret() } : {}) } })),
-      steps: up.steps.map(cloneStep),
+    const at = nowIso();
+    const patch = { status: "active", updated_at: at, published_at: at };
+    if (!Array.isArray(w.steps) || !Array.isArray(w.triggers)) {
+      // legacy workflow: publish in the new shape so the builder and the engine agree
+      Object.assign(patch, { triggers: up.triggers, steps: up.steps, trigger_types: up.trigger_types, trigger: null, actions: [], conditions: [], condition_match: "all", settings: up.settings });
+    }
+    await updateDoc(doc(db, "Automation", w.id), patch);
+    saveVersion(accountId, { ...up, id: w.id }, "Published").catch(() => null);
+    return null;
+  };
+
+  const unpublishOne = async (w) => {
+    if (!isPublished(w)) return { skipped: "Already a draft." };
+    await updateDoc(doc(db, "Automation", w.id), { status: "draft", updated_at: nowIso() });
+    return null;
+  };
+
+  const duplicateOne = (names) => async (w) => {
+    const src = editableConfig(w);
+    const name = copyName(src.name || w.name, names);
+    names.push(name);
+    const tz = lookups.timezone || undefined;
+    const data = {
+      ...emptyWorkflow({ name, subAccountId: accountId, ownerUid: uid, folderId: folderOf(w), timezone: tz }),
+      description: w.description || "",
+      settings: src.settings && typeof src.settings === "object" ? JSON.parse(JSON.stringify(src.settings)) : defaultSettings(tz),
+      triggers: cloneTriggers(src.triggers),
+      steps: cloneSteps(src.steps), // Go-to jumps point at the copies
+      notes: Array.isArray(src.notes) ? JSON.parse(JSON.stringify(src.notes)) : [],
     };
-    copy.trigger_types = triggerTypesOf(copy);
-    await addDoc(collection(db, "Automation"), copy);
-    toast.success("Workflow duplicated (as a draft)");
-    await load();
-  });
+    data.trigger_types = triggerTypesOf(data);
+    await addDoc(collection(db, "Automation"), data);
+    return null;
+  };
 
-  const softDelete = guard(async (ids) => {
-    if (!(await confirmAction({ title: ids.length === 1 ? "Delete this workflow?" : `Delete ${ids.length} workflows?`, description: (ids.length === 1 ? "It stops running immediately and contacts waiting in it are removed." : "They stop running immediately and contacts waiting in them are removed.") + " You can restore them from the Deleted tab.", confirmText: "Move to Deleted" }))) return;
-    await Promise.all(ids.map((id) => updateDoc(doc(db, "Automation", id), { deleted_at: new Date().toISOString(), status: "draft", updated_at: new Date().toISOString() })));
-    setSelectedIds(new Set());
-    toast.success("Moved to Deleted");
-    await load();
-  });
+  const moveOne = (target) => async (w) => {
+    if (folderOf(w) === (target || null)) return { skipped: "Already in that folder." };
+    await updateDoc(doc(db, "Automation", w.id), { folder_id: target || null, updated_at: nowIso() });
+    return null;
+  };
 
-  const restore = guard(async (w) => {
-    await updateDoc(doc(db, "Automation", w.id), { deleted_at: null, status: "draft", updated_at: new Date().toISOString() });
-    toast.success("Restored as a draft");
-    await load();
-  });
+  const deleteOne = async (w) => {
+    const at = nowIso();
+    await updateDoc(doc(db, "Automation", w.id), { deleted_at: at, status: "draft", updated_at: at });
+    return null;
+  };
 
-  const hardDelete = guard(async (w) => {
-    if (!(await confirmAction({ title: `Permanently delete "${w.name}"?`, description: "The workflow is gone for good. This cannot be undone.", confirmText: "Delete Forever" }))) return;
+  const restoreOne = async (w) => {
+    await updateDoc(doc(db, "Automation", w.id), { deleted_at: null, status: "draft", folder_id: folderOf(w), updated_at: nowIso() });
+    return null;
+  };
+
+  const doPublish = (list) => {
+    if (!canPublish) { toast.error("You don't have permission to publish workflows. Ask an admin."); return; }
+    if (!ctx) { toast.message("Still checking the workflows - try again in a moment."); return; }
+    runBulk("Published", list, publishOne);
+  };
+  const doUnpublish = async (list) => {
+    const published = list.filter(isPublished);
+    if (!published.length) { toast.message(list.length === 1 ? "It's already a draft." : "None of them is published."); return; }
+    const waiting = published.reduce((n, w) => n + workflowCounts(w).active, 0);
+    const ok = await confirmAction({
+      title: published.length === 1 ? `Unpublish “${published[0].name}”?` : `Unpublish ${published.length} workflows?`,
+      description: `New events stop enrolling contacts${waiting ? `, and the ${waiting.toLocaleString()} contact${waiting === 1 ? "" : "s"} waiting in ${published.length === 1 ? "it" : "them"} are stopped - they won't continue` : ""}. You can publish again any time.`,
+      confirmText: "Unpublish",
+      tone: "danger",
+    });
+    if (ok) runBulk("Unpublished", list, unpublishOne);
+  };
+  const doDuplicate = (list) => runBulk("Duplicated", list, duplicateOne(live.map((w) => w.name)));
+  const doDelete = async (list) => {
+    const n = list.length;
+    const ok = await confirmAction({
+      title: n === 1 ? `Delete “${list[0].name}”?` : `Delete ${n} workflows?`,
+      description: `${n === 1 ? "It stops" : "They stop"} running immediately and contacts waiting in ${n === 1 ? "it" : "them"} are removed. You can restore ${n === 1 ? "it" : "them"} from the Deleted tab.`,
+      confirmText: "Move to Deleted",
+      tone: "danger",
+    });
+    if (ok) runBulk("Deleted", list, deleteOne);
+  };
+  const doRestore = (list) => runBulk("Restored", list, restoreOne);
+  const doHardDelete = guard(async (w) => {
+    if (!(await confirmAction({ title: `Permanently delete “${w.name}”?`, description: "The workflow and its settings are gone for good. This cannot be undone.", confirmText: "Delete Forever", tone: "danger" }))) return;
     await deleteDoc(doc(db, "Automation", w.id));
     toast.success("Deleted permanently");
     await load();
   });
+  const doMove = (ids, target) => {
+    const list = workflows.filter((w) => ids.includes(w.id) && folderOf(w) !== (target || null));
+    if (list.length) runBulk("Moved", list, moveOne(target));
+  };
 
-  const moveTo = guard(async (ids, target) => {
-    await Promise.all(ids.map((id) => updateDoc(doc(db, "Automation", id), { folder_id: target, updated_at: new Date().toISOString() })));
-    setMoveDialog(null); setSelectedIds(new Set());
-    toast.success("Moved");
+  const doExport = (list) => {
+    if (lookups.loading) { toast.message("Still loading templates and pipelines - try again in a moment."); return; }
+    downloadJson(exportFileName(list), exportBundle(list, sourceLookups));
+    toast.success(list.length === 1 ? "Workflow exported" : `${list.length} workflows exported`, { description: "Secrets (webhook keys and header values) are left out of the file." });
+  };
+
+  const doImport = guard(async (portables) => {
+    const built = buildImportDocs(portables, sourceLookups, { subAccountId: accountId, ownerUid: uid, folderId, newId: newAutomationId });
+    await createWorkflowDocs(built);
+    setImportOpen(false);
+    const missing = built.flatMap((b) => b.unresolved);
+    toast.success(`Imported ${built.length} workflow${built.length === 1 ? "" : "s"} as draft${built.length === 1 ? "" : "s"}`, {
+      description: missing.length ? `Choose again before publishing: ${describeUnresolved(missing)}. They're listed under Needs Review.` : undefined,
+    });
     await load();
   });
 
+  // ---- folders ---------------------------------------------------------------------
   const saveFolder = guard(async (name) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    if (folderDialog.mode === "rename") await updateDoc(doc(db, "Folder", folderDialog.folder.id), { name: trimmed });
-    else await addDoc(collection(db, "Folder"), { name: trimmed, folder_type: "workflow", sub_account_id: accountId, created_at: new Date().toISOString() });
+    if (folderDialog?.mode === "rename") await updateDoc(doc(db, "Folder", folderDialog.folder.id), { name, updated_at: nowIso() });
+    else await addDoc(collection(db, "Folder"), { name, folder_type: "workflow", sub_account_id: accountId, parent_id: folderId || null, created_at: nowIso(), updated_at: nowIso() });
     setFolderDialog(null);
     await load();
-  });
+  }, { folder: true });
 
-  const deleteFolder = guard(async (f) => {
-    const inside = workflows.filter((w) => w.folder_id === f.id);
-    if (!(await confirmAction({ title: `Delete folder "${f.name}"?`, description: inside.length ? `Its ${inside.length} workflow(s) move back to Home. No workflows are deleted.` : "The folder is empty and will be removed.", confirmText: "Delete Folder" }))) return;
-    await Promise.all(inside.map((w) => updateDoc(doc(db, "Automation", w.id), { folder_id: null })));
-    await deleteDoc(doc(db, "Folder", f.id));
-    if (folderId === f.id) setFolderId(null);
+  const moveFolder = guard(async (folder, target) => {
+    if ((folder.parent_id || null) === (target || null)) { setMoveDialog(null); return; }
+    if (!canMoveFolder(folders, folder.id, target)) { toast.error("A folder can't go inside itself or one of its own folders."); return; }
+    await updateDoc(doc(db, "Folder", folder.id), { parent_id: target || null, updated_at: nowIso() });
+    setMoveDialog(null);
+    toast.success(`Moved “${folder.name}”`);
     await load();
-  });
+  }, { folder: true });
 
-  const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "name" ? "asc" : "desc" }));
+  const askDeleteFolder = guard(async (folder) => {
+    const plan = folderDeletePlan(folders, workflows, folder.id, "move");
+    if (!plan.empty) { setDeleteFolderDialog(folder); return; }
+    if (!(await confirmAction({ title: `Delete folder “${folder.name}”?`, description: "The folder is empty and will be removed.", confirmText: "Delete Folder", tone: "danger" }))) return;
+    await deleteDoc(doc(db, "Folder", folder.id));
+    if (folderId === folder.id) setFolderId(folder.parent_id || null);
+    await load();
+  }, { folder: true });
+
+  /** Move (or soft-delete) everything out first; the folder goes only when that all worked - never half-done. */
+  const deleteFolder = guard(async (folder, mode) => {
+    const plan = folderDeletePlan(folders, workflows, folder.id, mode);
+    const writes = [
+      ...plan.workflowPatches.map((p) => updateDoc(doc(db, "Automation", p.id), p.patch)),
+      ...plan.folderPatches.map((p) => updateDoc(doc(db, "Folder", p.id), p.patch)),
+    ];
+    const settled = await Promise.allSettled(writes);
+    const failed = settled.filter((r) => r.status === "rejected");
+    if (failed.length) {
+      setDeleteFolderDialog(null);
+      toast.error(`${failed.length} item${failed.length === 1 ? "" : "s"} couldn't be ${mode === "delete" ? "deleted" : "moved"}, so the folder was kept.`, { description: friendlyError(failed[0].reason) });
+      await load();
+      return;
+    }
+    for (const id of plan.folderDeletes) {
+      try { await deleteDoc(doc(db, "Folder", id)); } catch (err) {
+        setDeleteFolderDialog(null);
+        toast.error("The contents were moved, but the folder couldn't be removed.", { description: friendlyError(err) });
+        await load();
+        return;
+      }
+    }
+    setDeleteFolderDialog(null);
+    if (folderId === folder.id || plan.folderDeletes.includes(folderId)) setFolderId(plan.parentId);
+    toast.success(mode === "delete" ? `Folder deleted · ${plan.workflowPatches.length} workflow${plan.workflowPatches.length === 1 ? "" : "s"} moved to Deleted` : "Folder deleted · its contents moved up");
+    await load();
+  }, { folder: true });
+
+  // ---- drag & drop (rows onto folders / breadcrumb) -----------------------------------
+  const dragProps = (target) => (!canEdit ? {} : {
+    onDragOver: (e) => {
+      const types = Array.from(e.dataTransfer.types || []);
+      if (!types.includes(DRAG_WORKFLOWS) && !types.includes(DRAG_FOLDER)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropTarget !== target) setDropTarget(target);
+    },
+    onDragLeave: () => setDropTarget(undefined),
+    onDrop: (e) => {
+      e.preventDefault();
+      setDropTarget(undefined);
+      const ids = e.dataTransfer.getData(DRAG_WORKFLOWS);
+      const fid = e.dataTransfer.getData(DRAG_FOLDER);
+      if (ids) { try { doMove(JSON.parse(ids), target); } catch { /* not ours */ } }
+      else if (fid) { const f = folders.find((x) => x.id === fid); if (f && f.id !== target) moveFolder(f, target); }
+    },
+  });
+  const startDragWorkflow = (e, w) => {
+    const ids = selectedIds.has(w.id) ? [...selectedIds] : [w.id];
+    e.dataTransfer.setData(DRAG_WORKFLOWS, JSON.stringify(ids));
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: ["name", "trigger", "owner", "folder"].includes(key) ? "asc" : "desc" }));
   const allOnPage = pageRows.length > 0 && pageRows.every((w) => selectedIds.has(w.id));
+  const toggleRow = (id) => setSelectedIds((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  const reviewCount = reviewMap ? reviewMap.size : null;
+  const colCount = showFolderColumn ? 13 : 12;
 
   return (
     <Page>
       <PageHeader
-        title="Automation"
-        description="Workflows that react to triggers and run steps for your contacts."
-        actions={section === "workflows" && (
+        title="Workflows"
+        description="Workflows react to triggers and run steps for your contacts."
+        actions={section === "workflows" && !readOnly && (
           <>
-            <Button variant="outline" size="sm" disabled={!canCreate} onClick={() => setFolderDialog({ mode: "create" })}>
-              <FolderPlus aria-hidden="true" /> New Folder
-            </Button>
-            <div className="relative">
-              <Button size="sm" disabled={!canCreate || busy} onClick={() => setCreateMenu((v) => !v)} aria-haspopup="menu" aria-expanded={createMenu}>
-                <Plus aria-hidden="true" /> Create Workflow <ChevronDown aria-hidden="true" className="!size-3.5 opacity-70" />
+            {canEdit && listTab === "all" && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => setFolderDialog({ mode: "create" })}>
+                <FolderPlus aria-hidden="true" /> New Folder
               </Button>
-              {createMenu && (
-                <Menu onClose={() => setCreateMenu(false)} className="right-0 top-full mt-1.5 w-56">
-                  <MenuItem icon={<Plus aria-hidden="true" className="h-4 w-4 text-ink-3" />} onClick={() => { setCreateMenu(false); createWorkflow(null); }}>Start From Scratch</MenuItem>
-                  <MenuItem icon={<Zap aria-hidden="true" className="h-4 w-4 text-ink-3" />} onClick={() => { setCreateMenu(false); setTemplatesOpen(true); }}>Use a Template</MenuItem>
-                </Menu>
-              )}
-            </div>
+            )}
+            {canCreate && (
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" disabled={busy}>
+                    <Plus aria-hidden="true" /> Create Workflow <ChevronDown aria-hidden="true" className="!size-3.5 opacity-70" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuItem onSelect={() => createWorkflow(null)}><Plus aria-hidden="true" className="h-4 w-4" /> Start From Scratch</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setRecipesOpen(true)}><BookOpen aria-hidden="true" className="h-4 w-4" /> Start From a Recipe</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setImportOpen(true)}><Upload aria-hidden="true" className="h-4 w-4" /> Import From File</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </>
         )}
       >
@@ -245,80 +469,116 @@ export default function AccountAutomation() {
         />
       </PageHeader>
 
-      {section === "overview" ? <Overview accountId={accountId} workflows={live} /> : (
+      {section === "overview" ? (
+        <WorkflowStats
+          accountId={accountId}
+          workflows={live}
+          runs={recent.runs}
+          runsError={recent.error}
+          onReload={recent.reload}
+          reviewCount={reviewCount || 0}
+          onShowReview={() => { setListTab("review"); setParams({}); }}
+        />
+      ) : (
         <Section flush className="overflow-visible">
+          {readOnly && (
+            <p className="flex items-center gap-2 border-b border-line px-5 py-2.5 text-[12.5px] text-ink-3"><Eye aria-hidden="true" className="h-3.5 w-3.5" />You have view-only access to workflows.</p>
+          )}
           <Toolbar className="border-b border-line px-4 py-3">
             <Segmented
+              aria-label="Which workflows"
               items={[
                 { key: "all", label: "All" },
-                { key: "review", label: `Needs Review${withIssues.size ? ` · ${withIssues.size}` : ""}` },
+                { key: "review", label: `Needs Review${reviewCount === null ? " · …" : reviewCount ? ` · ${reviewCount}` : ""}` },
                 { key: "deleted", label: "Deleted" },
               ]}
               value={listTab}
               onChange={(id) => { setListTab(id); setFolderId(null); }}
             />
-            <div className="relative w-full sm:w-60">
-              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
-              <TextInput className="h-8 !py-0 pl-8 text-[13px]" placeholder="Search workflows…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search workflows" />
-            </div>
+            <SearchInput value={search} onChange={setSearch} placeholder="Search name, trigger or folder…" size="sm" className="w-full sm:w-72" />
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <NativeSelect className="h-8 !w-36 !py-0 text-[13px]" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Status filter">
-                <option value="all">All Statuses</option><option value="published">Published</option><option value="draft">Draft</option>
+              <label htmlFor="wf-status-filter" className="sr-only">Status</label>
+              <NativeSelect id="wf-status-filter" size="sm" className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="all">All Statuses</option>
+                <option value="published">Published</option>
+                <option value="draft">Draft</option>
+                <option value="changes">Unpublished Changes</option>
               </NativeSelect>
-              <div className="relative">
-                <Button variant="outline" size="sm" onClick={() => setFiltersOpen((v) => !v)} aria-expanded={filtersOpen} className={cn(advActive && "border-primary/40 bg-primary/10 text-blue-300 hover:bg-primary/15")}>
-                  <Filter aria-hidden="true" className="!size-3.5" /> Filters{advActive ? " · On" : ""}
-                </Button>
-                {filtersOpen && (
-                  <Menu onClose={() => setFiltersOpen(false)} className="right-0 top-full mt-1.5 w-80 space-y-3 p-4">
-                    <label className="block text-[12.5px] font-medium text-ink-2">Trigger
-                      <NativeSelect className="mt-1" value={adv.trigger} onChange={(e) => setAdv({ ...adv, trigger: e.target.value })}>
-                        <option value="">Any trigger</option>
-                        {TRIGGER_CATALOG.flatMap((g) => g.items).map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
-                      </NativeSelect>
-                    </label>
-                    <div className="flex gap-2">
-                      <label className="block flex-1 text-[12.5px] font-medium text-ink-2">Created from<TextInput type="date" className="mt-1" value={adv.from} onChange={(e) => setAdv({ ...adv, from: e.target.value })} /></label>
-                      <label className="block flex-1 text-[12.5px] font-medium text-ink-2">To<TextInput type="date" className="mt-1" value={adv.to} onChange={(e) => setAdv({ ...adv, to: e.target.value })} /></label>
-                    </div>
-                    <p className="text-[12px] text-ink-3">Filters search across all folders.</p>
-                  </Menu>
-                )}
-              </div>
+              <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" className={cn(advActive && "border-primary/40 bg-primary/10 text-blue-300 hover:bg-primary/15")}>
+                    <Filter aria-hidden="true" className="!size-3.5" /> Filters{advActive ? " · On" : ""}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-80 space-y-3 border-line-2 bg-surface-2 p-4">
+                  <label className="block text-[12.5px] font-medium text-ink-2">Trigger
+                    <NativeSelect className="mt-1" value={adv.trigger} onChange={(e) => setAdv({ ...adv, trigger: e.target.value })}>
+                      <option value="">Any trigger</option>
+                      {TRIGGER_CATALOG.map((g) => (
+                        <optgroup key={g.group} label={g.group}>{g.items.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}</optgroup>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  <div className="flex gap-2">
+                    <label className="block flex-1 text-[12.5px] font-medium text-ink-2">Created from<TextInput type="date" className="mt-1" value={adv.from} onChange={(e) => setAdv({ ...adv, from: e.target.value })} /></label>
+                    <label className="block flex-1 text-[12.5px] font-medium text-ink-2">To<TextInput type="date" className="mt-1" value={adv.to} onChange={(e) => setAdv({ ...adv, to: e.target.value })} /></label>
+                  </div>
+                  <p className="text-[12px] text-ink-3">Filters search across all folders.</p>
+                </PopoverContent>
+              </Popover>
               {advActive && (
-                <Button variant="ghost" size="sm" onClick={() => setAdv({ trigger: "", from: "", to: "" })}>
-                  <X aria-hidden="true" className="!size-3.5" /> Clear
-                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setAdv({ trigger: "", from: "", to: "" })}><X aria-hidden="true" className="!size-3.5" /> Clear</Button>
               )}
-              <Button variant="outline" size="icon" className={cn("h-8 w-8", sort.key === "updated_at" && sort.dir === "desc" && "bg-surface-3 border-[#3e3e44]")} title="Sort by recently updated" aria-label="Sort by recently updated" aria-pressed={sort.key === "updated_at" && sort.dir === "desc"} onClick={() => setSort({ key: "updated_at", dir: "desc" })}>
+              <Button variant="outline" size="icon" className={cn("h-8 w-8", sort.key === "updated_at" && sort.dir === "desc" && "border-[#3e3e44] bg-surface-3")} title="Sort by recently updated" aria-label="Sort by recently updated" aria-pressed={sort.key === "updated_at" && sort.dir === "desc"} onClick={() => setSort({ key: "updated_at", dir: "desc" })}>
                 <Clock aria-hidden="true" className="!size-3.5" />
               </Button>
-              <Button variant="outline" size="icon" className={cn("h-8 w-8", flat && "bg-surface-3 border-[#3e3e44]")} title={flat ? "Show folders" : "Show all workflows in one list"} aria-label="Show all workflows in one list" aria-pressed={flat} onClick={() => setFlat((v) => !v)}>
+              <Button variant="outline" size="icon" className={cn("h-8 w-8", flat && "border-[#3e3e44] bg-surface-3")} title={flat ? "Show folders" : "Show all workflows in one list"} aria-label="Show all workflows in one list" aria-pressed={flat} onClick={() => setFlat((v) => !v)}>
                 <List aria-hidden="true" className="!size-3.5" />
               </Button>
             </div>
           </Toolbar>
 
           {selectedIds.size > 0 && (
-            <div className="flex items-center gap-3 border-b border-line bg-surface-2 px-5 py-2 text-[13px] text-ink-2">
-              <span className="font-medium text-ink tabular-nums">{selectedIds.size} selected</span>
-              {listTab !== "deleted" && <>
-                <Button variant="ghost" size="sm" className="h-7 px-2" disabled={!canEdit} onClick={() => setMoveDialog([...selectedIds])}><FolderInput aria-hidden="true" className="!size-3.5" /> Move to Folder</Button>
-                <Button variant="ghost" size="sm" className="h-7 px-2 text-red-300 hover:bg-red-500/10 hover:text-red-200" disabled={!canDelete} onClick={() => softDelete([...selectedIds])}><Trash2 aria-hidden="true" className="!size-3.5" /> Delete</Button>
-              </>}
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface-2 px-5 py-2 text-[13px] text-ink-2" role="region" aria-label="Bulk actions">
+              <span className="mr-2 font-medium tabular-nums text-ink">{selectedIds.size} selected</span>
+              {listTab === "deleted" ? (
+                canEdit && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doRestore(selected)}><RotateCcw aria-hidden="true" className="!size-3.5" /> Restore</Button>
+              ) : (
+                <>
+                  {canPublish && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy || !ctx} title={!ctx ? "Checking the workflows…" : undefined} onClick={() => doPublish(selected)}><Play aria-hidden="true" className="!size-3.5" /> Publish</Button>}
+                  {canEdit && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doUnpublish(selected)}><Square aria-hidden="true" className="!size-3.5" /> Unpublish</Button>}
+                  {canCreate && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doDuplicate(selected)}><Copy aria-hidden="true" className="!size-3.5" /> Duplicate</Button>}
+                  {canEdit && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => setMoveDialog({ workflowIds: [...selectedIds] })}><FolderInput aria-hidden="true" className="!size-3.5" /> Move</Button>}
+                  <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doExport(selected)}><Download aria-hidden="true" className="!size-3.5" /> Export</Button>
+                  {canCopyAcross && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => setCopyItems(selected)}><Share2 aria-hidden="true" className="!size-3.5" /> Copy to Sub-accounts</Button>}
+                  {canDelete && <Button variant="ghost" size="sm" className="h-7 px-2 text-red-300 hover:bg-red-500/10 hover:text-red-200" disabled={busy} onClick={() => doDelete(selected)}><Trash2 aria-hidden="true" className="!size-3.5" /> Delete</Button>}
+                </>
+              )}
               <Button variant="ghost" size="sm" className="ml-auto h-7 px-2" onClick={() => setSelectedIds(new Set())}>Clear Selection</Button>
             </div>
           )}
 
-          {listTab === "all" && (folders.length > 0 || currentFolder) && (
-            <nav className="flex items-center gap-1 px-5 pb-1 pt-3 text-[13px] text-ink-3" aria-label="Folder path">
-              <button type="button" onClick={() => setFolderId(null)} className={cn("rounded px-1 transition-colors hover:text-ink", !folderId && "font-medium text-ink-2")}>Home</button>
-              {currentFolder && <><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" /><span className="px-1 font-medium text-ink-2">{currentFolder.name}</span></>}
+          {inFolder && (folders.length > 0 || currentFolder) && (
+            <nav className="flex flex-wrap items-center gap-1 px-5 pb-1 pt-3 text-[13px] text-ink-3" aria-label="Folder path">
+              <button type="button" {...dragProps(null)} onClick={() => setFolderId(null)} className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:text-ink", !folderId && "font-medium text-ink-2", dropTarget === null && "bg-primary/20 text-ink")}>
+                <Home aria-hidden="true" className="h-3.5 w-3.5" /> Home
+              </button>
+              {crumbs.map((f, i) => (
+                <span key={f.id} className="inline-flex items-center gap-1">
+                  <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
+                  {i === crumbs.length - 1 ? (
+                    <span className="px-1.5 font-medium text-ink-2" aria-current="page">{f.name}</span>
+                  ) : (
+                    <button type="button" {...dragProps(f.id)} onClick={() => setFolderId(f.id)} className={cn("rounded px-1.5 py-0.5 transition-colors hover:text-ink", dropTarget === f.id && "bg-primary/20 text-ink")}>{f.name}</button>
+                  )}
+                </span>
+              ))}
+              {canEdit && (subFolders.length > 0 || folders.length > 0) && <span className="ml-auto hidden text-[12px] text-ink-4 md:inline">Tip: drag a workflow onto a folder to move it.</span>}
             </nav>
           )}
 
           {loading ? (
-            <div className="py-16 text-center text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading workflows…</div>
+            <TableSkeleton />
           ) : loadError ? (
             <EmptyState
               icon={Zap}
@@ -326,84 +586,142 @@ export default function AccountAutomation() {
               body="Check your connection, then try again."
               action={<Button variant="outline" size="sm" onClick={load}><RotateCcw aria-hidden="true" className="!size-3.5" /> Try Again</Button>}
             />
+          ) : listTab === "review" && !reviewMap ? (
+            <div className="py-14 text-center text-[13px] text-ink-3">Checking your workflows…</div>
           ) : !pageRows.length && !subFolders.length ? (
             <EmptyState
-              icon={search ? Search : listTab === "deleted" ? Trash2 : Zap}
-              title={search ? `No workflows match “${search}”` : listTab === "deleted" ? "Nothing deleted" : listTab === "review" ? "Nothing needs review" : currentFolder ? "This folder is empty" : "No workflows yet"}
-              body={search ? "Try a different name, or clear the filters." : listTab === "deleted" ? "Deleted workflows appear here and can be restored." : listTab === "review" ? "Every published workflow has its steps filled in." : "Create a workflow from scratch or start from a template."}
-              action={!search && listTab === "all" && canCreate && (
+              icon={needle ? Search : listTab === "deleted" ? Trash2 : listTab === "review" ? AlertTriangle : currentFolder ? Folder : Zap}
+              title={needle ? `No workflows match “${needle}”` : listTab === "deleted" ? "Nothing deleted" : listTab === "review" ? "Nothing needs review" : statusFilter !== "all" || advActive ? "No workflows match these filters" : currentFolder ? "This folder is empty" : "No workflows yet"}
+              body={needle ? "Try another name, trigger or folder - or clear the filters." : listTab === "deleted" ? "Deleted workflows appear here and can be restored." : listTab === "review" ? "Every workflow has its choices filled in." : statusFilter !== "all" || advActive ? "Clear the filters to see everything." : currentFolder ? (canEdit ? "Drag workflows here, or use Move to Folder." : "Workflows moved here show up in this list.") : canCreate ? "Start from a ready-made recipe, import a file, or build one from scratch." : "Workflows created in this sub-account will show here."}
+              action={!needle && listTab === "all" && statusFilter === "all" && !advActive && canCreate && (
                 <>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setTemplatesOpen(true)}><Zap aria-hidden="true" className="!size-3.5" /> Use a Template</Button>
+                  <Button size="sm" disabled={busy} onClick={() => setRecipesOpen(true)}><BookOpen aria-hidden="true" className="!size-3.5" /> Browse Recipes</Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setImportOpen(true)}><Upload aria-hidden="true" className="!size-3.5" /> Import</Button>
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => createWorkflow(null)}>Start From Scratch</Button>
                 </>
               )}
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] text-[13px]">
+              <table className="w-full min-w-[1240px] text-[13px]">
                 <thead className="border-b border-line">
                   <tr>
-                    <th className="h-9 w-12 pl-5 pr-2 text-left"><input type="checkbox" className="accent-[#2563eb]" aria-label="Select all on page" checked={allOnPage} onChange={() => setSelectedIds(allOnPage ? new Set() : new Set(pageRows.map((w) => w.id)))} /></th>
-                    <SortTh label="Name" k="name" sort={sort} onSort={toggleSort} className="w-[34%]" />
+                    <th scope="col" className="h-9 w-10 pl-5 pr-2 text-left">
+                      <input type="checkbox" className="accent-[#2563eb]" aria-label="Select all on this page" checked={allOnPage} onChange={() => setSelectedIds(allOnPage ? new Set() : new Set(pageRows.map((w) => w.id)))} />
+                    </th>
+                    <SortTh label="Name" k="name" sort={sort} onSort={toggleSort} className="min-w-[220px]" />
                     <SortTh label="Status" k="status" sort={sort} onSort={toggleSort} />
-                    <SortTh label="Enrolled" k="enrolled_total" sort={sort} onSort={toggleSort} align="right" />
-                    <SortTh label="Active" k="enrolled_active" sort={sort} onSort={toggleSort} align="right" />
-                    <SortTh label="Updated" k="updated_at" sort={sort} onSort={toggleSort} />
-                    <SortTh label="Created" k="created_at" sort={sort} onSort={toggleSort} />
-                    <th className="w-12 pr-3"><span className="sr-only">Actions</span></th>
+                    <SortTh label="Trigger" k="trigger" sort={sort} onSort={toggleSort} />
+                    <SortTh label="Enrolled" k="enrolled" sort={sort} onSort={toggleSort} align="right" title="Contacts that ever entered" />
+                    <SortTh label="Active" k="active" sort={sort} onSort={toggleSort} align="right" title="Contacts in the workflow right now" />
+                    <SortTh label="Completed" k="completed" sort={sort} onSort={toggleSort} align="right" title="Runs that reached the end" />
+                    <SortTh label="Goal" k="goal" sort={sort} onSort={toggleSort} align="right" title="Contacts that reached a Goal step" />
+                    <SortTh label="Failed" k="failed" sort={sort} onSort={toggleSort} align="right" title="Runs with a failed step (last 30 days)" />
+                    <SortTh label="Last Updated" k="updated_at" sort={sort} onSort={toggleSort} />
+                    <SortTh label="Created By" k="owner" sort={sort} onSort={toggleSort} />
+                    {showFolderColumn && <SortTh label="Folder" k="folder" sort={sort} onSort={toggleSort} />}
+                    <th scope="col" className={cn(thClass, "w-12 pr-3")}><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {subFolders.map((f) => (
-                    <tr key={f.id} className="transition-colors hover:bg-surface-2">
-                      <td className="pl-5 pr-2" />
-                      <td className="px-3 py-2.5" colSpan={6}>
-                        <button type="button" onClick={() => setFolderId(f.id)} className="inline-flex items-center gap-2 font-medium text-ink transition-colors hover:text-blue-300">
-                          <Folder aria-hidden="true" className="h-4 w-4 text-ink-3" /> {f.name}
-                          <span className="font-normal tabular-nums text-ink-3">{live.filter((w) => w.folder_id === f.id).length}</span>
-                        </button>
-                      </td>
-                      <td className="pr-3 text-right">
-                        <RowMenu label={`Actions for folder ${f.name}`}>
-                          <MenuItem onClick={() => setFolderDialog({ mode: "rename", folder: f })} disabled={!canEdit}>Rename</MenuItem>
-                          <MenuItem onClick={() => deleteFolder(f)} danger disabled={!canDelete}>Delete Folder</MenuItem>
-                        </RowMenu>
-                      </td>
-                    </tr>
-                  ))}
-                  {pageRows.map((w) => {
-                    const trig = (Array.isArray(w.triggers) && w.triggers.length ? w.triggers : w.trigger ? [w.trigger] : []);
-                    const issue = withIssues.has(w.id);
+                  {subFolders.map((f) => {
+                    const st = folderStats(folders, workflows, f.id);
                     return (
-                      <tr key={w.id} className={cn("transition-colors hover:bg-surface-2", selectedIds.has(w.id) && "bg-surface-2")}>
-                        <td className="pl-5 pr-2"><input type="checkbox" className="accent-[#2563eb]" aria-label={`Select ${w.name}`} checked={selectedIds.has(w.id)} onChange={() => setSelectedIds((s) => { const n = new Set(s); n.has(w.id) ? n.delete(w.id) : n.add(w.id); return n; })} /></td>
-                        <td className="px-3 py-2.5">
-                          {w.deleted_at ? <span className="font-medium text-ink-3">{w.name}</span> : (
-                            <button type="button" onClick={() => navigate(`/account/${accountId}/automation/${w.id}`)} className="text-left font-medium text-ink underline-offset-2 hover:underline">{w.name || "Untitled workflow"}</button>
-                          )}
-                          <span className="mt-0.5 block truncate text-[12px] text-ink-3">
-                            {trig.length ? trig.map((t) => TRIGGER_BY_TYPE[t.type]?.label || t.type).join(", ") : "No trigger yet"}
-                            {issue && <span className="ml-2 font-medium text-amber-300">· Needs review</span>}
+                      <tr
+                        key={f.id}
+                        draggable={canEdit}
+                        onDragStart={(e) => { e.dataTransfer.setData(DRAG_FOLDER, f.id); e.dataTransfer.effectAllowed = "move"; }}
+                        {...dragProps(f.id)}
+                        className={cn("transition-colors hover:bg-surface-2", dropTarget === f.id && "bg-primary/15 outline outline-1 -outline-offset-1 outline-primary/50")}
+                      >
+                        <td className="pl-5 pr-2" />
+                        <td className="px-3 py-2.5" colSpan={colCount - 2}>
+                          <button type="button" onClick={() => setFolderId(f.id)} className="inline-flex items-center gap-2 font-medium text-ink transition-colors hover:text-blue-300">
+                            <Folder aria-hidden="true" className="h-4 w-4 text-ink-3" /> {f.name || "Untitled folder"}
+                          </button>
+                          <span className="ml-2 text-[12px] tabular-nums text-ink-3">
+                            {st.total} workflow{st.total === 1 ? "" : "s"}{st.subfolders ? ` · ${st.subfolders} folder${st.subfolders === 1 ? "" : "s"}` : ""}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5"><StatusPill status={isPublished(w) ? "published" : "draft"}>{statusLabel(w)}</StatusPill></td>
-                        <td className="px-3 py-2.5 text-right tabular-nums text-ink-2">{totalEnrolled(w)}</td>
-                        <td className="px-3 py-2.5 text-right tabular-nums text-ink-2">{activeEnrolled(w)}</td>
-                        <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-3">{formatDateTime(w.deleted_at || w.updated_at)}</td>
-                        <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-3">{formatDateTime(w.created_at)}</td>
                         <td className="pr-3 text-right">
-                          <RowMenu label={`Actions for ${w.name || "workflow"}`}>
-                            {w.deleted_at ? (<>
-                              <MenuItem icon={<RotateCcw aria-hidden="true" className="h-4 w-4" />} onClick={() => restore(w)} disabled={!canEdit}>Restore</MenuItem>
-                              <MenuItem icon={<Trash2 aria-hidden="true" className="h-4 w-4" />} onClick={() => hardDelete(w)} danger disabled={!canDelete}>Delete Permanently</MenuItem>
-                            </>) : (<>
-                              <MenuItem onClick={() => navigate(`/account/${accountId}/automation/${w.id}`)}>Edit</MenuItem>
-                              <MenuItem onClick={() => setStatus(w, isPublished(w) ? "draft" : "active")} disabled={!canEdit}>{isPublished(w) ? "Unpublish" : "Publish"}</MenuItem>
-                              <MenuItem icon={<Copy aria-hidden="true" className="h-4 w-4" />} onClick={() => duplicate(w)} disabled={!canCreate}>Duplicate</MenuItem>
-                              <MenuItem icon={<FolderInput aria-hidden="true" className="h-4 w-4" />} onClick={() => setMoveDialog([w.id])} disabled={!canEdit}>Move to Folder</MenuItem>
-                              <MenuItem icon={<Trash2 aria-hidden="true" className="h-4 w-4" />} onClick={() => softDelete([w.id])} danger disabled={!canDelete}>Delete</MenuItem>
-                            </>)}
-                          </RowMenu>
+                          <RowMenu
+                            label={`Actions for folder ${f.name}`}
+                            items={[
+                              { label: "Open", icon: Folder, onSelect: () => setFolderId(f.id) },
+                              { label: "Rename", icon: Pencil, onSelect: () => setFolderDialog({ mode: "rename", folder: f }), disabled: !canEdit, hidden: readOnly },
+                              { label: "Move to Folder", icon: FolderInput, onSelect: () => setMoveDialog({ folder: f }), disabled: !canEdit, hidden: readOnly },
+                              { separator: true, hidden: readOnly },
+                              { label: "Delete Folder", icon: Trash2, onSelect: () => askDeleteFolder(f), danger: true, disabled: !canEdit, hidden: readOnly },
+                            ]}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {pageRows.map((w) => {
+                    const issues = reviewMap?.get(w.id);
+                    const counts = workflowCounts(w, failedRecent);
+                    const deleted = Boolean(w.deleted_at);
+                    const changes = hasUnpublishedChanges(w);
+                    return (
+                      <tr
+                        key={w.id}
+                        draggable={canEdit && !deleted}
+                        onDragStart={(e) => startDragWorkflow(e, w)}
+                        className={cn("transition-colors hover:bg-surface-2", selectedIds.has(w.id) && "bg-surface-2")}
+                      >
+                        <td className="pl-5 pr-2"><input type="checkbox" className="accent-[#2563eb]" aria-label={`Select ${w.name || "workflow"}`} checked={selectedIds.has(w.id)} onChange={() => toggleRow(w.id)} /></td>
+                        <td className="max-w-[320px] px-3 py-2.5">
+                          {deleted ? <span className="font-medium text-ink-3">{w.name || "Untitled workflow"}</span> : (
+                            <button type="button" onClick={() => openWorkflow(w)} className="block max-w-full truncate text-left font-medium text-ink underline-offset-2 hover:underline">{w.name || "Untitled workflow"}</button>
+                          )}
+                          {issues?.length ? (
+                            <span className="mt-0.5 flex items-center gap-1 truncate text-[12px] font-medium text-amber-300" title={issues.map((i) => i.message).join("\n")}>
+                              <AlertTriangle aria-hidden="true" className="h-3 w-3 shrink-0" />Needs review · {issues[0].message}
+                            </span>
+                          ) : w.description ? <span className="mt-0.5 block truncate text-[12px] text-ink-3">{w.description}</span> : null}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          {deleted ? <Pill tone="red">Deleted</Pill> : <StatusPill status={isPublished(w) ? "published" : "draft"}>{isPublished(w) ? "Published" : "Draft"}</StatusPill>}
+                          {changes && !deleted && <span className="mt-1 block text-[11.5px] font-medium text-amber-300">Unpublished changes</span>}
+                        </td>
+                        <td className="max-w-[220px] truncate px-3 py-2.5 text-ink-2" title={triggerSummary(w)}>{triggerSummary(w)}</td>
+                        <NumCell value={counts.enrolled} />
+                        <NumCell value={counts.active} />
+                        <NumCell value={counts.completed} />
+                        <NumCell value={counts.goal} tone="green" />
+                        <NumCell value={counts.failed} tone="red" />
+                        <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-3">{formatDateTime(w.deleted_at || w.updated_at)}</td>
+                        <td className="max-w-[160px] truncate px-3 py-2.5 text-ink-3">{ownerName(w, people) || "—"}</td>
+                        {showFolderColumn && (
+                          <td className="max-w-[180px] truncate px-3 py-2.5 text-ink-3">
+                            {folderOf(w) ? <button type="button" className="truncate hover:text-ink" onClick={() => { setListTab("all"); setSearch(""); setFlat(false); setAdv({ trigger: "", from: "", to: "" }); setStatusFilter("all"); setFolderId(folderOf(w)); }}>{labelOf(w)}</button> : "Home"}
+                          </td>
+                        )}
+                        <td className="pr-3 text-right">
+                          <RowMenu
+                            label={`Actions for ${w.name || "workflow"}`}
+                            items={deleted ? [
+                              { label: "Restore", icon: RotateCcw, onSelect: () => doRestore([w]), disabled: !canEdit },
+                              { label: "Delete Permanently", icon: Trash2, onSelect: () => doHardDelete(w), danger: true, disabled: !canDelete },
+                            ] : [
+                              { label: readOnly ? "Open" : "Edit", icon: readOnly ? Eye : Pencil, onSelect: () => openWorkflow(w) },
+                              isPublished(w)
+                                ? (changes
+                                  ? { label: "Publish Changes…", icon: Play, onSelect: () => openWorkflow(w), disabled: !canPublish, hidden: readOnly }
+                                  : { label: "Unpublish", icon: Square, onSelect: () => doUnpublish([w]), disabled: !canEdit, hidden: readOnly })
+                                : { label: "Publish", icon: Play, onSelect: () => doPublish([w]), disabled: !canPublish || !ctx, hidden: readOnly },
+                              ...(isPublished(w) && changes ? [{ label: "Unpublish", icon: Square, onSelect: () => doUnpublish([w]), disabled: !canEdit, hidden: readOnly }] : []),
+                              { label: "Execution Logs", icon: List, onSelect: () => openWorkflow(w, "logs") },
+                              { separator: true },
+                              { label: "Duplicate", icon: Copy, onSelect: () => doDuplicate([w]), disabled: !canCreate, hidden: readOnly },
+                              { label: "Move to Folder", icon: FolderInput, onSelect: () => setMoveDialog({ workflowIds: [w.id] }), disabled: !canEdit, hidden: readOnly },
+                              { label: "Export to File", icon: Download, onSelect: () => doExport([w]) },
+                              { label: "Copy to Sub-accounts…", icon: Share2, onSelect: () => setCopyItems([w]), hidden: !canCopyAcross },
+                              { separator: true, hidden: !canDelete },
+                              { label: "Delete", icon: Trash2, onSelect: () => doDelete([w]), danger: true, disabled: !canDelete, hidden: !canDelete },
+                            ]}
+                          />
                         </td>
                       </tr>
                     );
@@ -413,163 +731,62 @@ export default function AccountAutomation() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-[13px] text-ink-3">
-            <span className="tabular-nums">{rows.length} workflow{rows.length === 1 ? "" : "s"}</span>
-            <div className="flex items-center gap-2">
-              <NativeSelect className="h-8 !w-[7.5rem] !py-0 text-[13px]" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Rows per page">{PAGE_SIZES.map((n) => <option key={n} value={n}>{n} / page</option>)}</NativeSelect>
-              <span className="px-1 tabular-nums">Page {page} of {pageCount}</span>
-              <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous page"><ChevronLeft aria-hidden="true" className="!size-4" /></Button>
-              <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)} aria-label="Next page"><ChevronRight aria-hidden="true" className="!size-4" /></Button>
-            </div>
-          </div>
+          {!loading && !loadError && rows.length > 0 && (
+            <Pagination page={page} pageSize={pageSize} total={rows.length} onPageChange={setPage} onPageSizeChange={setPageSize} pageSizes={[10, 20, 50, 100]} />
+          )}
         </Section>
       )}
 
-      {templatesOpen && (
-        <Modal title="Start From a Template" onClose={() => setTemplatesOpen(false)}>
-          <ul className="flex flex-col gap-2">
-            {WORKFLOW_TEMPLATES.map((t) => (
-              <li key={t.id}>
-                <button type="button" disabled={busy} onClick={() => { setTemplatesOpen(false); createWorkflow(t); }} className="w-full rounded-lg border border-line bg-surface-1 p-3 text-left transition-colors hover:border-line-2 hover:bg-surface-2 disabled:opacity-50">
-                  <span className="block text-[13.5px] font-medium text-ink">{t.name}</span>
-                  <span className="mt-0.5 block text-[12.5px] text-ink-3">{t.desc}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-[12px] text-ink-3">Templates start as drafts. Choose your own SMS and email content in the builder, then publish.</p>
-        </Modal>
+      <RecipePicker open={recipesOpen} onOpenChange={setRecipesOpen} onUse={(r) => createWorkflow(r)} busy={busy} ctx={ctx} />
+      <ImportDialog open={importOpen} onOpenChange={setImportOpen} lookups={sourceLookups} folderLabel={currentFolder ? folderLabel(folders, folderId) : ""} onImport={doImport} busy={busy} />
+      <FolderNameDialog
+        open={Boolean(folderDialog)}
+        onOpenChange={(v) => !v && setFolderDialog(null)}
+        mode={folderDialog?.mode}
+        initialName={folderDialog?.folder?.name || ""}
+        parentLabel={currentFolder ? folderLabel(folders, folderId) : "Home"}
+        onSave={saveFolder}
+        busy={busy}
+      />
+      <FolderPickerDialog
+        open={Boolean(moveDialog)}
+        onOpenChange={(v) => !v && setMoveDialog(null)}
+        title={moveDialog?.folder ? `Move folder “${moveDialog.folder.name}”` : `Move ${moveDialog?.workflowIds?.length === 1 ? "workflow" : `${moveDialog?.workflowIds?.length || 0} workflows`}`}
+        folders={folders}
+        excludeIds={moveDialog?.folder ? [moveDialog.folder.id] : []}
+        currentId={moveDialog?.folder ? moveDialog.folder.parent_id || null : (() => {
+          const list = workflows.filter((w) => moveDialog?.workflowIds?.includes(w.id));
+          const first = list[0] ? folderOf(list[0]) : null;
+          return list.every((w) => folderOf(w) === first) ? first : undefined;
+        })()}
+        busy={busy}
+        onPick={(target) => {
+          if (moveDialog?.folder) moveFolder(moveDialog.folder, target);
+          else { const ids = moveDialog.workflowIds; setMoveDialog(null); doMove(ids, target); }
+        }}
+      />
+      <DeleteFolderDialog
+        open={Boolean(deleteFolderDialog)}
+        onOpenChange={(v) => !v && setDeleteFolderDialog(null)}
+        folder={deleteFolderDialog}
+        stats={deleteFolderDialog ? folderStats(folders, workflows, deleteFolderDialog.id) : null}
+        parentLabel={deleteFolderDialog?.parent_id ? folderLabel(folders, deleteFolderDialog.parent_id) : "Home"}
+        canDeleteWorkflows={canDelete}
+        busy={busy}
+        onConfirm={(mode) => deleteFolder(deleteFolderDialog, mode)}
+      />
+      {copyItems && (
+        <CopyToAccountsDialog
+          open
+          onOpenChange={(v) => !v && setCopyItems(null)}
+          items={copyItems.map((w) => ({ workflow: w, sourceAccountId: accountId }))}
+          excludeAccountId={accountId}
+          ownerUid={uid}
+          sourceLookups={lookups.loading ? {} : { [accountId]: sourceLookups }}
+          onDone={() => setSelectedIds(new Set())}
+        />
       )}
-      {folderDialog && <FolderDialog dialog={folderDialog} onClose={() => setFolderDialog(null)} onSave={saveFolder} />}
-      {moveDialog && (
-        <Modal title="Move to Folder" onClose={() => setMoveDialog(null)}>
-          <ul className="flex flex-col gap-0.5">
-            <li><button type="button" onClick={() => moveTo(moveDialog, null)} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[13.5px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">Home (no folder)</button></li>
-            {folders.map((f) => <li key={f.id}><button type="button" onClick={() => moveTo(moveDialog, f.id)} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[13.5px] text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"><Folder aria-hidden="true" className="h-4 w-4 text-ink-3" />{f.name}</button></li>)}
-          </ul>
-          {!folders.length && <p className="mt-2 text-[13px] text-ink-3">No folders yet. Create one with New Folder.</p>}
-        </Modal>
-      )}
+      <BulkResultDialog result={bulkResult} onOpenChange={(v) => !v && setBulkResult(null)} />
     </Page>
-  );
-}
-
-// ---- small pieces ----------------------------------------------------------
-
-function SortTh({ label, k, sort, onSort, className, align }) {
-  const active = sort.key === k;
-  return (
-    <th className={cn(th, align === "right" && "text-right", className)} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
-      <button type="button" onClick={() => onSort(k)} className={cn("inline-flex items-center gap-1 rounded transition-colors hover:text-ink", active && "text-ink-2")}>
-        {label}{active && (sort.dir === "asc" ? <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" /> : <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />)}
-      </button>
-    </th>
-  );
-}
-
-function Menu({ children, onClose, className }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const away = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    const esc = (e) => e.key === "Escape" && onClose();
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
-  }, [onClose]);
-  return <div ref={ref} role="menu" className={cn("absolute z-30 rounded-lg border border-line-2 bg-surface-2 py-1", className)}>{children}</div>;
-}
-
-function MenuItem({ children, icon, onClick, danger, disabled }) {
-  return (
-    <button type="button" role="menuitem" disabled={disabled} onClick={onClick} className={cn("flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40", danger ? "text-red-300" : "text-ink-2 hover:text-ink")}>
-      {icon}{children}
-    </button>
-  );
-}
-
-function RowMenu({ children, label = "Row actions" }) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  return (
-    <div className="relative inline-block text-left">
-      <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"><MoreVertical aria-hidden="true" className="h-4 w-4" /></button>
-      {open && <div onClick={close}><Menu onClose={close} className="right-0 top-full mt-1 w-52">{children}</Menu></div>}
-    </div>
-  );
-}
-
-function Modal({ title, children, onClose }) {
-  useEffect(() => { const esc = (e) => e.key === "Escape" && onClose(); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl border border-line-2 bg-surface-1 p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"><X aria-hidden="true" className="h-4 w-4" /></button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function FolderDialog({ dialog, onClose, onSave }) {
-  const [name, setName] = useState(dialog.folder?.name || "");
-  return (
-    <Modal title={dialog.mode === "rename" ? "Rename Folder" : "New Folder"} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); onSave(name); }} className="space-y-4">
-        <label htmlFor="folder-name" className="sr-only">Folder name</label>
-        <TextInput id="folder-name" autoFocus placeholder="Folder name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button type="submit" size="sm" disabled={!name.trim()}>Save Folder</Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-/** Real numbers from AutomationRun - last 500 runs in this sub-account. */
-function Overview({ accountId, workflows }) {
-  const [runs, setRuns] = useState(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    getDocs(query(collection(db, "AutomationRun"), where("sub_account_id", "==", accountId), orderBy("created_at", "desc"), limit(500)))
-      .catch(() => getDocs(query(collection(db, "AutomationRun"), where("sub_account_id", "==", accountId), limit(500))))
-      .then((s) => setRuns(s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => !r.is_test)))
-      .catch(() => setError(true));
-  }, [accountId]);
-
-  if (error) return <Section><EmptyState icon={Zap} title="Couldn't load activity" body="Check your connection and reload the page." /></Section>;
-  if (!runs) return <div className="py-20 text-center text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading activity…</div>;
-
-  const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
-  const recent = runs.filter((r) => (r.created_at || "") >= weekAgo);
-  const failed = recent.filter((r) => r.status === "failed" || r.status === "partial");
-  return (
-    <>
-      <StatGrid>
-        <StatCard label="Published Workflows" value={workflows.filter(isPublished).length} />
-        <StatCard label="Contacts Waiting" value={workflows.reduce((n, w) => n + activeEnrolled(w), 0)} hint="In a wait step right now" />
-        <StatCard label="Enrollments" value={recent.length} hint="Last 7 days" />
-        <StatCard label="Runs With Failures" value={failed.length} hint="Last 7 days" />
-      </StatGrid>
-      <Section title="Recent Problems" description="Runs with a failed step in the last 7 days." flush>
-        {failed.length === 0 ? (
-          <EmptyState compact icon={Zap} title="No failed steps" body="Every run in the last 7 days finished without errors." />
-        ) : (
-          <ul className="divide-y divide-line border-t border-line">
-            {failed.slice(0, 15).map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-[13px]">
-                <span className="font-medium text-ink">{r.automation_name || "Workflow"}</span>
-                <span className="text-ink-2">{r.contact_name || "—"}</span>
-                <span className="min-w-0 flex-1 truncate text-ink-3">{(r.steps || []).filter((s) => s.status === "failed").map((s) => s.message).join(" · ")}</span>
-                <span className="text-[12px] tabular-nums text-ink-3">{formatDateTime(r.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-    </>
   );
 }

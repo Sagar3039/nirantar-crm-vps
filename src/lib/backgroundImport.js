@@ -215,7 +215,8 @@ export async function runBackgroundImport({
           const res = await enrollContactsInWorkflow({
             accountId,
             automationId: selectedWorkflowId,
-            contactIds: toEnroll.slice(i, i + ENROLL_CHUNK)
+            contactIds: toEnroll.slice(i, i + ENROLL_CHUNK),
+            source: "import"
           });
           workflowEnrolledCount += Number(res?.enrolled) || 0;
         } catch (wErr) {

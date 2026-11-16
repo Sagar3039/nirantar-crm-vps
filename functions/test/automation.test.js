@@ -42,8 +42,9 @@ test("detectContactEvents detects creation, updates, and tag changes", () => {
     status: "lead",
     tags: ["New"],
   });
-  assert.strictEqual(created.length, 1);
-  assert.strictEqual(created[0].type, engine.TRIGGER_TYPES.CONTACT_CREATED);
+  // contact_created, plus tag_added for each tag the contact was created with
+  assert.deepStrictEqual(created.map((e) => e.type), [engine.TRIGGER_TYPES.CONTACT_CREATED, engine.TRIGGER_TYPES.TAG_ADDED]);
+  assert.deepStrictEqual(created[1].payload, { tag: "New", on_create: true });
 
   // 2. Status change + Tag added
   const updated = engine.detectContactEvents(

@@ -1,0 +1,119 @@
+/** Overview tab of the Workflows page: totals, the busiest workflows and the failures of the last 7 days. */
+import { useMemo } from "react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, Loader2, RotateCcw, Zap } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Section, StatCard, StatGrid, EmptyState } from "@/components/app/kit";
+import { StatusPill, formatDateTime } from "@/components/automation/ui";
+import { isPublished } from "@/components/automation/workflowModel";
+import { workflowCounts } from "./workflowListModel.js";
+import { isFailedRun } from "./workflowData.js";
+
+const WEEK = 7 * 86400000;
+
+/**
+ * props: accountId, workflows (not deleted), runs (recent runs or null while loading), runsError, onReload,
+ *        reviewCount, onShowReview
+ */
+export default function WorkflowStats({ accountId, workflows, runs, runsError, onReload, reviewCount, onShowReview }) {
+  const totals = useMemo(() => workflows.reduce((t, w) => {
+    const c = workflowCounts(w);
+    t.enrolled += c.enrolled; t.active += c.active; t.completed += c.completed; t.goal += c.goal;
+    if (isPublished(w)) t.published += 1;
+    return t;
+  }, { enrolled: 0, active: 0, completed: 0, goal: 0, published: 0 }), [workflows]);
+
+  const weekAgo = new Date(Date.now() - WEEK).toISOString();
+  const week = useMemo(() => (runs || []).filter((r) => String(r.created_at || "") >= weekAgo), [runs, weekAgo]);
+  const failures = useMemo(() => week.filter(isFailedRun), [week]);
+  const byId = useMemo(() => Object.fromEntries(workflows.map((w) => [w.id, w])), [workflows]);
+
+  const top = useMemo(() => {
+    const recent = {};
+    for (const r of week) if (r.automation_id) recent[r.automation_id] = (recent[r.automation_id] || 0) + 1;
+    return [...workflows]
+      .map((w) => ({ w, total: workflowCounts(w).enrolled, recent: recent[w.id] || 0 }))
+      .filter((x) => x.total > 0 || x.recent > 0)
+      .sort((a, b) => b.total - a.total || b.recent - a.recent)
+      .slice(0, 8);
+  }, [workflows, week]);
+  const max = Math.max(1, ...top.map((x) => x.total));
+
+  const builder = (id, tab) => `/account/${accountId}/automation/${id}${tab ? `?tab=${tab}` : ""}`;
+
+  return (
+    <>
+      <StatGrid>
+        <StatCard label="Workflows" value={workflows.length} hint={`${totals.published} published · ${workflows.length - totals.published} draft`} />
+        <StatCard label="Contacts Enrolled" value={totals.enrolled.toLocaleString()} hint={`${totals.active.toLocaleString()} in a workflow right now`} />
+        <StatCard label="Completed · Goals Reached" value={`${totals.completed.toLocaleString()} · ${totals.goal.toLocaleString()}`} hint="All time" />
+        <StatCard label="Failed Runs" value={runs ? failures.length : "…"} hint={`Last 7 days · ${runs ? week.length : "…"} enrollments`} />
+      </StatGrid>
+
+      {reviewCount > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-200">
+          <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span className="flex-1">{reviewCount} workflow{reviewCount === 1 ? " needs" : "s need"} a choice or a fix before {reviewCount === 1 ? "it does" : "they do"} what {reviewCount === 1 ? "it says" : "they say"}.</span>
+          <Button size="sm" variant="outline" onClick={onShowReview}>Show Them</Button>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Section title="Top Workflows" description="By contacts enrolled, all time. The right column counts the last 7 days." flush>
+          {top.length === 0 ? (
+            <EmptyState compact icon={Zap} title="No enrollments yet" body="Publish a workflow; contacts show here as they enter it." />
+          ) : (
+            <ul className="divide-y divide-line border-t border-line">
+              {top.map(({ w, total, recent }) => (
+                <li key={w.id} className="px-5 py-2.5">
+                  <div className="flex items-center gap-3 text-[13px]">
+                    <Link to={builder(w.id)} className="min-w-0 flex-1 truncate font-medium text-ink underline-offset-2 hover:underline">{w.name || "Untitled workflow"}</Link>
+                    <StatusPill status={isPublished(w) ? "published" : "draft"}>{isPublished(w) ? "Published" : "Draft"}</StatusPill>
+                    <span className="w-16 text-right tabular-nums text-ink-2">{total.toLocaleString()}</span>
+                    <span className="w-12 text-right tabular-nums text-ink-3" title="Last 7 days">+{recent}</span>
+                  </div>
+                  <div className="mt-1.5 h-1 rounded-full bg-surface-3" aria-hidden="true"><div className="h-1 rounded-full bg-primary/70" style={{ width: `${Math.max(2, Math.round((total / max) * 100))}%` }} /></div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        <Section
+          title="Failures in the Last 7 Days"
+          description="Runs where a step failed. Open one to see its execution log."
+          actions={<Button variant="ghost" size="sm" onClick={onReload} aria-label="Reload activity"><RotateCcw aria-hidden="true" className="!size-3.5" /></Button>}
+          flush
+        >
+          {runsError ? (
+            <EmptyState compact icon={Zap} title="Couldn't load activity" body="Check your connection, then reload." />
+          ) : !runs ? (
+            <div className="py-10 text-center text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading activity…</div>
+          ) : failures.length === 0 ? (
+            <EmptyState compact icon={Zap} title="No failed steps" body="Every run in the last 7 days finished without errors." />
+          ) : (
+            <ul className="divide-y divide-line border-t border-line">
+              {failures.slice(0, 25).map((r) => {
+                const message = (r.steps || []).filter((s) => s.status === "failed").map((s) => s.message).filter(Boolean).join(" · ");
+                return (
+                  <li key={r.id} className="px-5 py-2.5 text-[13px]">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      {r.automation_id ? (
+                        <Link to={builder(r.automation_id, "logs")} className="font-medium text-ink underline-offset-2 hover:underline">{byId[r.automation_id]?.name || r.automation_name || "Workflow"}</Link>
+                      ) : <span className="font-medium text-ink">{r.automation_name || "Workflow"}</span>}
+                      {r.contact_id ? (
+                        <Link to={`/account/${accountId}/contacts/${r.contact_id}`} className="text-ink-2 underline-offset-2 hover:underline">{r.contact_name || "Contact"}</Link>
+                      ) : <span className="text-ink-2">{r.contact_name || "—"}</span>}
+                      <span className="ml-auto text-[12px] tabular-nums text-ink-3">{formatDateTime(r.created_at)}</span>
+                    </div>
+                    {message && <p className="mt-0.5 line-clamp-2 text-[12px] text-red-300/90">{message}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Section>
+      </div>
+    </>
+  );
+}

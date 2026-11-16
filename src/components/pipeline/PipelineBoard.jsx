@@ -824,7 +824,7 @@ export default function PipelineBoard({
   const bulkWorkflow = async (automation) => {
     if (!automation || !selectedContactIds.length) return;
     try {
-      const res = await enrollContactsInWorkflow({ accountId, automationId: automation.id, contactIds: selectedContactIds });
+      const res = await enrollContactsInWorkflow({ accountId, automationId: automation.id, contactIds: selectedContactIds, source: "pipeline" });
       const name = res?.workflowName || automation.name || "the workflow";
       const parts = [`${res?.enrolled ?? 0} added to "${name}"`];
       if (res?.skipped) parts.push(`${res.skipped} already in it`);

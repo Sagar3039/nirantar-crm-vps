@@ -78,8 +78,11 @@ async function findContactByPhone(accountId, phoneDigits) {
  * Twilio credentials. Shared by the sendSms callable and the workflow
  * engine (automation/runner.js) so both resolve credentials, sender number
  * and Twilio errors identically. Does NOT write the Activity record.
+ *
+ * `fallbackFrom: true` (workflows): a saved `from` number that is no longer assigned to the sub-account falls back to
+ * the sub-account's default number instead of failing every send (a person sending by hand still gets the error).
  */
-async function deliverSms(accountId, { to, from, message, mediaUrls }) {
+async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFrom = false }) {
   const rawTo = requireString(to, "to");
   const media = Array.isArray(mediaUrls) ? mediaUrls.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10) : [];
   // A picture message (MMS / WhatsApp media) may have no text.
@@ -135,15 +138,20 @@ async function deliverSms(accountId, { to, from, message, mediaUrls }) {
     // shared account's full `phone_numbers` list.
     const assigned = Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers : [];
     const senderNumber = cred.default_number || assigned[0] || null;
-    if (from) {
-      const cleanFrom = String(from).replace(/\D/g, "");
+    let requested = from || null;
+    if (requested) {
+      const cleanFrom = String(requested).replace(/\D/g, "");
       const allowed = assigned.some((n) => String(n).replace(/\D/g, "") === cleanFrom)
         || (cred.default_number && String(cred.default_number).replace(/\D/g, "") === cleanFrom);
       if (!allowed) {
-        throw new HttpsError("permission-denied", "That number is not assigned to this sub-account.");
+        if (!fallbackFrom || !senderNumber) {
+          throw new HttpsError("permission-denied", "That number is not assigned to this sub-account.");
+        }
+        console.warn(`[deliverSms] ${accountId}: sender ${requested} is no longer assigned - using the default number.`);
+        requested = null;
       }
     }
-    const chosen = from || senderNumber;
+    const chosen = requested || senderNumber;
     if (!chosen) {
       throw new HttpsError("failed-precondition", "No Twilio phone number assigned to this sub-account. Assign one in Settings → Phone Numbers.");
     }

@@ -976,7 +976,7 @@ export default function AccountContacts() {
     setBulkBusy(true);
     toast.loading(`Adding ${selected.length} contacts to "${wf.name || "workflow"}"…`, { id: "trigger-automation" });
     try {
-      const res = await enrollContactsInWorkflow({ accountId, automationId: wf.id, contactIds: selected });
+      const res = await enrollContactsInWorkflow({ accountId, automationId: wf.id, contactIds: selected, source: "contacts" });
       const parts = [`${res.enrolled} added to "${res.workflowName || wf.name}"`];
       if (res.skipped) parts.push(`${res.skipped} already in it`);
       if (res.failed) parts.push(`${res.failed} failed`);

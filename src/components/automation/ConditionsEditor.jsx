@@ -1,5 +1,6 @@
+import { useId } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { CONDITION_FIELDS, operatorsForField, operatorNeedsValue } from "./workflowModel";
+import { CONDITION_FIELDS, operatorsForField, operatorNeedsValue, resolveStaffMember } from "./workflowModel";
 import { NativeSelect, TextInput } from "./ui";
 
 /** Choices for a condition value: static `options`, or the account's pipelines / stage names / team members. */
@@ -25,6 +26,8 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
   ].filter((g) => g.fields.length);
 
   const update = (i, patch) => onChange(conditions.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+  // Unique per editor: several editors (one per If / Else branch) are on screen at once.
+  const uid = useId();
 
   return (
     <div className="space-y-3">
@@ -43,6 +46,9 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
         const needsValue = operatorNeedsValue(c.operator);
         const choices = valueOptions(fieldDef, { pipelines, staff });
         const isTags = c.field === "contact.tags" || c.field === "opportunity.tags";
+        const listId = `${uid}-tags-${i}`;
+        // Team member values are uids; older conditions may hold an email or a name - show (and keep) them as that member.
+        const shown = fieldDef?.optionsFrom === "staff" ? resolveStaffMember(c.value, staff)?.id || c.value || "" : c.value || "";
         return (
           <div key={i} className="rounded-lg border border-line bg-surface-2/60 p-3">
             <div className="grid grid-cols-1 gap-2">
@@ -69,9 +75,9 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
                 </button>
               </div>
               {needsValue && (choices ? (
-                <NativeSelect aria-label="Value" value={c.value || ""} onChange={(e) => update(i, { value: e.target.value })}>
+                <NativeSelect aria-label="Value" value={shown} onChange={(e) => update(i, { value: e.target.value })}>
                   <option value="">Select…</option>
-                  {c.value && !choices.some((o) => o.value === c.value) && <option value={c.value}>{c.value} (no longer exists)</option>}
+                  {shown && !choices.some((o) => o.value === shown) && <option value={shown}>{fieldDef?.optionsFrom === "staff" ? "Former team member" : `${shown} (no longer exists)`}</option>}
                   {choices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </NativeSelect>
               ) : (
@@ -80,12 +86,12 @@ export default function ConditionsEditor({ conditions, match, onChange, onMatchC
                     aria-label="Value"
                     type={fieldDef?.inputType === "number" ? "number" : "text"}
                     inputMode={fieldDef?.inputType === "number" ? "decimal" : undefined}
-                    list={isTags ? `wf-tag-options-${i}` : undefined}
+                    list={isTags ? listId : undefined}
                     placeholder={isTags ? "Tag name" : fieldDef?.inputType === "number" ? "Amount" : "Value"}
                     value={c.value || ""}
                     onChange={(e) => update(i, { value: e.target.value })}
                   />
-                  {isTags && <datalist id={`wf-tag-options-${i}`}>{tags.map((t) => <option key={t} value={t} />)}</datalist>}
+                  {isTags && <datalist id={listId}>{tags.map((t) => <option key={t} value={t} />)}</datalist>}
                 </>
               ))}
             </div>

@@ -75,9 +75,10 @@ function staleEventId(dealId, marker) {
 
 /**
  * Fire "Stale opportunity" for every published workflow with that trigger. Deals are read per sub-account
- * (open ones only) and each workflow's triggers decide the days / pipeline / stage. Returns { checked, fired }.
+ * (open ones only) and each workflow's triggers decide the days / pipeline / stage. `deadline` (epoch ms) is the
+ * caller's time budget, passed on to processEvents. Returns { checked, fired }.
  */
-async function sweepStaleOpportunities({ now = new Date() } = {}) {
+async function sweepStaleOpportunities({ now = new Date(), deadline = null } = {}) {
   const T = engine.TRIGGER_TYPES.OPPORTUNITY_STALE;
   const snap = await db.collection("Automation").where("status", "==", "active").where("trigger_types", "array-contains", T).get();
   const bySub = new Map();
@@ -115,7 +116,8 @@ async function sweepStaleOpportunities({ now = new Date() } = {}) {
         if (notified[automation.id] === marker) continue; // already fired for this stage entry
         if (!triggers.some((t) => engine.triggerMatches(t, event, ctx))) continue;
         try {
-          await processEvents([{ ...event, record: deal }], staleEventId(deal.id, marker), { onlyAutomationId: automation.id });
+          // Past the caller's time budget the run is queued for the resume worker instead of running inline.
+          await processEvents([{ ...event, record: deal }], staleEventId(deal.id, marker), { onlyAutomationId: automation.id, deadline });
           fired++;
         } catch (err) {
           console.error(`[automation] stale opportunity run failed for ${automation.id}/${deal.id}:`, err);
