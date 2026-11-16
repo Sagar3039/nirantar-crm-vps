@@ -90,3 +90,29 @@ test("every notification also lands in the in-app bell (unless in_app is off), d
   ]), ["email", "off"]);
   assert.equal(bell().length, 0);
 });
+
+test("opportunities: owner_id comes first, re-assignment notifies the new owner, imports without workflows stay quiet", async () => {
+  seed();
+  store.set("Users/u2", { email: "sam@team.test", status: "active", assigned_subaccounts: ["s1"] });
+  const r = await notifyStaff([
+    // owner_id wins over the legacy assigned_to
+    { type: "opportunity_created", subAccountId: "s1", record: { id: "d1", title: "Big deal", owner_id: "u1", assigned_to: "u2" } },
+    // owner changed on an existing deal
+    { type: "opportunity_assigned", subAccountId: "s1", record: { id: "d2", title: "Renewal", owner_id: "u2" } },
+    // re-assigned by the new owner themselves
+    { type: "opportunity_assigned", subAccountId: "s1", record: { id: "d3", title: "Mine", owner_id: "u1", updated_by: "u1" } },
+    // CSV import with "Don't trigger workflows"
+    { type: "opportunity_created", subAccountId: "s1", record: { id: "d4", title: "Imported", owner_id: "u1", skip_automation: true } },
+  ]);
+  assert.deepStrictEqual(r, ["email", "email", "self", "skipped"]);
+  assert.deepStrictEqual(sent.email.map((m) => [m.to, m.subject]), [["pat@team.test", "New opportunity: Big deal"], ["sam@team.test", "Opportunity assigned to you: Renewal"]]);
+  assert.ok(sent.email[1].text.includes("/account/s1/opportunities"));
+  const entries = bell();
+  assert.deepStrictEqual(entries.map((d) => d.type).sort(), ["deal_assigned", "new_deal"]);
+  assert.strictEqual(entries.find((d) => d.type === "deal_assigned").title, "Opportunity assigned to you: Renewal");
+  assert.strictEqual(entries.find((d) => d.type === "deal_assigned").user_id, "u2");
+
+  // the "new opportunity" switch covers re-assignments too
+  seed({ new_deal: false });
+  assert.deepStrictEqual(await notifyStaff([{ type: "opportunity_assigned", subAccountId: "s1", record: { id: "d5", owner_id: "u1" } }]), ["off"]);
+});

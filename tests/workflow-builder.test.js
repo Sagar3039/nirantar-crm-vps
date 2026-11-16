@@ -340,3 +340,80 @@ describe('moving steps (drag and drop)', () => {
     assert.equal(p.startId, C.id);
   });
 });
+
+describe('opportunity triggers, steps and conditions', () => {
+  const wfWith = (...steps) => ({ triggers: [M.createTrigger('contact_created')], steps });
+  const msgs = (w, c = {}) => M.validateWorkflow(w, c).map((i) => i.message).join(' | ');
+  const withCfg = (type, config) => ({ ...M.createStep(type), config: { ...M.createStep(type).config, ...config } });
+  const pipes = [{ id: 'p1', name: 'Sales', stages: [{ id: 'st1', name: 'Lead In' }, { id: 'st2', name: 'Won' }] }];
+
+  it('new triggers and actions exist in the backend engine', () => {
+    for (const t of ['opportunity_changed', 'opportunity_assigned', 'opportunity_deleted', 'opportunity_stale']) assert.ok(M.TRIGGER_BY_TYPE[t] && engine.VALID_TRIGGERS.has(t), t);
+    for (const a of ['remove_opportunity', 'assign_opportunity_user', 'add_opportunity_followers', 'remove_opportunity_followers']) assert.ok(M.STEP_BY_TYPE[a] && engine.VALID_ACTIONS.has(a), a);
+    assert.deepEqual(M.TRIGGER_BY_TYPE.opportunity_stage_changed.fields.map((f) => f.key), ['pipeline_id', 'from_stage', 'stage']);
+    assert.ok(M.TRIGGER_BY_TYPE.opportunity_status_changed.fields.some((f) => f.key === 'pipeline_id'));
+  });
+  it('"what changed" choices are the field names the engine reports', () => {
+    const before = { sub_account_id: 's', pipeline_id: 'p1', stage_id: 'st1', stage: 'A', status: 'open', value: 1, title: 'x', source: 'a', tags: [], close_date: null, lost_reason: null, follower_ids: [], custom_fields: { f: 1 } };
+    const after = { ...before, pipeline_id: 'p2', stage_id: 'st9', stage: 'B', status: 'lost', value: 2, title: 'y', owner_id: 'u1', source: 'b', tags: ['t'], close_date: '2027-01-01', lost_reason: 'Price', follower_ids: ['u2'], custom_fields: { f: 2 } };
+    const reported = engine.dealChangedFields(before, after);
+    for (const o of M.OPPORTUNITY_CHANGE_FIELDS) {
+      if (!o.value) continue;
+      assert.ok(engine.triggerMatches({ type: 'opportunity_changed', config: { field: o.value } }, { type: 'opportunity_changed', payload: { fields: reported } }), o.value);
+    }
+  });
+  it('opportunity condition fields are paths the engine resolves', () => {
+    const octx = { opportunity: { status: 'won', stage: 'Won', stage_id: 'st2', pipeline_id: 'p1', value: 900, owner_id: 'u1', source: 'Ads', tags: ['VIP'] } };
+    const sample = { 'opportunity.status': 'won', 'opportunity.pipeline': 'p1', 'opportunity.stage': 'Won', 'opportunity.value': '900', 'opportunity.owner': 'u1', 'opportunity.source': 'Ads', 'opportunity.tags': 'VIP' };
+    const fields = M.CONDITION_FIELDS.filter((f) => f.value.startsWith('opportunity.'));
+    assert.deepEqual(fields.map((f) => f.value).sort(), Object.keys(sample).sort());
+    for (const f of fields) {
+      const op = f.operators?.includes('has_tag') ? 'has_tag' : 'equals';
+      assert.equal(engine.evaluateCondition({ field: f.value, operator: op, value: sample[f.value] }, octx), true, f.value);
+      for (const o of M.operatorsForField(f.value)) assert.ok(engine.OPERATORS.includes(o.value));
+    }
+    assert.match(msgs({ triggers: [{ ...M.createTrigger('contact_created'), conditions: [{ field: 'opportunity.value', operator: 'greater_than', value: 'lots' }] }], steps: [withCfg('add_tag', { tag: 'x' })] }), /enter a number/);
+  });
+  it('stale opportunity needs whole days >= 1', () => {
+    const stale = (days) => ({ triggers: [{ ...M.createTrigger('opportunity_stale'), config: { days } }], steps: [withCfg('add_tag', { tag: 'x' })] });
+    assert.match(msgs(stale('')), /how many days/);
+    assert.match(msgs(stale('0')), /how many days/);
+    assert.match(msgs(stale('2.5')), /how many days/);
+    assert.deepEqual(M.validateWorkflow(stale('7'), ctx), []);
+  });
+  it('create / update opportunity: stage by id or name; owner must be on the team', () => {
+    const step = M.createStep('create_update_opportunity');
+    assert.equal(step.config.v, 2);
+    assert.equal(step.config.allow_backward, true);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('create_update_opportunity', { pipeline_id: 'p1', stage_id: 'st2', stage: 'Renamed' })), { pipelines: pipes }), []);
+    assert.match(msgs(wfWith(withCfg('create_update_opportunity', { pipeline_id: 'p1', stage_id: 'gone', stage: '' })), { pipelines: pipes }), /stage "gone" no longer exists/);
+    const staffIds = new Set(['u1']);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('create_update_opportunity', { pipeline_id: 'p1', owner: 'contact_owner' })), { pipelines: pipes, staffIds }), []);
+    assert.match(msgs(wfWith(withCfg('create_update_opportunity', { pipeline_id: 'p1', owner: 'u9' })), { pipelines: pipes, staffIds }), /owner is no longer on the team/);
+  });
+  it('remove opportunity / assign owner / followers', () => {
+    assert.match(msgs(wfWith(M.createStep('remove_opportunity'))), /choose a pipeline/);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('remove_opportunity', { pipeline_id: 'all' })), { pipelines: pipes }), []);
+    assert.match(msgs(wfWith(withCfg('remove_opportunity', { pipeline_id: 'zz' })), { pipelines: pipes }), /pipeline no longer exists/);
+    assert.match(msgs(wfWith(M.createStep('assign_opportunity_user'))), /choose a team member/);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('assign_opportunity_user', { user: 'contact_owner' })), ctx), []);
+    assert.match(msgs(wfWith(withCfg('assign_opportunity_user', { user: 'u9' })), { staffIds: new Set(['u1']) }), /no longer on the team/);
+    assert.match(msgs(wfWith(M.createStep('add_opportunity_followers'))), /at least one team member/);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('remove_opportunity_followers', { users: ['u1'], pipeline_id: 'p1' })), { pipelines: pipes }), []);
+    assert.equal(M.describeStep(withCfg('assign_opportunity_user', { user: 'u1' }), { staff: { u1: 'Pat' } }), 'To Pat');
+    assert.equal(M.describeStep(withCfg('remove_opportunity', { pipeline_id: 'all' })), 'In every pipeline');
+    assert.equal(M.describeTrigger({ type: 'opportunity_changed', config: { field: 'value' } }), 'what changed: Value');
+  });
+  it('an older Create / update opportunity step converts to the new options without changing what it did', () => {
+    const old = { pipeline_id: 'p1', stage: '', title: '{{full_name}}', value: '', status: 'open', allow_duplicate: false };
+    const up = M.upgradeOpportunityConfig(old, pipes);
+    assert.equal(up.v, 2);
+    assert.equal(up.stage, 'Lead In'); // empty used to mean the first stage
+    assert.equal(up.stage_id, 'st1');
+    assert.equal(up.title, '');
+    assert.equal(up.status, '');
+    assert.equal(up.allow_backward, true);
+    assert.equal(M.upgradeOpportunityConfig({ ...old, stage: 'Won', status: 'lost', title: 'Deal' }, pipes).stage_id, 'st2');
+    assert.equal(M.upgradeOpportunityConfig(up, pipes), up); // already new: unchanged
+  });
+});

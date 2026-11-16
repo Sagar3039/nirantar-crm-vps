@@ -32,6 +32,7 @@ import {
   deleteDoc, updateDoc, addDoc
 } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
+import { loadAccountDeals, loadDealsForAccounts, seesEveryDeal } from "@/components/pipeline/forecast/dealReads";
 import { listAssignees } from "@/lib/crmApi";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import TaskDrawer from "./TaskDrawer";
@@ -189,11 +190,12 @@ export default function GHLTasksView({ accountId: propAccountId, contacts: propC
         }
       }
 
-      // Opportunities
+      // Opportunities (staff limited to "only assigned data" read only the ones they own or follow)
       try {
-        const res = accountId
-          ? await _getDocs("Deal", { sub_account_id: accountId })
-          : await listScoped("Deal");
+        let res;
+        if (accountId) res = await loadAccountDeals(user, accountId);
+        else if (seesEveryDeal(user)) res = await listScoped("Deal");
+        else res = (await loadDealsForAccounts(user, user?.assigned_subaccounts || [])).rows;
         if (isMounted) setOpportunitiesList(res || []);
       } catch (e) {
         console.warn("Could not load opportunities for tasks:", e);

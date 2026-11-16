@@ -3,13 +3,14 @@ import { useSearchParams } from "react-router-dom";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from "recharts";
 import {
   Users, GitBranch, DollarSign, LineChart as LineChartIcon, Megaphone, Download, CalendarCheck, Phone, Mail,
-  Target, PhoneMissed, Clock, Percent, MessageSquare,
+  Target, PhoneMissed, Clock, Percent, MessageSquare, XCircle, Trophy, Timer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, StatCard, StatGrid, EmptyState, NativeSelect, fieldClass } from "@/components/app/kit";
 import {
   RANGE_PRESETS, resolveRange, filterByRange, growthByMonth, campaignReport, attributionReport, appointmentReport,
-  callReport, messagingReport, salesReport, toCsv, downloadCsv, formatDuration, fmtMoney, fmtCents, isMessageCampaign,
+  callReport, messagingReport, salesReport, salesByMonth, wonValueInRange, toCsv, downloadCsv, formatDuration, fmtCurrency,
+  fmtCents, isMessageCampaign,
 } from "./reportData";
 
 export const REPORT_TABS = [
@@ -22,8 +23,8 @@ export const REPORT_TABS = [
 ];
 
 const STATUS_COLORS = { lead: "#2563eb", prospect: "#93c5fd", customer: "#10b981", churned: "#ef4444" };
-const tick = { fill: "#8a8f98", fontSize: 11 };
-const tooltipProps = {
+export const tick = { fill: "#8a8f98", fontSize: 11 };
+export const tooltipProps = {
   contentStyle: { background: "#141516", border: "1px solid #34343a", borderRadius: 8, fontSize: 12, color: "#d0d6e0" },
   labelStyle: { color: "#8a8f98" },
   itemStyle: { color: "#f7f8f8" },
@@ -102,7 +103,7 @@ export function DataTable({ columns, rows, empty }) {
   );
 }
 
-const Legend = ({ items }) => (
+export const ChartLegend = ({ items }) => (
   <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-3">
     {items.map((it) => (
       <li key={it.label} className="flex items-center gap-1.5">
@@ -119,9 +120,14 @@ const pct = (v) => `${v}%`;
 
 /**
  * The report body for one tab. `data` holds raw docs; everything is filtered by the date range here.
+ * Opportunities: new ones by created date, won / lost by the date they were closed (reportData.salesReport).
+ * `data.currency` is the money currency (null = the sub-accounts use different currencies; amounts are added as-is),
+ * `data.pipelines` the Pipeline docs (stage order), `data.dealsError` a message when some opportunities failed to load.
  * `prefix` names the exported files; `linkBase` (sub-account only) makes KPI tiles link to their pages.
  */
 export function ReportBody({ tab, range, data, prefix = "report", linkBase = null }) {
+  const money = (v) => fmtCurrency(v, data.currency || "USD");
+  const mixedNote = data.currency === null ? "Amounts in different currencies are added together." : "";
   const f = useMemo(() => ({
     contacts: filterByRange(data.contacts, range),
     deals: filterByRange(data.deals, range),
@@ -230,53 +236,103 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
   }
 
   if (tab === "sales") {
-    const r = salesReport(f.deals, f.transactions, data.pipelineNames || {});
-    const cols = [{ key: "pipeline", label: "Pipeline" }, { key: "stage", label: "Stage" }, { key: "count", label: "Opportunities", num: true }, { key: "value", label: "Value", num: true, format: fmtMoney }];
+    const r = salesReport(data.deals, f.transactions, data.pipelineNames || {}, { range, pipelines: data.pipelines || [] });
+    const rate = (v) => (v === null || v === undefined ? "—" : pct(v));
+    const stageCols = [
+      { key: "pipeline", label: "Pipeline" }, { key: "stage", label: "Stage" }, { key: "count", label: "Opportunities", num: true },
+      { key: "open", label: "Open", num: true }, { key: "won", label: "Won", num: true }, { key: "lost", label: "Lost", num: true },
+      { key: "value", label: "Value", num: true, format: money },
+    ];
+    const reasonCols = [{ key: "name", label: "Lost reason" }, { key: "count", label: "Lost", num: true }, { key: "value", label: "Value", num: true, format: money }];
+    const sourceCols = [{ key: "name", label: "Source" }, { key: "count", label: "Won", num: true }, { key: "value", label: "Revenue", num: true, format: money }];
+    const ownerCols = [
+      { key: "name", label: "Owner" }, { key: "won", label: "Won", num: true }, { key: "wonValue", label: "Won value", num: true, format: money },
+      { key: "lost", label: "Lost", num: true }, { key: "winRate", label: "Win rate", num: true, format: rate },
+      { key: "open", label: "Open now", num: true }, { key: "openValue", label: "Open value", num: true, format: money },
+    ];
+    const dealsNote = data.dealsError ? (
+      <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">{data.dealsError}</div>
+    ) : null;
     return (
       <>
+        {dealsNote}
         <StatGrid>
-          <StatCard label="Open Pipeline" icon={GitBranch} value={fmtMoney(r.open.value)} hint={`${r.open.count} open`} to={to("opportunities")} />
-          <StatCard label="Won" icon={DollarSign} value={fmtMoney(r.won.value)} hint={`${r.won.count} won · ${r.lost.count} lost`} />
-          <StatCard label="Win Rate" icon={Percent} value={pct(r.winRate)} />
+          <StatCard label="Open Pipeline" icon={GitBranch} value={money(r.open.value)} hint={`${r.open.count} open · created in this range`} to={to("opportunities")} />
+          <StatCard label="Won" icon={DollarSign} value={money(r.won.value)} hint={`${r.won.count} won in this range${mixedNote ? ` · ${mixedNote}` : ""}`} />
+          <StatCard label="Win Rate" icon={Percent} value={rate(r.winRate)} hint={`${r.won.count} won · ${r.lost.count} lost${r.abandoned.count ? ` · ${r.abandoned.count} abandoned (not counted)` : ""}`} />
           <StatCard label="Payments Collected" icon={DollarSign} value={data.transactions ? fmtCents(r.collectedCents) : "—"} hint={data.transactions ? `${r.paymentsCount} payments${r.refundedCents ? ` · ${fmtCents(r.refundedCents)} refunded` : ""}` : data.transactionsHint || "Not available"} to={to("payments")} />
         </StatGrid>
-        <Section title="Opportunities by Stage" description="Opportunities created in this range" flush actions={<ExportButton filename={file("opportunities")} rows={r.byStage} columns={cols} />}>
-          <DataTable columns={cols} rows={r.byStage} empty={<EmptyState compact icon={GitBranch} title="No opportunities in this range" body="Opportunities added to a pipeline are counted by stage here." />} />
+        <StatGrid>
+          <StatCard label="Lost" icon={XCircle} value={money(r.lost.value)} hint={`${r.lost.count} lost${r.abandoned.count ? ` · ${r.abandoned.count} abandoned (${money(r.abandoned.value)})` : ""}`} />
+          <StatCard label="Average Deal Size" icon={Trophy} value={r.avgDealSize === null ? "—" : money(r.avgDealSize)} hint="Per won opportunity" />
+          <StatCard label="Average Days to Close" icon={Timer} value={r.avgDaysToClose === null ? "—" : `${r.avgDaysToClose}`} hint="From created to won" />
+          <StatCard label="New Opportunities" icon={GitBranch} value={r.created.toLocaleString()} hint="Created in this range" />
+        </StatGrid>
+        <Section title="Opportunities by Stage" description="Opportunities created in this range, in pipeline stage order" flush actions={<ExportButton filename={file("opportunities")} rows={r.byStage} columns={stageCols} />}>
+          <DataTable columns={stageCols} rows={r.byStage} empty={<EmptyState compact icon={GitBranch} title="No opportunities in this range" body="Opportunities added to a pipeline are counted by stage here." />} />
+        </Section>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <Section title="Lost Reasons" description="Opportunities lost in this range, by reason" flush actions={<ExportButton filename={file("lost-reasons")} rows={r.lostReasons} columns={reasonCols} />}>
+            <DataTable columns={reasonCols} rows={r.lostReasons} empty={<EmptyState compact icon={XCircle} title="Nothing lost in this range" body="When an opportunity is marked lost, its reason is counted here." />} />
+          </Section>
+          <Section title="Revenue by Source" description="Opportunities won in this range, by source" flush actions={<ExportButton filename={file("revenue-by-source")} rows={r.bySource} columns={sourceCols} />}>
+            <DataTable columns={sourceCols} rows={r.bySource} empty={<EmptyState compact icon={Target} title="Nothing won in this range" body="Won opportunities are grouped by their source here." />} />
+          </Section>
+        </div>
+        <Section title="Sales by Owner" description="Won and lost in this range, and what each owner has open now" flush actions={<ExportButton filename={file("sales-by-owner")} rows={r.byOwner} columns={ownerCols} />}>
+          <DataTable columns={ownerCols} rows={r.byOwner} empty={<EmptyState compact icon={Users} title="No opportunities yet" body="Assign opportunities to team members to compare their results." />} />
         </Section>
       </>
     );
   }
 
   // overview
-  const monthly = growthByMonth(f.contacts, f.deals, range?.from && range?.to ? range : null);
+  const bounded = range?.from && range?.to ? range : null;
+  const contactMonths = growthByMonth(f.contacts, [], bounded);
+  const dealMonths = salesByMonth(data.deals, range);
+  const monthKeys = bounded
+    ? contactMonths.map((m) => m.key)
+    : [...new Set([...contactMonths.map((m) => m.key), ...dealMonths.map((m) => m.key)])].sort();
+  const monthly = monthKeys.map((k) => {
+    const c = contactMonths.find((m) => m.key === k);
+    const d = dealMonths.find((m) => m.key === k);
+    return { key: k, month: c?.month || d?.month || k, contacts: c?.contacts || 0, won: d?.won || 0, created: d?.created || 0 };
+  });
   const statusData = ["lead", "prospect", "customer", "churned"].map((s) => ({ name: s, value: f.contacts.filter((c) => c.status === s).length })).filter((d) => d.value > 0);
   const camp = campaignReport(f.campaigns);
-  const wonRevenue = f.deals.filter((d) => d.status === "won").reduce((s, d) => s + (Number(d.value) || 0), 0);
-  const monthCols = [{ key: "month", label: "Month" }, { key: "contacts", label: "New contacts" }, { key: "revenue", label: "Deal value" }];
+  const wonRevenue = wonValueInRange(data.deals, range);
+  const monthCols = [
+    { key: "month", label: "Month" }, { key: "contacts", label: "New contacts" },
+    { key: "won", label: "Won value" }, { key: "created", label: "New pipeline value" },
+  ];
   return (
     <>
+      {data.dealsError && (
+        <div role="alert" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-300">{data.dealsError}</div>
+      )}
       <StatGrid className="lg:grid-cols-3">
         <StatCard label="New Contacts" icon={Users} value={f.contacts.length.toLocaleString()} to={to("contacts")} />
         <StatCard label="New Opportunities" icon={GitBranch} value={f.deals.length.toLocaleString()} to={to("opportunities")} />
-        <StatCard label="Revenue Won" icon={DollarSign} value={fmtMoney(wonRevenue)} className="col-span-2 lg:col-span-1" />
+        <StatCard label="Revenue Won" icon={DollarSign} value={money(wonRevenue)} hint={mixedNote || "Opportunities won in this range"} className="col-span-2 lg:col-span-1" />
       </StatGrid>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Section
           className="lg:col-span-2"
           title="Growth by Month"
-          description="New contacts and opportunity value created each month"
-          actions={<><Legend items={[{ label: "Contacts", color: "#2563eb" }, { label: "Deal value", color: "#8a8f98" }]} /><ExportButton filename={file("growth")} rows={monthly} columns={monthCols} /></>}
+          description="New contacts, value won (by the month it was won) and new pipeline value (by the month it was created)"
+          actions={<><ChartLegend items={[{ label: "Contacts", color: "#2563eb" }, { label: "Won value", color: "#10b981" }, { label: "New pipeline", color: "#8a8f98" }]} /><ExportButton filename={file("growth")} rows={monthly} columns={monthCols} /></>}
         >
-          {monthly.some((m) => m.contacts || m.revenue) ? (
+          {monthly.some((m) => m.contacts || m.won || m.created) ? (
             <ResponsiveContainer width="100%" height={240}>
               <LineChart data={monthly} margin={{ top: 8, right: 0, left: -12, bottom: 0 }}>
                 <CartesianGrid stroke="#23252a" vertical={false} />
                 <XAxis dataKey="month" tick={tick} tickLine={false} axisLine={false} dy={6} />
                 <YAxis yAxisId="left" tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
                 <YAxis yAxisId="right" orientation="right" tick={tick} tickLine={false} axisLine={false} />
-                <Tooltip {...tooltipProps} />
+                <Tooltip {...tooltipProps} formatter={(v, name) => (name === "Contacts" ? v : money(v))} />
                 <Line yAxisId="left" type="monotone" dataKey="contacts" stroke="#2563eb" strokeWidth={2} dot={monthly.length < 3 ? { r: 3, fill: "#2563eb", strokeWidth: 0 } : false} name="Contacts" />
-                <Line yAxisId="right" type="monotone" dataKey="revenue" stroke="#8a8f98" strokeWidth={1.5} strokeDasharray="4 4" dot={monthly.length < 3 ? { r: 3, fill: "#8a8f98", strokeWidth: 0 } : false} name="Deal value" />
+                <Line yAxisId="right" type="monotone" dataKey="won" stroke="#10b981" strokeWidth={2} dot={monthly.length < 3 ? { r: 3, fill: "#10b981", strokeWidth: 0 } : false} name="Won value" />
+                <Line yAxisId="right" type="monotone" dataKey="created" stroke="#8a8f98" strokeWidth={1.5} strokeDasharray="4 4" dot={monthly.length < 3 ? { r: 3, fill: "#8a8f98", strokeWidth: 0 } : false} name="New pipeline" />
               </LineChart>
             </ResponsiveContainer>
           ) : (
@@ -316,7 +372,7 @@ export function ReportBody({ tab, range, data, prefix = "report", linkBase = nul
           className="lg:col-span-3"
           title="Campaign Performance"
           description="Sent, opened and clicked per email / SMS campaign"
-          actions={camp.rows.length > 0 ? <Legend items={[{ label: "Sent", color: "#34343a" }, { label: "Opened", color: "#2563eb" }, { label: "Clicked", color: "#93c5fd" }]} /> : null}
+          actions={camp.rows.length > 0 ? <ChartLegend items={[{ label: "Sent", color: "#34343a" }, { label: "Opened", color: "#2563eb" }, { label: "Clicked", color: "#93c5fd" }]} /> : null}
         >
           {camp.rows.length > 0 ? (
             <ResponsiveContainer width="100%" height={260}>

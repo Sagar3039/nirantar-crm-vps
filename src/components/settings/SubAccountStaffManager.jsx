@@ -1556,6 +1556,26 @@ export default function SubAccountStaffManager({ accountId }) {
                       </p>
                     </div>
 
+                    {/* "Only assigned data" (Users.restrict_assigned_data): also enforced by firestore.rules for opportunities. */}
+                    <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-surface-1 p-4">
+                      <div className="min-w-0">
+                        <label htmlFor="restrict-assigned-data" className="text-xs font-semibold text-ink block cursor-pointer">
+                          Only show this person the opportunities assigned to them
+                        </label>
+                        <p id="restrict-assigned-data-hint" className="mt-1 text-[12px] text-ink-3">
+                          {userForm.role === "sub_account_admin"
+                            ? "Admins always see everything, so this only takes effect if they stop being an admin."
+                            : "When this is on, they only see opportunities they own or follow. Contacts and conversations aren't limited."}
+                        </p>
+                      </div>
+                      <Switch
+                        id="restrict-assigned-data"
+                        aria-describedby="restrict-assigned-data-hint"
+                        checked={Boolean(userForm.restrict_assigned_data)}
+                        onCheckedChange={(checked) => setUserForm(p => ({ ...p, restrict_assigned_data: checked }))}
+                      />
+                    </div>
+
                     {userForm.role === "staff" && (
                       <div>
                         <p className="text-xs font-semibold text-ink-2 mb-1.5">Quick presets</p>

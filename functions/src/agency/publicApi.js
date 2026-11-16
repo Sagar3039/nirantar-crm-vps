@@ -8,21 +8,38 @@
  *   GET    /v1/contacts/:id
  *   POST   /v1/contacts            { first_name, last_name, email, phone, company, tags[], source, custom_fields{} }
  *   PATCH  /v1/contacts/:id        same fields
- *   GET    /v1/opportunities       ?limit&cursor&pipeline_id=&status=
- *   POST   /v1/opportunities       { title, value, pipeline_id?, stage? | stage_id?, contact_id?, status? }
+ *   GET    /v1/opportunities       ?limit&cursor&pipeline_id=&stage_id=&status=&owner_id=&contact_id=
+ *                                   &created_after=<ISO>&created_before=<ISO>
+ *   GET    /v1/opportunities/:id
+ *   POST   /v1/opportunities       { title, value, pipeline_id?, stage? | stage_id?, status?, owner_id?, source?,
+ *                                     lost_reason?, probability?, close_date?, contact_id? | contact_email? | contact_phone? }
+ *   PATCH  /v1/opportunities/:id   same fields (unknown fields are refused)
+ *   DELETE /v1/opportunities/:id
+ *   GET    /v1/pipelines           every pipeline of the sub-account with its stages (needs opportunities.read)
  *   GET    /v1/appointments        ?limit&cursor&from=<ISO>&to=<ISO>
  *
  * Key permissions: ApiKey.permissions contains "*" or "<resource>.<read|write>" or "<resource>.*".
+ * Opportunity writes go through dealModel.dealWriteFields (stage id + name, status dates, value, currency); a sub-account
+ * without any pipeline gets the three default pipelines (lib/pipelines.js) before its first opportunity.
  * Per-key rate limit: RATE_LIMIT_PER_MINUTE requests per minute (429 + Retry-After past it).
  * Errors are JSON: { error: { code, message } }.
  */
 const crypto = require("node:crypto");
+const { DEAL_STATUSES, findStage, currencyFor, dealWriteFields } = require("../lib/dealModel");
+const { ensureDefaultPipelines } = require("../lib/pipelines");
 
 const RATE_LIMIT_PER_MINUTE = 120;
 const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
 const MAX_LIMIT = 100;
 
 const CONTACT_FIELDS = ["first_name", "last_name", "email", "phone", "company", "tags", "source", "custom_fields"];
+const OPPORTUNITY_FIELDS = [
+  "title", "name", "value", "pipeline_id", "stage", "stage_id", "status", "owner_id", "source", "lost_reason", "probability",
+  "close_date", "contact_id", "contact_email", "contact_phone",
+];
+const INACTIVE_USER = ["disabled", "suspended", "deleted", "removed"];
+const SCAN_BATCH = 200; // created-date listing: deals read per round while filtering
+const MAX_SCAN = 1000; //   ... and at most this many per request
 const BLOCKED_LIFECYCLE = ["paused", "pending_deletion", "deleted"];
 
 class ApiError extends Error {
@@ -36,6 +53,8 @@ class ApiError extends Error {
 
 const hashKey = (token) => crypto.createHash("sha256").update(token).digest("hex");
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^\+?[0-9 ()\-.]{6,32}$/;
+const dropUndefined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 function hasPermission(perms, resource, action) {
   const list = Array.isArray(perms) && perms.length ? perms : ["*"];
@@ -71,7 +90,7 @@ function cleanContactInput(body, { partial = false } = {}) {
   }
   if (body.phone !== undefined) {
     const p = str(body.phone, 32);
-    if (p && !/^\+?[0-9 ()\-.]{6,32}$/.test(p)) throw new ApiError(400, "invalid_phone", "phone must be digits, optionally starting with +.");
+    if (p && !PHONE_RE.test(p)) throw new ApiError(400, "invalid_phone", "phone must be digits, optionally starting with +.");
     out.phone = p ? p.replace(/[\s()\-.]/g, "") : null;
   }
   if (body.tags !== undefined) {
@@ -99,6 +118,54 @@ function cleanContactInput(body, { partial = false } = {}) {
     throw new ApiError(400, "missing_identity", "Provide at least one of first_name, last_name, email or phone.");
   }
   if (partial && Object.keys(out).length === 0) throw new ApiError(400, "empty_patch", "Nothing to update.");
+  return out;
+}
+
+/**
+ * Validates the plain opportunity fields of a body (pipeline, stage, owner and contact are resolved by the handler).
+ * `partial` for PATCH, which also refuses unknown fields; POST ignores them as it always has.
+ */
+function cleanOpportunityInput(body, { partial = false } = {}) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "invalid_body", "Send a JSON object.");
+  if (partial) {
+    const unknown = Object.keys(body).filter((k) => !OPPORTUNITY_FIELDS.includes(k));
+    if (unknown.length) throw new ApiError(400, "unknown_fields", `Unknown fields: ${unknown.join(", ")}. Allowed: ${OPPORTUNITY_FIELDS.join(", ")}.`);
+    if (!Object.keys(body).length) throw new ApiError(400, "empty_patch", "Nothing to update.");
+  }
+  const out = {};
+  if (!partial || body.title !== undefined || body.name !== undefined) {
+    const title = str(body.title ?? body.name, 200);
+    if (!title) throw new ApiError(400, "missing_title", "title is required.");
+    out.title = title;
+  }
+  if (body.value !== undefined || !partial) {
+    const value = body.value === undefined || body.value === null || body.value === "" ? 0 : Number(body.value);
+    if (typeof body.value === "boolean" || !Number.isFinite(value) || value < 0) throw new ApiError(400, "invalid_value", "value must be a number >= 0.");
+    out.value = value;
+  }
+  if (body.status !== undefined) {
+    const status = String(str(body.status, 20) || "").toLowerCase();
+    if (!DEAL_STATUSES.includes(status)) throw new ApiError(400, "invalid_status", "status must be open, won, lost or abandoned.");
+    out.status = status;
+  }
+  if (body.source !== undefined) out.source = str(body.source, 200);
+  if (body.lost_reason !== undefined) out.lost_reason = str(body.lost_reason, 200);
+  if (body.probability !== undefined) {
+    if (body.probability === null || body.probability === "") {
+      out.probability = null; // use the stage's probability
+    } else {
+      const n = Number(body.probability);
+      if (typeof body.probability === "boolean" || !Number.isFinite(n) || n < 0 || n > 100) {
+        throw new ApiError(400, "invalid_probability", "probability must be a number from 0 to 100, or null to use the stage's.");
+      }
+      out.probability = Math.round(n);
+    }
+  }
+  if (body.close_date !== undefined) {
+    const d = str(body.close_date, 40);
+    if (d && Number.isNaN(Date.parse(d))) throw new ApiError(400, "invalid_date", "close_date must be an ISO 8601 date.");
+    out.close_date = d;
+  }
   return out;
 }
 
@@ -243,76 +310,245 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
     return { status: 200, body: { data: { id: snap.id, ...next } } };
   }
 
+  // ---- opportunities & pipelines ----
+  /** A pipeline as dealWriteFields expects it: { id, ...data } with its stages in board order. */
+  function pipelineOf(snap) {
+    const data = snap.data() || {};
+    const list = (Array.isArray(data.stages) ? data.stages : []).filter(Boolean);
+    const orderOf = (s, i) => (s && typeof s === "object" && s.order !== null && Number.isFinite(Number(s.order)) ? Number(s.order) : i);
+    const stages = list.map((s, i) => ({ s, k: orderOf(s, i), i })).sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.s);
+    return { id: snap.id, ...data, stages };
+  }
+
+  async function loadPipeline(sub, id) {
+    return pipelineOf(await loadTenantDoc("Pipeline", id, sub));
+  }
+
+  /** The sub-account's default (else first) pipeline. A sub-account with none gets the three default pipelines first. */
+  async function defaultPipeline(sub) {
+    const pick = (docs) => pipelineOf(docs.find((d) => d.data().is_default) || docs[0]);
+    const ps = await col("Pipeline").where("sub_account_id", "==", sub.id).limit(50).get();
+    if (ps.docs.length) return pick(ps.docs);
+    const created = await ensureDefaultPipelines(db, sub.id, sub.agencyId, { now: iso() });
+    const p = created.find((x) => x.is_default) || created[0];
+    if (p) {
+      const { id, ...data } = p;
+      return pipelineOf({ id, data: () => data });
+    }
+    const again = await col("Pipeline").where("sub_account_id", "==", sub.id).limit(50).get(); // created meanwhile
+    return again.docs.length ? pick(again.docs) : null;
+  }
+
+  /** body.stage_id / body.stage resolved against the pipeline: { stage_id, stage }, or null when neither is given. */
+  function stageInput(b, pipeline) {
+    const stages = pipeline?.stages || [];
+    const given = (v) => v !== undefined && v !== null && v !== "";
+    if (given(b.stage_id)) {
+      const st = findStage({ stage_id: String(b.stage_id) }, stages);
+      if (!st) throw new ApiError(400, "invalid_stage", "stage_id is not a stage of that pipeline.");
+      return { stage_id: st.id, stage: st.name };
+    }
+    if (given(b.stage)) {
+      const want = str(b.stage, 120);
+      const st = findStage({ stage: want }, stages);
+      if (st) return { stage_id: st.id, stage: st.name };
+      if (stages.length) {
+        const names = stages.map((s) => (typeof s === "string" ? s : s.name)).join(", ");
+        throw new ApiError(400, "invalid_stage", `stage must be one of: ${names}.`);
+      }
+      return { stage_id: null, stage: want }; // a pipeline without stages keeps the name
+    }
+    return null;
+  }
+
+  /** owner_id must be someone on the sub-account's team (assigned to it, its agency owner, or its owner). */
+  async function ownerInput(ownerId, sub) {
+    if (ownerId === null || ownerId === "") return { owner_id: null, owner_name: null };
+    const id = str(ownerId, 128);
+    const snap = await col("Users").doc(id).get();
+    const u = snap.exists ? snap.data() : null;
+    const member = Boolean(u)
+      && !INACTIVE_USER.includes(u.status)
+      && ((Array.isArray(u.assigned_subaccounts) && u.assigned_subaccounts.includes(sub.id))
+        || (u.role === "agency_owner" && u.agency_id === sub.agencyId)
+        || sub.data.owner_uid === id);
+    if (!member) throw new ApiError(400, "invalid_owner", "owner_id must be a team member of this sub-account.");
+    const name = u.full_name || u.display_name || [u.first_name, u.last_name].filter(Boolean).join(" ") || u.email || null;
+    return { owner_id: id, owner_name: name };
+  }
+
+  /** The contact by contact_id, else by contact_email / contact_phone; null when none is given. */
+  async function contactInput(b, sub) {
+    let snap = null;
+    if (b.contact_id !== undefined && b.contact_id !== null && b.contact_id !== "") {
+      snap = await loadTenantDoc("Contact", str(b.contact_id, 128), sub);
+    } else if (b.contact_email || b.contact_phone) {
+      const byField = async (field, value) => {
+        const r = await col("Contact").where("sub_account_id", "==", sub.id).where(field, "==", value).limit(1).get();
+        return r.docs[0] || null;
+      };
+      if (b.contact_email) {
+        const e = str(b.contact_email, 254);
+        if (!e || !EMAIL_RE.test(e)) throw new ApiError(400, "invalid_email", "contact_email is not a valid address.");
+        snap = await byField("email", e.toLowerCase());
+      }
+      if (!snap && b.contact_phone) {
+        const p = str(b.contact_phone, 32);
+        if (!p || !PHONE_RE.test(p)) throw new ApiError(400, "invalid_phone", "contact_phone must be digits, optionally starting with +.");
+        snap = await byField("phone", p.replace(/[\s()\-.]/g, ""));
+      }
+      if (!snap) throw new ApiError(404, "contact_not_found", "No contact with that email or phone in this sub-account. Create it with POST /v1/contacts first.");
+    } else if (b.contact_id === null || b.contact_id === "") {
+      return { contact_id: null, contact_name: null, contact_email: null, contact_phone: null, contact_company: null };
+    } else {
+      return null;
+    }
+    const cd = snap.data();
+    return {
+      contact_id: snap.id,
+      contact_name: cd.full_name || [cd.first_name, cd.last_name].filter(Boolean).join(" ") || cd.email || null,
+      contact_email: cd.email || null,
+      contact_phone: cd.phone || null,
+      contact_company: cd.company || cd.company_name || null,
+    };
+  }
+
   async function listOpportunities(req, sub) {
-    let q = col("Deal").where("sub_account_id", "==", sub.id);
-    if (req.query?.pipeline_id) q = q.where("pipeline_id", "==", String(req.query.pipeline_id));
-    if (req.query?.status) q = q.where("status", "==", String(req.query.status));
-    return { status: 200, body: await page(q, { limit: clampLimit(req.query?.limit), cursor: req.query?.cursor }) };
+    const q = req.query || {};
+    const limit = clampLimit(q.limit);
+    const filters = [];
+    for (const k of ["pipeline_id", "stage_id", "owner_id", "contact_id"]) {
+      if (q[k] !== undefined && q[k] !== "") filters.push([k, str(q[k], 128)]);
+    }
+    if (q.status !== undefined && q.status !== "") {
+      const status = String(str(q.status, 20) || "").toLowerCase();
+      if (!DEAL_STATUSES.includes(status)) throw new ApiError(400, "invalid_status", "status must be open, won, lost or abandoned.");
+      filters.push(["status", status]);
+    }
+    const dateOf = (v, name) => {
+      if (v === undefined || v === "") return null;
+      const d = new Date(String(v));
+      if (Number.isNaN(d.getTime())) throw new ApiError(400, "invalid_date", `${name} must be an ISO 8601 date.`);
+      return d.toISOString();
+    };
+    const after = dateOf(q.created_after, "created_after");
+    const before = dateOf(q.created_before, "created_before");
+
+    if (!after && !before) {
+      let query = col("Deal").where("sub_account_id", "==", sub.id);
+      for (const [k, v] of filters) query = query.where(k, "==", v);
+      return { status: 200, body: await page(query, { limit, cursor: q.cursor }) };
+    }
+
+    // Created-date range: ordered by created_at, then id (index: sub_account_id + created_at). The other filters are
+    // applied while scanning, so any combination works without an index per combination. The cursor is a deal id.
+    let base = col("Deal").where("sub_account_id", "==", sub.id);
+    if (after) base = base.where("created_at", ">=", after);
+    if (before) base = base.where("created_at", "<=", before);
+    base = base.orderBy("created_at").orderBy(docIdField);
+    let last = null;
+    if (q.cursor) {
+      last = await col("Deal").doc(String(q.cursor)).get();
+      if (!last.exists || last.data().sub_account_id !== sub.id) throw new ApiError(400, "invalid_cursor", "cursor is not valid. Start again without it.");
+    }
+    const matches = (d) => filters.every(([k, v]) => d[k] === v);
+    const found = [];
+    let scanned = 0;
+    let exhausted = false;
+    while (found.length <= limit && scanned < MAX_SCAN) {
+      const snap = await (last ? base.startAfter(last) : base).limit(SCAN_BATCH).get();
+      for (const d of snap.docs) {
+        scanned++;
+        last = d;
+        if (matches(d.data())) found.push(d);
+        if (found.length > limit) break;
+      }
+      if (snap.docs.length < SCAN_BATCH) {
+        exhausted = found.length <= limit;
+        break;
+      }
+    }
+    const docs = found.slice(0, limit);
+    let next = null;
+    if (found.length > limit) next = docs[docs.length - 1].id;
+    else if (!exhausted && last) next = last.id; // scan budget used up: the next page carries on from here
+    return { status: 200, body: { data: docs.map(serialize), next_cursor: next } };
+  }
+
+  async function getOpportunity(req, sub, id) {
+    return { status: 200, body: { data: serialize(await loadTenantDoc("Deal", id, sub)) } };
   }
 
   async function createOpportunity(req, sub) {
     const b = req.body;
-    if (!b || typeof b !== "object" || Array.isArray(b)) throw new ApiError(400, "invalid_body", "Send a JSON object.");
-    const title = str(b.title ?? b.name, 200);
-    if (!title) throw new ApiError(400, "missing_title", "title is required.");
-    const value = b.value === undefined || b.value === null || b.value === "" ? 0 : Number(b.value);
-    if (!Number.isFinite(value) || value < 0) throw new ApiError(400, "invalid_value", "value must be a number >= 0.");
-    const status = b.status === undefined ? "open" : str(b.status, 20);
-    if (!["open", "won", "lost", "abandoned"].includes(status)) throw new ApiError(400, "invalid_status", "status must be open, won, lost or abandoned.");
-
-    // Pipeline: the one given, else the sub-account's default (or first) pipeline.
-    let pipelineDoc = null;
-    if (b.pipeline_id) {
-      pipelineDoc = await loadTenantDoc("Pipeline", str(b.pipeline_id, 128), sub);
-    } else {
-      const ps = await col("Pipeline").where("sub_account_id", "==", sub.id).limit(50).get();
-      pipelineDoc = ps.docs.find((d) => d.data().is_default) || ps.docs[0] || null;
-    }
-    const stages = pipelineDoc ? [...(pipelineDoc.data().stages || [])].sort((a, c) => (a.order || 0) - (c.order || 0)) : [];
-    // Stages are { id, name } objects (very old pipelines: plain names). Deals store both the
-    // stage name and its id, so renaming a stage does not detach the deal.
-    const stageNameOf = (s) => (s && typeof s === "object" ? String(s.name ?? "") : String(s ?? ""));
-    const stageIdOf = (s) => (s && typeof s === "object" && s.id !== undefined && s.id !== null && s.id !== "" ? String(s.id) : null);
-    let stageName = null;
-    let stageId = null;
-    if (b.stage_id !== undefined) {
-      const st = stages.find((s) => stageIdOf(s) !== null && stageIdOf(s) === String(b.stage_id));
-      if (!st) throw new ApiError(400, "invalid_stage", "stage_id is not a stage of that pipeline.");
-      stageName = stageNameOf(st);
-      stageId = stageIdOf(st);
-    } else if (b.stage !== undefined) {
-      const want = str(b.stage, 120);
-      const st = stages.find((s) => stageNameOf(s).toLowerCase() === String(want || "").toLowerCase());
-      if (stages.length && !st) throw new ApiError(400, "invalid_stage", `stage must be one of: ${stages.map(stageNameOf).join(", ")}.`);
-      stageName = st ? stageNameOf(st) : want;
-      stageId = st ? stageIdOf(st) : null;
-    } else {
-      stageName = stages[0] ? stageNameOf(stages[0]) : null;
-      stageId = stages[0] ? stageIdOf(stages[0]) : null;
-    }
-
-    let contact = null;
-    if (b.contact_id) contact = await loadTenantDoc("Contact", str(b.contact_id, 128), sub);
-    const cd = contact ? contact.data() : null;
+    const input = cleanOpportunityInput(b);
+    const pipeline = b.pipeline_id ? await loadPipeline(sub, str(b.pipeline_id, 128)) : await defaultPipeline(sub);
+    Object.assign(input, stageInput(b, pipeline) || {});
+    if (b.owner_id !== undefined) Object.assign(input, await ownerInput(b.owner_id, sub));
+    Object.assign(input, (await contactInput(b, sub)) || { contact_id: null, contact_name: null });
+    if (pipeline) input.pipeline_id = pipeline.id;
     const t = iso();
-    const docData = {
-      title,
-      value,
-      status,
-      stage: stageName,
-      stage_id: stageId,
-      pipeline_id: pipelineDoc ? pipelineDoc.id : null,
-      contact_id: contact ? contact.id : null,
-      contact_name: cd ? cd.full_name || [cd.first_name, cd.last_name].filter(Boolean).join(" ") || cd.email || null : null,
+    const docData = dropUndefined({
+      follower_ids: [],
+      ...dealWriteFields(null, { ...input, status: input.status || "open" }, pipeline, { now: t, currency: currencyFor(sub.data) }),
+      source: input.source || "API",
+      pipeline_id: pipeline ? pipeline.id : null,
       sub_account_id: sub.id,
       agency_id: sub.agencyId,
+      created_by: null,
       created_via: "api",
-      created_at: t,
       created_date: t,
-      updated_at: t,
-    };
+    });
     const ref = await col("Deal").add(docData);
     return { status: 201, body: { data: { id: ref.id, ...docData } } };
+  }
+
+  async function updateOpportunity(req, sub, id) {
+    const snap = await loadTenantDoc("Deal", id, sub);
+    const prev = snap.data();
+    const b = req.body;
+    const input = cleanOpportunityInput(b, { partial: true });
+    let pipeline = null;
+    if (b.pipeline_id !== undefined) {
+      if (!b.pipeline_id) throw new ApiError(400, "invalid_pipeline", "pipeline_id cannot be empty.");
+      pipeline = await loadPipeline(sub, str(b.pipeline_id, 128));
+      input.pipeline_id = pipeline.id;
+    } else if (prev.pipeline_id) {
+      const p = await col("Pipeline").doc(String(prev.pipeline_id)).get();
+      pipeline = p.exists && p.data().sub_account_id === sub.id ? pipelineOf(p) : null;
+    } else if (b.stage_id !== undefined || b.stage !== undefined) {
+      pipeline = await defaultPipeline(sub); // an old deal without a pipeline joins the default one
+      if (pipeline) input.pipeline_id = pipeline.id;
+    }
+    Object.assign(input, stageInput(b, pipeline) || {});
+    if (b.owner_id !== undefined) Object.assign(input, await ownerInput(b.owner_id, sub));
+    if (b.contact_id !== undefined || b.contact_email || b.contact_phone) Object.assign(input, (await contactInput(b, sub)) || {});
+    const patch = dropUndefined(dealWriteFields(prev, input, pipeline, { now: iso(), currency: currencyFor(sub.data) }));
+    // Tenant fields can never be moved by the API (cleanOpportunityInput never lets them in; belt and braces).
+    delete patch.sub_account_id;
+    delete patch.agency_id;
+    await col("Deal").doc(snap.id).set(patch, { merge: true });
+    return { status: 200, body: { data: { id: snap.id, ...prev, ...patch } } };
+  }
+
+  async function deleteOpportunity(req, sub, id) {
+    const snap = await loadTenantDoc("Deal", id, sub);
+    await col("Deal").doc(snap.id).delete();
+    return { status: 200, body: { data: { id: snap.id, deleted: true } } };
+  }
+
+  async function listPipelines(req, sub) {
+    const snap = await col("Pipeline").where("sub_account_id", "==", sub.id).limit(100).get();
+    const data = snap.docs
+      .map(pipelineOf)
+      .filter((p) => !p.deleted_at)
+      .map((p) => ({
+        ...p,
+        is_default: Boolean(p.is_default),
+        stages: p.stages.map((s, i) => (typeof s === "string" ? { id: null, name: s, order: i } : { ...s, order: i })),
+      }))
+      .sort((a, b) => Number(b.is_default) - Number(a.is_default) || String(a.name || "").localeCompare(String(b.name || "")));
+    return { status: 200, body: { data } };
   }
 
   async function listAppointments(req, sub) {
@@ -346,6 +582,10 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
     { method: "PATCH", re: /^\/v1\/contacts\/([^/]+)\/?$/, resource: "contacts", action: "write", fn: updateContact },
     { method: "GET", re: /^\/v1\/opportunities\/?$/, resource: "opportunities", action: "read", fn: listOpportunities },
     { method: "POST", re: /^\/v1\/opportunities\/?$/, resource: "opportunities", action: "write", fn: createOpportunity },
+    { method: "GET", re: /^\/v1\/opportunities\/([^/]+)\/?$/, resource: "opportunities", action: "read", fn: getOpportunity },
+    { method: "PATCH", re: /^\/v1\/opportunities\/([^/]+)\/?$/, resource: "opportunities", action: "write", fn: updateOpportunity },
+    { method: "DELETE", re: /^\/v1\/opportunities\/([^/]+)\/?$/, resource: "opportunities", action: "write", fn: deleteOpportunity },
+    { method: "GET", re: /^\/v1\/pipelines\/?$/, resource: "opportunities", action: "read", fn: listPipelines },
     { method: "GET", re: /^\/v1\/appointments\/?$/, resource: "appointments", action: "read", fn: listAppointments },
   ];
 
@@ -353,7 +593,7 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
   async function handle(req, res) {
     res.set("Access-Control-Allow-Origin", "*");
     res.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Sub-Account-Id");
-    res.set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS");
+    res.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.set("Cache-Control", "no-store");
     if (req.method === "OPTIONS") {
       res.status(204).send("");
@@ -393,4 +633,4 @@ function createApiHandler({ db, now = () => Date.now(), docIdField = "__name__",
   return { handle, authenticate, hasPermission };
 }
 
-module.exports = { createApiHandler, cleanContactInput, hasPermission, hashKey, ApiError, RATE_LIMIT_PER_MINUTE };
+module.exports = { createApiHandler, cleanContactInput, cleanOpportunityInput, hasPermission, hashKey, ApiError, RATE_LIMIT_PER_MINUTE };

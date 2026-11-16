@@ -1,36 +1,75 @@
-import { useState, useEffect, useMemo } from "react";
-import {
-  X,
-  Search,
-  Settings as SettingsIcon,
-  Plus,
-  Loader2,
-  Trash2,
-  ChevronDown
-} from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from "@/components/ui/select";
-import QuickContactModal from "./QuickContactModal";
-import { dealStageName, stageWriteFields } from "./pipelineConstants";
-import CustomizeCardDrawer from "./CustomizeCardDrawer";
+import { useEffect, useId, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { X, Settings as SettingsIcon, Loader2, Trash2, AlertTriangle, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Field, NativeSelect, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
-import { NativeSelect } from "@/components/app/kit";
+import { listAssignees } from "@/lib/crmApi";
+import { lostReasonsFor } from "@/lib/crmModel";
+import { _getDoc } from "@/lib/firestoreCrud";
+import { currencyFor, dealProbability, formatMoney } from "@/lib/pipelineOps";
+import QuickContactModal from "./QuickContactModal";
+import CustomizeCardDrawer from "./CustomizeCardDrawer";
+import { dealStageName, stageWriteFields } from "./pipelineConstants";
+import ModalTabs, { panelId, tabId } from "./modal/ModalTabs";
+import ContactPicker from "./modal/ContactPicker";
+import ContactQuickView from "./modal/ContactQuickView";
+import CustomFieldInputs from "./modal/CustomFieldInputs";
+import NotesTab from "./modal/NotesTab";
+import TasksTab from "./modal/TasksTab";
+import AppointmentsTab from "./modal/AppointmentsTab";
+import ActivityTab from "./modal/ActivityTab";
+import {
+  OPPORTUNITY_TABS,
+  DEAL_STATUS_LABEL,
+  DEAL_STATUS_TONE,
+  allowsDuplicateOpportunities,
+  buildDealPayload,
+  contactDisplayName,
+  contactFromDeal,
+  currencySymbol,
+  dealStatusOf,
+  emptyForm,
+  findOpenDuplicate,
+  formFromDeal,
+  formSnapshot,
+  splitName,
+  validateForm,
+} from "./modal/opportunityForm";
+import {
+  createQuickContact,
+  fetchContactDeals,
+  findExistingContact,
+  loadOpportunityCustomFields,
+  useDealAccess,
+} from "./modal/records";
 
+const TAB_LABELS = { details: "Details", notes: "Notes", tasks: "Tasks", appointments: "Appointments", activity: "Activity" };
+const stageNameOf = (s) => (typeof s === "string" ? s : s?.name || "");
+const sortedStages = (pipeline) =>
+  Array.isArray(pipeline?.stages) ? [...pipeline.stages].filter(Boolean).sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0)) : [];
+
+const fieldLabel = "block text-[12.5px] font-medium text-ink-2";
+const groupTitle = "eyebrow mb-3";
+
+/**
+ * The opportunity window (GoHighLevel style): Details, plus the contact's Notes, Tasks and Appointments and the
+ * deal's Activity once the opportunity exists.
+ *
+ * Props: open, onOpenChange, deal (null = create), pipelines, activePipelineId, accountId, agencyId, assignees,
+ * lostReasons (fallback; the list comes from lostReasonsFor(pipeline, subAccount)), subAccount (optional, else
+ * loaded), contacts (optional: when given, the contact search filters this list instead of querying), prefilledStage,
+ * prefilledContact (create mode), initialTab ("details" | "notes" | "tasks" | "appointments" | "activity"),
+ * currency (the sub-account's currency code, else read from subAccount), canEdit / canDelete (default true: without
+ * edit rights an existing opportunity opens read-only, without delete rights there is no Delete button),
+ * cardConfig + onApplyCardConfig (card fields drawer), onSave(data) (returns a promise; data carries `id` when
+ * editing: the caller writes it through dealWriteFields), onDelete(id), onContactCreated(contact),
+ * onOpenDeal(deal) ("Open existing" on the duplicate warning; without it the window switches to that deal itself).
+ * onRefreshContacts is accepted for older callers but no longer called: a contact created here is kept locally.
+ */
 export default function OpportunityModal({
   open,
   onOpenChange,
@@ -39,639 +78,862 @@ export default function OpportunityModal({
   activePipelineId = null,
   contacts = [],
   accountId = null,
+  agencyId = null,
+  subAccount: subAccountProp = null,
   prefilledStage = null,
+  prefilledContact = null,
   assignees = [],
   lostReasons = [],
   cardConfig,
   onApplyCardConfig,
   onSave,
   onDelete,
-  onRefreshContacts
+  onContactCreated,
+  onOpenDeal,
+  initialTab = "details",
+  currency: currencyProp = null,
+  canEdit = true,
+  canDelete = true,
 }) {
-  const isEditing = Boolean(deal?.id);
+  const idBase = `opp${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const access = useDealAccess(accountId);
+  const user = access.user;
 
-  // Form Fields matching GoHighLevel Screenshot 3
-  const [primaryContactName, setPrimaryContactName] = useState("");
-  const [primaryEmail, setPrimaryEmail] = useState("");
-  const [primaryPhone, setPrimaryPhone] = useState("");
-  const [selectedContact, setSelectedContact] = useState(null);
+  const [openedDeal, setOpenedDeal] = useState(null); // "Open existing" without an onOpenDeal handler
+  const current = openedDeal || deal;
+  const isEditing = Boolean(current?.id);
 
-  const [opportunityName, setOpportunityName] = useState("");
-  const [selectedPipelineId, setSelectedPipelineId] = useState("");
-  const [stage, setStage] = useState("");
-  const [status, setStatus] = useState("open");
-  const [value, setValue] = useState("");
-  const [ownerId, setOwnerId] = useState("");
-  const [followerIds, setFollowerIds] = useState([]);
-  const [lostReason, setLostReason] = useState("");
-  const [lostNote, setLostNote] = useState("");
-  const [businessName, setBusinessName] = useState("");
-  const [source, setSource] = useState("");
-  const [expectedCloseDate, setExpectedCloseDate] = useState("");
-  const [tags, setTags] = useState([]);
-  const [tagInput, setTagInput] = useState("");
-
-  // Contact dropdown search
-  const [contactSearch, setContactSearch] = useState("");
-  const [isContactDropdownOpen, setIsContactDropdownOpen] = useState(false);
-  const [showQuickContact, setShowQuickContact] = useState(false);
-
-  // Sub-modals
-  const [showManageFieldsDrawer, setShowManageFieldsDrawer] = useState(false);
+  const [tab, setTab] = useState("details");
+  const [visited, setVisited] = useState(() => new Set(["details"]));
+  const [form, setForm] = useState(() => emptyForm());
+  const [baseline, setBaseline] = useState("");
+  const [contact, setContact] = useState(null);
+  const [contactLoading, setContactLoading] = useState(false);
+  const [createdContacts, setCreatedContacts] = useState([]);
+  const [quickContactDefaults, setQuickContactDefaults] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [error, setError] = useState(null);
+  const [duplicate, setDuplicate] = useState(null);
+  const [dupAllowed, setDupAllowed] = useState(false);
+  const [dupBlocked, setDupBlocked] = useState(false);
+  const [blockedHint, setBlockedHint] = useState(false);
+  const [showCardDrawer, setShowCardDrawer] = useState(false);
+  const [loadedSubAccount, setLoadedSubAccount] = useState(null);
+  const [customDefs, setCustomDefs] = useState([]);
+  const [team, setTeam] = useState([]);
 
-  // Active pipeline object
-  const currentPipeline = useMemo(() => {
-    return (
-      pipelines.find((p) => p.id === selectedPipelineId) ||
-      pipelines.find((p) => p.id === activePipelineId) ||
-      pipelines[0] ||
-      null
-    );
-  }, [pipelines, selectedPipelineId, activePipelineId]);
+  const subAccount = subAccountProp || (loadedSubAccount && loadedSubAccount.id === accountId ? loadedSubAccount : null);
+  const currency = current?.currency || currencyProp || currencyFor(subAccount);
+  const readOnly = isEditing && canEdit === false;
+  const symbol = currencySymbol(currency);
+  const people = assignees.length ? assignees : team;
 
-  const currentStages = useMemo(() => {
-    if (!currentPipeline?.stages || currentPipeline.stages.length === 0) {
-      return [{ name: "New Lead", color: "#3b82f6" }];
+  const currentPipeline = useMemo(() => pipelines.find((p) => p.id === form.pipelineId) || null, [pipelines, form.pipelineId]);
+  const stages = useMemo(() => sortedStages(currentPipeline), [currentPipeline]);
+  const stageObjects = useMemo(() => stages.filter((s) => s && typeof s === "object"), [stages]);
+  const stageDefault = useMemo(() => {
+    const st = stageObjects.find((s) => s.name === form.stage);
+    return dealProbability({ status: "open", probability: null, stage_id: st?.id || null, stage: form.stage }, stageObjects);
+  }, [stageObjects, form.stage]);
+  const reasons = useMemo(
+    () => lostReasonsFor(currentPipeline, subAccount || (lostReasons.length ? { lost_reasons: lostReasons } : null)),
+    [currentPipeline, subAccount, lostReasons]
+  );
+  const dirty = open && formSnapshot(form) !== baseline;
+  const status = dealStatusOf({ status: form.status });
+
+  const defaultPipelineId = () =>
+    (activePipelineId && pipelines.some((p) => p.id === activePipelineId) ? activePipelineId : null) ||
+    pipelines.find((p) => p.is_default)?.id ||
+    pipelines[0]?.id ||
+    "";
+
+  /** Fills the form from a deal (or the create defaults) and makes that the "unchanged" state. */
+  const resetFrom = (d, { tab: wantTab = "details" } = {}) => {
+    const pipeId = d?.pipeline_id && pipelines.some((p) => p.id === d.pipeline_id) ? d.pipeline_id : defaultPipelineId();
+    const st = sortedStages(pipelines.find((p) => p.id === pipeId));
+    const stageName = d
+      ? dealStageName(d, st) || stageNameOf(st[0])
+      : prefilledStage && st.some((s) => stageNameOf(s) === prefilledStage) ? prefilledStage : stageNameOf(st[0]) || prefilledStage || "";
+    const f = d ? formFromDeal(d, { pipelineId: pipeId, stageName }) : emptyForm({ pipelineId: pipeId, stageName });
+    let c = null;
+    if (d) {
+      // Always the contact of THIS deal (never one left over from the previous deal).
+      c = (d.contact_id && contacts.find((x) => x.id === d.contact_id)) || contactFromDeal(d);
+    } else if (prefilledContact?.id) {
+      c = prefilledContact;
+      f.contactId = c.id;
+      f.businessName = c.company || "";
+      f.title = `${contactDisplayName(c)} Opportunity`;
     }
-    return currentPipeline.stages;
-  }, [currentPipeline]);
+    // Staff limited to "only assigned data" can only create deals they own (firestore.rules).
+    if (!d && access.restricted && access.uid) f.ownerId = access.uid;
+    setForm(f);
+    setBaseline(formSnapshot(f));
+    setContact(c);
+    setError(null);
+    setDuplicate(null);
+    setDupAllowed(false);
+    setDupBlocked(false);
+    setBlockedHint(false);
+    setSaving(false);
+    const t = d?.id && OPPORTUNITY_TABS.includes(wantTab) ? wantTab : "details";
+    setTab(t);
+    setVisited(new Set(["details", t]));
+  };
 
-  // Sync state on open / deal change
+  // Reset only when the window opens or another deal is shown. Re-renders of the parent (new `contacts`, reloaded
+  // pipelines, a refreshed deal object) must not wipe what is being typed.
   useEffect(() => {
-    if (open) {
-      if (deal) {
-        setOpportunityName(deal.title || "");
-        setValue(deal.value !== undefined && deal.value !== null ? String(deal.value) : "");
-        const targetPipeId = deal.pipeline_id || activePipelineId || pipelines[0]?.id || "";
-        setSelectedPipelineId(targetPipeId);
-        // Resolve by stage_id first so a renamed stage still shows as selected.
-        const dealPipe = pipelines.find((p) => p.id === targetPipeId);
-        setStage(dealStageName(deal, dealPipe?.stages || []) || "");
-        setStatus(deal.status || "open");
-        setExpectedCloseDate(deal.close_date ? deal.close_date.split("T")[0] : "");
-        setBusinessName(deal.contact_company || "");
-        setSource(deal.source || "");
-        setOwnerId(deal.owner_id || "");
-        setFollowerIds(Array.isArray(deal.follower_ids) ? deal.follower_ids : []);
-        setLostReason(deal.lost_reason || "");
-        setLostNote(deal.lost_note || "");
-        setTags(Array.isArray(deal.tags) ? [...deal.tags] : []);
+    if (!open) return;
+    setOpenedDeal(null);
+    resetFrom(deal, { tab: initialTab });
+  }, [open, deal?.id]);
 
-        setPrimaryContactName(deal.contact_name || "");
-        setPrimaryEmail(deal.contact_email || "");
-        setPrimaryPhone(deal.contact_phone || "");
+  // Pipelines that arrive after the window opened: pick the default one if nothing is chosen yet.
+  useEffect(() => {
+    if (!open || form.pipelineId || !pipelines.length) return;
+    const pipeId = current?.pipeline_id && pipelines.some((p) => p.id === current.pipeline_id) ? current.pipeline_id : defaultPipelineId();
+    const st = sortedStages(pipelines.find((p) => p.id === pipeId));
+    const stageName = current ? dealStageName(current, st) || stageNameOf(st[0]) : prefilledStage && st.some((s) => stageNameOf(s) === prefilledStage) ? prefilledStage : stageNameOf(st[0]) || "";
+    const next = { ...form, pipelineId: pipeId, stage: stageName };
+    if (formSnapshot(form) === baseline) setBaseline(formSnapshot(next));
+    setForm(next);
+  }, [open, pipelines]);
 
-        if (deal.contact_id) {
-          const match = contacts.find((c) => c.id === deal.contact_id);
-          if (match) setSelectedContact(match);
-        } else {
-          setSelectedContact(null);
-        }
-      } else {
-        // Defaults for New Opportunity
-        setOpportunityName("");
-        setValue("");
-        const defaultPipeId = activePipelineId || pipelines[0]?.id || "";
-        setSelectedPipelineId(defaultPipeId);
-        const pObj = pipelines.find((p) => p.id === defaultPipeId) || pipelines[0];
-        const firstStageName = prefilledStage || pObj?.stages?.[0]?.name || "New Lead";
-        setStage(firstStageName);
-        setStatus("open");
-        setExpectedCloseDate("");
-        setBusinessName("");
-        setSource("");
-        setOwnerId("");
-        setFollowerIds([]);
-        setLostReason("");
-        setLostNote("");
-        setTags([]);
-        setPrimaryContactName("");
-        setPrimaryEmail("");
-        setPrimaryPhone("");
-        setSelectedContact(null);
-      }
+  // Fresh contact details for the quick view (the deal only carries a copy).
+  useEffect(() => {
+    if (!open || !contact?._stub || !contact.id) return undefined;
+    let cancelled = false;
+    const id = contact.id;
+    setContactLoading(true);
+    _getDoc("Contact", id)
+      .then((docData) => { if (!cancelled && docData) setContact((c) => (c?.id === id ? docData : c)); })
+      .catch(() => null)
+      .finally(() => { if (!cancelled) setContactLoading(false); });
+    return () => { cancelled = true; };
+  }, [open, contact?.id, contact?._stub]);
 
-      setTagInput("");
-      setContactSearch("");
-      setIsContactDropdownOpen(false);
-      setShowDeleteConfirm(false);
-    }
-  }, [open, deal, activePipelineId, pipelines, contacts, prefilledStage]);
+  // Sub-account (currency, lost reasons, duplicate setting) when the caller did not pass it.
+  useEffect(() => {
+    if (!open || subAccountProp || !accountId || loadedSubAccount?.id === accountId) return undefined;
+    let cancelled = false;
+    _getDoc("SubAccount", accountId).then((s) => { if (!cancelled && s) setLoadedSubAccount(s); }).catch(() => null);
+    return () => { cancelled = true; };
+  }, [open, accountId, subAccountProp]);
 
-  // When pipeline selection changes, ensure stage belongs to it
-  const handlePipelineChange = (newPipelineId) => {
-    setSelectedPipelineId(newPipelineId);
-    const pipe = pipelines.find((p) => p.id === newPipelineId);
-    if (pipe?.stages && pipe.stages.length > 0) {
-      setStage(pipe.stages[0].name);
-    }
+  useEffect(() => {
+    if (!open || !accountId) return undefined;
+    let cancelled = false;
+    loadOpportunityCustomFields(accountId).then((defs) => { if (!cancelled) setCustomDefs(defs); });
+    return () => { cancelled = true; };
+  }, [open, accountId]);
+
+  // Team list for owner / followers / task assignee when the caller passed none.
+  useEffect(() => {
+    if (!open || assignees.length || team.length || !accountId) return undefined;
+    let cancelled = false;
+    listAssignees(accountId).then((list) => { if (!cancelled) setTeam(list || []); }).catch(() => null);
+    return () => { cancelled = true; };
+  }, [open, accountId, assignees.length]);
+
+  /** An open deal of this contact in this pipeline, unless the sub-account allows duplicates. */
+  const checkDuplicate = async (contactId, pipelineId) => {
+    if (!contactId || !pipelineId || allowsDuplicateOpportunities(subAccount)) return null;
+    const list = await fetchContactDeals({ accountId, contactId, uid: access.uid, restricted: access.restricted });
+    return findOpenDuplicate(list, { contactId, pipelineId, excludeId: current?.id || null });
   };
 
-  // When a contact is chosen
-  const handleSelectContact = (contact) => {
-    setSelectedContact(contact);
-    const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim();
-    setPrimaryContactName(fullName || contact.company || "Contact");
-    setPrimaryEmail(contact.email || "");
-    setPrimaryPhone(contact.phone || "");
-    if (contact.company && !businessName) {
-      setBusinessName(contact.company);
+  useEffect(() => {
+    setDupAllowed(false);
+    setDupBlocked(false);
+  }, [form.contactId, form.pipelineId]);
+
+  useEffect(() => {
+    if (!open || isEditing || !form.contactId || !form.pipelineId || !access.ready || !accountId) {
+      setDuplicate(null);
+      return undefined;
     }
-    // Auto-fill opportunity name if empty
-    if (!opportunityName) {
-      setOpportunityName(`${fullName || contact.company} Opportunity`);
-    }
-    setIsContactDropdownOpen(false);
-    setContactSearch("");
+    let cancelled = false;
+    checkDuplicate(form.contactId, form.pipelineId)
+      .then((d) => { if (!cancelled) setDuplicate(d); })
+      .catch(() => { if (!cancelled) setDuplicate(null); });
+    return () => { cancelled = true; };
+  }, [open, isEditing, form.contactId, form.pipelineId, access.ready, access.restricted, subAccount, accountId]);
+
+  /* ------------------------------------------------------------------ form handlers ------------------------------------------------------------------ */
+
+  const setField = (key, value) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setError(null);
+  };
+  const setNewContact = (key, value) => {
+    setForm((f) => ({ ...f, newContact: { ...f.newContact, [key]: value } }));
+    setError(null);
   };
 
-  // Filter contacts by search
-  const filteredContacts = useMemo(() => {
-    if (!contactSearch.trim()) return contacts.slice(0, 15);
-    const q = contactSearch.toLowerCase().trim();
-    return contacts
-      .filter((c) => {
-        const fullName = `${c.first_name || ""} ${c.last_name || ""}`.toLowerCase();
-        const email = (c.email || "").toLowerCase();
-        const company = (c.company || "").toLowerCase();
-        return fullName.includes(q) || email.includes(q) || company.includes(q);
-      })
-      .slice(0, 15);
-  }, [contacts, contactSearch]);
-
-  // Tag addition
-  const handleAddTag = (e) => {
-    if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      const clean = tagInput.trim().replace(/^,+|,+$/g, "");
-      if (clean && !tags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
-        setTags((prev) => [...prev, clean]);
-      }
-      setTagInput("");
-    }
+  const pickContact = (c) => {
+    setContact(c);
+    setForm((f) => ({
+      ...f,
+      contactId: c?.id || "",
+      newContact: { name: "", email: "", phone: "" },
+      businessName: f.businessName || c?.company || "",
+      title: f.title || (c ? `${contactDisplayName(c)} Opportunity` : ""),
+    }));
+    setError(null);
   };
 
-  const handleRemoveTag = (tagToRemove) => {
-    setTags((prev) => prev.filter((t) => t !== tagToRemove));
+  const clearContact = () => {
+    setContact(null);
+    setForm((f) => ({ ...f, contactId: "" }));
+    requestAnimationFrame(() => document.getElementById("opp-contact")?.focus());
   };
 
-  // Submit handler
-  const handleSubmit = async (e) => {
-    e?.preventDefault();
-    if (!opportunityName.trim()) {
-      toast.error("Opportunity name is required");
+  const rememberCreated = (c) => {
+    setCreatedContacts((prev) => [c, ...prev.filter((x) => x.id !== c.id)]);
+    onContactCreated?.(c);
+  };
+
+  const handlePipelineChange = (id) => {
+    const st = sortedStages(pipelines.find((p) => p.id === id));
+    const stage = current && id === current.pipeline_id ? dealStageName(current, st) || stageNameOf(st[0]) : stageNameOf(st[0]) || "";
+    setForm((f) => ({ ...f, pipelineId: id, stage }));
+    setError(null);
+  };
+
+  const addTag = (raw) => {
+    const clean = String(raw || "").trim().replace(/^,+|,+$/g, "");
+    setForm((f) => ({
+      ...f,
+      tagInput: "",
+      tags: clean && !f.tags.some((t) => t.toLowerCase() === clean.toLowerCase()) ? [...f.tags, clean] : f.tags,
+    }));
+  };
+
+  const focusField = (fieldId) =>
+    requestAnimationFrame(() => {
+      const el = document.getElementById(fieldId);
+      el?.focus();
+      el?.scrollIntoView?.({ block: "center" });
+    });
+
+  const confirmDiscard = () =>
+    confirmAction({
+      title: "Discard changes?",
+      description: "You have changes to this opportunity that haven't been saved.",
+      confirmText: "Discard Changes",
+      cancelText: "Keep Editing",
+    });
+
+  const requestClose = async () => {
+    if (saving) return;
+    if (dirty && !(await confirmDiscard())) return;
+    onOpenChange(false);
+  };
+
+  /** Leaves the window for another page (asks first when there are unsaved changes). */
+  const goTo = async (path) => {
+    if (dirty && !(await confirmDiscard())) return;
+    onOpenChange(false);
+    navigate(path);
+  };
+
+  const handleSubmit = async ({ skipDuplicateCheck = false } = {}) => {
+    if (saving || readOnly) return;
+    const problem = validateForm(form, { hasContact: Boolean(contact?.id) });
+    if (problem) {
+      setError(problem);
+      setTab("details");
+      focusField(problem.field);
       return;
     }
-    if (status === "lost" && !lostReason) {
-      toast.error("Pick a lost reason");
-      return;
-    }
-
     setSaving(true);
     try {
-      const numericValue = Number(value.toString().replace(/[^0-9.-]+/g, "")) || 0;
-
-      const payload = {
-        title: opportunityName.trim(),
-        value: numericValue,
-        currency: "USD",
-        pipeline_id: selectedPipelineId || activePipelineId || pipelines[0]?.id || "",
-        ...stageWriteFields(stage || currentStages[0]?.name || "New Lead", currentStages),
-        status: status || "open",
-        probability: status === "won" ? 100 : status === "lost" || status === "abandoned" ? 0
-          : typeof deal?.probability === "number" && deal.probability > 0 && deal.probability < 100 ? deal.probability : 50,
-        close_date: expectedCloseDate || null,
-        owner_id: ownerId || null,
-        owner_name: assignees.find((a) => a.id === ownerId)?.name || null,
-        follower_ids: followerIds,
-        follower_names: followerIds.map((id) => assignees.find((a) => a.id === id)?.name).filter(Boolean),
-        lost_reason: status === "lost" ? lostReason : null,
-        lost_note: status === "lost" ? lostNote.trim() || null : null,
-        source: source.trim() || null,
-        tags: tags.length > 0 ? tags : [],
-        contact_id: selectedContact?.id || null,
-        contact_name: primaryContactName.trim() || null,
-        contact_email: primaryEmail.trim() || null,
-        contact_phone: primaryPhone.trim() || null,
-        contact_company: businessName.trim() || null,
-        sub_account_id: accountId || null
-      };
-
-      if (isEditing) {
-        payload.id = deal.id;
+      let c = contact;
+      if (!c?.id) {
+        // No contact picked: use the one with this email / phone, or create it (QuickContactModal's logic).
+        const nc = form.newContact;
+        try {
+          c = await findExistingContact(accountId, { email: nc.email, phone: nc.phone });
+          if (c) {
+            toast.success(`Using the existing contact ${contactDisplayName(c)}`, { description: "A contact with this email or phone is already in this account." });
+          } else {
+            c = await createQuickContact({
+              accountId,
+              agencyId: agencyId || subAccount?.agency_id || null,
+              fields: { name: nc.name, email: nc.email, phone: nc.phone, company: form.businessName },
+              createdBy: user,
+            });
+            toast.success(`Contact created: ${contactDisplayName(c)}`);
+            rememberCreated(c);
+          }
+          pickContact(c);
+        } catch (err) {
+          console.error("Could not create the contact:", err);
+          toast.error(err?.code === "permission-denied" ? "You do not have permission to add contacts." : "The contact could not be created. Try again.");
+          return;
+        }
       }
 
+      if (!isEditing && !skipDuplicateCheck && !dupAllowed) {
+        const dup = await checkDuplicate(c.id, form.pipelineId).catch(() => null);
+        if (dup) {
+          setDuplicate(dup);
+          setDupBlocked(true);
+          setTab("details");
+          toast.warning("This contact already has an open opportunity in this pipeline.");
+          return;
+        }
+      }
+
+      const formNow = {
+        ...form,
+        businessName: form.businessName || c?.company || "",
+        ...(!isEditing && access.restricted && access.uid ? { ownerId: access.uid } : {}),
+      };
+      const payload = buildDealPayload(formNow, {
+        deal: current,
+        contact: c,
+        people,
+        accountId,
+        currency,
+        stageFields: stageWriteFields(form.stage || stageNameOf(stages[0]) || "", stages),
+        customFieldDefs: customDefs,
+        ownerFallback: access.restricted ? access.uid : "",
+      });
       await onSave?.(payload);
       onOpenChange(false);
     } catch (err) {
+      // The caller explains failed saves (toast); keep the window open so nothing typed is lost.
       console.error("Save error:", err);
     } finally {
       setSaving(false);
     }
   };
 
-  const fieldLabel = "text-[12.5px] font-medium text-ink-2";
-  const groupTitle = "eyebrow mb-3";
+  const openExisting = async () => {
+    const dup = duplicate;
+    if (!dup) return;
+    if (dirty && !(await confirmAction({
+      title: "Open the existing opportunity?",
+      description: "What you typed for the new opportunity will be discarded.",
+      confirmText: "Open Existing",
+      cancelText: "Stay Here",
+      tone: "default",
+    }))) return;
+    if (onOpenDeal) {
+      onOpenDeal(dup);
+      return;
+    }
+    setOpenedDeal(dup);
+    resetFrom(dup, { tab: "details" });
+  };
+
+  const createAnyway = () => {
+    setDupAllowed(true);
+    if (dupBlocked) {
+      setDupBlocked(false);
+      handleSubmit({ skipDuplicateCheck: true });
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!current?.id) return;
+    if (!(await confirmAction({
+      title: `Delete "${current.title || "this opportunity"}"?`,
+      description: "The opportunity is permanently deleted. This cannot be undone.",
+      confirmText: "Delete Opportunity",
+    }))) return;
+    try {
+      await onDelete?.(current.id);
+      onOpenChange(false);
+    } catch (err) {
+      console.error("Delete error:", err);
+    }
+  };
+
+  const changeTab = (key) => {
+    setTab(key);
+    setBlockedHint(false);
+    setVisited((v) => (v.has(key) ? v : new Set([...v, key])));
+  };
+
+  /* ------------------------------------------------------------------ render ------------------------------------------------------------------ */
+
+  const tabItems = OPPORTUNITY_TABS.map((key) => ({
+    key,
+    label: TAB_LABELS[key],
+    disabled: key !== "details" && !isEditing,
+    hint: "Save the opportunity first",
+  }));
+
+  // The contact tabs always show the SAVED contact of the deal (not one picked but not yet saved).
+  const savedContact = isEditing
+    ? (contact?.id && contact.id === current.contact_id ? contact : contactFromDeal(current))
+    : null;
+  const showOpenContact = Boolean(accountId && contact?.id && !location.pathname.includes(`/contacts/${contact.id}`));
+  const errFor = (fieldId) => (error?.field === fieldId ? error.message : undefined);
+  const currentStageMissing = form.stage && !stages.some((s) => stageNameOf(s) === form.stage);
+  const dupStage = duplicate ? dealStageName(duplicate, sortedStages(pipelines.find((p) => p.id === duplicate.pipeline_id))) : "";
+  const tabProps = { idBase, accountId, agencyId: agencyId || subAccount?.agency_id || null, contact: savedContact, deal: current, user, people };
+
+  const renderTab = (key) => {
+    if (key === "notes") return <NotesTab {...tabProps} />;
+    if (key === "tasks") return <TasksTab {...tabProps} />;
+    if (key === "appointments") return <AppointmentsTab {...tabProps} onNavigate={goTo} />;
+    if (key === "activity") return <ActivityTab accountId={accountId} deal={current} />;
+    return null;
+  };
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
-          {/* Header */}
-          <div className="border-b border-line px-6 pb-4 pt-5 pr-12">
-            <DialogTitle>{isEditing ? "Edit Opportunity" : "Add Opportunity"}</DialogTitle>
-            <DialogDescription className="mt-1">
-              {isEditing
-                ? "Update the deal, its stage and the contact it belongs to."
-                : "Pick a contact, name the deal and choose where it starts in the pipeline."}
+      <Dialog open={open} onOpenChange={(v) => { if (v) onOpenChange(true); else requestClose(); }}>
+        <DialogContent
+          className="flex max-h-[92vh] max-w-3xl flex-col gap-0 overflow-hidden p-0"
+          onEscapeKeyDown={(e) => {
+            // Escape first closes an open contact search list, not the whole window.
+            const el = document.activeElement;
+            if (el?.getAttribute?.("role") === "combobox" && el.getAttribute("aria-expanded") === "true") e.preventDefault();
+          }}
+        >
+          {/* Header + tabs */}
+          <div className="border-b border-line px-6 pt-5 pr-12">
+            <DialogTitle>{readOnly ? "Opportunity" : isEditing ? "Edit Opportunity" : "Add Opportunity"}</DialogTitle>
+            <DialogDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              {isEditing ? (
+                <>
+                  <span className="truncate font-medium text-ink-2">{current.title || "Untitled opportunity"}</span>
+                  <StatusPill tone={DEAL_STATUS_TONE[dealStatusOf(current)]}>{DEAL_STATUS_LABEL[dealStatusOf(current)]}</StatusPill>
+                  <span className="tabular-nums">{formatMoney(current.value, currency)}</span>
+                </>
+              ) : (
+                "Pick a contact, name the deal and choose where it starts in the pipeline."
+              )}
             </DialogDescription>
+            <ModalTabs
+              className="mt-3"
+              idBase={idBase}
+              label="Opportunity sections"
+              items={tabItems}
+              value={tab}
+              onChange={changeTab}
+              onBlocked={() => setBlockedHint(true)}
+            />
           </div>
+          {!isEditing && (
+            <p
+              role={blockedHint ? "status" : undefined}
+              className={`border-b border-line px-6 py-2 text-[12px] ${blockedHint ? "bg-amber-500/10 text-amber-200" : "text-ink-4"}`}
+            >
+              Notes, tasks, appointments and activity open once the opportunity is saved.
+            </p>
+          )}
 
           {/* Body */}
-          <div className="max-h-[68vh] overflow-y-auto px-6 py-5">
-            {/* GROUP 1: Contact */}
-            <fieldset>
-              <legend className={groupTitle}>Contact</legend>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="relative space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="opp-contact" className={fieldLabel}>
-                    Primary Contact <span className="text-red-400" aria-hidden="true">*</span>
-                  </Label>
-                  <div className="relative">
-                    <button
-                      id="opp-contact"
-                      type="button"
-                      aria-haspopup="listbox"
-                      aria-expanded={isContactDropdownOpen}
-                      onClick={() => setIsContactDropdownOpen(!isContactDropdownOpen)}
-                      className="flex h-9 w-full items-center justify-between rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] text-ink transition-colors hover:border-[#3e3e44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    >
-                      <span className={primaryContactName ? "font-medium" : "text-ink-4"}>
-                        {primaryContactName || "Select a contact"}
-                      </span>
-                      <ChevronDown aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                    </button>
-
-                    {isContactDropdownOpen && (
-                      <div className="absolute left-0 right-0 top-full z-50 mt-1 rounded-xl border border-line-2 bg-surface-2 p-1.5 shadow-xl">
-                        <div className="relative mb-1">
-                          <Search aria-hidden="true" className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
-                          <input
-                            value={contactSearch}
-                            onChange={(e) => setContactSearch(e.target.value)}
-                            placeholder="Search contacts…"
-                            aria-label="Search contacts"
-                            className="h-8 w-full rounded-lg border border-line bg-surface-1 pl-8 pr-2 text-[13px] text-ink placeholder:text-ink-4 focus:border-primary/60 focus-visible:outline-none"
-                            autoFocus
-                          />
-                        </div>
-                        <div role="listbox" className="max-h-48 overflow-y-auto">
-                          {filteredContacts.length === 0 && (
-                            <p className="px-2 py-3 text-center text-[12.5px] text-ink-4">No contacts match your search.</p>
-                          )}
-                          {filteredContacts.map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              role="option"
-                              aria-selected={selectedContact?.id === c.id}
-                              onClick={() => handleSelectContact(c)}
-                              className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-surface-3"
-                            >
-                              <span className="min-w-0">
-                                <span className="block truncate text-[13px] font-medium text-ink">
-                                  {c.first_name} {c.last_name}
-                                </span>
-                                {c.email && <span className="block truncate text-[12px] text-ink-3">{c.email}</span>}
-                              </span>
-                              {c.company && <span className="shrink-0 text-[12px] text-ink-4">{c.company}</span>}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="mt-1 border-t border-line pt-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsContactDropdownOpen(false);
-                              setShowQuickContact(true);
-                            }}
-                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-ink-2 hover:bg-surface-3 hover:text-ink"
-                          >
-                            <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                            Create Contact
-                          </button>
-                        </div>
-                      </div>
-                    )}
+          <div className="min-h-[280px] flex-1 overflow-y-auto px-6 py-5">
+            {/* DETAILS */}
+            <div role="tabpanel" id={panelId(idBase, "details")} aria-labelledby={tabId(idBase, "details")} hidden={tab !== "details"}>
+              {duplicate && !isEditing && !dupAllowed && (
+                <div role="alert" className="mb-5 flex gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+                  <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-amber-100">
+                      {contactDisplayName(contact) || "This contact"} already has an open opportunity in this pipeline
+                    </p>
+                    <p className="mt-0.5 text-[12.5px] text-ink-2">
+                      “{duplicate.title || "Untitled opportunity"}”{dupStage ? ` · ${dupStage}` : ""} · {formatMoney(duplicate.value, duplicate.currency || currency)}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={openExisting}>Open existing</Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={createAnyway} disabled={saving}>Create anyway</Button>
+                    </div>
                   </div>
                 </div>
+              )}
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-email" className={fieldLabel}>Email</Label>
-                  <Input
-                    id="opp-email"
-                    spellCheck={false}
-                    type="email"
-                    autoComplete="off"
-                    placeholder="name@company.com"
-                    value={primaryEmail}
-                    onChange={(e) => setPrimaryEmail(e.target.value)}
+              {/* Contact */}
+              <fieldset>
+                <legend className={groupTitle}>Contact</legend>
+                {contact ? (
+                  <ContactQuickView
+                    contact={contact}
+                    loading={contactLoading}
+                    onOpen={showOpenContact ? () => goTo(`/account/${accountId}/contacts/${contact.id}`) : undefined}
+                    onChange={readOnly ? undefined : clearContact}
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-phone" className={fieldLabel}>Phone</Label>
-                  <Input
-                    id="opp-phone"
-                    type="tel"
-                    autoComplete="off"
-                    placeholder="Phone number"
-                    value={primaryPhone}
-                    onChange={(e) => setPrimaryPhone(e.target.value)}
-                  />
-                </div>
-              </div>
-            </fieldset>
-
-            {/* GROUP 2: Deal */}
-            <fieldset className="mt-6 border-t border-line pt-5">
-              <legend className="sr-only">Deal</legend>
-              <p className={groupTitle} aria-hidden="true">Deal</p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="opp-name" className={fieldLabel}>
-                    Opportunity Name <span className="text-red-400" aria-hidden="true">*</span>
-                  </Label>
-                  <Input
-                    id="opp-name"
-                    required
-                    placeholder="e.g. Invisalign treatment plan"
-                    value={opportunityName}
-                    onChange={(e) => setOpportunityName(e.target.value)}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-pipeline" className={fieldLabel}>Pipeline</Label>
-                  <Select value={selectedPipelineId} onValueChange={handlePipelineChange}>
-                    <SelectTrigger id="opp-pipeline">
-                      <SelectValue placeholder="Select pipeline" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {pipelines.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-stage" className={fieldLabel}>Stage</Label>
-                  <Select value={stage} onValueChange={setStage}>
-                    <SelectTrigger id="opp-stage">
-                      <SelectValue placeholder="Select stage" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {currentStages.map((st) => (
-                        <SelectItem key={st.name} value={st.name}>{st.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-status" className={fieldLabel}>Status</Label>
-                  <Select value={status} onValueChange={setStatus}>
-                    <SelectTrigger id="opp-status">
-                      <SelectValue placeholder="Select status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="open">Open</SelectItem>
-                      <SelectItem value="won">Won</SelectItem>
-                      <SelectItem value="lost">Lost</SelectItem>
-                      <SelectItem value="abandoned">Abandoned</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-value" className={fieldLabel}>Value</Label>
-                  <div className="relative">
-                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-4">$</span>
-                    <Input
-                      id="opp-value"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="0"
-                      value={value}
-                      onChange={(e) => setValue(e.target.value)}
-                      className="pl-7 tabular-nums"
-                    />
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label htmlFor="opp-contact" className={fieldLabel}>
+                        Primary Contact <span className="text-red-400" aria-hidden="true">*</span>
+                      </label>
+                      <ContactPicker
+                        id="opp-contact"
+                        accountId={accountId}
+                        contacts={contacts}
+                        extraContacts={createdContacts}
+                        term={form.newContact.name}
+                        onTermChange={(t) => setNewContact("name", t)}
+                        onPick={pickContact}
+                        onCreate={(t) => setQuickContactDefaults({ ...splitName(t), email: form.newContact.email, phone: form.newContact.phone, company: form.businessName })}
+                        invalid={error?.field === "opp-contact"}
+                        describedBy={["opp-contact-hint", error?.field === "opp-contact" ? "opp-contact-err" : null].filter(Boolean).join(" ")}
+                      />
+                      <p id="opp-contact-hint" className="text-[12px] text-ink-3">
+                        Search your contacts. New person? Type their name, add an email or phone below, and the contact is created when you save.
+                      </p>
+                      {error?.field === "opp-contact" && <p id="opp-contact-err" role="alert" className="text-[12px] text-red-400">{error.message}</p>}
+                    </div>
+                    <Field label="Email" error={errFor("opp-new-email")}>
+                      <Input
+                        id="opp-new-email"
+                        type="email"
+                        spellCheck={false}
+                        autoComplete="off"
+                        placeholder="name@company.com"
+                        value={form.newContact.email}
+                        onChange={(e) => setNewContact("email", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Phone">
+                      <Input
+                        id="opp-new-phone"
+                        type="tel"
+                        autoComplete="off"
+                        placeholder="Phone number"
+                        value={form.newContact.phone}
+                        onChange={(e) => setNewContact("phone", e.target.value)}
+                      />
+                    </Field>
                   </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-close" className={fieldLabel}>Expected Close Date</Label>
-                  <Input
-                    id="opp-close"
-                    type="date"
-                    value={expectedCloseDate}
-                    onChange={(e) => setExpectedCloseDate(e.target.value)}
-                    className="tabular-nums [color-scheme:dark]"
-                  />
-                </div>
-
-                {status === "lost" && (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="opp-lost-reason" className={fieldLabel}>
-                        Lost Reason <span className="text-red-400" aria-hidden="true">*</span>
-                      </Label>
-                      <NativeSelect id="opp-lost-reason" value={lostReason} onChange={(e) => setLostReason(e.target.value)} required>
-                        <option value="" disabled>Pick a reason</option>
-                        {lostReason && !lostReasons.includes(lostReason) && <option value={lostReason}>{lostReason}</option>}
-                        {lostReasons.map((r) => <option key={r} value={r}>{r}</option>)}
-                      </NativeSelect>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="opp-lost-note" className={fieldLabel}>Lost Note</Label>
-                      <Input id="opp-lost-note" autoComplete="off" placeholder="Optional detail" value={lostNote} onChange={(e) => setLostNote(e.target.value)} />
-                    </div>
-                  </>
                 )}
-              </div>
-            </fieldset>
+              </fieldset>
 
-            {/* GROUP 3: Ownership & details */}
-            <fieldset className="mt-6 border-t border-line pt-5">
-              <legend className="sr-only">Details</legend>
-              <p className={groupTitle} aria-hidden="true">Details</p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-owner" className={fieldLabel}>Owner</Label>
-                  <NativeSelect id="opp-owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
-                    <option value="">Unassigned</option>
-                    {ownerId && !assignees.some((a) => a.id === ownerId) && (
-                      <option value={ownerId}>{deal?.owner_name || "Former team member"}</option>
-                    )}
-                    {assignees.map((a) => (
-                      <option key={a.id} value={a.id}>{a.name}{a.email && a.email !== a.name ? ` (${a.email})` : ""}</option>
-                    ))}
-                  </NativeSelect>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-followers" className={fieldLabel}>Followers</Label>
-                  <NativeSelect
-                    id="opp-followers"
-                    value=""
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      if (id && !followerIds.includes(id)) setFollowerIds((prev) => [...prev, id]);
-                    }}
-                    disabled={assignees.filter((a) => !followerIds.includes(a.id)).length === 0}
-                  >
-                    <option value="">{assignees.length ? "Add a follower" : "No team members found"}</option>
-                    {assignees.filter((a) => !followerIds.includes(a.id)).map((a) => (
-                      <option key={a.id} value={a.id}>{a.name}</option>
-                    ))}
-                  </NativeSelect>
-                  {followerIds.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {followerIds.map((id) => {
-                        const person = assignees.find((a) => a.id === id);
-                        const label = person?.name || deal?.follower_names?.[deal?.follower_ids?.indexOf(id)] || "Former team member";
-                        return (
-                          <span key={id} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2">
-                            {label}
-                            <button
-                              type="button"
-                              aria-label={`Remove follower ${label}`}
-                              onClick={() => setFollowerIds((prev) => prev.filter((x) => x !== id))}
-                              className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
-                            >
-                              <X aria-hidden="true" className="h-3 w-3" />
-                            </button>
-                          </span>
-                        );
-                      })}
+              {readOnly && (
+                <p role="note" className="mt-5 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-3">
+                  You can view this opportunity but your role can't change it.
+                </p>
+              )}
+
+              {/* Everything below is read-only without edit rights. */}
+              <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+              <legend className="sr-only">Opportunity details</legend>
+              {/* Deal */}
+              <fieldset className="mt-6 border-t border-line pt-5">
+                <legend className="sr-only">Opportunity</legend>
+                <p className={groupTitle} aria-hidden="true">Opportunity</p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Opportunity Name" required className="sm:col-span-2" error={errFor("opp-name")}>
+                    <Input
+                      id="opp-name"
+                      required
+                      autoComplete="off"
+                      placeholder="e.g. Invisalign treatment plan"
+                      value={form.title}
+                      onChange={(e) => setField("title", e.target.value)}
+                    />
+                  </Field>
+
+                  <Field label="Pipeline" error={errFor("opp-pipeline")}>
+                    <NativeSelect id="opp-pipeline" value={form.pipelineId} onChange={(e) => handlePipelineChange(e.target.value)}>
+                      {!form.pipelineId && <option value="" disabled>Select a pipeline</option>}
+                      {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </NativeSelect>
+                  </Field>
+                  <Field label="Stage">
+                    <NativeSelect id="opp-stage" value={form.stage} onChange={(e) => setField("stage", e.target.value)} disabled={!stages.length && !form.stage}>
+                      {!form.stage && <option value="" disabled>Select a stage</option>}
+                      {currentStageMissing && <option value={form.stage}>{form.stage}</option>}
+                      {stages.map((st) => <option key={st.id || stageNameOf(st)} value={stageNameOf(st)}>{stageNameOf(st)}</option>)}
+                    </NativeSelect>
+                  </Field>
+
+                  <Field label="Status">
+                    <NativeSelect id="opp-status" value={form.status} onChange={(e) => setField("status", e.target.value)}>
+                      <option value="open">Open</option>
+                      <option value="won">Won</option>
+                      <option value="lost">Lost</option>
+                      <option value="abandoned">Abandoned</option>
+                    </NativeSelect>
+                  </Field>
+                  <div className="space-y-1.5">
+                    <label htmlFor="opp-value" className={fieldLabel}>Value ({currency})</label>
+                    <div className="flex">
+                      <span aria-hidden="true" className="inline-flex h-9 items-center rounded-l-lg border border-r-0 border-line-2 bg-surface-2 px-2.5 text-[13px] text-ink-3">
+                        {symbol}
+                      </span>
+                      <Input
+                        id="opp-value"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="0"
+                        value={form.value}
+                        onChange={(e) => setField("value", e.target.value)}
+                        className="rounded-l-none tabular-nums"
+                      />
                     </div>
+                  </div>
+
+                  <Field
+                    label="Win Probability (%)"
+                    error={errFor("opp-probability")}
+                    hint={
+                      status === "won" ? "Won opportunities count as 100%."
+                        : status === "open" ? "Leave blank to use the stage's default."
+                          : `${DEAL_STATUS_LABEL[status]} opportunities count as 0%.`
+                    }
+                  >
+                    <Input
+                      id="opp-probability"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={100}
+                      step={1}
+                      placeholder={`${stageDefault}% (stage default)`}
+                      value={form.probability}
+                      disabled={status !== "open"}
+                      onChange={(e) => setField("probability", e.target.value)}
+                      className="tabular-nums"
+                    />
+                  </Field>
+                  <Field label="Expected Close Date">
+                    <Input
+                      id="opp-close"
+                      type="date"
+                      value={form.closeDate}
+                      onChange={(e) => setField("closeDate", e.target.value)}
+                      className="tabular-nums [color-scheme:dark]"
+                    />
+                  </Field>
+
+                  {status === "lost" && (
+                    <>
+                      <Field label="Lost Reason" required error={errFor("opp-lost-reason")}>
+                        <NativeSelect id="opp-lost-reason" value={form.lostReason} onChange={(e) => setField("lostReason", e.target.value)} required>
+                          <option value="" disabled>Pick a reason</option>
+                          {form.lostReason && !reasons.includes(form.lostReason) && <option value={form.lostReason}>{form.lostReason}</option>}
+                          {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+                        </NativeSelect>
+                      </Field>
+                      <Field label="Lost Note">
+                        <Input id="opp-lost-note" autoComplete="off" placeholder="Optional detail" value={form.lostNote} onChange={(e) => setField("lostNote", e.target.value)} />
+                      </Field>
+                    </>
                   )}
                 </div>
+              </fieldset>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-business" className={fieldLabel}>Business Name</Label>
-                  <Input
-                    id="opp-business"
-                    autoComplete="off"
-                    placeholder="Company or practice"
-                    value={businessName}
-                    onChange={(e) => setBusinessName(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="opp-source" className={fieldLabel}>Source</Label>
-                  <Input
-                    id="opp-source"
-                    autoComplete="off"
-                    placeholder="e.g. Referral, Website"
-                    value={source}
-                    onChange={(e) => setSource(e.target.value)}
-                  />
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="opp-tags" className={fieldLabel}>Tags</Label>
-                  <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-1.5 py-1 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/30">
-                    {tags.map((t) => (
-                      <span
-                        key={t}
-                        className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2"
+              {/* Ownership & details */}
+              <fieldset className="mt-6 border-t border-line pt-5">
+                <legend className="sr-only">Details</legend>
+                <p className={groupTitle} aria-hidden="true">Details</p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Owner" hint={access.restricted ? (isEditing ? "Your role can't reassign opportunities." : "Opportunities you add are assigned to you.") : undefined}>
+                    <NativeSelect id="opp-owner" value={form.ownerId} onChange={(e) => setField("ownerId", e.target.value)} disabled={access.restricted}>
+                      <option value="">Unassigned</option>
+                      {form.ownerId && !people.some((a) => a.id === form.ownerId) && (
+                        <option value={form.ownerId}>{current?.owner_name || (form.ownerId === user?.uid ? user?.displayName || "Me" : "Former team member")}</option>
+                      )}
+                      {people.map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}{a.email && a.email !== a.name ? ` (${a.email})` : ""}</option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <div className="space-y-1.5">
+                    <Field label="Followers">
+                      <NativeSelect
+                        id="opp-followers"
+                        value=""
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          if (id && !form.followerIds.includes(id)) setField("followerIds", [...form.followerIds, id]);
+                        }}
+                        disabled={people.filter((a) => !form.followerIds.includes(a.id)).length === 0}
                       >
-                        {t}
-                        <button
-                          aria-label={`Remove tag ${t}`}
-                          type="button"
-                          onClick={() => handleRemoveTag(t)}
-                          className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
-                        >
-                          <X aria-hidden="true" className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
-                    <input
-                      id="opp-tags"
-                      value={tagInput}
-                      onChange={(e) => setTagInput(e.target.value)}
-                      onKeyDown={handleAddTag}
-                      placeholder={tags.length === 0 ? "Type a tag and press Enter" : ""}
-                      className="min-w-[120px] flex-1 bg-transparent px-1 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
-                    />
+                        <option value="">{people.length ? "Add a follower" : "No team members found"}</option>
+                        {people.filter((a) => !form.followerIds.includes(a.id)).map((a) => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    {form.followerIds.length > 0 && (
+                      <ul className="flex flex-wrap gap-1.5 pt-1" aria-label="Followers">
+                        {form.followerIds.map((id) => {
+                          const person = people.find((a) => a.id === id);
+                          const idx = Array.isArray(current?.follower_ids) ? current.follower_ids.indexOf(id) : -1;
+                          const label = person?.name || (idx >= 0 ? current?.follower_names?.[idx] : null) || "Former team member";
+                          return (
+                            <li key={id} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2">
+                              {label}
+                              <button
+                                type="button"
+                                aria-label={`Remove follower ${label}`}
+                                onClick={() => setField("followerIds", form.followerIds.filter((x) => x !== id))}
+                                className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
+                              >
+                                <X aria-hidden="true" className="h-3 w-3" />
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+
+                  <Field label="Business Name">
+                    <Input id="opp-business" autoComplete="off" placeholder="Company or practice" value={form.businessName} onChange={(e) => setField("businessName", e.target.value)} />
+                  </Field>
+                  <Field label="Source">
+                    <Input id="opp-source" autoComplete="off" placeholder="e.g. Referral, Website" value={form.source} onChange={(e) => setField("source", e.target.value)} />
+                  </Field>
+
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label htmlFor="opp-tags" className={fieldLabel}>Tags</label>
+                    <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-1.5 py-1 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/30">
+                      {form.tags.map((t) => (
+                        <span key={t} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-4 py-0.5 pl-2 pr-1 text-[12px] text-ink-2">
+                          {t}
+                          <button
+                            aria-label={`Remove tag ${t}`}
+                            type="button"
+                            onClick={() => setField("tags", form.tags.filter((x) => x !== t))}
+                            className="grid h-4 w-4 place-items-center rounded text-ink-4 hover:text-ink"
+                          >
+                            <X aria-hidden="true" className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                      <input
+                        id="opp-tags"
+                        value={form.tagInput}
+                        onChange={(e) => setField("tagInput", e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === ",") {
+                            e.preventDefault();
+                            addTag(form.tagInput);
+                          } else if (e.key === "Backspace" && !form.tagInput && form.tags.length) {
+                            setField("tags", form.tags.slice(0, -1));
+                          }
+                        }}
+                        onBlur={() => { if (form.tagInput.trim()) addTag(form.tagInput); }}
+                        placeholder={form.tags.length === 0 ? "Type a tag and press Enter" : ""}
+                        className="min-w-[120px] flex-1 bg-transparent px-1 text-[13px] text-ink placeholder:text-ink-4 focus-visible:outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
+              </fieldset>
+
+              {/* Custom fields */}
+              <fieldset className="mt-6 border-t border-line pt-5">
+                <legend className="sr-only">Custom fields</legend>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <p className="eyebrow" aria-hidden="true">Custom Fields</p>
+                  {accountId && (
+                    <button
+                      type="button"
+                      onClick={() => goTo(`/account/${accountId}/settings-account?tab=custom-fields`)}
+                      className="inline-flex items-center gap-1 rounded text-[12px] font-medium text-blue-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    >
+                      <SlidersHorizontal aria-hidden="true" className="h-3 w-3" />
+                      Manage custom fields
+                    </button>
+                  )}
+                </div>
+                {customDefs.length ? (
+                  <CustomFieldInputs
+                    idBase={idBase}
+                    defs={customDefs}
+                    values={form.customValues}
+                    onChange={(cf, v) => setField("customValues", { ...form.customValues, [cf.id]: v })}
+                  />
+                ) : (
+                  <p className="text-[12.5px] text-ink-3">No custom fields for opportunities yet. Add them in Settings › Custom Fields (object “Opportunity”).</p>
+                )}
+              </fieldset>
+              </fieldset>
+            </div>
+
+            {/* NOTES / TASKS / APPOINTMENTS / ACTIVITY (mounted on first visit, kept while the window is open) */}
+            {OPPORTUNITY_TABS.filter((k) => k !== "details").map((k) => (
+              <div
+                key={`${k}-${current?.id || "new"}`}
+                role="tabpanel"
+                id={panelId(idBase, k)}
+                aria-labelledby={tabId(idBase, k)}
+                hidden={tab !== k}
+              >
+                {isEditing && visited.has(k) && renderTab(k)}
               </div>
-            </fieldset>
+            ))}
           </div>
 
           {/* Footer */}
           <div className="flex items-center justify-between gap-3 border-t border-line px-6 py-3.5">
             <div className="flex items-center gap-1">
-              {isEditing && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={async () => {
-                    if (await confirmAction({ title: "Delete this opportunity?", description: "The opportunity is permanently deleted. This cannot be undone.", confirmText: "Delete Opportunity" })) {
-                      onDelete?.(deal.id);
-                      onOpenChange(false);
-                    }
-                  }}
-                  className="text-red-300 hover:bg-red-500/10 hover:text-red-300"
-                >
+              {tab === "details" && isEditing && onDelete && canDelete && (
+                <Button type="button" variant="ghost" size="sm" onClick={handleDelete} className="text-red-300 hover:bg-red-500/10 hover:text-red-300">
                   <Trash2 aria-hidden="true" />
                   Delete
                 </Button>
               )}
-              <Button type="button" variant="ghost" size="sm" onClick={() => setShowManageFieldsDrawer(true)}>
-                <SettingsIcon aria-hidden="true" />
-                Manage Fields
-              </Button>
+              {tab === "details" && onApplyCardConfig && !readOnly && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setShowCardDrawer(true)}>
+                  <SettingsIcon aria-hidden="true" />
+                  Card Fields
+                </Button>
+              )}
+              {tab !== "details" && dirty && (
+                <p className="text-[12px] text-amber-300">You have unsaved changes on the Details tab.</p>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                Cancel
+              <Button type="button" variant="outline" size="sm" onClick={requestClose} disabled={saving}>
+                {tab === "details" && !readOnly ? "Cancel" : "Close"}
               </Button>
-              <Button type="button" size="sm" disabled={saving} onClick={handleSubmit}>
-                {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {saving ? "Saving…" : isEditing ? "Save Changes" : "Create Opportunity"}
-              </Button>
+              {!readOnly && (tab === "details" || dirty) && (
+                <Button type="button" size="sm" disabled={saving} onClick={() => handleSubmit()}>
+                  {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+                  {saving ? "Saving…" : isEditing ? "Save Changes" : "Create Opportunity"}
+                </Button>
+              )}
             </div>
           </div>
         </DialogContent>
       </Dialog>
 
-      {/* Quick Contact Modal */}
+      {/* Create Contact (from the contact search) */}
       <QuickContactModal
-        open={showQuickContact}
-        onOpenChange={setShowQuickContact}
+        open={Boolean(quickContactDefaults)}
+        onOpenChange={(v) => { if (!v) setQuickContactDefaults(null); }}
         accountId={accountId}
-        onContactCreated={(newContact) => {
-          handleSelectContact(newContact);
-          onRefreshContacts?.();
+        agencyId={agencyId || subAccount?.agency_id || null}
+        defaults={quickContactDefaults}
+        onContactCreated={(c) => {
+          // Kept in a local list: reloading the board here used to reset (wipe) this form.
+          rememberCreated(c);
+          pickContact(c);
         }}
       />
 
-      {/* Customize Card Drawer triggered from Opportunity Modal */}
-      <CustomizeCardDrawer
-        open={showManageFieldsDrawer}
-        onClose={() => setShowManageFieldsDrawer(false)}
-        cardConfig={cardConfig}
-        accountId={accountId}
-        onApply={(cfg) => {
-          onApplyCardConfig?.(cfg);
-          setShowManageFieldsDrawer(false);
-        }}
-      />
+      {onApplyCardConfig && (
+        <CustomizeCardDrawer
+          open={showCardDrawer}
+          onClose={() => setShowCardDrawer(false)}
+          cardConfig={cardConfig}
+          accountId={accountId}
+          onApply={(cfg) => {
+            onApplyCardConfig?.(cfg);
+            setShowCardDrawer(false);
+          }}
+        />
+      )}
     </>
   );
 }

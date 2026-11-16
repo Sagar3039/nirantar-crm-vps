@@ -4,11 +4,13 @@ import { toast } from "sonner";
 import {
   ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS, WAIT_UNITS,
   buildWebhookUrl, newWebhookSecret, newId, CONTACT_STATUSES, STANDARD_CONTACT_FIELDS, DND_CHANNELS, SETTABLE_APPOINTMENT_STATUSES,
-  FORMATTER_OPERATIONS,
+  FORMATTER_OPERATIONS, OPPORTUNITY_STATUSES, OPPORTUNITY_CHANGE_FIELDS, CONTACT_OWNER, upgradeOpportunityConfig,
 } from "./workflowModel";
 import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
 import ConditionsEditor from "./ConditionsEditor";
 import { confirmAction } from "@/components/app/confirm";
+import { Field as KitField, NativeSelect as KitSelect, Segmented, fieldClass } from "@/components/app/kit";
+import { cn } from "@/lib/utils";
 
 export function PanelShell({ title, subtitle, onClose, children, footer }) {
   return (
@@ -137,7 +139,23 @@ function TriggerField({ def, value, onChange, lookups, config }) {
         </NativeSelect>
       );
     case "number":
-      return <TextInput type="number" inputMode="decimal" min="0" placeholder="No minimum" value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+      return <TextInput type="number" inputMode="decimal" min={def.min ?? 0} placeholder={def.placeholder || "No minimum"} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+    case "opportunity_field":
+      return (
+        <KitSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+          {OPPORTUNITY_CHANGE_FIELDS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {(lookups.opportunityCustomFields || []).map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>Custom field: {f.name}</option>)}
+          {String(value || "").startsWith("custom_fields.") && !(lookups.opportunityCustomFields || []).some((f) => `custom_fields.${f.id}` === value) && <option value={value}>Deleted custom field</option>}
+        </KitSelect>
+      );
+    case "staff":
+      return (
+        <KitSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Anyone</option>
+          {value && !lookups.staff.some((m) => m.id === value) && <option value={value}>Former team member</option>}
+          {lookups.staff.map((m) => <option key={m.id} value={m.id}>{m.label || m.name}</option>)}
+        </KitSelect>
+      );
     case "pipeline":
       return (
         <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
@@ -146,16 +164,18 @@ function TriggerField({ def, value, onChange, lookups, config }) {
         </NativeSelect>
       );
     case "stage": {
+      // config.stage (name) + config.stage_id; "Moved from stage" uses from_stage + from_stage_id (def.idKey).
+      const idKey = def.idKey || "stage_id";
       const pipeline = config.pipeline_id ? lookups.pipelines.find((p) => p.id === config.pipeline_id) : null;
       if (pipeline) {
-        // One pipeline: its own stages, saved as name + stage_id (the id keeps matching after a rename).
+        // One pipeline: its own stages, saved as name + id (the id keeps matching after a rename).
         const stages = pipeline.stages || [];
         const optValue = (s) => (s.id ? `id:${s.id}` : `name:${s.name}`);
-        const current = stages.find((s) => config.stage_id && s.id === config.stage_id) || stages.find((s) => s.name === value);
+        const current = stages.find((s) => config[idKey] && s.id === config[idKey]) || stages.find((s) => s.name === value);
         return (
           <NativeSelect value={current ? optValue(current) : ""} onChange={(e) => {
             const picked = stages.find((s) => optValue(s) === e.target.value);
-            onChange(picked ? picked.name : "", { stage_id: picked?.id || "" });
+            onChange(picked ? picked.name : "", { [idKey]: picked?.id || "" });
           }}>
             <option value="">Any stage</option>
             {stages.map((s) => <option key={optValue(s)} value={optValue(s)}>{s.name}</option>)}
@@ -165,7 +185,7 @@ function TriggerField({ def, value, onChange, lookups, config }) {
       // Any pipeline: stage names (ids differ per pipeline, so only the name is saved).
       const names = Array.from(new Set(lookups.pipelines.flatMap((p) => p.stages.map((s) => s.name))));
       return (
-        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value, { stage_id: "" })}>
+        <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value, { [idKey]: "" })}>
           <option value="">Any stage</option>
           {names.map((s) => <option key={s} value={s}>{s}</option>)}
         </NativeSelect>
@@ -195,7 +215,7 @@ export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, 
       <div className="space-y-5">
         {def.fields.map((f) => (
           <Field key={f.key} label={f.label}>
-            <TriggerField def={f} value={config[f.key]} config={config} lookups={lookups} onChange={(v, extra) => setConfig({ [f.key]: v, ...(extra || {}), ...(f.kind === "pipeline" ? { stage: "", stage_id: "" } : {}) })} />
+            <TriggerField def={f} value={config[f.key]} config={config} lookups={lookups} onChange={(v, extra) => setConfig({ [f.key]: v, ...(extra || {}), ...(f.kind === "pipeline" ? { stage: "", stage_id: "", from_stage: "", from_stage_id: "" } : {}) })} />
           </Field>
         ))}
 
@@ -209,6 +229,8 @@ export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, 
             match={trigger.condition_match}
             tags={lookups.tags}
             customFields={lookups.customFields}
+            pipelines={lookups.pipelines}
+            staff={lookups.staff}
             addLabel="Add filter"
             onChange={(conditions) => onChange({ ...trigger, conditions })}
             onMatchChange={(m) => onChange({ ...trigger, condition_match: m })}
@@ -514,35 +536,44 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
         </div>
       );
     }
-    case "create_update_opportunity": {
-      const pipeline = lookups.pipelines.find((p) => p.id === config.pipeline_id);
+    case "create_update_opportunity":
+      return <OpportunityUpsertFields config={config} setConfig={setConfig} lookups={lookups} />;
+    case "remove_opportunity":
+      return (
+        <div className="space-y-3">
+          <KitField label="Remove the contact's opportunities in">
+            <KitSelect value={config.pipeline_id || ""} onChange={(e) => setConfig({ pipeline_id: e.target.value })}>
+              <option value="">Select a pipeline…</option>
+              <option value="all">Every pipeline</option>
+              {config.pipeline_id && config.pipeline_id !== "all" && !lookups.pipelines.some((p) => p.id === config.pipeline_id) && <option value={config.pipeline_id}>Deleted pipeline</option>}
+              {lookups.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </KitSelect>
+          </KitField>
+          <p className="text-xs text-amber-300">The opportunities are deleted for good - open, won or lost. The contact itself is not touched.</p>
+        </div>
+      );
+    case "assign_opportunity_user":
       return (
         <div className="space-y-4">
-          <Field label="Pipeline">
-            <NativeSelect value={config.pipeline_id || ""} onChange={(e) => setConfig({ pipeline_id: e.target.value, stage: "" })}>
-              <option value="">Select a pipeline…</option>
-              {lookups.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </NativeSelect>
-          </Field>
-          <Field label="Stage" hint="Defaults to the first stage.">
-            <NativeSelect value={config.stage || ""} disabled={!pipeline} onChange={(e) => setConfig({ stage: e.target.value })}>
-              <option value="">First stage</option>
-              {(pipeline?.stages || []).map((s) => <option key={s.id || s.name} value={s.name}>{s.name}</option>)}
-            </NativeSelect>
-          </Field>
-          <Field label="Opportunity name" hint="Used when a new opportunity is created."><TextInput value={config.title ?? ""} onChange={(e) => setConfig({ title: e.target.value })} /></Field>
-          <div className="flex gap-3">
-            <Field label="Value" className="w-1/2"><TextInput type="number" min="0" value={config.value ?? ""} onChange={(e) => setConfig({ value: e.target.value })} /></Field>
-            <Field label="Status" className="w-1/2">
-              <NativeSelect value={config.status || "open"} onChange={(e) => setConfig({ status: e.target.value })}>
-                {["open", "won", "lost", "abandoned"].map((s) => <option key={s} value={s}>{s}</option>)}
-              </NativeSelect>
-            </Field>
-          </div>
+          <KitField label="New owner" hint={lookups.staff.length ? undefined : "No team members found for this sub-account."}>
+            <StaffSelect value={config.user} onChange={(v) => setConfig({ user: v })} lookups={lookups} emptyLabel="Select a team member…" allowContactOwner />
+          </KitField>
+          <OpportunityScope value={config.pipeline_id} onChange={(v) => setConfig({ pipeline_id: v })} lookups={lookups} />
           <label className="flex items-start gap-2 text-sm text-ink-2">
-            <input type="checkbox" className="mt-1" checked={Boolean(config.allow_duplicate)} onChange={(e) => setConfig({ allow_duplicate: e.target.checked })} />
-            <span>Always create a new opportunity<span className="block text-xs text-ink-3">Off: if the contact already has an open opportunity in this pipeline, it is moved to the stage instead.</span></span>
+            <input type="checkbox" className="mt-1" checked={Boolean(config.only_unassigned)} onChange={(e) => setConfig({ only_unassigned: e.target.checked })} />
+            <span>Only opportunities without an owner<span className="block text-xs text-ink-3">On: opportunities that already have an owner keep them.</span></span>
           </label>
+        </div>
+      );
+    case "add_opportunity_followers":
+    case "remove_opportunity_followers": {
+      const add = step.type === "add_opportunity_followers";
+      return (
+        <div className="space-y-4">
+          <KitField label={add ? "Team members to add as followers" : "Team members to remove as followers"} hint="Followers see the opportunity even when they may only see their own records.">
+            <StaffChecklist value={config.users || []} onChange={(users) => setConfig({ users })} lookups={lookups} />
+          </KitField>
+          <OpportunityScope value={config.pipeline_id} onChange={(v) => setConfig({ pipeline_id: v })} lookups={lookups} />
         </div>
       );
     }
@@ -600,6 +631,8 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
             match={config.match}
             tags={lookups.tags}
             customFields={lookups.customFields}
+            pipelines={lookups.pipelines}
+            staff={lookups.staff}
             onChange={(conditions) => setConfig({ conditions })}
             onMatchChange={(match) => setConfig({ match })}
           />
@@ -640,6 +673,127 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
     default:
       return <p className="text-sm text-red-400">Unknown step type “{step.type}”.</p>;
   }
+}
+
+/** Team member picker of the opportunity steps: value = uid ("contact_owner" = the contact's assigned user). */
+function StaffSelect({ value, onChange, lookups, emptyLabel, allowContactOwner = false, id }) {
+  const known = lookups.staff.some((m) => m.id === value);
+  return (
+    <KitSelect id={id} value={value || ""} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{emptyLabel}</option>
+      {allowContactOwner && <option value={CONTACT_OWNER}>The contact's assigned user</option>}
+      {value && value !== CONTACT_OWNER && !known && <option value={value}>Former team member</option>}
+      {lookups.staff.map((m) => <option key={m.id} value={m.id}>{m.label || m.name}</option>)}
+    </KitSelect>
+  );
+}
+
+/** Checkbox list of team members (values = uids). */
+function StaffChecklist({ value, onChange, lookups, id }) {
+  const toggle = (uid) => onChange(value.includes(uid) ? value.filter((x) => x !== uid) : [...value, uid]);
+  return (
+    <div id={id} role="group" className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+      {lookups.staff.length === 0 && <p className="px-1 py-2 text-sm text-ink-3">No team members found.</p>}
+      {lookups.staff.map((m) => (
+        <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-surface-2">
+          <input type="checkbox" checked={value.includes(m.id)} onChange={() => toggle(m.id)} /> {m.label || m.name}
+        </label>
+      ))}
+      {value.filter((uid) => !lookups.staff.some((m) => m.id === uid)).map((uid) => (
+        <label key={uid} className="flex items-center gap-2 px-1 py-1 text-sm text-amber-300"><input type="checkbox" checked onChange={() => toggle(uid)} /> Former team member</label>
+      ))}
+    </div>
+  );
+}
+
+/** Which opportunities an assign / follower step changes. */
+function OpportunityScope({ value, onChange, lookups }) {
+  return (
+    <KitField label="Which opportunity" hint="The opportunity that started this workflow (or that a Create / update opportunity step made). Without one: the contact's open opportunities in this pipeline.">
+      <KitSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Any pipeline</option>
+        {value && value !== "all" && !lookups.pipelines.some((p) => p.id === value) && <option value={value}>Deleted pipeline</option>}
+        {lookups.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </KitSelect>
+    </KitField>
+  );
+}
+
+const capitalize = (st) => st.replace(/^./, (c) => c.toUpperCase());
+
+/**
+ * Create / update opportunity. Steps saved before the newer options (no `v: 2`) keep their old behaviour until they
+ * are edited here; the first edit converts them (upgradeOpportunityConfig) without changing what they did.
+ */
+function OpportunityUpsertFields({ config, setConfig, lookups }) {
+  const legacy = !(Number(config.v) >= 2);
+  const set = (patch) => setConfig(legacy ? { ...upgradeOpportunityConfig(config, lookups.pipelines), ...patch } : patch);
+  const pipeline = lookups.pipelines.find((p) => p.id === config.pipeline_id);
+  const stages = pipeline?.stages || [];
+  const optValue = (st) => (st.id ? `id:${st.id}` : `name:${st.name}`);
+  const currentStage = stages.find((st) => config.stage_id && st.id === config.stage_id) || stages.find((st) => st.name === config.stage);
+  const reasonText = (r) => (typeof r === "string" ? r : r?.name || r?.label || "");
+  const lostReasons = Array.from(new Set((pipeline?.lost_reasons?.length ? pipeline.lost_reasons : lookups.lostReasons || []).map(reasonText).filter(Boolean)));
+  return (
+    <div className="space-y-4">
+      {legacy && (
+        <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-300">
+          This step was set up before the newer options. Until you change something here it works as before: only an open opportunity is updated, and its name is kept.
+        </p>
+      )}
+      <Field label="Pipeline">
+        <NativeSelect value={config.pipeline_id || ""} onChange={(e) => set({ pipeline_id: e.target.value, stage: "", stage_id: "" })}>
+          <option value="">Select a pipeline…</option>
+          {lookups.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </NativeSelect>
+      </Field>
+      <Field label="Stage" hint="Not set: a new opportunity starts in the first stage and an existing one stays where it is.">
+        <NativeSelect value={currentStage ? optValue(currentStage) : ""} disabled={!pipeline} onChange={(e) => {
+          const picked = stages.find((st) => optValue(st) === e.target.value);
+          set({ stage: picked?.name || "", stage_id: picked?.id || "" });
+        }}>
+          <option value="">{legacy ? "First stage" : "Not set"}</option>
+          {stages.map((st) => <option key={optValue(st)} value={optValue(st)}>{st.name}</option>)}
+        </NativeSelect>
+      </Field>
+      <Field label="Opportunity name" hint="Merge tags work, e.g. {{full_name}} - Website. Empty: a new opportunity is named after the contact and an existing one keeps its name.">
+        <TextInput value={config.title ?? ""} placeholder="{{full_name}}" onChange={(e) => set({ title: e.target.value })} />
+      </Field>
+      <div className="flex gap-3">
+        <Field label="Value" className="w-1/2"><TextInput type="number" min="0" value={config.value ?? ""} placeholder="Not set" onChange={(e) => set({ value: e.target.value })} /></Field>
+        <Field label="Status" className="w-1/2">
+          <NativeSelect value={config.status || ""} onChange={(e) => set({ status: e.target.value })}>
+            <option value="">{legacy ? "Open" : "Not set (new: open)"}</option>
+            {OPPORTUNITY_STATUSES.map((st) => <option key={st} value={st}>{capitalize(st)}</option>)}
+          </NativeSelect>
+        </Field>
+      </div>
+      {config.status === "lost" && (
+        <KitField label="Lost reason" hint="Optional.">
+          <input className={cn(fieldClass, "h-9")} list="wf-lost-reasons" maxLength={200} placeholder="e.g. Went with a competitor" value={config.lost_reason || ""} onChange={(e) => set({ lost_reason: e.target.value })} />
+        </KitField>
+      )}
+      <datalist id="wf-lost-reasons">{lostReasons.map((r) => <option key={r} value={r} />)}</datalist>
+      <KitField label="Source" hint="Optional. Merge tags work, e.g. {{contact.source}}.">
+        <input className={cn(fieldClass, "h-9")} maxLength={200} placeholder="e.g. Website form" value={config.source || ""} onChange={(e) => set({ source: e.target.value })} />
+      </KitField>
+      <KitField label="Owner">
+        <StaffSelect value={config.owner} onChange={(v) => set({ owner: v })} lookups={lookups} emptyLabel="Not set (keep the current owner)" allowContactOwner />
+      </KitField>
+      <KitField label="Moving back to an earlier stage" hint="Not allowed: an opportunity that is already further along stays in its stage (its other fields are still updated).">
+        <Segmented
+          aria-label="Moving back to an earlier stage"
+          items={[{ key: "yes", label: "Allowed" }, { key: "no", label: "Not allowed" }]}
+          value={config.allow_backward === false ? "no" : "yes"}
+          onChange={(k) => set({ allow_backward: k === "yes" })}
+        />
+      </KitField>
+      <label className="flex items-start gap-2 text-sm text-ink-2">
+        <input type="checkbox" className="mt-1" checked={Boolean(config.allow_duplicate)} onChange={(e) => set({ allow_duplicate: e.target.checked })} />
+        <span>Always create a new opportunity<span className="block text-xs text-ink-3">{legacy ? "Off: if the contact already has an open opportunity in this pipeline, it is moved to the stage instead." : "Off: the contact's opportunity in this pipeline (open, won or lost) is updated instead."}</span></span>
+      </label>
+    </div>
+  );
 }
 
 function WebhookFields({ config, setConfig }) {
@@ -771,6 +925,8 @@ function IfElseConfig({ step, lookups, onChange }) {
             match={b.match}
             tags={lookups.tags}
             customFields={lookups.customFields}
+            pipelines={lookups.pipelines}
+            staff={lookups.staff}
             onChange={(conditions) => setBranch(b.id, { conditions })}
             onMatchChange={(match) => setBranch(b.id, { match })}
           />

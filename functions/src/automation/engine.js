@@ -29,6 +29,10 @@ const TRIGGER_TYPES = Object.freeze({
   OPPORTUNITY_CREATED: "opportunity_created",
   OPPORTUNITY_STAGE_CHANGED: "opportunity_stage_changed",
   OPPORTUNITY_STATUS_CHANGED: "opportunity_status_changed",
+  OPPORTUNITY_CHANGED: "opportunity_changed",
+  OPPORTUNITY_ASSIGNED: "opportunity_assigned",
+  OPPORTUNITY_DELETED: "opportunity_deleted",
+  OPPORTUNITY_STALE: "opportunity_stale",
   APPOINTMENT_CREATED: "appointment_created",
   APPOINTMENT_STATUS_CHANGED: "appointment_status_changed",
   INBOUND_MESSAGE_RECEIVED: "inbound_message_received",
@@ -61,6 +65,10 @@ const ACTION_TYPES = Object.freeze({
   ASSIGN_USER: "assign_user",
   REMOVE_ASSIGNED_USER: "remove_assigned_user",
   UPSERT_OPPORTUNITY: "create_update_opportunity",
+  REMOVE_OPPORTUNITY: "remove_opportunity",
+  ASSIGN_OPPORTUNITY_USER: "assign_opportunity_user",
+  ADD_OPPORTUNITY_FOLLOWERS: "add_opportunity_followers",
+  REMOVE_OPPORTUNITY_FOLLOWERS: "remove_opportunity_followers",
   UPDATE_APPOINTMENT_STATUS: "update_appointment_status",
   INTERNAL_NOTIFICATION: "internal_notification",
   SET_DND: "set_dnd",
@@ -72,6 +80,16 @@ const ACTION_TYPES = Object.freeze({
   ADD_TO_CAMPAIGN: "add_to_campaign",
 });
 const VALID_ACTIONS = new Set(Object.values(ACTION_TYPES));
+
+/**
+ * Actions that work on the opportunity itself, so a workflow made only of these (plus Wait / If-Else / Go To) can
+ * run for an opportunity that has no contact. Every other action needs a contact.
+ */
+const CONTACTLESS_ACTIONS = new Set([
+  ACTION_TYPES.ASSIGN_OPPORTUNITY_USER,
+  ACTION_TYPES.ADD_OPPORTUNITY_FOLLOWERS,
+  ACTION_TYPES.REMOVE_OPPORTUNITY_FOLLOWERS,
+]);
 
 const OPERATORS = Object.freeze([
   "equals",
@@ -143,14 +161,89 @@ function applyTagChange(tags, tag, add) {
 }
 
 /**
- * Writes made BY the engine stamp `automation_meta.last_run_id`. Such writes
- * never fire workflows again - that is what prevents "tag added -> add tag"
- * or "contact updated -> update field" from looping forever.
+ * Writes made BY the engine stamp `automation_meta` ({ last_run_id, write_id, updated_at, ... }). A contact write
+ * stamped this way never fires workflows again - that is what prevents "tag added -> add tag" or "contact updated ->
+ * update field" from looping forever. A second write by the same run carries a new write_id and a newer updated_at,
+ * so it counts too; a person saving an older copy of the record (same or older stamp) does not.
  */
 function isAutomationWrite(before, after) {
-  const prev = before?.automation_meta?.last_run_id || null;
-  const next = after?.automation_meta?.last_run_id || null;
-  return Boolean(next) && next !== prev;
+  const prev = before?.automation_meta || null;
+  const next = after?.automation_meta || null;
+  if (!next?.last_run_id) return false;
+  if (!prev?.last_run_id || next.last_run_id !== prev.last_run_id) return true;
+  if (!next.write_id || next.write_id === prev.write_id) return false;
+  return String(next.updated_at || "") >= String(prev.updated_at || "");
+}
+
+/**
+ * Deals: a workflow's own deal write never triggers that same workflow, and every workflow write carries a hop count
+ * (`automation_meta.hops` = hops of the event that started the run + 1). Once a chain of workflow-made changes reaches
+ * MAX_AUTOMATION_HOPS it stops, so two workflows can't move a deal back and forth forever.
+ */
+const MAX_AUTOMATION_HOPS = 5;
+
+function automationHops(doc) {
+  const n = Number(doc?.automation_meta?.hops);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** Which workflow made this deal write ({ automationId, hops }), or null for people / other code. */
+function dealWriteSource(before, after) {
+  if (!after) {
+    // Workflows stamp `automation_meta.deleting` on a deal right before deleting it.
+    const meta = before?.automation_meta;
+    return meta?.deleting ? { automationId: meta.automation_id || null, hops: automationHops(before) } : null;
+  }
+  if (!isAutomationWrite(before, after)) return null;
+  return { automationId: after.automation_meta.automation_id || null, hops: automationHops(after) };
+}
+
+/** The deal's owner (team member uid). Older deals used assigned_to / owner_uid / assigned_user_id. */
+function dealOwner(deal) {
+  return idOf(deal?.owner_id || deal?.assigned_to || deal?.owner_uid || deal?.assigned_user_id);
+}
+
+const sortedIds = (list) => (Array.isArray(list) ? list.map(idOf).filter(Boolean).sort() : []);
+const tagKey = (tags) => normalizeTags(tags).map(lc).sort();
+
+/** Did the deal change stage? Moving to another pipeline always counts (old pipelines may share stage ids). */
+function dealStageMoved(before, after) {
+  const fromPipeline = idOf(before.pipeline_id);
+  const toPipeline = idOf(after.pipeline_id);
+  if (fromPipeline && toPipeline && fromPipeline !== toPipeline) return true;
+  // Deals store `stage_id` next to the stage name (older deals: the name only). When both versions carry an id,
+  // the id decides, so renaming a stage (which may rewrite the stored name) is not a move.
+  const beforeStageId = idOf(before.stage_id);
+  const afterStageId = idOf(after.stage_id);
+  return beforeStageId && afterStageId ? beforeStageId !== afterStageId : !sameValue(before.stage, after.stage);
+}
+
+/**
+ * The deal fields a person would call "changed" (Opportunity Changed trigger): title, value, owner, status, stage,
+ * pipeline, source, tags, close_date, lost_reason, followers, contact and custom_fields.<id>. Bookkeeping fields
+ * (updated_at, automation_meta, contact_name copies, stale markers, ...) are ignored.
+ */
+function dealChangedFields(before, after) {
+  const out = [];
+  const add = (name, a, b) => { if (!sameValue(a, b)) out.push(name); };
+  add("title", before.title ?? before.name ?? null, after.title ?? after.name ?? null);
+  if ((Number(before.value) || 0) !== (Number(after.value) || 0)) out.push("value");
+  add("owner", dealOwner(before), dealOwner(after));
+  add("status", lc(before.status || "open"), lc(after.status || "open"));
+  if (dealStageMoved(before, after)) out.push("stage");
+  add("pipeline", idOf(before.pipeline_id), idOf(after.pipeline_id));
+  add("source", before.source || "", after.source || "");
+  add("tags", tagKey(before.tags), tagKey(after.tags));
+  add("close_date", before.close_date || null, after.close_date || null);
+  add("lost_reason", before.lost_reason || null, after.lost_reason || null);
+  add("followers", sortedIds(before.follower_ids), sortedIds(after.follower_ids));
+  add("contact", idOf(before.contact_id), idOf(after.contact_id));
+  const beforeCustom = before.custom_fields && typeof before.custom_fields === "object" ? before.custom_fields : {};
+  const afterCustom = after.custom_fields && typeof after.custom_fields === "object" ? after.custom_fields : {};
+  for (const key of new Set([...Object.keys(beforeCustom), ...Object.keys(afterCustom)])) {
+    if (!sameValue(beforeCustom[key], afterCustom[key])) out.push(`custom_fields.${key}`);
+  }
+  return out;
 }
 
 // ---- Event detection -------------------------------------------------------
@@ -213,44 +306,96 @@ function detectContactEvents(contactId, before, after) {
   return events;
 }
 
+/**
+ * Deal written -> opportunity events. Every event carries `sourceAutomationId` (the workflow that made this write,
+ * never re-triggered by it) and `hops` (see MAX_AUTOMATION_HOPS).
+ *   created  -> opportunity_created   (not for migrated legacy rows, nor imports marked skip_automation)
+ *   updated  -> opportunity_stage_changed / opportunity_status_changed / opportunity_assigned (new owner set) /
+ *               opportunity_changed (any watched field, payload.fields lists them)
+ *   deleted  -> opportunity_deleted
+ */
 function detectDealEvents(dealId, before, after) {
-  if (!after) return [];
-  const subAccountId = after.sub_account_id || "";
+  const doc = after || before;
+  if (!doc) return [];
+  const subAccountId = doc.sub_account_id || "";
   if (!subAccountId) return [];
-  const base = { subAccountId, contactId: after.contact_id || null, collection: "Deal", recordId: dealId };
+  const source = dealWriteSource(before, after);
+  if (source && source.hops >= MAX_AUTOMATION_HOPS) return []; // loop guard: workflows kept changing this deal
+  const base = {
+    subAccountId, contactId: doc.contact_id || null, collection: "Deal", recordId: dealId,
+    sourceAutomationId: source?.automationId || null, hops: source?.hops || 0,
+  };
+  const where = (d) => ({ pipeline_id: idOf(d.pipeline_id), stage: d.stage || "", stage_id: idOf(d.stage_id) });
 
+  if (!after) {
+    return [{ ...base, type: TRIGGER_TYPES.OPPORTUNITY_DELETED, payload: { ...where(before), status: before.status || "open", title: before.title || before.name || "" } }];
+  }
   if (!before) {
     // Moving a legacy Opportunity into Deal (migrateOpportunities / migrate-on-edit) is not a new opportunity.
     if (after.migrated_from === "Opportunity") return [];
-    return [{ ...base, type: TRIGGER_TYPES.OPPORTUNITY_CREATED, payload: { stage: after.stage || "", stage_id: idOf(after.stage_id), pipeline_id: after.pipeline_id || "" } }];
+    // CSV import with "Don't trigger workflows for imported opportunities" (later edits trigger as usual).
+    if (after.skip_automation === true) return [];
+    return [{ ...base, type: TRIGGER_TYPES.OPPORTUNITY_CREATED, payload: where(after) }];
   }
+
+  const fields = dealChangedFields(before, after);
+  if (!fields.length) return [];
   const events = [];
-  // Deals store `stage_id` next to the stage name (older deals: the name only). When both versions carry an id,
-  // the id decides, so renaming a stage (which may rewrite the stored name) is not a move.
-  const beforeStageId = idOf(before.stage_id);
-  const afterStageId = idOf(after.stage_id);
-  const stageMoved = beforeStageId && afterStageId ? beforeStageId !== afterStageId : !sameValue(before.stage, after.stage);
-  if (stageMoved) {
+  if (fields.includes("stage")) {
     events.push({
       ...base,
       type: TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED,
       payload: {
         from: before.stage || "",
-        from_stage_id: beforeStageId,
-        stage: after.stage || "",
-        stage_id: afterStageId,
-        pipeline_id: after.pipeline_id || "",
+        from_stage_id: idOf(before.stage_id),
+        from_pipeline_id: idOf(before.pipeline_id),
+        ...where(after),
       },
     });
   }
-  if (!sameValue(before.status, after.status)) {
+  if (fields.includes("status")) {
     events.push({
       ...base,
       type: TRIGGER_TYPES.OPPORTUNITY_STATUS_CHANGED,
-      payload: { from: before.status || "", status: after.status || "" },
+      payload: { from: before.status || "open", status: after.status || "open", pipeline_id: idOf(after.pipeline_id) },
     });
   }
+  if (fields.includes("owner") && dealOwner(after)) {
+    events.push({
+      ...base,
+      type: TRIGGER_TYPES.OPPORTUNITY_ASSIGNED,
+      payload: { from_owner_id: dealOwner(before), owner_id: dealOwner(after), owner_name: after.owner_name || "", pipeline_id: idOf(after.pipeline_id) },
+    });
+  }
+  events.push({ ...base, type: TRIGGER_TYPES.OPPORTUNITY_CHANGED, payload: { fields, ...where(after), status: after.status || "open" } });
   return events;
+}
+
+// ---- Stale opportunities (fired by the daily scheduler) ---------------------
+
+const DAY_MS = 86400000;
+
+/** Whole days the deal has been in its current stage (falls back to created_at). Same rule as pipelineOps.daysInStage. */
+function daysInStage(deal, now = Date.now()) {
+  const nowMs = now instanceof Date ? now.getTime() : Number(now);
+  const since = Date.parse(deal?.last_stage_change || deal?.created_at || deal?.created_date || "");
+  return Number.isFinite(since) ? Math.max(0, Math.floor((nowMs - since) / DAY_MS)) : 0;
+}
+
+/** One value per "stage entry" of a deal: a stale workflow fires once per deal each time it enters a stage. */
+function staleMarker(deal) {
+  return `${idOf(deal?.pipeline_id)}:${idOf(deal?.stage_id) || lc(deal?.stage)}:${deal?.last_stage_change || deal?.created_at || deal?.created_date || ""}`;
+}
+
+/** The "opportunity_stale" event for an open deal (null for closed deals / deals without a sub-account). */
+function staleOpportunityEvent(dealId, deal, now = Date.now()) {
+  if (!deal?.sub_account_id || lc(deal.status || "open") !== "open") return null;
+  return {
+    subAccountId: deal.sub_account_id, contactId: deal.contact_id || null, collection: "Deal", recordId: dealId,
+    sourceAutomationId: null, hops: 0,
+    type: TRIGGER_TYPES.OPPORTUNITY_STALE,
+    payload: { pipeline_id: idOf(deal.pipeline_id), stage: deal.stage || "", stage_id: idOf(deal.stage_id), days_in_stage: daysInStage(deal, now) },
+  };
 }
 
 function detectAppointmentEvents(appointmentId, before, after) {
@@ -411,6 +556,32 @@ function stageMatches(cfg, p, stages) {
 }
 
 /**
+ * "Pipeline stage changed" from-stage filter (config.from_stage / from_stage_id), same id-then-name rules as the
+ * to-stage. A deal that came from another pipeline never matches a from-stage of the trigger's pipeline (old
+ * pipelines may share stage ids), and the deal's current pipeline is only used to resolve names when it did not move.
+ */
+function fromStageMatches(cfg, p, ctx) {
+  if (!idOf(cfg.from_stage_id) && !lc(cfg.from_stage)) return true;
+  const fromPipeline = idOf(p.from_pipeline_id);
+  const samePipeline = !fromPipeline || fromPipeline === idOf(p.pipeline_id);
+  if (!samePipeline && idOf(cfg.pipeline_id) && idOf(cfg.pipeline_id) !== fromPipeline) return false;
+  return stageMatches(
+    { stage: cfg.from_stage, stage_id: cfg.from_stage_id },
+    { stage: p.from, stage_id: p.from_stage_id },
+    samePipeline ? ctx?.pipeline?.stages : null
+  );
+}
+
+/** "Opportunity changed" field filter: empty = any change; "custom_fields" = any custom field. */
+function changedFieldMatches(field, fields) {
+  const list = Array.isArray(fields) ? fields : [];
+  const want = idOf(field);
+  if (!want) return list.length > 0;
+  if (want === "custom_fields") return list.some((f) => f.startsWith("custom_fields."));
+  return list.includes(want);
+}
+
+/**
  * Does the trigger accept the event? `ctx.pipeline` (the deal's pipeline doc, when the caller
  * loaded it) lets stage triggers resolve a stage name to its id and back.
  */
@@ -427,10 +598,21 @@ function triggerMatches(trigger, event, ctx = null) {
     case TRIGGER_TYPES.TAG_REMOVED:
       return optionalMatch(cfg.tag, p.tag);
     case TRIGGER_TYPES.OPPORTUNITY_CREATED:
+    case TRIGGER_TYPES.OPPORTUNITY_DELETED:
       return optionalMatch(cfg.pipeline_id, p.pipeline_id);
     case TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED:
-      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && stageMatches(cfg, p, ctx?.pipeline?.stages);
+      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && stageMatches(cfg, p, ctx?.pipeline?.stages) && fromStageMatches(cfg, p, ctx);
     case TRIGGER_TYPES.OPPORTUNITY_STATUS_CHANGED:
+      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && optionalMatch(cfg.status, p.status);
+    case TRIGGER_TYPES.OPPORTUNITY_CHANGED:
+      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && changedFieldMatches(cfg.field, p.fields);
+    case TRIGGER_TYPES.OPPORTUNITY_ASSIGNED:
+      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && optionalMatch(cfg.owner_id, p.owner_id);
+    case TRIGGER_TYPES.OPPORTUNITY_STALE: {
+      const days = Number(cfg.days);
+      if (!Number.isFinite(days) || days < 1) return false;
+      return optionalMatch(cfg.pipeline_id, p.pipeline_id) && stageMatches(cfg, p, ctx?.pipeline?.stages) && Number(p.days_in_stage) >= days;
+    }
     case TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED:
       return optionalMatch(cfg.status, p.status);
     case TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED:
@@ -467,12 +649,28 @@ function triggerMatches(trigger, event, ctx = null) {
  * Field paths:
  *   contact.<field>                 e.g. contact.status, contact.tags
  *   contact.custom_fields.<id>
- *   opportunity.<field>             (only on opportunity triggers)
+ *   opportunity.<field>             the triggering opportunity, else the contact's latest one (runner.js loads it).
+ *                                   Builder fields: status, stage (name or id), pipeline (id), value, owner (uid),
+ *                                   source, tags, name, lost_reason; anything else is read from the deal as stored.
  *   appointment.<field>             (only on appointment triggers)
  */
+const OPPORTUNITY_FIELDS = Object.freeze({
+  status: (o) => o.status || "open",
+  stage: (o) => [o.stage, o.stage_id].map(idOf).filter(Boolean), // "is X" matches the stage name or its id
+  pipeline: (o) => o.pipeline_id,
+  owner: (o) => dealOwner(o),
+  value: (o) => (o.value === undefined || o.value === null || o.value === "" ? undefined : Number(o.value)),
+  name: (o) => o.title || o.name,
+  tags: (o) => normalizeTags(o.tags),
+  followers: (o) => (Array.isArray(o.follower_ids) ? o.follower_ids : []),
+});
+
 function resolveField(path, ctx) {
   if (typeof path !== "string" || !path.includes(".")) return undefined;
   const [root, ...rest] = path.split(".");
+  if (root === "opportunity" && rest.length === 1 && OPPORTUNITY_FIELDS[rest[0]]) {
+    return ctx.opportunity ? OPPORTUNITY_FIELDS[rest[0]](ctx.opportunity) : undefined;
+  }
   let value = { contact: ctx.contact, opportunity: ctx.opportunity, appointment: ctx.appointment, workflow: ctx.workflow }[root];
   for (const key of rest) {
     if (value === undefined || value === null) return undefined;
@@ -499,7 +697,9 @@ function evaluateCondition(condition, ctx) {
       return !isEmptyValue(actual);
     case "has_tag":
     case "not_has_tag": {
-      const has = normalizeTags(ctx.contact?.tags).some((t) => lc(t) === lc(expected));
+      // opportunity.tags checks the opportunity's tags; every other field (contact.tags) the contact's.
+      const tags = String(field || "").startsWith("opportunity.") ? (Array.isArray(actual) ? actual : []) : ctx.contact?.tags;
+      const has = normalizeTags(tags).some((t) => lc(t) === lc(expected));
       return operator === "has_tag" ? has : !has;
     }
     case "greater_than":
@@ -825,6 +1025,29 @@ function isBirthdayToday(dateOfBirth, now = new Date()) {
   return now.getUTCMonth() + 1 === month && now.getUTCDate() === effDay;
 }
 
+function flattenStepTree(steps, out = []) {
+  for (const s of Array.isArray(steps) ? steps : []) {
+    if (!s || typeof s !== "object") continue;
+    out.push(s);
+    if (s.kind === STEP_KINDS.IF_ELSE) {
+      for (const b of Array.isArray(s.branches) ? s.branches : []) flattenStepTree(b?.steps, out);
+      flattenStepTree(s.else_steps, out);
+    }
+  }
+  return out;
+}
+
+/** Does the workflow need a contact? Yes, unless every action works on the opportunity itself (CONTACTLESS_ACTIONS). */
+function workflowNeedsContact(automation) {
+  return flattenStepTree(getSteps(automation)).some((s) => s.kind === STEP_KINDS.ACTION && !CONTACTLESS_ACTIONS.has(s.type));
+}
+
+/** Does any filter, condition or step of the workflow read the opportunity (opportunity.* fields / merge tags)? */
+function usesOpportunity(automation) {
+  const parts = [automation?.conditions, getSteps(automation), ...getTriggers(automation).map((t) => t.conditions)];
+  return /opportunity\./.test(JSON.stringify(parts));
+}
+
 /** Which trigger of this workflow (if any) accepts the event, with its own filters applied. */
 function findMatchingTrigger(automation, event, ctx) {
   for (const trigger of getTriggers(automation)) {
@@ -840,14 +1063,22 @@ module.exports = {
   VALID_TRIGGERS,
   ACTION_TYPES,
   VALID_ACTIONS,
+  CONTACTLESS_ACTIONS,
   OPERATORS,
   CONTACT_WATCHED_FIELDS,
   UPDATABLE_CONTACT_FIELDS,
   normalizeTags,
   applyTagChange,
   isAutomationWrite,
+  MAX_AUTOMATION_HOPS,
+  automationHops,
+  dealOwner,
+  dealChangedFields,
   detectContactEvents,
   detectDealEvents,
+  daysInStage,
+  staleMarker,
+  staleOpportunityEvent,
   detectAppointmentEvents,
   detectActivityEvents,
   detectLinkClickEvents,
@@ -878,4 +1109,6 @@ module.exports = {
   validTimeZone,
   isBirthdayToday,
   findMatchingTrigger,
+  workflowNeedsContact,
+  usesOpportunity,
 };

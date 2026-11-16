@@ -4,9 +4,13 @@ import { Building2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { listScoped } from "@/lib/tenantScope";
 import { pay } from "@/lib/billingApi";
+import { useAuth } from "@/lib/AuthContext";
+import { loadDealsForAccounts, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
 import { Page, PageHeader, PageTabs, Section, NativeSelect, EmptyState } from "@/components/app/kit";
 import { REPORT_TABS, RangePicker, ReportBody, ReportSkeleton, useReportState, ExportButton, DataTable } from "@/components/marketing/reporting/ReportViews";
-import { filterByRange, callReport, campaignReport, isMessageCampaign, fmtMoney } from "@/components/marketing/reporting/reportData";
+import {
+  filterByRange, callReport, campaignReport, isMessageCampaign, fmtCurrency, currencyOf, sharedCurrency, wonValueInRange,
+} from "@/components/marketing/reporting/reportData";
 
 const byAccount = async (coll, accountId, extra) => {
   let q = query(collection(db, coll), where("sub_account_id", "==", accountId));
@@ -24,6 +28,8 @@ async function loadAll(coll, ids, extra) {
 const nameMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r.name || r.title || "Untitled"]));
 
 export default function Reports() {
+  const { user } = useAuth();
+  const uid = user?.uid || null;
   const state = useReportState();
   const accountFilter = state.params.get("account") || "all";
   const [subAccounts, setSubAccounts] = useState(null);
@@ -44,7 +50,8 @@ export default function Reports() {
     const single = ids.length === 1 ? ids[0] : null;
     Promise.all([
       loadAll("Contact", ids),
-      loadAll("Deal", ids),
+      // One read per sub-account; staff limited to "only assigned data" get their own / followed deals there.
+      loadDealsForAccounts(user, ids),
       loadAll("Campaign", ids),
       loadAll("Appointment", ids),
       loadAll("Activity", ids, where("type", "in", ["call", "email", "sms", "whatsapp"])),
@@ -53,11 +60,17 @@ export default function Reports() {
       single ? pay(single, "list", { type: "transaction" }).then((r) => r?.items || []).catch(() => null) : Promise.resolve(null),
     ]).then(([contacts, deals, campaigns, appointments, activities, pipelines, calendars, transactions]) => {
       if (!alive) return;
-      const failed = [contacts, deals, campaigns, appointments, activities].some((p) => p.failed);
+      const failed = [contacts, campaigns, appointments, activities].some((p) => p.failed);
       setLoadError(failed ? "Some report data could not be loaded. Showing what is available." : "");
+      const inScope = subAccounts.filter((sa) => ids.includes(sa.id));
       setData({
         contacts: contacts.rows,
         deals: deals.rows,
+        dealsError: deals.failedIds.length
+          ? `Opportunities of ${deals.failedIds.length} of ${ids.length} sub-account${ids.length === 1 ? "" : "s"} could not be loaded, so the opportunity figures leave them out. ${dealLoadMessage(deals.error)}`
+          : "",
+        currency: sharedCurrency(inScope),
+        pipelines: pipelines.rows,
         campaigns: campaigns.rows,
         appointments: appointments.rows,
         activities: activities.rows,
@@ -68,14 +81,15 @@ export default function Reports() {
       });
     });
     return () => { alive = false; };
-  }, [subAccounts, accountFilter]);
+    // Reload when the person or their access changes, not on every new profile object.
+  }, [subAccounts, accountFilter, uid, user?.restrict_assigned_data]);
 
   // Per-sub-account comparison (overview, all sub-accounts).
   const perAccount = useMemo(() => {
     if (!data || !subAccounts || accountFilter !== "all") return [];
     const r = state.range;
     const contacts = filterByRange(data.contacts, r);
-    const deals = filterByRange(data.deals, r);
+    const deals = filterByRange(data.deals, r); // created in the range
     const appts = filterByRange(data.appointments, r, ["start_time", "created_at", "created_date"]);
     const acts = filterByRange(data.activities, r, ["created_date", "created_at", "timestamp"]);
     const camps = filterByRange(data.campaigns.filter(isMessageCampaign), r, ["last_dispatched_at", "created_at", "created_date", "updated_at"]);
@@ -85,7 +99,8 @@ export default function Reports() {
       name: s.name || "Untitled",
       contacts: of(contacts, s.id).length,
       opportunities: of(deals, s.id).length,
-      won: of(deals, s.id).filter((d) => d.status === "won").reduce((t, d) => t + (Number(d.value) || 0), 0),
+      currency: currencyOf(s),
+      won: wonValueInRange(of(data.deals, s.id), r), // by the date they were won, not created
       appointments: of(appts, s.id).length,
       calls: callReport(of(acts, s.id)).total,
       campaignSent: campaignReport(of(camps, s.id)).totals.sent,
@@ -96,7 +111,7 @@ export default function Reports() {
     { key: "name", label: "Sub-account" },
     { key: "contacts", label: "New contacts", num: true },
     { key: "opportunities", label: "Opportunities", num: true },
-    { key: "won", label: "Won value", num: true, format: fmtMoney },
+    { key: "won", label: "Won value", num: true, format: (v, row) => fmtCurrency(v, row.currency) },
     { key: "appointments", label: "Appointments", num: true },
     { key: "calls", label: "Calls", num: true },
     { key: "campaignSent", label: "Campaign messages", num: true },

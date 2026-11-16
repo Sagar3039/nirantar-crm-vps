@@ -17,6 +17,7 @@
  */
 const core = require("./core");
 const { createLifecycle } = require("./lifecycle");
+const { ensureDefaultPipelines } = require("../lib/pipelines");
 
 class BillingError extends Error {
   constructor(code, message) {
@@ -1216,6 +1217,15 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
 
   const PROTECTED_SUB_FIELDS = ["id", "agency_id", "saas_plan_id", "plan_kind", "created_via", "created_date", "created_by"];
 
+  /** A new sub-account starts with the Cold / Warm / Hot pipelines. Never blocks creating the sub-account. */
+  async function seedPipelines(accountId, agencyId) {
+    try {
+      await ensureDefaultPipelines(db, accountId, agencyId, { now: iso(clock()) });
+    } catch (err) {
+      console.warn("[billing] could not create the default pipelines for", accountId, err?.message || err);
+    }
+  }
+
   /** The only way an agency owner creates a sub-account: plan limit + active subscription enforced server-side. */
   async function createSubAccount(agencyId, data, { createdBy = null, skipLimits = false } = {}) {
     const name = String(data?.name || "").trim();
@@ -1247,6 +1257,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     } else {
       await ref.set(doc);
     }
+    await seedPipelines(ref.id, agencyId);
     await emit("sub_account.created", { id: agencyKey(agencyId), agency_id: agencyId }, { sub_account: ref.id });
     return { id: ref.id, ...doc };
   }
@@ -1460,6 +1471,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
         plan: "pro", saas_plan_id: planId, created_via: "saas", created_date: iso(clock()),
       });
       accountId = ref.id;
+      await seedPipelines(accountId, agencyId);
     } else {
       const s = await col("SubAccount").doc(accountId).get();
       if (!s.exists || s.data().agency_id !== agencyId) throw bad("Sub-account not found.");

@@ -27,6 +27,10 @@ export const where = (f, op, v) => ({ f, op, v });
 export const orderBy = () => ({}); export const limit = () => ({});
 export const query = (ref, ...cs) => ({ ...ref, __wheres: cs.filter((c) => c && c.f) });
 export const getDocs = async (q) => snapshot(matches(q));
+export const getCountFromServer = async (q) => ({ data: () => ({ count: matches(q).length }) });
+export const getAggregateFromServer = async (q) => ({ data: () => ({ count: matches(q).length }) });
+export const count = () => ({}), sum = () => ({}), average = () => ({});
+export const arrayRemove = (...v) => v, serverTimestamp = () => new Date().toISOString(), increment = (n) => n;
 export const getDoc = async (r) => ({ id: r.__id, exists: () => store.has(keyOf(r)), data: () => clone(store.get(keyOf(r))) });
 export const onSnapshot = (q, next) => {
   // a document reference (doc(db, coll, id)) gets a document snapshot, a query gets a list snapshot

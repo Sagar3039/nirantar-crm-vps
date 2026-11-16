@@ -107,6 +107,7 @@ export default function AccountWorkflowBuilder() {
       campaignIds: new Set((lookups.campaigns || []).map((c) => c.id)),
       workflowIds: new Set(lookups.workflows.map((w) => w.id)),
       staffEmails: lookups.staff.length ? new Set(lookups.staff.map((m) => m.email)) : undefined,
+      staffIds: lookups.staff.length ? new Set(lookups.staff.map((m) => m.id)) : undefined,
     });
   }, [workflow, lookups]);
   const issuesRef = useRef(issues);

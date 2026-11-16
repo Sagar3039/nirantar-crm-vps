@@ -13,38 +13,49 @@ export const STAGE_COLOR_PALETTE = [
   { name: "Violet", value: "#7c3aed" }
 ];
 
+/*
+ * Built-in stage lists. Every stage carries the full Pipeline stage contract (src/lib/pipelineOps.js):
+ * probability = default win chance (0-100) used by the forecast when a deal has none of its own,
+ * rot_days = an open deal is "stale" after this many days in the stage (null = never),
+ * show_in_funnel / show_in_pie = include the stage in the funnel and pie charts.
+ * These ids are only the template: new pipelines built from a template get fresh ids (normalizeStages freshIds).
+ */
+const stage = (id, name, order, color, probability, rot_days) => ({
+  id, name, order, color, probability, rot_days, show_in_funnel: true, show_in_pie: true
+});
+
 export const COLD_OPPORTUNITIES_STAGES = [
-  { id: "cold-new-lead", name: "New Lead", order: 0, color: "#3b82f6" },
-  { id: "cold-contacted", name: "Contacted", order: 1, color: "#6366f1" },
-  { id: "cold-proposal", name: "Proposal Sent", order: 2, color: "#f59e0b" },
-  { id: "cold-closed", name: "Closed", order: 3, color: "#10b981" }
+  stage("cold-new-lead", "New Lead", 0, "#3b82f6", 10, 7),
+  stage("cold-contacted", "Contacted", 1, "#6366f1", 25, 14),
+  stage("cold-proposal", "Proposal Sent", 2, "#f59e0b", 60, 14),
+  stage("cold-closed", "Closed", 3, "#10b981", 90, null)
 ];
 
 export const HOT_OPPORTUNITIES_STAGES = [
-  { id: "hot-lead-in", name: "Lead In", order: 0, color: "#3b82f6" },
-  { id: "hot-contacted", name: "Contacted", order: 1, color: "#6366f1" },
-  { id: "hot-meeting", name: "Meeting Scheduled", order: 2, color: "#8b5cf6" },
-  { id: "hot-proposal", name: "Proposal Sent", order: 3, color: "#f59e0b" },
-  { id: "hot-negotiation", name: "Negotiation", order: 4, color: "#ec4899" },
-  { id: "hot-closed-won", name: "Closed Won", order: 5, color: "#10b981" }
+  stage("hot-lead-in", "Lead In", 0, "#3b82f6", 10, 3),
+  stage("hot-contacted", "Contacted", 1, "#6366f1", 25, 5),
+  stage("hot-meeting", "Meeting Scheduled", 2, "#8b5cf6", 40, 7),
+  stage("hot-proposal", "Proposal Sent", 3, "#f59e0b", 60, 10),
+  stage("hot-negotiation", "Negotiation", 4, "#ec4899", 80, 10),
+  stage("hot-closed-won", "Closed Won", 5, "#10b981", 95, null)
 ];
 
 export const WARM_OPPORTUNITIES_STAGES = [
-  { id: "warm-lead-in", name: "Lead In", order: 0, color: "#3b82f6" },
-  { id: "warm-contacted", name: "Contacted", order: 1, color: "#6366f1" },
-  { id: "warm-followup", name: "Follow Up", order: 2, color: "#8b5cf6" },
-  { id: "warm-proposal", name: "Proposal Sent", order: 3, color: "#f59e0b" },
-  { id: "warm-closed", name: "Closed", order: 4, color: "#10b981" }
+  stage("warm-lead-in", "Lead In", 0, "#3b82f6", 10, 7),
+  stage("warm-contacted", "Contacted", 1, "#6366f1", 25, 14),
+  stage("warm-followup", "Follow Up", 2, "#8b5cf6", 40, 14),
+  stage("warm-proposal", "Proposal Sent", 3, "#f59e0b", 60, 21),
+  stage("warm-closed", "Closed", 4, "#10b981", 90, null)
 ];
 
 export const DEFAULT_PIPELINE_STAGES = COLD_OPPORTUNITIES_STAGES;
 
 export const DEFAULT_ONBOARDING_STAGES = [
-  { id: "ob-contract", name: "Contract Signed", order: 0, color: "#3b82f6" },
-  { id: "ob-kickoff", name: "Kickoff Call", order: 1, color: "#6366f1" },
-  { id: "ob-assets", name: "Asset Gathering", order: 2, color: "#f59e0b" },
-  { id: "ob-implementation", name: "Implementation", order: 3, color: "#8b5cf6" },
-  { id: "ob-launched", name: "Live & Launched", order: 4, color: "#10b981" }
+  stage("ob-contract", "Contract Signed", 0, "#3b82f6", 20, 3),
+  stage("ob-kickoff", "Kickoff Call", 1, "#6366f1", 40, 7),
+  stage("ob-assets", "Asset Gathering", 2, "#f59e0b", 60, 14),
+  stage("ob-implementation", "Implementation", 3, "#8b5cf6", 80, 30),
+  stage("ob-launched", "Live & Launched", 4, "#10b981", 100, null)
 ];
 
 export const STATUS_CONFIG = {
@@ -390,17 +401,30 @@ export function migrateOldCardFields(oldFields) {
   };
 }
 
-export function formatCurrency(amount) {
-  const num = Number(amount) || 0;
-  if (num % 1 === 0) {
-    return `$${num.toLocaleString()}`;
+/**
+ * Money for display, e.g. formatCurrency(1250) -> "$1,250", formatCurrency(99.5, "INR") -> "₹99.50".
+ * Same output as formatMoney() in src/lib/pipelineOps.js (kept as a copy here because this file is also loaded by
+ * Node tests, which cannot import pipelineOps: it pulls in Firebase through the "@/" alias). Pass the deal's or the
+ * sub-account's currency (currencyFor(subAccount)); without one it is USD, as before.
+ */
+export function formatCurrency(amount, currency = "USD", { compact = false } = {}) {
+  const n = Number(amount) || 0;
+  const code = /^[A-Za-z]{3}$/.test(String(currency || "")) ? String(currency).toUpperCase() : "USD";
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+      maximumFractionDigits: compact || Number.isInteger(n) ? 0 : 2,
+      notation: compact && Math.abs(n) >= 10000 ? "compact" : "standard"
+    }).format(n);
+  } catch {
+    return `${code} ${n.toLocaleString()}`;
   }
-  return `$${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function formatCompactCurrency(amount) {
-  const num = Number(amount) || 0;
-  return `$${num.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+/** Whole-unit money (no cents), e.g. "$1,251". Optional currency like formatCurrency. */
+export function formatCompactCurrency(amount, currency = "USD") {
+  return formatCurrency(Math.round(Number(amount) || 0), currency);
 }
 
 export function getInitials(name) {

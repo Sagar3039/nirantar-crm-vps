@@ -1,170 +1,508 @@
-import { useMemo } from "react";
+/**
+ * Forecast tab of the Opportunities board (GoHighLevel's "opportunity dashboard", and more): pick a pipeline and a
+ * date range, see open value, weighted forecast, won / lost / abandoned, win rate, deal size, days to close, the
+ * funnel, stage mix, stage-to-stage conversion, time in stage, lost reasons, revenue by source, an owner leaderboard,
+ * created vs won per month, stale opportunities and the next expected closes.
+ *
+ * Open figures are "right now"; won / lost figures count opportunities CLOSED in the dates picked (won_at / lost_at),
+ * conversion counts those CREATED in them. All maths is in ./forecast/forecastMath.js (unit tested).
+ *
+ * Props (from PipelineBoard): pipeline, stages, deals (the open pipeline's deals, already limited for "only assigned
+ * data" staff), currency, onOpenOpportunity. Optional: subAccount (currency), pipelines (for the pipeline picker;
+ * loaded here when absent), accountId (defaults to the pipeline's sub-account), assignees (owner names).
+ * Other pipelines' deals are read with forecast/dealReads (owner / follower queries for restricted staff).
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import {
-  TrendingUp,
-  DollarSign,
-  Trophy,
-  Sparkles,
-  Hash,
-  Calendar
+  TrendingUp, DollarSign, Trophy, Sparkles, Hash, Calendar, XCircle, Timer, AlertTriangle, Users, GitBranch, Filter, BarChart3,
 } from "lucide-react";
-import { formatCurrency, formatCompactCurrency, dealStageName } from "./pipelineConstants";
-import { StatCard, Section, EmptyState, StatusPill } from "@/components/app/kit";
+import { db } from "@/lib/firebase";
+import { useAuth } from "@/lib/AuthContext";
+import { currencyFor, formatMoney } from "@/lib/pipelineOps";
+import { StatCard, StatGrid, Section, EmptyState, StatusPill, NativeSelect, Toolbar, fieldClass } from "@/components/app/kit";
+import { ChartLegend, DataTable, tick, tooltipProps } from "@/components/marketing/reporting/ReportViews";
+import {
+  FORECAST_RANGES, resolveForecastRange, prepareStages, forecastReport, stageMovesByDeal, findStage, defaultPipelineOf,
+  dealValue, statusOf,
+} from "./forecast/forecastMath";
+import { loadAccountDeals, dealLoadMessage } from "./forecast/dealReads";
+import { BarRows, WidgetNote, stageColor, share } from "./forecast/ForecastWidgets";
+
+const MAX_HISTORY_DEALS = 300; // stage history (Activity) is read for at most this many deals (10 queries of 30)
+
+const byDefaultThenName = (a, b) => Number(b.is_default === true) - Number(a.is_default === true) || String(a.name || "").localeCompare(String(b.name || ""));
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const pctText = (v) => (v === null || v === undefined ? "—" : `${v}%`);
+const daysText = (v) => (v === null || v === undefined ? "—" : `${v} ${v === 1 ? "day" : "days"}`);
 
 export default function ForecastTab({
-  pipeline,
+  pipeline = null,
   stages = [],
   deals = [],
-  onOpenOpportunity
+  currency = null,
+  subAccount = null,
+  pipelines: pipelinesProp = null,
+  accountId: accountIdProp = null,
+  assignees = [],
+  onOpenOpportunity,
 }) {
-  const kpis = useMemo(() => {
-    const openDeals = deals.filter((d) => d.status === "open" || !d.status);
-    const wonDeals = deals.filter((d) => d.status === "won");
-    const lostDeals = deals.filter((d) => d.status === "lost");
+  const { user } = useAuth() || {};
+  const uid = user?.uid || null;
+  const accountId = accountIdProp || pipeline?.sub_account_id || subAccount?.id || null;
+  const cur = currency || currencyFor(subAccount);
+  const money = (v) => formatMoney(v, cur);
+  const compact = (v) => formatMoney(v, cur, { compact: true });
 
-    const totalPipelineValue = openDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-    const wonRevenue = wonDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
+  /* ── pipelines for the picker ── */
+  const [loadedPipelines, setLoadedPipelines] = useState(null);
+  useEffect(() => {
+    if (pipelinesProp || !accountId) return undefined;
+    let alive = true;
+    getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId)))
+      .then((snap) => { if (alive) setLoadedPipelines(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); })
+      .catch((err) => console.warn("Forecast: pipelines could not be loaded (only the open pipeline is offered):", err?.code || err));
+    return () => { alive = false; };
+  }, [pipelinesProp, accountId]);
 
-    const closedCount = wonDeals.length + lostDeals.length;
-    const winRate =
-      closedCount > 0
-        ? Math.round((wonDeals.length / closedCount) * 100)
-        : deals.length > 0
-        ? Math.round((wonDeals.length / deals.length) * 100)
-        : 0;
+  const pipelineList = useMemo(() => {
+    const list = (pipelinesProp || loadedPipelines || []).filter((p) => p && !p.deleted_at);
+    const merged = list.map((p) => (pipeline && p.id === pipeline.id ? pipeline : p));
+    if (pipeline && !merged.some((p) => p.id === pipeline.id)) merged.push(pipeline);
+    return merged.sort(byDefaultThenName);
+  }, [pipelinesProp, loadedPipelines, pipeline]);
 
-    const avgDealSize = openDeals.length > 0 ? Math.round(totalPipelineValue / openDeals.length) : 0;
+  const [selectedId, setSelectedId] = useState(pipeline?.id || null);
+  useEffect(() => { setSelectedId(pipeline?.id || null); }, [pipeline?.id]);
+  const selected = pipelineList.find((p) => p.id === selectedId) || pipeline || null;
+  const usingBoard = !selected || !pipeline || selected.id === pipeline.id;
+  const defaultPipe = defaultPipelineOf(pipelineList);
+  const selectedIsDefault = Boolean(selected && defaultPipe && selected.id === defaultPipe.id);
 
-    const weightedForecast = openDeals.reduce((sum, d) => {
-      const prob = typeof d.probability === "number" ? d.probability : 50;
-      return sum + (Number(d.value) || 0) * (prob / 100);
-    }, 0);
+  /* ── deals of another pipeline (the board only holds the open one) ── */
+  const [other, setOther] = useState({ key: null, status: "idle", list: [], error: null });
+  const otherKey = !usingBoard && accountId && selected ? `${accountId}:${selected.id}:${uid || ""}` : null;
+  useEffect(() => {
+    if (!otherKey) return undefined;
+    let alive = true;
+    setOther({ key: otherKey, status: "loading", list: [], error: null });
+    const reads = [loadAccountDeals(user, accountId, [["pipeline_id", selected.id]])];
+    if (selectedIsDefault) {
+      // Very old deals were saved without a pipeline: they belong to the default one.
+      for (const empty of ["", null]) reads.push(loadAccountDeals(user, accountId, [["pipeline_id", empty]]).catch(() => []));
+    }
+    Promise.all(reads)
+      .then((parts) => {
+        if (!alive) return;
+        const byId = new Map();
+        for (const d of parts.flat()) byId.set(d.id, d);
+        setOther({ key: otherKey, status: "ready", list: [...byId.values()], error: null });
+      })
+      .catch((error) => {
+        console.error("Forecast: opportunities of this pipeline could not be loaded:", error);
+        if (alive) setOther({ key: otherKey, status: "error", list: [], error });
+      });
+    return () => { alive = false; };
+    // `user` is read through the key (uid); the profile object itself changes too often to be a dependency.
+  }, [otherKey, selectedIsDefault]);
 
-    return {
-      totalPipelineValue,
-      wonRevenue,
-      winRate,
-      avgDealSize,
-      weightedForecast,
-      openCount: openDeals.length,
-      wonCount: wonDeals.length,
-      totalCount: deals.length
-    };
-  }, [deals]);
+  const otherReady = other.key === otherKey && other.status === "ready";
+  const sourceDeals = useMemo(() => (usingBoard ? deals || [] : otherReady ? other.list : []), [usingBoard, deals, otherReady, other.list]);
+  const sourceStages = useMemo(() => prepareStages(usingBoard ? stages : selected?.stages || []), [usingBoard, stages, selected]);
 
-  const stageBreakdown = useMemo(() => {
-    return stages.map((st) => {
-      const stName = typeof st === "string" ? st : st.name;
-      const stageDeals = deals.filter(
-        (d) => (dealStageName(d, stages) || stages[0]?.name) === stName && (d.status === "open" || !d.status)
-      );
-      const totalSum = stageDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-      const weightedSum = stageDeals.reduce((sum, d) => {
-        const prob = typeof d.probability === "number" ? d.probability : 50;
-        return sum + (Number(d.value) || 0) * (prob / 100);
-      }, 0);
+  /* ── stage history (Activity "Stage changed" entries) for time in stage / conversion ── */
+  const [history, setHistory] = useState({ key: null, moves: null, failed: false });
+  const idsRef = useRef([]);
+  idsRef.current = sourceDeals.map((d) => d.id).filter(Boolean);
+  const historyKey = accountId && selected && sourceDeals.length ? `${accountId}:${selected.id}` : null;
+  useEffect(() => {
+    if (!historyKey) return undefined;
+    let alive = true;
+    const ids = idsRef.current.slice(0, MAX_HISTORY_DEALS);
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+    Promise.all(
+      chunks.map((chunk) =>
+        getDocs(query(collection(db, "Activity"), where("sub_account_id", "==", accountId), where("deal_id", "in", chunk)))
+          .then((snap) => snap.docs.map((d) => d.data()))
+      )
+    )
+      .then((parts) => { if (alive) setHistory({ key: historyKey, moves: stageMovesByDeal(parts.flat()), failed: false }); })
+      .catch((err) => {
+        console.warn("Forecast: stage history could not be loaded; time in stage uses the current stage only:", err?.code || err);
+        if (alive) setHistory({ key: historyKey, moves: null, failed: true });
+      });
+    return () => { alive = false; };
+  }, [historyKey, accountId]);
+  const moves = history.key === historyKey ? history.moves : null;
 
-      return {
-        name: stName,
-        color: st.color || "#3b82f6",
-        count: stageDeals.length,
-        totalSum,
-        weightedSum,
-        deals: stageDeals
-      };
-    });
-  }, [stages, deals]);
+  /* ── date range ── */
+  const [rangeKey, setRangeKey] = useState("30d");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const range = useMemo(() => resolveForecastRange(rangeKey, { from: customFrom, to: customTo }), [rangeKey, customFrom, customTo]);
+  const rangeLabel = FORECAST_RANGES.find((r) => r.key === rangeKey)?.label.toLowerCase() || "these dates";
 
-  // Deals closing soon
-  const upcomingDeals = useMemo(() => {
-    return deals
-      .filter((d) => (d.status === "open" || !d.status) && d.close_date)
-      .sort((a, b) => new Date(a.close_date) - new Date(b.close_date))
-      .slice(0, 8);
-  }, [deals]);
+  const ownerNames = useMemo(
+    () => Object.fromEntries((assignees || []).map((a) => [a.id || a.uid, a.name || a.full_name || a.display_name || a.email || ""]).filter(([id, n]) => id && n)),
+    [assignees]
+  );
+
+  const r = useMemo(
+    () => forecastReport({ deals: sourceDeals, stages: sourceStages, range, now: new Date(), moves, ownerNames }),
+    [sourceDeals, sourceStages, range, moves, ownerNames]
+  );
+
+  const upcoming = useMemo(
+    () => sourceDeals
+      .filter((d) => statusOf(d) === "open" && d.close_date && !Number.isNaN(Date.parse(d.close_date)))
+      .sort((a, b) => Date.parse(a.close_date) - Date.parse(b.close_date))
+      .slice(0, 8),
+    [sourceDeals]
+  );
+
+  const stageName = (d) => findStage(d, sourceStages)?.name || d.stage || "No stage";
+  const open = (deal) => onOpenOpportunity?.(deal);
+
+  /* ── controls ── */
+  const controls = (
+    <Toolbar>
+      {pipelineList.length > 1 && (
+        <NativeSelect size="sm" aria-label="Pipeline" className="w-52" value={selected?.id || ""} onChange={(e) => setSelectedId(e.target.value)}>
+          {pipelineList.map((p) => <option key={p.id} value={p.id}>{p.name || "Untitled pipeline"}{p.is_default ? " (default)" : ""}</option>)}
+        </NativeSelect>
+      )}
+      <NativeSelect size="sm" aria-label="Date range" className="w-40" value={rangeKey} onChange={(e) => setRangeKey(e.target.value)}>
+        {FORECAST_RANGES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+      </NativeSelect>
+      {rangeKey === "custom" && (
+        <>
+          <label className="sr-only" htmlFor="forecast-from">From</label>
+          <input id="forecast-from" type="date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} className={`${fieldClass} h-8 w-[150px]`} />
+          <span className="text-[12px] text-ink-3" aria-hidden="true">to</span>
+          <label className="sr-only" htmlFor="forecast-to">To</label>
+          <input id="forecast-to" type="date" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)} className={`${fieldClass} h-8 w-[150px]`} />
+        </>
+      )}
+      <p className="basis-full text-[12px] text-ink-4 sm:basis-auto">
+        Open figures are as of now. Won, lost and win rate count opportunities closed in {rangeLabel === "custom dates" ? "the dates picked" : rangeLabel}.
+      </p>
+    </Toolbar>
+  );
+
+  if (!usingBoard && other.key === otherKey && other.status === "error") {
+    return (
+      <div className="flex flex-col gap-4">
+        {controls}
+        <Section>
+          <EmptyState compact icon={AlertTriangle} title="This pipeline could not be loaded" body={dealLoadMessage(other.error)} />
+        </Section>
+      </div>
+    );
+  }
+  if (!usingBoard && !otherReady) {
+    return (
+      <div className="flex flex-col gap-4" aria-busy="true">
+        {controls}
+        <StatGrid>{[0, 1, 2, 3].map((i) => <div key={i} className="panel h-[106px] animate-pulse" />)}</StatGrid>
+        <div className="grid gap-3 lg:grid-cols-2">{[0, 1].map((i) => <div key={i} className="panel h-64 animate-pulse" />)}</div>
+      </div>
+    );
+  }
+
+  const funnelMax = Math.max(0, ...r.funnel.map((s) => s.value));
+  const funnelCountMax = Math.max(0, ...r.funnel.map((s) => s.count));
+  const timeMax = Math.max(0, ...r.timeInStage.rows.map((s) => s.avgDays || 0));
+  const lostMax = Math.max(0, ...r.lostReasons.map((x) => x.count));
+  const sourceMax = Math.max(0, ...r.bySource.map((x) => x.value));
+  const pieTotal = r.pie.reduce((t, s) => t + s.count, 0);
+  const colorOf = (id, name) => {
+    const i = sourceStages.findIndex((s) => (id && s.id === id) || s.name === name);
+    return stageColor(sourceStages[i], Math.max(0, i));
+  };
+  const ownerCols = [
+    { key: "name", label: "Owner" },
+    { key: "won", label: "Won", num: true },
+    { key: "wonValue", label: "Won value", num: true, format: money },
+    { key: "lost", label: "Lost", num: true },
+    { key: "winRate", label: "Win rate", num: true, format: pctText },
+    { key: "open", label: "Open now", num: true },
+    { key: "openValue", label: "Open value", num: true, format: money },
+  ];
+  const leaderboard = r.byOwner.filter((o) => o.won || o.lost || o.open);
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* 1. KPIs */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <StatCard label="Pipeline Value" icon={DollarSign} value={formatCurrency(kpis.totalPipelineValue)} hint={`${kpis.openCount} open opportunities`} />
-        <StatCard label="Weighted Forecast" icon={Sparkles} value={formatCurrency(kpis.weightedForecast)} hint="Adjusted by probability" />
-        <StatCard label="Won Revenue" icon={Trophy} value={formatCurrency(kpis.wonRevenue)} hint={`${kpis.wonCount} won opportunities`} />
-        <StatCard label="Win Rate" icon={TrendingUp} value={`${kpis.winRate}%`} hint="Won out of all closed" />
-        <StatCard label="Average Deal Size" icon={Hash} value={formatCompactCurrency(kpis.avgDealSize)} hint="Per open opportunity" className="col-span-2 sm:col-span-1" />
-      </div>
+    <div className="flex flex-col gap-4">
+      {controls}
 
-      {/* 2. Stage breakdown + upcoming closes */}
+      {/* KPIs */}
+      <StatGrid>
+        <StatCard label="Open Pipeline Value" icon={DollarSign} value={money(r.open.value)} hint={`${plural(r.open.count, "open opportunity", "open opportunities")}`} />
+        <StatCard label="Weighted Forecast" icon={Sparkles} value={money(r.open.weighted)} hint="Open value × each opportunity's win chance" />
+        <StatCard label="Won Revenue" icon={Trophy} value={money(r.won.value)} hint={`${plural(r.won.count, "opportunity", "opportunities")} won`} />
+        <StatCard label="Lost Value" icon={XCircle} value={money(r.lost.value)} hint={`${r.lost.count} lost${r.abandoned.count ? ` · ${r.abandoned.count} abandoned (${compact(r.abandoned.value)})` : ""}`} />
+        <StatCard label="Win Rate" icon={TrendingUp} value={pctText(r.winRate)} hint={r.winRate === null ? "Nothing won or lost in these dates" : `${r.won.count} won of ${r.won.count + r.lost.count} decided${r.abandoned.count ? " · abandoned not counted" : ""}`} />
+        <StatCard label="Average Deal Size" icon={Hash} value={r.avgDealSize === null ? "—" : money(r.avgDealSize)} hint="Per won opportunity" />
+        <StatCard label="Average Time to Close" icon={Timer} value={daysText(r.avgDaysToClose)} hint="From created to won" />
+        <StatCard label="New Opportunities" icon={GitBranch} value={r.createdCount.toLocaleString()} hint="Created in these dates" />
+      </StatGrid>
+
+      {/* Funnel + stage mix */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Section
           className="lg:col-span-2"
-          title="Value by Stage"
-          description="How open value is spread across the stages of this pipeline."
-          actions={<StatusPill tone="neutral" dot={false}>{pipeline?.name || "Pipeline"}</StatusPill>}
+          title="Open Pipeline by Stage"
+          description="Open opportunities in each stage right now, with their weighted value. Stages hidden from the funnel in the pipeline settings are left out."
+          actions={<StatusPill tone="neutral" dot={false}>{selected?.name || "Pipeline"}</StatusPill>}
         >
-          <ul className="flex flex-col gap-4">
-            {stageBreakdown.map((sb) => {
-              const pct =
-                kpis.totalPipelineValue > 0
-                  ? Math.round((sb.totalSum / kpis.totalPipelineValue) * 100)
-                  : 0;
-
-              return (
-                <li key={sb.name} className="flex flex-col gap-1.5">
-                  <div className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <div className="flex min-w-0 items-baseline gap-2">
-                      <span className="truncate font-medium text-ink">{sb.name}</span>
-                      <span className="shrink-0 text-[12px] text-ink-4 tabular-nums">
-                        {sb.count} {sb.count === 1 ? "deal" : "deals"} · {pct}%
-                      </span>
-                    </div>
-                    <div className="shrink-0 text-right tabular-nums">
-                      <span className="font-medium text-ink">{formatCurrency(sb.totalSum)}</span>
-                      {sb.weightedSum > 0 && (
-                        <span className="ml-2 text-[12px] text-ink-3">
-                          {formatCompactCurrency(sb.weightedSum)} weighted
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
-                    <div
-                      className="h-full rounded-full bg-primary transition-[width] duration-300"
-                      style={{ width: `${Math.max(pct, sb.count > 0 ? 4 : 0)}%` }}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          {r.funnel.length === 0 ? (
+            <EmptyState compact icon={Filter} title="No stages to show" body="Add stages to this pipeline, or turn on “Show in funnel” for them in the pipeline settings." />
+          ) : (
+            <>
+              <BarRows
+                rows={r.funnel.map((s) => ({
+                  key: s.id || s.name,
+                  label: s.name,
+                  color: colorOf(s.id, s.name),
+                  secondary: `${plural(s.count, "deal")} · ${s.probability}% chance`,
+                  primary: (
+                    <>
+                      {money(s.value)}
+                      {s.weighted > 0 && <span className="ml-2 text-[12px] font-normal text-ink-3">{compact(s.weighted)} weighted</span>}
+                    </>
+                  ),
+                  pct: funnelMax ? share(s.value, funnelMax) : share(s.count, funnelCountMax),
+                }))}
+              />
+              {r.unstaged.count > 0 && (
+                <p className="mt-4 text-[12px] text-ink-4">
+                  {plural(r.unstaged.count, "open opportunity", "open opportunities")} ({money(r.unstaged.value)}) sit in a stage this pipeline no longer has. Open them to pick a stage.
+                </p>
+              )}
+            </>
+          )}
         </Section>
 
-        <Section title="Closing Next" description="Open deals ordered by expected close date." flush>
-          {upcomingDeals.length === 0 ? (
-            <EmptyState
-              compact
-              icon={Calendar}
-              title="No Close Dates Set"
-              body="Add an expected close date to an open opportunity to see it here."
+        <Section title="Stage Mix" description="Share of open opportunities per stage">
+          {r.pie.length === 0 ? (
+            <EmptyState compact icon={BarChart3} title="No open opportunities" body="Open opportunities in stages shown in the pie chart appear here." />
+          ) : (
+            <>
+              <div className="h-44 w-full" role="img" aria-label={`Open opportunities by stage: ${r.pie.map((s) => `${s.name} ${s.count}`).join(", ")}`}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={r.pie} cx="50%" cy="50%" innerRadius={50} outerRadius={72} dataKey="count" nameKey="name" paddingAngle={2} stroke="none">
+                      {r.pie.map((s) => <Cell key={s.id || s.name} fill={colorOf(s.id, s.name)} />)}
+                    </Pie>
+                    <Tooltip {...tooltipProps} formatter={(v, name) => [`${v} (${Math.round((v / (pieTotal || 1)) * 100)}%)`, name]} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="mt-2 divide-y divide-line border-t border-line">
+                {r.pie.map((s) => (
+                  <li key={s.id || s.name} className="flex items-center justify-between gap-3 py-2 text-[13px]">
+                    <span className="flex min-w-0 items-center gap-2 text-ink-2">
+                      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colorOf(s.id, s.name) }} />
+                      <span className="truncate">{s.name}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-ink">
+                      {s.count} <span className="ml-1 text-ink-3">{Math.round((s.count / (pieTotal || 1)) * 100)}%</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Section>
+      </div>
+
+      {/* Conversion + time in stage */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Section title="Stage Conversion" description={`Of the ${plural(r.conversion.total, "opportunity", "opportunities")} created in these dates, the share that reached the next stage`}>
+          {r.conversion.total === 0 || r.conversion.rows.length === 0 ? (
+            <EmptyState compact icon={Filter} title="Nothing created in these dates" body="Pick a wider date range to see how opportunities move through the stages." />
+          ) : (
+            <BarRows
+              rows={r.conversion.rows.map((c) => ({
+                key: `${c.from}->${c.to}`,
+                label: `${c.from} → ${c.to}`,
+                secondary: `${c.fromCount} → ${c.toCount}`,
+                primary: pctText(c.pct),
+                pct: c.pct || 0,
+                color: c.to === "Won" ? "#10b981" : undefined,
+              }))}
             />
+          )}
+        </Section>
+
+        <Section
+          title="Average Time in Stage"
+          description={r.timeInStage.source === "history"
+            ? "From the stage moves recorded on each opportunity, plus the time in its current stage"
+            : "How long opportunities have been in their current stage (no stage moves recorded yet)"}
+        >
+          {timeMax === 0 && !r.timeInStage.rows.some((s) => s.samples) ? (
+            <EmptyState compact icon={Timer} title="No stage times yet" body="Times appear once opportunities have spent a day or more in a stage." />
+          ) : (
+            <BarRows
+              rows={r.timeInStage.rows.map((s, i) => ({
+                key: s.id || s.name,
+                label: s.name,
+                color: stageColor(sourceStages[i], i),
+                secondary: s.samples ? plural(s.samples, "stay") : "no data",
+                primary: daysText(s.avgDays),
+                pct: share(s.avgDays || 0, timeMax),
+              }))}
+            />
+          )}
+          {history.failed && history.key === historyKey && (
+            <div className="mt-3"><WidgetNote tone="neutral">The stage history could not be loaded, so only each opportunity&apos;s current stage is counted.</WidgetNote></div>
+          )}
+          {idsRef.current.length > MAX_HISTORY_DEALS && r.timeInStage.source === "history" && (
+            <p className="mt-3 text-[12px] text-ink-4">Stage history is read for the first {MAX_HISTORY_DEALS} opportunities; the others count their current stage only.</p>
+          )}
+        </Section>
+      </div>
+
+      {/* Created vs won per month */}
+      <Section
+        title="Created vs Won"
+        description="Opportunities created each month, and opportunities won each month (by the date they were won)"
+        actions={<ChartLegend items={[{ label: "Created", color: "#62666d" }, { label: "Won", color: "#10b981" }]} />}
+      >
+        {r.monthly.some((m) => m.created || m.won) ? (
+          <>
+            <div className="h-60 w-full" aria-hidden="true">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={r.monthly} margin={{ top: 8, right: 0, left: -16, bottom: 0 }} barGap={2}>
+                  <CartesianGrid stroke="#23252a" vertical={false} />
+                  <XAxis dataKey="month" tick={tick} tickLine={false} axisLine={false} dy={6} />
+                  <YAxis tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
+                  <Tooltip
+                    {...tooltipProps}
+                    formatter={(v, name, item) => [`${v} (${money(name === "Won" ? item?.payload?.wonValue : item?.payload?.createdValue)})`, name]}
+                  />
+                  <Bar dataKey="created" name="Created" fill="#62666d" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                  <Bar dataKey="won" name="Won" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <table className="sr-only">
+              <caption>Opportunities created and won per month</caption>
+              <thead><tr><th scope="col">Month</th><th scope="col">Created</th><th scope="col">Created value</th><th scope="col">Won</th><th scope="col">Won value</th></tr></thead>
+              <tbody>
+                {r.monthly.map((m) => (
+                  <tr key={m.key}><td>{m.month}</td><td>{m.created}</td><td>{money(m.createdValue)}</td><td>{m.won}</td><td>{money(m.wonValue)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <EmptyState compact icon={BarChart3} title="Nothing created or won yet" body="Monthly totals appear as opportunities are added and won." />
+        )}
+      </Section>
+
+      {/* Lost reasons + source */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Section title="Lost Reasons" description="Why opportunities closed in these dates were lost">
+          {r.lostReasons.length === 0 ? (
+            <EmptyState compact icon={XCircle} title="Nothing lost in these dates" body="When an opportunity is marked lost, its reason is counted here." />
+          ) : (
+            <BarRows
+              rows={r.lostReasons.map((x) => ({
+                key: x.key,
+                label: x.name,
+                secondary: money(x.value),
+                primary: plural(x.count, "deal"),
+                pct: share(x.count, lostMax),
+                color: "#ef4444",
+              }))}
+            />
+          )}
+        </Section>
+
+        <Section title="Won Revenue by Source" description="Where the opportunities won in these dates came from">
+          {r.bySource.length === 0 ? (
+            <EmptyState compact icon={Trophy} title="Nothing won in these dates" body="Won opportunities are grouped by their source here." />
+          ) : (
+            <BarRows
+              rows={r.bySource.map((x) => ({
+                key: x.key,
+                label: x.name,
+                secondary: plural(x.count, "deal"),
+                primary: money(x.value),
+                pct: share(x.value, sourceMax),
+                color: "#10b981",
+              }))}
+            />
+          )}
+        </Section>
+      </div>
+
+      {/* Owners */}
+      <Section title="Leaderboard" description="Won and lost in these dates, and what each owner has open now" flush>
+        <DataTable
+          columns={ownerCols}
+          rows={leaderboard}
+          empty={<EmptyState compact icon={Users} title="No opportunities yet" body="Assign opportunities to team members to compare their results." />}
+        />
+      </Section>
+
+      {/* Stale + closing next */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Section title="Stale Opportunities" description="Open opportunities that have stayed in a stage longer than its “stale after” days" flush>
+          {r.stale.length === 0 ? (
+            <EmptyState compact icon={AlertTriangle} title="Nothing is stale" body="Set “stale after” days on a stage in the pipeline settings to get warned about stuck opportunities." />
+          ) : (
+            <>
+              <ul className="divide-y divide-line border-t border-line">
+                {r.stale.slice(0, 10).map(({ deal, stage, days }) => (
+                  <li key={deal.id}>
+                    <button
+                      type="button"
+                      onClick={() => open(deal)}
+                      disabled={!onOpenOpportunity}
+                      className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-medium text-ink">{deal.title || "Untitled opportunity"}</span>
+                        <span className="block truncate text-[12px] text-ink-3">{deal.contact_name || "No contact"} · {stage?.name}</span>
+                      </span>
+                      <span className="shrink-0 text-right tabular-nums">
+                        <span className="block text-[13px] font-medium text-amber-300">{daysText(days)}</span>
+                        <span className="block text-[12px] text-ink-3">stale after {stage?.rot_days}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {r.stale.length > 10 && <p className="px-5 py-2 text-[12px] text-ink-4">and {r.stale.length - 10} more. Filter the board by “Stale” to see them all.</p>}
+            </>
+          )}
+        </Section>
+
+        <Section title="Closing Next" description="Open opportunities ordered by expected close date" flush>
+          {upcoming.length === 0 ? (
+            <EmptyState compact icon={Calendar} title="No close dates set" body="Add an expected close date to an open opportunity to see it here." />
           ) : (
             <ul className="divide-y divide-line border-t border-line">
-              {upcomingDeals.map((deal) => (
+              {upcoming.map((deal) => (
                 <li key={deal.id}>
                   <button
                     type="button"
-                    onClick={() => onOpenOpportunity?.(deal)}
-                    className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                    onClick={() => open(deal)}
+                    disabled={!onOpenOpportunity}
+                    className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent"
                   >
                     <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium text-ink">{deal.title}</span>
-                      <span className="block truncate text-[12px] text-ink-3">
-                        {deal.contact_name || "Unassigned"} · {deal.stage}
-                      </span>
+                      <span className="block truncate text-[13px] font-medium text-ink">{deal.title || "Untitled opportunity"}</span>
+                      <span className="block truncate text-[12px] text-ink-3">{deal.contact_name || "No contact"} · {stageName(deal)}</span>
                     </span>
                     <span className="shrink-0 text-right tabular-nums">
-                      <span className="block text-[13px] font-medium text-ink">{formatCurrency(deal.value)}</span>
+                      <span className="block text-[13px] font-medium text-ink">{money(dealValue(deal))}</span>
                       <span className="block text-[12px] text-ink-3">
-                        {new Date(deal.close_date).toLocaleDateString([], { month: "short", day: "numeric" })}
+                        {new Date(deal.close_date).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}
                       </span>
                     </span>
                   </button>
@@ -177,4 +515,3 @@ export default function ForecastTab({
     </div>
   );
 }
-

@@ -15,6 +15,8 @@ import { requestDialer } from "@/lib/dialerStore";
 import PhoneInput from "@/components/ui/phone-input";
 import { listAssignees } from "@/lib/crmApi";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
+import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
+import { useAuth } from "@/lib/AuthContext";
 
 const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
 
@@ -157,6 +159,7 @@ export default function ConversationContextPanel({
   onEmail,
   onSms,
 }) {
+  const { user } = useAuth();
   const [internalTab, setInternalTab] = useState("Contact");
   const tab = controlledTab !== undefined ? controlledTab : internalTab;
   const setTab = (newTab) => {
@@ -329,15 +332,21 @@ export default function ConversationContextPanel({
     };
 
     // Load opportunities
+    // The contact's opportunities: Deal docs (restricted staff only see their own) plus not-yet-migrated legacy
+    // Opportunity docs, which only unrestricted users may read.
     const loadOpportunities = async () => {
       try {
-        const q = query(
-          collection(db, "Opportunity"),
-          where("contact_id", "==", contact.id),
-          where("sub_account_id", "==", accountId)
-        );
-        const snap = await getDocs(q);
-        setOpportunities(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        const restricted = isRestrictedUser(user, accountId);
+        const [deals, legacy] = await Promise.all([
+          fetchDeals({ accountId, uid: user?.uid, restricted, conds: [["contact_id", contact.id]] }),
+          restricted
+            ? Promise.resolve([])
+            : getDocs(query(collection(db, "Opportunity"), where("contact_id", "==", contact.id), where("sub_account_id", "==", accountId)))
+              .then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+              .catch(() => [])
+        ]);
+        const dealIds = new Set(deals.map((d) => d.id));
+        setOpportunities([...deals, ...legacy.filter((o) => !dealIds.has(o.id))]);
       } catch {
         setOpportunities([]);
       }
@@ -345,7 +354,8 @@ export default function ConversationContextPanel({
 
     loadNotes();
     loadOpportunities();
-  }, [contact?.id, accountId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the person or contact changes
+  }, [contact?.id, accountId, user?.uid]);
 
   /* ── Derived Business & Colleagues Data ────── */
 

@@ -174,4 +174,76 @@ describe('firestore.rules - viewers are read-only', () => {
     assert.match(code, /function\s+roleFor\(/);
     assert.match(code, /function\s+isViewerFor\(/);
   });
+  // A person who is staff globally but only a Viewer of one sub-account could write there through the client SDK
+  // while these two helpers also accepted the global role.
+  for (const name of ['isStaffForDoc', 'isSubAccountAdminForDoc']) {
+    it(`${name} decides on the role inside the document's sub-account, never the global role`, () => {
+      const body = fnBody(name);
+      assert.match(body, /roleFor\(docSubAccount\(data\)\)/);
+      assert.ok(!/callerRole\(\)|isSubAccountAdmin\(\)/.test(body), `${name} still consults the global role: ${body}`);
+    });
+  }
+});
+
+/** The text of `function name(...) { ... }`. */
+function fnBody(name) {
+  const m = new RegExp(`function\\s+${name}\\([^)]*\\)\\s*\\{`).exec(code);
+  assert.ok(m, `function ${name} not found`);
+  let depth = 1; let i = m.index + m[0].length;
+  while (depth > 0 && i < code.length) { if (code[i] === '{') depth++; else if (code[i] === '}') depth--; i++; }
+  return code.slice(m.index, i);
+}
+
+describe('firestore.rules - opportunities', () => {
+  const deal = allows(blocks.Deal || '');
+  const op = (list, o) => list.find((a) => a.ops.includes(o))?.cond || '';
+  it('"only assigned data" limits reading, editing and deleting deals (and legacy opportunities)', () => {
+    for (const c of ['Deal', 'Opportunity']) {
+      const a = allows(blocks[c]);
+      for (const o of ['read', 'delete']) assert.match(op(a, o), /canSeeDeal\(resource\.data\)/, `${c} ${o}`);
+    }
+    assert.match(op(deal, 'update'), /dealUpdateOk\(resource\.data, request\.resource\.data\)/);
+    assert.match(fnBody('dealUpdateOk'), /canSeeDeal\(prev\)/);
+    assert.match(fnBody('seesOnlyAssigned'), /restrict_assigned_data/);
+    assert.match(fnBody('canSeeDeal'), /owner_id/);
+    assert.match(fnBody('canSeeDeal'), /follower_ids/);
+  });
+  it('the restriction itself cannot be switched off by the person it applies to', () => {
+    const fn = code.match(/function\s+privilegedUserFields\(\)\s*\{\s*return\s*\[([^\]]*)\]/);
+    assert.match(fn[1], /'restrict_assigned_data'/);
+  });
+  it('a restricted person must own the deals they create, and created_by is always the caller', () => {
+    assert.match(op(deal, 'create'), /dealCreateOk\(docId, request\.resource\.data\)/);
+    const body = fnBody('dealCreateOk');
+    assert.match(body, /!seesOnlyAssigned\(next\)\s*\|\|\s*next\.get\('owner_id', null\) == request\.auth\.uid/);
+    assert.match(body, /next\.get\('created_by', null\) == request\.auth\.uid/);
+  });
+  it('workflow and migration markers are never set from the browser (except a real legacy migration)', () => {
+    for (const f of ['migrated_from', 'created_by_automation_id', 'automation_meta']) {
+      assert.match(fnBody('dealCreateOk'), new RegExp(`'${f}'`), `create lets the browser set ${f}`);
+      assert.match(fnBody('dealUpdateOk'), new RegExp(`'${f}'`), `update lets the browser change ${f}`);
+    }
+    assert.match(fnBody('dealUpdateOk'), /'created_by'/);
+    assert.match(fnBody('isLegacyMigration'), /exists\(\/databases\/\$\(database\)\/documents\/Opportunity\/\$\(docId\)\)/);
+  });
+  it('status and value keep the shape reports rely on', () => {
+    const body = fnBody('dealShapeOk');
+    assert.match(body, /\['open', 'won', 'lost', 'abandoned'\]/);
+    assert.match(body, /next\.value is number/);
+    assert.match(body, /next\.skip_automation is bool/);
+    assert.match(body, /next\.import_batch_id is string/);
+  });
+  it('removing a legacy Opportunity needs the delete permission', () => {
+    assert.match(op(allows(blocks.Opportunity), 'delete'), /canWriteTenantDoc\(resource\.data, 'opportunities', 'delete'\)/);
+    assert.equal(op(allows(blocks.Opportunity), 'create'), 'false');
+  });
+  it('saved views: private unless shared, created only for yourself, owner never changes', () => {
+    const v = allows(blocks.OpportunityView || '');
+    assert.match(op(v, 'read'), /resource\.data\.get\('shared', false\) == true \|\| ownsView\(resource\.data\)/);
+    assert.match(op(v, 'create'), /ownsView\(request\.resource\.data\)/);
+    assert.match(op(v, 'update'), /request\.resource\.data\.get\('owner_uid', null\) == resource\.data\.get\('owner_uid', null\)/);
+    assert.match(op(v, 'update'), /canManageView\(resource\.data\)/);
+    assert.match(op(v, 'delete'), /canManageView\(resource\.data\)/);
+    assert.match(fnBody('canManageView'), /shared.*canFullyWriteTenantDoc\(data\)/);
+  });
 });

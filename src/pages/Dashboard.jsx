@@ -17,6 +17,12 @@ import { db } from "@/lib/firebase";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
 import { Button } from "@/components/ui/button";
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
+import { formatMoney } from "@/lib/pipelineOps";
+import { loadDealsForAccounts, seesEveryDeal, anyRestricted, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
+import { prepareStages, defaultPipelineOf, dealProbability, dealClosedAt, statusOf, inRange } from "@/components/pipeline/forecast/forecastMath";
+import { WidgetNote } from "@/components/pipeline/forecast/ForecastWidgets";
+import { DataTable } from "@/components/marketing/reporting/ReportViews";
+import { currencyOf, sharedCurrency } from "@/components/marketing/reporting/reportData";
 
 const DONUT_COLORS = {
   lead: "#3b82f6",       // Blue
@@ -33,11 +39,13 @@ const byNewest = (fields) => (a, b) => (recordDate(b, fields)?.getTime() || 0) -
 /**
  * Exact totals from Firestore aggregation queries (nothing downloaded, no record cap).
  * scopeIds = null -> whole collection (platform admin); otherwise sub-account ids, 30 per `in` query.
+ * Deal totals only when `withDeals`: an unfiltered Deal aggregation is refused for staff limited to "only assigned
+ * data" in any of those sub-accounts (their deal numbers come from the deals they can read).
  */
-async function loadServerTotals(scopeIds) {
+async function loadServerTotals(scopeIds, { withDeals = true } = {}) {
   const scopes = scopeIds === null ? [null] : [];
   if (scopeIds) for (let i = 0; i < scopeIds.length; i += 30) scopes.push(scopeIds.slice(i, i + 30));
-  const out = { contactCount: 0, dealCount: 0, dealValue: 0, wonCount: 0, wonValue: 0, lostCount: 0, lostValue: 0 };
+  const out = { contactCount: 0, deals: withDeals ? { dealCount: 0, dealValue: 0, wonCount: 0, wonValue: 0, lostCount: 0, lostValue: 0, abandonedCount: 0, abandonedValue: 0 } : null };
   if (!scopes.length) return out;
   const q = (coll, scope, ...extra) => query(collection(db, coll), ...(scope ? [where("sub_account_id", "in", scope)] : []), ...extra);
   const agg = (qq) => getAggregateFromServer(qq, { n: count(), v: sum("value") }).then((s) => s.data());
@@ -45,33 +53,31 @@ async function loadServerTotals(scopeIds) {
     scopes.map((scope) =>
       Promise.all([
         getAggregateFromServer(q("Contact", scope), { n: count() }).then((s) => s.data()),
-        agg(q("Deal", scope)),
-        agg(q("Deal", scope, where("status", "==", "won"))),
-        agg(q("Deal", scope, where("status", "==", "lost"))),
-        agg(q("Deal", scope, where("status", "==", "abandoned"))),
+        ...(withDeals ? [
+          agg(q("Deal", scope)),
+          agg(q("Deal", scope, where("status", "==", "won"))),
+          agg(q("Deal", scope, where("status", "==", "lost"))),
+          agg(q("Deal", scope, where("status", "==", "abandoned"))),
+        ] : []),
       ])
     )
   );
   for (const [c, all, won, lost, abandoned] of parts) {
     out.contactCount += c.n || 0;
-    out.dealCount += all.n || 0;
-    out.dealValue += all.v || 0;
-    out.wonCount += won.n || 0;
-    out.wonValue += won.v || 0;
-    out.lostCount += (lost.n || 0) + (abandoned.n || 0);
-    out.lostValue += (lost.v || 0) + (abandoned.v || 0);
+    if (!withDeals) continue;
+    out.deals.dealCount += all.n || 0;
+    out.deals.dealValue += all.v || 0;
+    out.deals.wonCount += won.n || 0;
+    out.deals.wonValue += won.v || 0;
+    out.deals.lostCount += lost.n || 0;
+    out.deals.lostValue += lost.v || 0;
+    out.deals.abandonedCount += abandoned.n || 0;
+    out.deals.abandonedValue += abandoned.v || 0;
   }
   return out;
 }
 
-const DEFAULT_STAGES = [
-  { name: "New Lead", color: "#3b82f6" },
-  { name: "Contacted", color: "#3b82f6" },
-  { name: "Meeting Scheduled", color: "#3b82f6" },
-  { name: "Proposal Sent", color: "#f59e0b" },
-  { name: "Negotiation", color: "#ec4899" },
-  { name: "Closed Won", color: "#10b981" }
-];
+const DAY = 24 * 60 * 60 * 1000;
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -86,20 +92,33 @@ export default function Dashboard() {
   const [timeframe, setTimeframe] = useState("30d"); // "7d" | "30d" | "6m" | "12m"
   const [activityFilter, setActivityFilter] = useState("all"); // "all" | "deals" | "contacts" | "calls_sms" | "tasks"
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
+  const [dealsError, setDealsError] = useState("");
 
   const loadData = () => {
     setLoading(true);
+    // Platform admins and agency owners see every deal; anyone else reads each sub-account's deals on its own, so
+    // staff limited to "only assigned data" get their own / followed deals there (firestore.rules refuse the rest).
+    const everyDeal = seesEveryDeal(user);
     Promise.all([
       // Full scoped lists (no 300 cap) for charts and trends; headline totals come from aggregations below.
       _listDocs("Contact").catch(() => []),
-      _listDocs("Deal").catch(() => []),
+      everyDeal
+        ? _listDocs("Deal").then((rows) => ({ rows, error: null, failed: 0 }), (error) => ({ rows: [], error, failed: 1 }))
+        : Promise.resolve(null),
       _listDocs("Activity").catch(() => []),
       _listDocs("Pipeline").catch(() => []),
       _listDocs("SubAccount").catch(() => []),
-    ]).then(([c, d, a, p, s]) => {
+    ]).then(async ([c, dealRead, a, p, s]) => {
       let subAccsList = Array.isArray(s) ? s : [];
       let contactsList = Array.isArray(c) ? c : [];
-      let dealsList = Array.isArray(d) ? d : [];
+      let dealRes = dealRead;
+      if (!dealRes) {
+        const ids = (Array.isArray(s) ? s : []).map((acc) => acc.id);
+        const res = await loadDealsForAccounts(user, ids);
+        dealRes = { rows: res.rows, error: res.error, failed: res.failedIds.length };
+      }
+      setDealsError(dealRes.failed ? `${dealLoadMessage(dealRes.error)} Some opportunity figures may be missing.` : "");
+      let dealsList = dealRes.rows;
       let activitiesList = Array.isArray(a) ? a : [];
       let pipelinesList = Array.isArray(p) ? p : [];
 
@@ -134,8 +153,9 @@ export default function Dashboard() {
       setLoading(false);
 
       const globalScope = Boolean(user?.isPlatformAdmin && !activeAgencyId);
+      const scopeIds = subAccsList.map((acc) => acc.id);
       setServerTotals(null);
-      loadServerTotals(globalScope ? null : subAccsList.map((acc) => acc.id))
+      loadServerTotals(globalScope ? null : scopeIds, { withDeals: everyDeal || !anyRestricted(user, scopeIds) })
         .then(setServerTotals)
         .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
     });
@@ -143,24 +163,33 @@ export default function Dashboard() {
 
   useEffect(() => {
     loadData();
-  }, [activeAgencyId, user?.isPlatformAdmin]);
+    // Reload when the person or their access changes, not on every new profile object.
+  }, [activeAgencyId, user?.isPlatformAdmin, user?.uid, user?.restrict_assigned_data]);
+
+  // Money: each sub-account in its own currency; agency totals in the shared one (none when they differ).
+  const currencyBySub = useMemo(() => new Map(subAccounts.map((sa) => [sa.id, currencyOf(sa)])), [subAccounts]);
+  const agencyCurrency = sharedCurrency(subAccounts);
+  const dealMoney = (d) => formatMoney(d?.value, currencyBySub.get(d?.sub_account_id) || agencyCurrency || "USD");
 
   // --- Dynamic KPI Calculations ---
   const metrics = useMemo(() => {
-    const openDeals = deals.filter(d => d.status === "open" || !d.status);
-    const wonDeals = deals.filter(d => d.status === "won");
-    const lostDeals = deals.filter(d => d.status === "lost" || d.status === "abandoned");
+    const openDeals = deals.filter(d => statusOf(d) === "open");
+    const wonDeals = deals.filter(d => statusOf(d) === "won");
+    const lostDeals = deals.filter(d => statusOf(d) === "lost");
+    const abandonedDeals = deals.filter(d => statusOf(d) === "abandoned");
 
     // Exact server-side totals when the aggregation succeeded; otherwise the loaded records.
-    const t = serverTotals;
+    const t = serverTotals?.deals || null;
     const wonDealsCount = t ? t.wonCount : wonDeals.length;
     const lostDealsCount = t ? t.lostCount : lostDeals.length;
+    const abandonedDealsCount = t ? t.abandonedCount : abandonedDeals.length;
     const totalDealsCount = t ? t.dealCount : deals.length;
-    const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount) : openDeals.length;
+    const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount - abandonedDealsCount) : openDeals.length;
     const revenueWon = t ? t.wonValue : wonDeals.reduce((s, d) => s + dealValue(d), 0);
-    const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
-    const totalContactsCount = t ? t.contactCount : contacts.length;
+    const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue - t.abandonedValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
+    const totalContactsCount = serverTotals ? serverTotals.contactCount : contacts.length;
 
+    // Win rate = won / (won + lost); abandoned opportunities are left out (shown on their own).
     const closedCount = wonDealsCount + lostDealsCount;
     const winRate = closedCount > 0 ? Math.round((wonDealsCount / closedCount) * 100) : 0;
 
@@ -180,6 +209,7 @@ export default function Dashboard() {
       pipelineTrend,
       wonDealsCount,
       lostDealsCount,
+      abandonedDealsCount,
       openDealsCount,
       totalDealsCount
     };
@@ -188,10 +218,10 @@ export default function Dashboard() {
   // --- Dynamic Revenue Trajectory Chart Data ---
   const revenueChartData = useMemo(() => {
     const now = new Date();
-    const wonDeals = deals.filter(d => d.status === "won");
+    const wonDeals = deals.filter(d => statusOf(d) === "won");
 
-    // When the deal was won (close_date is only the expected close date).
-    const getDealDate = (d) => recordDate(d, DEAL_CLOSED_FIELDS);
+    // When the deal was won: won_at, then last_status_change (close_date is only the expected close date).
+    const getDealDate = (d) => dealClosedAt(d);
 
     if (timeframe === "7d") {
       return Array.from({ length: 7 }).map((_, i) => {
@@ -250,37 +280,34 @@ export default function Dashboard() {
     });
   }, [deals, timeframe]);
 
-  // --- Dynamic Pipeline Funnel Data ---
-  const funnelStagesData = useMemo(() => {
-    // Collect active stages from first pipeline or default
-    const rawStages = pipelines[0]?.stages?.length
-      ? pipelines[0].stages
-      : DEFAULT_STAGES;
-
-    const totalPipelineValue = deals.reduce((sum, d) => sum + (Number(d.value) || 0), 0) || 1;
-
-    return rawStages.map((st, idx) => {
-      const stageName = typeof st === "string" ? st : st.name;
-      const stageColor = st.color || DEFAULT_STAGES[idx % DEFAULT_STAGES.length].color;
-
-      const matchingDeals = deals.filter(d => {
-        if (!d.stage) return idx === 0;
-        return d.stage.toLowerCase() === stageName.toLowerCase();
-      });
-
-      const value = matchingDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-      const count = matchingDeals.length;
-      const percentage = Math.round((value / totalPipelineValue) * 100);
-
-      return {
-        name: stageName,
-        color: stageColor,
-        count,
-        value,
-        percentage: isNaN(percentage) ? 0 : percentage
-      };
-    });
-  }, [deals, pipelines]);
+  // --- Pipeline per sub-account (each sub-account has its own pipelines, stages and currency, so no cross-account funnel) ---
+  const pipelineBySubAccount = useMemo(() => {
+    const pipesBySub = new Map();
+    for (const p of pipelines) {
+      if (!p || p.deleted_at || !p.sub_account_id) continue;
+      if (!pipesBySub.has(p.sub_account_id)) pipesBySub.set(p.sub_account_id, []);
+      pipesBySub.get(p.sub_account_id).push({ ...p, stages: prepareStages(p.stages) });
+    }
+    const since = { from: new Date(Date.now() - 30 * DAY), to: new Date() };
+    const rows = new Map(subAccounts.map((sa) => [sa.id, { id: sa.id, name: sa.name || "Untitled", currency: currencyOf(sa), open: 0, openValue: 0, weighted: 0, wonValue: 0, won: 0 }]));
+    for (const d of deals) {
+      const row = rows.get(d.sub_account_id);
+      if (!row) continue;
+      const s = statusOf(d);
+      if (s === "open") {
+        const own = pipesBySub.get(d.sub_account_id) || [];
+        // A deal's own pipeline, else (no pipeline saved) the sub-account's default pipeline.
+        const pipe = own.find((x) => x.id === d.pipeline_id) || (!d.pipeline_id ? defaultPipelineOf(own) : null);
+        row.open++;
+        row.openValue += dealValue(d);
+        row.weighted += (dealValue(d) * dealProbability(d, pipe?.stages || [])) / 100;
+      } else if (s === "won" && inRange(dealClosedAt(d), since)) {
+        row.won++;
+        row.wonValue += dealValue(d);
+      }
+    }
+    return [...rows.values()].filter((r) => r.open || r.won).sort((a, b) => b.openValue - a.openValue || b.wonValue - a.wonValue);
+  }, [deals, pipelines, subAccounts]);
 
   // --- Contact Lifecycle Donut Data ---
   const contactStatusData = useMemo(() => {
@@ -355,7 +382,7 @@ export default function Dashboard() {
       stream.push({
         id: `deal-${d.id}`,
         title: isWon ? `Won ${d.title}` : isLost ? `Lost ${d.title}` : `${d.title} moved to ${d.stage || "a new stage"}`,
-        subtitle: `${d.stage || "Opportunity"} • $${Number(d.value || 0).toLocaleString()} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
+        subtitle: `${d.stage || "Opportunity"} • ${dealMoney(d)} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
         timestamp: isoOf(d, ["updated_at", "updated_date", ...CREATED_FIELDS]),
         icon: GitBranch,
         badge: isWon ? "Won" : d.status || "Open",
@@ -389,7 +416,7 @@ export default function Dashboard() {
     // Filter by tab
     if (activityFilter === "all") return stream.slice(0, 12);
     return stream.filter(s => s.category === activityFilter).slice(0, 12);
-  }, [activities, deals, contacts, activityFilter]);
+  }, [activities, deals, contacts, activityFilter, currencyBySub, agencyCurrency]);
 
   const formatRelativeTime = (isoString) => {
     if (!isoString) return "—";
@@ -456,11 +483,11 @@ export default function Dashboard() {
     localStorage.setItem("nirantar_timer_running", "false");
   };
 
-  const formatCurrency = (val) => {
-    if (val >= 1000000) return `$${(val / 1000000).toFixed(1)}M`;
-    if (val >= 1000) return `$${(val / 1000).toFixed(1)}k`;
-    return `$${Number(val || 0).toLocaleString()}`;
-  };
+  // Agency totals: in the sub-accounts' shared currency; a plain number when they use different currencies.
+  const formatCurrency = (val) => (agencyCurrency
+    ? formatMoney(val, agencyCurrency, { compact: true })
+    : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(Number(val) || 0));
+  const mixedNote = agencyCurrency ? "" : " · mixed currencies";
 
   const isOwner = user?.role === 'agency_owner' || user?.isAgencyOwner;
 
@@ -563,14 +590,14 @@ export default function Dashboard() {
         <StatCard
           label="Open Pipeline"
           value={formatCurrency(metrics.pipelineValue)}
-          hint={`${metrics.openDealsCount} open ${metrics.openDealsCount === 1 ? "deal" : "deals"}`}
+          hint={`${metrics.openDealsCount} open ${metrics.openDealsCount === 1 ? "deal" : "deals"}${mixedNote}`}
           icon={GitBranch}
           to="/pipelines"
         />
         <StatCard
           label="Revenue Won"
           value={formatCurrency(metrics.revenueWon)}
-          hint={`${metrics.wonDealsCount} won · ${metrics.lostDealsCount} lost`}
+          hint={`${metrics.wonDealsCount} won · ${metrics.lostDealsCount} lost${metrics.abandonedDealsCount ? ` · ${metrics.abandonedDealsCount} abandoned` : ""}${mixedNote}`}
           icon={TrendingUp}
           to="/reports"
         />
@@ -609,6 +636,7 @@ export default function Dashboard() {
             />
           }
         >
+          {dealsError && <div className="mb-3"><WidgetNote>{dealsError}</WidgetNote></div>}
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={revenueChartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
@@ -631,7 +659,7 @@ export default function Dashboard() {
                         <div className="rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[12px] shadow-lg">
                           <p className="text-ink-3">{data.fullDate}</p>
                           <p className="mt-0.5 font-semibold tabular-nums text-ink">
-                            ${Number(data.revenue || 0).toLocaleString()}
+                            {formatCurrency(data.revenue)}
                           </p>
                           <p className="text-ink-3">{data.deals} {data.deals === 1 ? "deal" : "deals"} closed</p>
                         </div>
@@ -656,7 +684,7 @@ export default function Dashboard() {
         </Section>
 
         {/* Deal outcome */}
-        <Section title="Deal Progress" description="Share of deals won">
+        <Section title="Deal Progress" description={metrics.abandonedDealsCount ? `Won of won + lost · ${metrics.abandonedDealsCount} abandoned not counted` : "Won of won + lost"}>
           <div className="relative h-36 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -709,6 +737,29 @@ export default function Dashboard() {
         </Section>
       </div>
 
+      {/* Pipeline per sub-account */}
+      <Section
+        title="Pipeline by Sub-account"
+        description="Open opportunities, their weighted value and what was won in the last 30 days, in each sub-account's currency"
+        flush
+      >
+        {dealsError && <div className="px-5 pb-3"><WidgetNote>{dealsError}</WidgetNote></div>}
+        <DataTable
+          columns={[
+            { key: "name", label: "Sub-account" },
+            { key: "open", label: "Open", num: true },
+            { key: "openValue", label: "Open value", num: true, format: (v, r) => formatMoney(v, r.currency) },
+            { key: "weighted", label: "Weighted", num: true, format: (v, r) => formatMoney(v, r.currency) },
+            { key: "wonValue", label: "Won (30 days)", num: true, format: (v, r) => formatMoney(v, r.currency) },
+          ]}
+          rows={pipelineBySubAccount.slice(0, 10)}
+          empty={<EmptyState compact icon={GitBranch} title="No open opportunities" body="Opportunities your sub-accounts add to their pipelines show up here." />}
+        />
+        {pipelineBySubAccount.length > 10 && (
+          <p className="border-t border-line px-5 py-2 text-[12px] text-ink-4">Showing the 10 sub-accounts with the most open value. See Reports for all of them.</p>
+        )}
+      </Section>
+
       <div className="grid gap-3 lg:grid-cols-3">
         {/* Active deals */}
         <Section
@@ -741,7 +792,7 @@ export default function Dashboard() {
                       <span className="block truncate text-[13.5px] font-medium text-ink">{d.title || "Untitled Deal"}</span>
                       <span className="block truncate text-[12px] text-ink-3">{d.stage || "Opportunity"}</span>
                     </span>
-                    <span className="text-[13px] font-medium tabular-nums text-ink-2">${Number(d.value || 0).toLocaleString()}</span>
+                    <span className="text-[13px] font-medium tabular-nums text-ink-2">{dealMoney(d)}</span>
                   </button>
                 </li>
               ))}

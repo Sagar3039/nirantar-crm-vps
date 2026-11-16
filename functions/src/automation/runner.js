@@ -15,10 +15,12 @@
  * event can never send the same email / SMS twice.
  */
 
+const crypto = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const { db } = require("../lib/admin");
 const engine = require("./engine");
-const { renderTemplate, loadMergeContext } = require("../lib/templateRender");
+const dealModel = require("../lib/dealModel");
+const { renderTemplate, loadMergeContext, resolveAssignedUser } = require("../lib/templateRender");
 const { enforceRateLimit } = require("../lib/rateLimit");
 const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("../lib/guard");
 const { deliverSms } = require("../twilioMessaging");
@@ -72,19 +74,111 @@ function failStep(message) {
 }
 
 function automationStamp(runId) {
-  return { automation_meta: { last_run_id: runId, updated_at: new Date().toISOString() } };
+  return { automation_meta: { last_run_id: runId, write_id: crypto.randomUUID(), updated_at: new Date().toISOString() } };
+}
+
+/**
+ * Stamp for a deal written by a workflow step: which workflow wrote it (that workflow is never re-triggered by the
+ * write) and the hop count (the triggering event's hops + 1; engine.MAX_AUTOMATION_HOPS ends ping-pong chains).
+ */
+function dealStamp(run, extra = {}) {
+  return {
+    automation_meta: {
+      last_run_id: run.runId, write_id: crypto.randomUUID(), automation_id: run.automation.id,
+      hops: (Number(run.hops) || 0) + 1, updated_at: new Date().toISOString(), ...extra,
+    },
+  };
+}
+
+/** Firestore refuses `undefined`: drop those keys from a patch. */
+function definedOnly(obj) {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
+}
+
+const isOpen = (deal) => String(deal?.status || "open").toLowerCase() === "open";
+const newestFirst = (a, b) => String(b.updated_at || b.created_at || "").localeCompare(String(a.updated_at || a.created_at || ""));
+
+/** All deals of one contact in one sub-account. */
+async function contactDeals(subAccountId, contactId) {
+  if (!subAccountId || !contactId) return [];
+  const snap = await db.collection("Deal").where("sub_account_id", "==", subAccountId).where("contact_id", "==", contactId).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+/** The contact's "current" opportunity: the most recently updated open one, else the most recent of any status. */
+async function latestDealOf(subAccountId, contactId) {
+  const deals = (await contactDeals(subAccountId, contactId).catch(() => [])).sort(newestFirst);
+  return deals.find(isOpen) || deals[0] || null;
+}
+
+/** Display name of a Users doc. */
+function memberName(profile) {
+  const full = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim();
+  return profile?.display_name || full || profile?.full_name || profile?.name || profile?.email || "Team member";
+}
+
+/** A team member (uid or email) who can still work in the run's sub-account: { uid, name }, else null. */
+async function teamMember(value, run) {
+  const v = String(value || "").trim();
+  if (!v) return null;
+  let profile = null;
+  if (v.includes("@")) {
+    const snap = await db.collection("Users").where("email", "==", v.toLowerCase()).limit(1).get();
+    if (!snap.empty) profile = { id: snap.docs[0].id, ...snap.docs[0].data() };
+  } else {
+    profile = await loadDoc("Users", v);
+  }
+  return profile && userCanAccessSubAccount(profile, run.subAccount) ? { uid: profile.id, name: memberName(profile) } : null;
+}
+
+/**
+ * Owner chosen in an opportunity step: a team member uid, or "contact_owner" (the contact's assigned user, which the
+ * Contacts page stores as a uid, an email or a name). Returns { uid, name } or { missing: reason }.
+ */
+async function resolveOwnerChoice(choice, run) {
+  const value = String(choice || "").trim();
+  if (!value) return null;
+  if (value === "contact_owner") {
+    if (!run.contact?.assigned_to) return { missing: "the contact has no assigned team member" };
+    if (!run.mergeUsers) run.mergeUsers = new Map();
+    const user = await resolveAssignedUser(run.contact, run.automation.sub_account_id, { cache: run.mergeUsers }).catch(() => null);
+    return user && userCanAccessSubAccount(user, run.subAccount) ? { uid: user.id, name: memberName(user) } : { missing: "the contact's assigned team member no longer has access to this sub-account" };
+  }
+  return (await teamMember(value, run)) || { missing: "the chosen team member is no longer on this sub-account's team" };
+}
+
+/**
+ * The opportunity {{opportunity.*}} tags describe: the one that triggered the run (or that a Create / update
+ * opportunity step wrote), else the contact's latest one. Adds `pipeline_name`. Cached on the run.
+ */
+async function opportunityMergeFor(run, texts) {
+  const wanted = (texts || []).some((t) => /\{\{\s*opportunity\./i.test(String(t ?? "")));
+  if (!wanted) return null;
+  let opp = run.opportunity || run.contextOpportunity || null;
+  if (!opp && run.contact?.id) {
+    if (run.latestOpportunity === undefined) run.latestOpportunity = await latestDealOf(run.automation.sub_account_id, run.contact.id);
+    opp = run.latestOpportunity;
+  }
+  if (!opp) return null;
+  if (!run.pipelineNames) run.pipelineNames = new Map();
+  const pid = String(opp.pipeline_id || "");
+  if (pid && !run.pipelineNames.has(pid)) {
+    const pipeline = await loadDoc("Pipeline", pid).catch(() => null);
+    run.pipelineNames.set(pid, pipeline && pipeline.sub_account_id === run.automation.sub_account_id ? pipeline.name || "" : "");
+  }
+  return { ...opp, pipeline_name: run.pipelineNames.get(pid) || "" };
 }
 
 /**
  * Merge context for the run's contact (shared renderer: contact + custom fields, custom values, location,
- * assigned user, trigger links). Sub-account data is cached on the run, so a workflow loads it once per pass.
+ * assigned user, trigger links, opportunity). Sub-account data is cached on the run, so a workflow loads it once per pass.
  */
 async function mergeContextFor(run, texts) {
   if (!run.mergeAccount) run.mergeAccount = {};
   if (!run.mergeUsers) run.mergeUsers = new Map();
   return loadMergeContext({
     subAccountId: run.automation.sub_account_id, subAccount: run.subAccount, contact: run.contact,
-    texts, account: run.mergeAccount, userCache: run.mergeUsers,
+    texts, account: run.mergeAccount, userCache: run.mergeUsers, opportunity: await opportunityMergeFor(run, texts),
   });
 }
 
@@ -411,38 +505,190 @@ async function actionAssignUser(cfg, run, assign) {
   return assign ? `Assigned to ${value}.` : "Assigned user removed.";
 }
 
-async function actionUpsertOpportunity(cfg, run) {
-  const { automation, contact } = run;
+/** The step's pipeline (same sub-account only) and its stages as objects. */
+async function stepPipeline(cfg, run) {
   const pipeline = await loadDoc("Pipeline", cfg.pipeline_id);
-  if (!pipeline || pipeline.sub_account_id !== automation.sub_account_id) failStep("Pipeline not found in this sub-account (it may have been deleted).");
-  const stages = (pipeline.stages || []).map((s) => s.name);
-  const stage = cfg.stage || stages[0];
-  if (!stage || !stages.includes(stage)) failStep(`Stage "${cfg.stage || ""}" does not exist in pipeline "${pipeline.name || ""}".`);
-  const status = ["open", "won", "lost", "abandoned"].includes(cfg.status) ? cfg.status : "open";
-  const value = Number(cfg.value);
-  const now = new Date().toISOString();
+  if (!pipeline || pipeline.sub_account_id !== run.automation.sub_account_id) failStep("Pipeline not found in this sub-account (it may have been deleted).");
+  const stages = (Array.isArray(pipeline.stages) ? pipeline.stages : []).filter(Boolean).map((s) => (typeof s === "string" ? { id: s, name: s } : s));
+  if (!stages.length) failStep(`Pipeline "${pipeline.name || ""}" has no stages.`);
+  return { pipeline, stages };
+}
 
-  const candidates = await db.collection("Deal").where("sub_account_id", "==", automation.sub_account_id).where("contact_id", "==", contact.id).get();
-  const existing = candidates.docs.map((d) => ({ id: d.id, ...d.data() })).find((d) => d.pipeline_id === pipeline.id && (d.status || "open") === "open");
+const stageIndex = (stages, stage) => (stage ? stages.findIndex((s) => String(s.name || "").trim().toLowerCase() === String(stage.name || "").trim().toLowerCase()) : -1);
 
-  if (existing && !cfg.allow_duplicate) {
-    const update = { stage, status, updated_at: now, automation_meta: { last_run_id: run.runId, updated_at: now } };
-    if (Number.isFinite(value) && cfg.value !== "" && cfg.value !== undefined) update.value = value;
-    await db.collection("Deal").doc(existing.id).update(update);
-    return `Opportunity "${existing.title || existing.id}" moved to "${stage}"${status !== "open" ? ` (${status})` : ""}.`;
+/**
+ * Create / update opportunity (GoHighLevel semantics).
+ *   config: pipeline_id, stage_id (+ stage name; older workflows saved the name only), title, value, status,
+ *           lost_reason, source, owner ("" | "contact_owner" | uid), allow_backward (default true), allow_duplicate.
+ * Without "allow duplicate" the contact's opportunity in that pipeline is updated instead - whatever its status
+ * (the triggering one first, then the newest open one, then the newest) - and renamed when a name is set.
+ * Steps saved before these options existed (no `v: 2`) keep their old behaviour: only an OPEN opportunity is updated,
+ * an empty stage means the first stage, the status defaults to open, and the name is not changed on update.
+ * Every write goes through dealModel.dealWriteFields (stage_id + name, last_stage_change, won_at / lost_at, ...).
+ */
+async function actionUpsertOpportunity(cfg, run) {
+  const { automation, contact, subAccount } = run;
+  const modern = Number(cfg.v) >= 2;
+  const { pipeline, stages } = await stepPipeline(cfg, run);
+  const stageWanted = Boolean(cfg.stage_id || cfg.stage);
+  const wanted = stageWanted ? dealModel.findStage({ stage_id: cfg.stage_id || null, stage: cfg.stage || "" }, stages) : null;
+  if (stageWanted && !wanted) failStep(`Stage "${cfg.stage || cfg.stage_id}" does not exist in pipeline "${pipeline.name || ""}".`);
+  const statusCfg = String(cfg.status || "").toLowerCase();
+  const status = dealModel.DEAL_STATUSES.includes(statusCfg) ? statusCfg : modern ? null : "open";
+  const hasValue = cfg.value !== "" && cfg.value !== undefined && cfg.value !== null && Number.isFinite(Number(cfg.value));
+  const value = hasValue ? Number(cfg.value) : null;
+  const source = (await renderFor(run, cfg.source || "")).trim();
+  const lostReason = String(cfg.lost_reason || "").trim();
+  const ownerPick = await resolveOwnerChoice(cfg.owner, run);
+  const owner = ownerPick && !ownerPick.missing ? ownerPick : null;
+  const ownerNote = ownerPick?.missing ? ` Owner not set: ${ownerPick.missing}.` : "";
+  const currency = dealModel.currencyFor(subAccount);
+
+  let existing = null;
+  if (!cfg.allow_duplicate) {
+    const inPipeline = (await contactDeals(automation.sub_account_id, contact.id)).filter((d) => d.pipeline_id === pipeline.id).sort(newestFirst);
+    existing = modern
+      ? inPipeline.find((d) => d.id === run.opportunity?.id) || inPipeline.find(isOpen) || inPipeline[0] || null
+      : inPipeline.find(isOpen) || null;
   }
 
-  const title = (await renderFor(run, cfg.title || "{{full_name}}")).trim() || contactName(contact);
+  if (existing) {
+    const patch = {};
+    let note = "";
+    const target = wanted || (modern ? null : stages[0]);
+    const current = dealModel.findStage(existing, stages);
+    if (target && stageIndex(stages, current) !== stageIndex(stages, target)) {
+      if (cfg.allow_backward === false && current && stageIndex(stages, current) > stageIndex(stages, target)) {
+        note = ` Kept in "${current.name}" (moving back to "${target.name}" is turned off).`;
+      } else {
+        patch.stage_id = target.id ?? null;
+        patch.stage = target.name;
+      }
+    }
+    if (status && status !== String(existing.status || "open").toLowerCase()) patch.status = status;
+    if ((patch.status || existing.status) === "lost" && lostReason && lostReason !== existing.lost_reason) patch.lost_reason = lostReason;
+    if (hasValue && value !== Number(existing.value)) patch.value = value;
+    if (source && source !== existing.source) patch.source = source;
+    if (owner && owner.uid !== existing.owner_id) Object.assign(patch, { owner_id: owner.uid, owner_name: owner.name });
+    if (modern && String(cfg.title || "").trim()) {
+      const title = (await renderFor(run, cfg.title)).trim();
+      if (title && title !== existing.title) patch.title = title;
+    }
+    const name = patch.title || existing.title || existing.id;
+    if (!Object.keys(patch).length) {
+      run.opportunity = existing;
+      return `Opportunity "${name}" already up to date.${note}${ownerNote}`;
+    }
+    const write = definedOnly(dealModel.dealWriteFields(existing, patch, pipeline, { currency }));
+    await db.collection("Deal").doc(existing.id).update({ ...write, ...dealStamp(run) });
+    run.opportunity = { ...existing, ...write };
+    const where = patch.stage ? ` moved to "${patch.stage}"` : " updated";
+    return `Opportunity "${name}"${where}${patch.status ? ` (${patch.status})` : ""}.${note}${ownerNote}`;
+  }
+
+  const target = wanted || stages[0];
+  const title = (await renderFor(run, String(cfg.title || "").trim() || "{{full_name}}")).trim() || contactName(contact);
   const deal = {
-    title, value: Number.isFinite(value) ? value : 0, currency: "USD", pipeline_id: pipeline.id, stage, status, probability: 0,
-    close_date: null, notes: "", tags: [],
+    title, value: value ?? 0, currency, pipeline_id: pipeline.id, stage_id: target.id ?? null, stage: target.name,
+    status: status || "open", probability: null, close_date: null, notes: "", tags: [],
+    source: source || null, lost_reason: status === "lost" && lostReason ? lostReason : null,
+    owner_id: owner?.uid || null, owner_name: owner?.name || null, follower_ids: [], follower_names: [],
     contact_id: contact.id, contact_name: contactName(contact), contact_email: contact.email || null,
     contact_phone: contact.phone || null, contact_company: contact.company || null,
-    sub_account_id: automation.sub_account_id,
-    created_by_automation_id: automation.id, created_at: now, updated_at: now,
+    sub_account_id: automation.sub_account_id, agency_id: subAccount?.agency_id || null,
+    created_by_automation_id: automation.id,
   };
-  const ref = await db.collection("Deal").add(deal);
-  return `Opportunity "${title}" created in "${stage}".`;
+  const write = definedOnly(dealModel.dealWriteFields(null, deal, pipeline, { currency }));
+  const ref = await db.collection("Deal").add({ ...write, ...dealStamp(run) });
+  run.opportunity = { id: ref.id, ...write };
+  return `Opportunity "${title}" created in "${target.name}"${write.status !== "open" ? ` (${write.status})` : ""}.${ownerNote}`;
+}
+
+/**
+ * The opportunities an assign / follower step changes: the one the run is about (triggering opportunity, or the one a
+ * Create / update opportunity step wrote) when it is in the chosen pipeline; otherwise the contact's OPEN
+ * opportunities in that pipeline (cfg.pipeline_id: "" / "all" = any pipeline).
+ */
+async function stepTargetDeals(cfg, run) {
+  const subId = run.automation.sub_account_id;
+  const scope = cfg.pipeline_id && cfg.pipeline_id !== "all" ? String(cfg.pipeline_id) : null;
+  const inScope = (d) => Boolean(d) && d.sub_account_id === subId && (!scope || d.pipeline_id === scope);
+  if (run.opportunity?.id) {
+    const fresh = await loadDoc("Deal", run.opportunity.id);
+    if (inScope(fresh)) return [fresh];
+  }
+  if (!run.contact?.id) return [];
+  return (await contactDeals(subId, run.contact.id)).filter((d) => inScope(d) && isOpen(d));
+}
+
+async function actionAssignOpportunityUser(cfg, run) {
+  if (!String(cfg.user || "").trim()) failStep("Choose a team member.");
+  const owner = await resolveOwnerChoice(cfg.user, run);
+  if (!owner || owner.missing) failStep(`Not assigned: ${owner?.missing || "no team member"}.`);
+  const deals = await stepTargetDeals(cfg, run);
+  if (!deals.length) return "No open opportunity to assign.";
+  let changed = 0;
+  let kept = 0;
+  for (const deal of deals) {
+    if (cfg.only_unassigned && engine.dealOwner(deal)) { kept++; continue; }
+    if (deal.owner_id === owner.uid) continue;
+    const write = definedOnly(dealModel.dealWriteFields(deal, { owner_id: owner.uid, owner_name: owner.name }, null));
+    await db.collection("Deal").doc(deal.id).update({ ...write, ...dealStamp(run) });
+    if (run.opportunity?.id === deal.id) run.opportunity = { ...run.opportunity, ...write };
+    changed++;
+  }
+  const keptNote = kept ? ` ${kept} already had an owner and ${kept === 1 ? "was" : "were"} left as is.` : "";
+  return changed ? `${changed} opportunit${changed === 1 ? "y" : "ies"} assigned to ${owner.name}.${keptNote}` : `Nothing to change - already assigned.${keptNote}`;
+}
+
+async function actionOpportunityFollowers(cfg, run, add) {
+  const ids = Array.from(new Set((Array.isArray(cfg.users) ? cfg.users : []).map((u) => String(u || "").trim()).filter(Boolean)));
+  if (!ids.length) failStep("Choose at least one team member.");
+  const members = [];
+  if (add) {
+    for (const id of ids) {
+      const m = await teamMember(id, run);
+      if (m) members.push(m);
+    }
+    if (!members.length) failStep("None of the chosen team members belong to this sub-account any more.");
+  }
+  const deals = await stepTargetDeals(cfg, run);
+  if (!deals.length) return "No open opportunity to update.";
+  let changed = 0;
+  for (const deal of deals) {
+    const current = Array.isArray(deal.follower_ids) ? deal.follower_ids.map(String) : [];
+    const names = Array.isArray(deal.follower_names) && deal.follower_names.length === current.length ? deal.follower_names : [];
+    const nameOf = (id) => members.find((m) => m.uid === id)?.name || names[current.indexOf(id)] || null;
+    const next = add
+      ? [...current, ...members.map((m) => m.uid).filter((uid) => !current.includes(uid))]
+      : current.filter((id) => !ids.includes(id));
+    if (next.length === current.length && next.every((id, i) => id === current[i])) continue;
+    const write = definedOnly(dealModel.dealWriteFields(deal, { follower_ids: next, follower_names: next.map(nameOf).filter(Boolean) }, null));
+    await db.collection("Deal").doc(deal.id).update({ ...write, ...dealStamp(run) });
+    if (run.opportunity?.id === deal.id) run.opportunity = { ...run.opportunity, ...write };
+    changed++;
+  }
+  const who = add ? members.map((m) => m.name).join(", ") : `${ids.length} team member${ids.length === 1 ? "" : "s"}`;
+  if (!changed) return add ? "Already following." : "They were not following.";
+  return `${add ? "Added" : "Removed"} ${who} ${add ? "to" : "from"} the followers of ${changed} opportunit${changed === 1 ? "y" : "ies"}.`;
+}
+
+/**
+ * Remove opportunity: deletes the contact's opportunities in the chosen pipeline ("all" = every pipeline), any status.
+ * Each deal is first stamped (automation_meta.deleting) so the delete is known to come from this workflow.
+ */
+async function actionRemoveOpportunity(cfg, run) {
+  const scope = String(cfg.pipeline_id || "");
+  if (!scope) failStep("Choose a pipeline (or all pipelines).");
+  const deals = (await contactDeals(run.automation.sub_account_id, run.contact.id)).filter((d) => scope === "all" || d.pipeline_id === scope);
+  if (!deals.length) return "The contact has no opportunity there - nothing removed.";
+  for (const deal of deals) {
+    const ref = db.collection("Deal").doc(deal.id);
+    await ref.update(dealStamp(run, { deleting: true })).catch(() => null);
+    await ref.delete();
+  }
+  if (run.opportunity && deals.some((d) => d.id === run.opportunity.id)) run.opportunity = null;
+  return `Removed ${deals.length} opportunit${deals.length === 1 ? "y" : "ies"}.`;
 }
 
 async function actionUpdateAppointmentStatus(cfg, run) {
@@ -642,7 +888,7 @@ async function stopRun(doc, data, message) {
 }
 
 async function executeAction(action, run, ctx = {}) {
-  if (!run.contact) failStep("This event has no linked contact.");
+  if (!run.contact && !engine.CONTACTLESS_ACTIONS.has(action?.type)) failStep("This event has no linked contact.");
   const cfg = action?.config || {};
   switch (action?.type) {
     case engine.ACTION_TYPES.SEND_REVIEW_REQUEST:
@@ -675,6 +921,14 @@ async function executeAction(action, run, ctx = {}) {
       return actionAssignUser(cfg, run, false);
     case engine.ACTION_TYPES.UPSERT_OPPORTUNITY:
       return actionUpsertOpportunity(cfg, run);
+    case engine.ACTION_TYPES.REMOVE_OPPORTUNITY:
+      return actionRemoveOpportunity(cfg, run);
+    case engine.ACTION_TYPES.ASSIGN_OPPORTUNITY_USER:
+      return actionAssignOpportunityUser(cfg, run);
+    case engine.ACTION_TYPES.ADD_OPPORTUNITY_FOLLOWERS:
+      return actionOpportunityFollowers(cfg, run, true);
+    case engine.ACTION_TYPES.REMOVE_OPPORTUNITY_FOLLOWERS:
+      return actionOpportunityFollowers(cfg, run, false);
     case engine.ACTION_TYPES.UPDATE_APPOINTMENT_STATUS:
       return actionUpdateAppointmentStatus(cfg, run);
     case engine.ACTION_TYPES.SET_DND:
@@ -796,13 +1050,24 @@ async function buildContext(event) {
     pipeline = pipelineId ? await loadDoc("Pipeline", String(pipelineId)).catch(() => null) : null;
     if (pipeline && pipeline.sub_account_id !== event.subAccountId) pipeline = null;
   }
+  const opportunity = event.collection === "Deal" ? event.record || null : null;
   return {
     contact,
-    opportunity: event.collection === "Deal" ? event.record || null : null,
+    opportunity,
+    // "trigger": the run is about this opportunity (opportunity steps change it); "latest": only the contact's
+    // latest opportunity, loaded for opportunity.* filters / merge tags (see withOpportunity).
+    opportunitySource: opportunity ? "trigger" : null,
     appointment: event.collection === "Appointment" ? event.record || null : null,
     pipeline,
     workflow: {},
   };
+}
+
+/** For workflows that read opportunity.* (filters, If / Else, merge tags): the contact's latest opportunity. */
+async function withOpportunity(ctx, subAccountId, automations) {
+  if (ctx.opportunity || !ctx.contact?.id || !automations.some(engine.usesOpportunity)) return ctx;
+  const latest = await latestDealOf(subAccountId, ctx.contact.id);
+  return latest ? { ...ctx, opportunity: latest, opportunitySource: "latest" } : ctx;
 }
 
 function finalStatus(steps) {
@@ -821,7 +1086,7 @@ function stepLabel(node) {
  * window parks the contact. The position is persisted after every step so a
  * crash never repeats an already-delivered email / SMS.
  */
-async function advance({ runRef, steps, startId, automation, ctx, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection, jumps = 0 }) {
+async function advance({ runRef, steps, startId, automation, ctx, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection, jumps = 0, hops = 0 }) {
   let program;
   try {
     program = engine.compileProgram(engine.getSteps(automation));
@@ -830,7 +1095,12 @@ async function advance({ runRef, steps, startId, automation, ctx, subAccount, ru
     return finish(runRef, automation, steps, "failed");
   }
 
-  const run = { automation, contact: ctx.contact ? { ...ctx.contact } : null, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection };
+  const run = {
+    automation, contact: ctx.contact ? { ...ctx.contact } : null, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection, hops,
+    // The opportunity the run is about (steps change it) vs. the contact's latest one (read-only context).
+    opportunity: ctx.opportunitySource === "latest" ? null : ctx.opportunity || null,
+    contextOpportunity: ctx.opportunity || null,
+  };
   const timeWindow = automation.settings?.time_window;
   let cursor = startId;
   let guard = 0;
@@ -922,6 +1192,7 @@ async function advance({ runRef, steps, startId, automation, ctx, subAccount, ru
       continue;
     }
 
+    const oppBefore = run.opportunity?.id || null;
     try {
       const message = await executeAction(node, run, ctx);
       steps.push({ ...log, status: "success", message });
@@ -929,6 +1200,14 @@ async function advance({ runRef, steps, startId, automation, ctx, subAccount, ru
     } catch (err) {
       console.warn(`[automation] ${automation.id} step ${node.id} (${node.type}) failed:`, err?.message);
       steps.push({ ...log, status: "failed", message: err?.message || "Failed" });
+    }
+    if (run.opportunity !== (ctx.opportunitySource === "latest" ? null : ctx.opportunity || null)) {
+      // An opportunity step created / changed / removed the run's opportunity: later steps, If / Else and merge tags
+      // use the new version, and a resume after a Wait reloads it (opportunity_id).
+      ctx.opportunity = run.opportunity || null;
+      ctx.opportunitySource = run.opportunity ? "workflow" : null;
+      run.contextOpportunity = run.opportunity || null;
+      if ((run.opportunity?.id || null) !== oppBefore) await runRef.update({ opportunity_id: run.opportunity?.id || null }).catch(() => null);
     }
     if (run.goalReached) {
       run.goalReached = false;
@@ -983,9 +1262,32 @@ async function enrollmentBlocked(automation, contactId, event) {
   return false;
 }
 
+/**
+ * An opportunity without a contact (or whose contact was deleted) cannot run a workflow whose steps act on a contact.
+ * The skip is logged and kept in the workflow's enrollment history (status "skipped") so people can see why.
+ */
+async function recordNoContactSkip(automation, event, runId) {
+  const message = event.collection === "Deal"
+    ? "Skipped: this opportunity has no contact (or its contact was deleted), and this workflow's steps need a contact."
+    : "Skipped: no contact is linked to this event, and this workflow's steps need a contact.";
+  console.log(`[automation] ${automation.id} not run for ${event.collection || "event"} ${event.recordId || ""} (${event.type}): no contact.`);
+  const at = new Date().toISOString();
+  await db.collection("AutomationRun").doc(runId).create({
+    sub_account_id: automation.sub_account_id, automation_id: automation.id, automation_name: automation.name || "",
+    trigger_type: event.type, trigger_payload: event.payload || {}, record_id: event.recordId || null, record_collection: event.collection || null,
+    contact_id: null, contact_name: "", status: "skipped", skip_reason: "no_contact",
+    steps: [{ index: 0, kind: "info", status: "skipped", message, at }],
+    current_node_id: null, resume_at: null, is_test: false, created_at: at, finished_at: at,
+  }).catch(() => null); // already recorded (redelivered event)
+}
+
 /** Enroll one contact into one workflow for one event and run it. Returns the status, or null if skipped. */
 async function enroll(automation, event, ctx, runId, subAccount, trigger) {
-  const contactId = ctx.contact?.id || event.contactId || null;
+  if (!ctx.contact && engine.workflowNeedsContact(automation)) {
+    await recordNoContactSkip(automation, event, runId);
+    return null;
+  }
+  const contactId = ctx.contact?.id || null;
   if (await enrollmentBlocked(automation, contactId, event)) return null;
 
   const runRef = db.collection("AutomationRun").doc(runId);
@@ -1010,6 +1312,8 @@ async function enroll(automation, event, ctx, runId, subAccount, trigger) {
       wait_for_link: null,
       last_wait_result: null,
       jump_count: 0,
+      hops: Number(event.hops) || 0,
+      opportunity_id: ctx.opportunitySource === "trigger" ? ctx.opportunity?.id || null : null,
       claimed_at: startedAt,
       is_test: false,
       created_at: startedAt,
@@ -1036,6 +1340,7 @@ async function enroll(automation, event, ctx, runId, subAccount, trigger) {
   return advance({
     runRef, steps: [], startId, automation, ctx: { ...ctx, workflow: {} }, subAccount, runId,
     triggerType: event.type, triggerPayload: event.payload, recordId: event.recordId || null, recordCollection: event.collection || null,
+    hops: Number(event.hops) || 0,
   });
 }
 
@@ -1133,14 +1438,20 @@ async function processEvents(events, eventId, { onlyAutomationId = null } = {}) 
         .get();
       automationsBySub.set(subId, snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.deleted_at));
     }
-    // A workflow is never re-triggered by a record it created itself (deal / task made by its own action).
-    const madeBy = event.record?.created_by_automation_id || event.record?.automation_id || null;
+    // A workflow is never re-triggered by its own write: deals carry the writing workflow (event.sourceAutomationId,
+    // see engine.detectDealEvents); a deal it created only for that creating write (later edits by people count);
+    // tasks / messages it made (Activity.automation_id).
+    const madeBy = event.sourceAutomationId
+      || (event.collection === "Deal"
+        ? (event.type === engine.TRIGGER_TYPES.OPPORTUNITY_CREATED ? event.record?.created_by_automation_id : null)
+        : event.record?.automation_id)
+      || null;
     const candidates = automationsBySub
       .get(subId)
       .filter((a) => a.sub_account_id === subId && (!onlyAutomationId || a.id === onlyAutomationId) && a.id !== madeBy);
     if (!candidates.length) continue;
 
-    const ctx = await buildContext(event);
+    const ctx = await withOpportunity(await buildContext(event), subId, candidates);
     // Legacy workflows keep their workflow-level conditions.
     const matching = candidates
       .map((a) => ({ automation: a, trigger: engine.findMatchingTrigger(a, event, ctx) }))
@@ -1200,13 +1511,19 @@ async function resumeDueRuns({ batchSize = 100 } = {}) {
       const record = claimed.record_id && claimed.record_collection ? await loadDoc(claimed.record_collection, claimed.record_id) : null;
       // A "wait for reply" that is still flagged when it wakes up ran out of time.
       const waitResult = claimed.wait_for_reply || claimed.wait_for_link ? "timeout" : claimed.last_wait_result || null;
-      const ctx = {
+      // The run's opportunity (fresh): the one a step created / updated, else the triggering deal.
+      const oppId = claimed.opportunity_id || (claimed.record_collection === "Deal" ? claimed.record_id : null);
+      let opportunity = oppId ? (record && record.id === oppId && claimed.record_collection === "Deal" ? record : await loadDoc("Deal", oppId)) : null;
+      if (opportunity && opportunity.sub_account_id !== claimed.sub_account_id) opportunity = null;
+      let ctx = {
         contact: contact && contact.sub_account_id === claimed.sub_account_id ? contact : null,
-        opportunity: claimed.record_collection === "Deal" ? record : null,
+        opportunity,
+        opportunitySource: opportunity ? "trigger" : null,
         appointment: claimed.record_collection === "Appointment" ? record : null,
         workflow: { last_wait_result: waitResult },
       };
-      if (!ctx.contact) {
+      ctx = await withOpportunity(ctx, claimed.sub_account_id, [automation]);
+      if (!ctx.contact && engine.workflowNeedsContact(automation)) {
         steps.push({ index: steps.length, kind: "info", status: "stopped", message: "Contact no longer exists.", at: new Date().toISOString() });
         await doc.ref.update({ status: "stopped", steps, resume_at: null, wait_for_reply: false, current_node_id: null, finished_at: new Date().toISOString() });
         await db.collection("Automation").doc(automation.id).update({ enrolled_active: FieldValue.increment(-1) }).catch(() => null);
@@ -1235,6 +1552,7 @@ async function resumeDueRuns({ batchSize = 100 } = {}) {
           runRef: doc.ref, steps, startId: resumeFrom, automation, ctx, subAccount,
           runId: doc.id, triggerType: claimed.trigger_type, triggerPayload: claimed.trigger_payload,
           recordId: claimed.record_id, recordCollection: claimed.record_collection, jumps: claimed.jump_count || 0,
+          hops: Number(claimed.hops) || 0,
         });
       }
       resumed++;
@@ -1262,8 +1580,8 @@ async function resumeDueRuns({ batchSize = 100 } = {}) {
  */
 async function runTest(automation, contact, subAccount, runId) {
   const program = engine.compileProgram(engine.getSteps(automation));
-  const ctx = { contact: { ...contact }, opportunity: null, appointment: null, workflow: {} };
-  const run = { automation, contact: ctx.contact, subAccount, runId, triggerType: "manual_test", triggerPayload: {} };
+  const ctx = await withOpportunity({ contact: { ...contact }, opportunity: null, appointment: null, workflow: {} }, automation.sub_account_id, [automation]);
+  const run = { automation, contact: ctx.contact, subAccount, runId, triggerType: "manual_test", triggerPayload: {}, hops: 0, opportunity: null, contextOpportunity: ctx.opportunity || null };
   const steps = [];
   let cursor = program.startId;
   let guard = 0;
@@ -1291,6 +1609,7 @@ async function runTest(automation, contact, subAccount, runId) {
         const message = await executeAction(node, run, ctx);
         steps.push({ ...log, status: "success", message });
         ctx.contact = { ...run.contact };
+        if (run.opportunity) ctx.opportunity = run.contextOpportunity = run.opportunity;
       } catch (err) {
         steps.push({ ...log, status: "failed", message: err?.message || "Failed" });
       }

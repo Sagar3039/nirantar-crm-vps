@@ -23,6 +23,9 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { useAuth } from "@/lib/AuthContext";
+import { isRestrictedUser } from "@/lib/pipelineOps";
+import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StatCard, StatGrid } from "@/components/app/kit";
 import { toast } from "sonner";
@@ -35,8 +38,10 @@ const rateOf = (aff) => (Number(String(aff.commissionRate ?? "20").replace(/[^0-
  *                 / forms when the post carries ref=CODE)
  *  - sales      = value of WON opportunities belonging to those contacts
  *  - earnings   = sales x commission rate
+ * Staff limited to "only assigned data" can only read the deals they own or follow, so their sales figures cover
+ * those deals only (`partialSales`).
  */
-async function withLiveStats(list, accountId) {
+async function withLiveStats(list, accountId, user = null) {
   try {
     const codes = Array.from(new Set(list.map((a) => a.code).filter(Boolean)));
     const contactsByCode = {};
@@ -44,13 +49,14 @@ async function withLiveStats(list, accountId) {
       const snap = await getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("referred_by", "in", codes.slice(i, i + 30))));
       snap.docs.forEach((d) => { (contactsByCode[d.data().referred_by] ||= []).push(d.id); });
     }
-    const won = await getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId), where("status", "==", "won")));
+    const won = await loadAccountDeals(user, accountId, [["status", "won"]]);
+    const partialSales = Boolean(user?.uid) && isRestrictedUser(user, accountId);
     const wonByContact = {};
-    won.docs.forEach((d) => { const v = d.data(); wonByContact[v.contact_id] = (wonByContact[v.contact_id] || 0) + (Number(v.value) || 0); });
+    won.forEach((v) => { wonByContact[v.contact_id] = (wonByContact[v.contact_id] || 0) + (Number(v.value) || 0); });
     return list.map((a) => {
       const ids = contactsByCode[a.code] || [];
       const sales = ids.reduce((n, id) => n + (wonByContact[id] || 0), 0);
-      return { ...a, referrals: ids.length, salesGenerated: sales, earnings: Math.round(sales * rateOf(a) * 100) / 100 };
+      return { ...a, referrals: ids.length, salesGenerated: sales, earnings: Math.round(sales * rateOf(a) * 100) / 100, partialSales };
     });
   } catch (err) {
     console.error("Could not compute affiliate statistics:", err);
@@ -59,6 +65,7 @@ async function withLiveStats(list, accountId) {
 }
 
 export default function AffiliateManagerView({ accountId }) {
+  const { user } = useAuth() || {};
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,7 +93,7 @@ export default function AffiliateManagerView({ accountId }) {
       );
       const snap = await getDocs(q);
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setAffiliates(await withLiveStats(list, accountId));
+      setAffiliates(await withLiveStats(list, accountId, user));
     } catch (err) {
       console.error("Error loading affiliates:", err);
     } finally {
@@ -206,7 +213,7 @@ export default function AffiliateManagerView({ accountId }) {
       <StatGrid>
         <StatCard label="Active Affiliates" icon={Users} value={totalAffiliates} />
         <StatCard label="Total Referrals" icon={Handshake} value={totalReferrals} />
-        <StatCard label="Sales Generated" icon={DollarSign} value={`$${totalSales.toLocaleString()}`} />
+        <StatCard label="Sales Generated" icon={DollarSign} value={`${totalSales.toLocaleString()}`} hint={affiliates.some((a) => a.partialSales) ? "From opportunities you own or follow" : undefined} />
         <StatCard label="Commission Payouts" icon={DollarSign} value={`$${totalEarnings.toLocaleString()}`} />
       </StatGrid>
 

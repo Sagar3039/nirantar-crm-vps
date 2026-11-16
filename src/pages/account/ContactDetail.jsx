@@ -26,9 +26,8 @@ import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, g
 import { listScoped } from "@/lib/tenantScope";
 import { confirmAction, promptText } from "@/components/app/confirm";
 import { listAssignees, listContactPayments } from "@/lib/crmApi";
-import { combineDeals } from "@/lib/crmModel";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
-import { dealStageName } from "@/components/pipeline/pipelineConstants";
+import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
 
 
 const _getDocs = async (coll, filters) => {
@@ -168,7 +167,6 @@ export default function ContactDetail() {
   const [mainView, setMainView] = useState("panel");
   const [activities, setActivities] = useState([]);
   const [activityFilter, setActivityFilter] = useState("all");
-  const [deals, setDeals] = useState([]);
   const [snippets, setSnippets] = useState([]);
   const [showRightPanel, setShowRightPanel] = useState(true);
   const [starred, setStarred] = useState(() => {
@@ -336,19 +334,8 @@ export default function ContactDetail() {
       });
       setActivities((acts || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)));
 
-      // 6. Load associated deals
-      const [linkedDeals, legacyOpps, contactTasks, pipelineDocs] = await Promise.all([
-        _getDocs("Deal", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
-        _getDocs("Opportunity", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
-        _getDocs("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => []),
-        _getDocs("Pipeline", { sub_account_id: accountId }).catch(() => [])
-      ]);
-      // Show each deal's current stage name (resolved by stage_id, then by the stored name).
-      const pipes = pipelineDocs || [];
-      setDeals(combineDeals(linkedDeals || [], legacyOpps || [], pipes).map(d => {
-        const pipe = pipes.find(p => p.id === d.pipeline_id);
-        return pipe ? { ...d, stage: dealStageName(d, pipe.stages || []) || d.stage } : d;
-      }));
+      // 6. Tasks from the Task collection (the contact's opportunities load in <ContactOpportunities />)
+      const contactTasks = await _getDocs("Task", { contact_id: contactId, sub_account_id: accountId }).catch(() => []);
       setDirectTasks(contactTasks || []);
 
       // 7. Load appointments
@@ -2003,47 +1990,10 @@ export default function ContactDetail() {
                   )}
                 </div>
 
-                {/* Associated Opportunities */}
-                <div className="space-y-2 pt-2 border-t border-line">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[13px] font-semibold text-ink">Associated Opportunities</p>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/account/${accountId}/opportunities`)}
-                      className="text-[11px] text-blue-400 hover:underline font-semibold"
-                    >
-                      View Pipeline ↗
-                    </button>
-                  </div>
-
-                {deals.length === 0 ? (
-                  <div className="text-center py-10 text-ink-3 text-[13px] space-y-1">
-                    <p>No active opportunities associated with this contact.</p>
-                  </div>
-                ) : (
-                  deals.map(d => (
-                    <div key={d.id} className="border border-line rounded-xl p-3 bg-surface-1 space-y-1 ">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-[13px] text-ink">{d.title}</span>
-                        <span className="font-semibold text-[13px] text-emerald-400">
-                          ${Number(d.value || 0).toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <span className="text-[11px] bg-surface-3 px-2 py-0.5 rounded font-medium text-ink-3">
-                          Stage: {d.stage || "—"}
-                        </span>
-                        {d.status === "lost" && d.lost_reason && (
-                          <span className="text-[11px] text-ink-3">Lost reason: {d.lost_reason}</span>
-                        )}
-                        <span className={cn("text-[11px] px-2 py-0.5 rounded font-semibold capitalize", d.status === "won" ? "bg-emerald-500/10 text-emerald-300" : d.status === "lost" ? "bg-red-500/10 text-red-300" : "bg-blue-500/10 text-blue-300")}>
-                          {d.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
+                {/* Opportunities of this contact (src/components/pipeline/modal/ContactOpportunities.jsx) */}
+                <div className="pt-2 border-t border-line">
+                  <ContactOpportunities accountId={accountId} contact={contact} subAccount={subAccountData} assignees={teamMembers} />
+                </div>
               </div>
             )}
 

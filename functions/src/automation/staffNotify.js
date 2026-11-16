@@ -3,6 +3,7 @@
  *
  *   new contact assigned to them     -> email      (notifications.email + new_lead)
  *   new opportunity assigned to them -> email      (notifications.email + new_deal)
+ *   opportunity re-assigned to them  -> email      (notifications.email + new_deal; owner changed on an existing deal)
  *   appointment booked for them      -> email      (notifications.email + appointment_booked)
  *                                       (booking-calendar appointments are announced by the calendar itself,
  *                                        which applies the same switches - see calendarBooking.notifyAppointment)
@@ -20,10 +21,16 @@ const { db } = require("../lib/admin");
 
 const DEFAULTS = { email: true, sms: false, in_app: true, new_lead: true, new_deal: true, appointment_booked: true };
 const prefsOf = (user) => ({ ...DEFAULTS, ...(user?.notifications || {}) });
+/** The My Staff switch that covers a kind (a re-assigned opportunity uses the "new opportunity" switch). */
+const PREF_KEY = { deal_assigned: "new_deal" };
+
+/** Who owns a deal: owner_id (current), then the fields older deals used. */
+const dealAssignee = (record) => record.owner_id || record.assigned_to || record.owner_uid || record.assigned_user_id;
 
 const KIND = {
   contact_created: "new_lead",
   opportunity_created: "new_deal",
+  opportunity_assigned: "deal_assigned", // owner changed on an existing opportunity (engine.detectDealEvents)
   appointment_created: "appointment_booked",
   inbound_message_received: "client_reply",
   task_added: "task_assigned",
@@ -54,6 +61,7 @@ function message(kind, record, contact, link) {
   const name = (r) => `${r?.first_name || ""} ${r?.last_name || ""}`.trim() || r?.name || r?.email || r?.phone || "a contact";
   if (kind === "new_lead") return { subject: `New contact: ${name(record)}`, text: `${name(record)} was added and assigned to you.\n\n${link}` };
   if (kind === "new_deal") return { subject: `New opportunity: ${record.title || record.name || "Untitled"}`, text: `${record.title || record.name || "A new opportunity"} was assigned to you${contact ? ` (${name(contact)})` : ""}.\n\n${link}` };
+  if (kind === "deal_assigned") return { subject: `Opportunity assigned to you: ${record.title || record.name || "Untitled"}`, text: `${record.title || record.name || "An opportunity"} is now yours${contact ? ` (${name(contact)})` : ""}.\n\n${link}` };
   if (kind === "appointment_booked") {
     const when = record.start_time ? new Date(record.start_time).toUTCString() : "";
     return { subject: `Appointment booked: ${record.title || "Appointment"}`, text: `${record.title || "An appointment"}${when ? ` on ${when}` : ""} was booked for you.\n\n${link}` };
@@ -75,8 +83,9 @@ function inAppEntry(kind, record, contact, subAccountId, contactId) {
   if (kind === "new_lead") {
     return { title: `New contact: ${contactName(record)}`, body: "A new contact was assigned to you.", link: `${base}/contacts/${contactId || record.id}` };
   }
-  if (kind === "new_deal") {
-    return { title: `New opportunity: ${record.title || record.name || "Untitled"}`, body: `Assigned to you${who ? ` · ${who}` : ""}`, link: `${base}/opportunities` };
+  if (kind === "new_deal" || kind === "deal_assigned") {
+    const label = kind === "new_deal" ? "New opportunity" : "Opportunity assigned to you";
+    return { title: `${label}: ${record.title || record.name || "Untitled"}`, body: `Assigned to you${who ? ` · ${who}` : ""}`, link: `${base}/opportunities` };
   }
   if (kind === "appointment_booked" || kind === "appointment_cancelled") {
     const verb = kind === "appointment_booked" ? "booked" : "cancelled";
@@ -134,6 +143,8 @@ async function notifyOne(event) {
   const record = event.record;
   if (!kind || !record || !event.subAccountId) return "ignored";
   if (kind === "new_lead" && (record.created_source === "import" || record.automation_run_id)) return "skipped";
+  // CSV import with "Don't trigger workflows for imported opportunities" (the engine does not emit this event either).
+  if (kind === "new_deal" && record.skip_automation === true) return "skipped";
   if (kind === "appointment_cancelled" && String(record.status || "").toLowerCase() !== "cancelled") return "ignored";
   if (kind === "task_assigned" && !event.contactId) return "ignored";
 
@@ -147,11 +158,15 @@ async function notifyOne(event) {
   // Who: the record's assignee; for a reply, the contact's assignee.
   const who = kind === "client_reply" ? contact?.assigned_to
     : kind === "task_assigned" ? record.assignee_id || record.assigned_to || record.owner_email
-      : record.assigned_to || record.owner_uid || record.assigned_user_id;
+      : kind === "new_deal" || kind === "deal_assigned" ? dealAssignee(record)
+        : record.assigned_to || record.owner_uid || record.assigned_user_id;
   const user = await assignee(who, event.subAccountId, subAccount);
   if (!user) return "no_assignee";
-  // Nobody is told about their own action (for a cancellation that is whoever cancelled, not who booked it).
-  const actor = kind === "appointment_cancelled" ? record.cancelled_by || record.updated_by : record.created_by;
+  // Nobody is told about their own action (for a cancellation that is whoever cancelled, not who booked it; for a
+  // re-assignment whoever changed the owner).
+  const actor = kind === "appointment_cancelled" ? record.cancelled_by || record.updated_by
+    : kind === "deal_assigned" ? record.assigned_by || record.updated_by
+      : record.created_by;
   if (actor && (actor === user.uid || actor === user.email)) return "self";
   const prefs = prefsOf(user);
 
@@ -160,7 +175,7 @@ async function notifyOne(event) {
   if (kind === "task_assigned" || kind === "appointment_cancelled") return inApp ? "in_app" : "off";
   if (kind === "appointment_booked" && record.booking_calendar_id) return "calendar_notifies"; // the calendar emails the host
 
-  const path = kind === "new_deal" ? "opportunities" : kind === "appointment_booked" ? "calendars" : `contacts/${event.contactId || record.id}`;
+  const path = kind === "new_deal" || kind === "deal_assigned" ? "opportunities" : kind === "appointment_booked" ? "calendars" : `contacts/${event.contactId || record.id}`;
   const link = `${appUrl()}/account/${event.subAccountId}/${path}`;
   const msg = message(kind, record, contact, link);
 
@@ -171,7 +186,7 @@ async function notifyOne(event) {
     await require("../twilioMessaging").deliverSms(event.subAccountId, { to: phone, message: msg.sms.slice(0, 320) });
     return "sms";
   }
-  if (prefs.email === false || prefs[kind] === false || !user.email) return "off";
+  if (prefs.email === false || prefs[PREF_KEY[kind] || kind] === false || !user.email) return "off";
   await require("../email").sendEmailInternal({
     to: user.email, subject: msg.subject, text: msg.text, subAccountId: event.subAccountId,
     senderName: subAccount?.name || undefined,

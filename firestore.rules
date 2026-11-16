@@ -145,32 +145,14 @@ service cloud.firestore {
       return request.auth.token.email != null && request.auth.token.email_verified == true;
     }
 
+    // Both use the role the person has INSIDE the document's sub-account (roleFor). The global role alone used to be
+    // enough, so someone who is staff elsewhere but only a Viewer of this sub-account could still write here.
     function isSubAccountAdminForDoc(data) {
-      let subAccountId = docSubAccount(data);
-      let hasScoped = subAccountId != ''
-        && 'subaccount_access' in callerProfile()
-        && subAccountId in callerProfile().subaccount_access
-        && 'role' in callerProfile().subaccount_access[subAccountId];
-      return isActiveUser() && (
-        isSubAccountAdmin()
-        || (hasScoped && (
-          callerProfile().subaccount_access[subAccountId].role == 'sub_account_admin'
-          || callerProfile().subaccount_access[subAccountId].role == 'sub_account_owner'
-        ))
-      );
+      return isActiveUser() && roleFor(docSubAccount(data)) in ['sub_account_admin', 'sub_account_owner'];
     }
 
     function isStaffForDoc(data) {
-      let subAccountId = docSubAccount(data);
-      let hasScoped = subAccountId != ''
-        && 'subaccount_access' in callerProfile()
-        && subAccountId in callerProfile().subaccount_access
-        && 'role' in callerProfile().subaccount_access[subAccountId];
-      return isActiveUser() && (
-        callerRole() == 'staff'
-        || callerRole() == 'agency_owner'
-        || (hasScoped && callerProfile().subaccount_access[subAccountId].role == 'staff')
-      );
+      return isActiveUser() && roleFor(docSubAccount(data)) in ['staff', 'agency_owner'];
     }
 
     // Billing lock. Cloud Functions (billing/lockMarkers.js) keep marker docs in TenantLock/:
@@ -259,7 +241,8 @@ service cloud.firestore {
     function privilegedUserFields() {
       // email / phone are identities: the server matches invites and sub-account owners on them, so
       // only verified sign-ins (via Cloud Functions) may set them.
-      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone'];
+      // restrict_assigned_data ("only assigned data") limits what the person sees, so they must not clear it themselves.
+      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone', 'restrict_assigned_data'];
     }
 
     // ---- Platform-level: Agencies -----------------------------------
@@ -345,7 +328,7 @@ service cloud.firestore {
     // defaults off for Staff, and can be overridden per-user. Every other
     // CRM collection uses the same 'general' module with the same
     // defaults. Viewer is always read-only (staffModulePermission is
-    // never reached for viewer since isStaff() is false).
+    // never reached for a viewer since isStaffForDoc() is false for them).
 
     // ---- Conversation AI: every write goes through the aiAgent* / aiSuggestion* callables ----------------
     match /AIAgent/{docId} {
@@ -382,8 +365,8 @@ service cloud.firestore {
         && (
           isPlatformAdmin()
           || isAgencyOwner()
-          || isSubAccountAdmin()
-          || (callerRole() == 'staff'
+          || isSubAccountAdminForDoc(resource.data)
+          || (roleFor(docSubAccount(resource.data)) == 'staff'
               && callerProfile().get('permissions', {}).get('calling', {}).get('recordings', false) == true)
         );
       allow write: if false;
@@ -499,6 +482,8 @@ service cloud.firestore {
         && (
           (request.resource.data.get('channel', '') == 'opportunity_import'
             && canWriteTenantDoc(request.resource.data, 'opportunities', 'create'))
+          || (request.resource.data.get('channel', '') == 'opportunity_bulk_edit'
+            && canWriteTenantDoc(request.resource.data, 'opportunities', 'edit'))
           || (request.resource.data.get('channel', '') == 'tag'
             && canWriteTenantDoc(request.resource.data, 'contacts', 'edit'))
           || (request.resource.data.get('channel', '') == 'import'
@@ -596,20 +581,96 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
+    // ---- Opportunities (Deal) ------------------------------------------------------------------------------
+    // "Only assigned data" (My Staff > Roles & Permissions, Users.restrict_assigned_data): a restricted person who is
+    // not an admin of the sub-account (nor its agency owner / the platform admin) sees and edits only the deals they
+    // own or follow, and must own the deals they create. Their screens therefore query owner_id == uid and
+    // follower_ids array-contains uid (src/lib/pipelineOps.js subscribeDeals); an unfiltered query is refused.
+    function seesOnlyAssigned(data) {
+      return callerProfile().get('restrict_assigned_data', false) == true
+        && !(roleFor(docSubAccount(data)) in ['platform_admin', 'agency_owner', 'sub_account_admin', 'sub_account_owner']);
+    }
+
+    function canSeeDeal(data) {
+      return !seesOnlyAssigned(data)
+        || data.get('owner_id', null) == request.auth.uid
+        || request.auth.uid in data.get('follower_ids', []);
+    }
+
+    // The shape reports and workflows rely on, checked for the keys a write sets (create) or changes (update), so
+    // older deals with other values keep working until those fields are edited. skip_automation / import_batch_id
+    // come from the CSV import ("don't trigger workflows").
+    function dealShapeOk(next, changed) {
+      return (!('status' in changed) || next.status in ['open', 'won', 'lost', 'abandoned'])
+        && (!('value' in changed) || next.value is number)
+        && (!('skip_automation' in changed) || next.skip_automation is bool)
+        && (!('import_batch_id' in changed) || next.import_batch_id is string);
+    }
+
+    // Migrate-on-edit: the board rewrites a legacy Opportunity as a Deal with the same id, keeping its creator and
+    // marking it migrated_from so no "Opportunity created" workflow fires. Opportunity docs can't be created from the
+    // browser, so this can't be used to fake a migration.
+    function isLegacyMigration(docId, next) {
+      return next.get('migrated_from', null) == 'Opportunity'
+        && exists(/databases/$(database)/documents/Opportunity/$(docId))
+        && docSubAccount(get(/databases/$(database)/documents/Opportunity/$(docId)).data) == docSubAccount(next);
+    }
+
+    // created_by is the caller; workflow / migration markers (migrated_from, created_by_automation_id,
+    // automation_meta) are stamped only by Cloud Functions, except for a real legacy migration.
+    function dealCreateOk(docId, next) {
+      return dealShapeOk(next, next.keys())
+        && (!seesOnlyAssigned(next) || next.get('owner_id', null) == request.auth.uid)
+        && ((next.get('created_by', null) == request.auth.uid
+            && !next.keys().hasAny(['migrated_from', 'created_by_automation_id', 'automation_meta']))
+          || isLegacyMigration(docId, next));
+    }
+
+    function dealUpdateOk(prev, next) {
+      let changed = next.diff(prev).affectedKeys();
+      return canSeeDeal(prev)
+        && dealShapeOk(next, changed)
+        && !changed.hasAny(['created_by', 'migrated_from', 'created_by_automation_id', 'automation_meta', 'skip_automation', 'import_batch_id']);
+    }
+
     match /Deal/{docId} {
-      allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities');
-      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete');
+      allow read: if canReadTenantDoc(resource.data) && canSeeDeal(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'opportunities', 'create')
+        && dealCreateOk(docId, request.resource.data);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities')
+        && dealUpdateOk(resource.data, request.resource.data);
+      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete') && canSeeDeal(resource.data);
     }
 
     // Legacy collection (Deal is the only opportunity collection now): read for display, update/delete for
     // "migrate on edit" (the board writes the Deal twin with the same id, then deletes this doc); no new docs.
+    // Same "only assigned data" limit as Deal; removing one needs the opportunities delete permission.
     match /Opportunity/{docId} {
-      allow read: if canReadTenantDoc(resource.data);
+      allow read: if canReadTenantDoc(resource.data) && canSeeDeal(resource.data);
       allow create: if false;
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities');
-      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'edit');
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'opportunities') && canSeeDeal(resource.data);
+      allow delete: if canWriteTenantDoc(resource.data, 'opportunities', 'delete') && canSeeDeal(resource.data);
+    }
+
+    // Saved board filters. A personal view is private to its owner; a shared view is visible to everyone in the
+    // sub-account and can be changed or removed by its owner or a sub-account admin. Viewers may save views too
+    // (a view only holds filters, never opportunity data). owner_uid never changes.
+    function ownsView(data) {
+      return data.get('owner_uid', null) == request.auth.uid;
+    }
+
+    function canManageView(data) {
+      return ownsView(data) || (data.get('shared', false) == true && canFullyWriteTenantDoc(data));
+    }
+
+    match /OpportunityView/{docId} {
+      allow read: if canReadTenantDoc(resource.data) && (resource.data.get('shared', false) == true || ownsView(resource.data));
+      allow create: if writesAllowed() && canReadTenantDoc(request.resource.data) && ownsView(request.resource.data);
+      allow update: if writesAllowed() && canReadTenantDoc(resource.data)
+        && preservesTenantScope(resource.data, request.resource.data)
+        && request.resource.data.get('owner_uid', null) == resource.data.get('owner_uid', null)
+        && canManageView(resource.data);
+      allow delete: if writesAllowed() && canReadTenantDoc(resource.data) && canManageView(resource.data);
     }
 
     match /Conversation/{docId} {

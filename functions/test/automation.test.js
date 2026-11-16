@@ -90,9 +90,10 @@ test("detectDealEvents detects deal creation and stage changes", () => {
     { sub_account_id: subAccountId, stage: "Discovery", pipeline_id: "pipe_1", status: "open" },
     { sub_account_id: subAccountId, stage: "Proposal", pipeline_id: "pipe_1", status: "open" }
   );
-  assert.strictEqual(moved.length, 1);
-  assert.strictEqual(moved[0].type, engine.TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED);
+  // A stage move plus the generic "opportunity changed" event (fields: stage).
+  assert.deepStrictEqual(moved.map((e) => e.type), [engine.TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED, engine.TRIGGER_TYPES.OPPORTUNITY_CHANGED]);
   assert.strictEqual(moved[0].payload.stage, "Proposal");
+  assert.deepStrictEqual(moved[1].payload.fields, ["stage"]);
 });
 
 test("detectAppointmentEvents detects appointment creation and status changes", () => {
@@ -180,12 +181,12 @@ test("detectDealEvents uses stage_id when both versions have one", () => {
   assert.strictEqual(engine.detectDealEvents("d1", { ...base, stage: "Qualified", stage_id: "st3" }, { ...base, stage: "Hot", stage_id: "st3" }).length, 0);
   // Backfilling stage_id on a legacy deal is not a move either.
   assert.strictEqual(engine.detectDealEvents("d1", { ...base, stage: "New" }, { ...base, stage: "New", stage_id: "st1" }).length, 0);
-  const moved = engine.detectDealEvents("d1", { ...base, stage: "New", stage_id: "st1" }, { ...base, stage: "Hot", stage_id: "st3" });
+  const moved = engine.detectDealEvents("d1", { ...base, stage: "New", stage_id: "st1" }, { ...base, stage: "Hot", stage_id: "st3" }).filter((e) => e.type === engine.TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED);
   assert.strictEqual(moved.length, 1);
   assert.strictEqual(moved[0].payload.stage_id, "st3");
   assert.strictEqual(moved[0].payload.from_stage_id, "st1");
   // Legacy deal moved by name only.
-  const legacy = engine.detectDealEvents("d1", { ...base, stage: "New" }, { ...base, stage: "Won" });
+  const legacy = engine.detectDealEvents("d1", { ...base, stage: "New" }, { ...base, stage: "Won" }).filter((e) => e.type === engine.TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED);
   assert.strictEqual(legacy.length, 1);
   assert.strictEqual(legacy[0].payload.stage_id, "");
 });

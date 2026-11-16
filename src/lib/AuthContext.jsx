@@ -117,6 +117,8 @@ function buildUserObject(uid, firebaseUser, data = {}, currentActiveAgency = nul
     activeAgencyId: isPlatformAdmin ? currentActiveAgency : null,
     assigned_subaccounts: assigned,
     subaccount_access: data.subaccount_access || {},
+    // "Only assigned data" (My Staff): limits which opportunities this user can read (see pipelineOps.isRestrictedUser).
+    restrict_assigned_data: data.restrict_assigned_data === true,
     permissions,
     isPlatformAdmin,
     isAgencyOwner,

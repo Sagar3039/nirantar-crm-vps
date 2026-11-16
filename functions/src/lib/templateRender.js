@@ -11,6 +11,8 @@
  *   {{location.name|email|phone|website|address|city|state|postal_code|country|full_address}}
  *   {{user.name|first_name|last_name|email|phone}} the contact's assigned user (else the sender)
  *   {{trigger_link.<key>}}                         personalised tracked Trigger Link URL
+ *   {{opportunity.name|value|currency|stage|pipeline|status|owner|source|lost_reason|close_date|id}}
+ *                                                  the workflow's opportunity (context.opportunity, workflows only)
  *   {{right_now.date|time|year}}                   in the sub-account's time zone
  *
  * A tag that cannot be resolved renders as an empty string - never as "{{...}}" in a sent message. Tags that a
@@ -62,6 +64,15 @@ const MERGE_TAGS = Object.freeze([
   { tag: "location.full_address", label: "Location Full Address" },
   { tag: "location.website", label: "Location Website" },
 
+  { tag: "opportunity.name", label: "Opportunity Name" },
+  { tag: "opportunity.value", label: "Opportunity Value" },
+  { tag: "opportunity.stage", label: "Opportunity Stage" },
+  { tag: "opportunity.pipeline", label: "Opportunity Pipeline" },
+  { tag: "opportunity.status", label: "Opportunity Status" },
+  { tag: "opportunity.owner", label: "Opportunity Owner" },
+  { tag: "opportunity.source", label: "Opportunity Source" },
+  { tag: "opportunity.lost_reason", label: "Opportunity Lost Reason" },
+
   { tag: "right_now.date", label: "Current Date" },
   { tag: "right_now.time", label: "Current Time" },
   { tag: "right_now.year", label: "Current Year" },
@@ -80,7 +91,7 @@ const STANDARD_CONTACT_KEYS = new Set([
 ]);
 
 // ("timezone" is deliberately not here: Contact docs have a timezone field of their own.)
-const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "triggerLinks", "extra"];
+const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "triggerLinks", "extra", "opportunity"];
 
 /** "Favorite Color" -> "favorite_color" (same slug the Custom Fields / Custom Values settings pages show). */
 function slugKey(v) {
@@ -110,7 +121,7 @@ function validTimeZone(tz) {
 }
 
 function normalize(context) {
-  if (!isContext(context)) return { contact: context || {}, user: {}, location: {}, customValues: {}, customFieldKeys: null, triggerLinks: null, extra: {}, timezone: null };
+  if (!isContext(context)) return { contact: context || {}, user: {}, location: {}, customValues: {}, customFieldKeys: null, triggerLinks: null, extra: {}, timezone: null, opportunity: {} };
   const location = context.location || context.subAccount || {};
   const tz = [context.timezone, location.timezone].find(validTimeZone) || null;
   const extra = {};
@@ -124,7 +135,34 @@ function normalize(context) {
     triggerLinks: context.triggerLinks || null,
     extra,
     timezone: tz,
+    opportunity: context.opportunity && typeof context.opportunity === "object" ? context.opportunity : {},
   };
+}
+
+/**
+ * {{opportunity.*}}. The opportunity is a Deal doc; runner.js adds `pipeline_name`. Returns null for an unknown key.
+ * The value is the plain number ("1500"), so it also works as Math & formatter input.
+ */
+function opportunityValue(opp, key) {
+  switch (key) {
+    case "id": return toText(opp.id);
+    case "name": case "title": case "opportunity_name": return toText(opp.title || opp.name);
+    case "value": case "monetary_value": case "lead_value":
+      return opp.value === undefined || opp.value === null || opp.value === "" ? "" : toText(Number(opp.value) || 0);
+    case "currency": return toText(opp.currency);
+    case "stage": case "stage_name": case "pipeline_stage": return toText(opp.stage);
+    case "pipeline": case "pipeline_name": return toText(opp.pipeline_name);
+    case "status": return toText(opp.status || (opp.id ? "open" : ""));
+    case "owner": case "owner_name": case "assigned_to": return toText(opp.owner_name);
+    case "source": return toText(opp.source);
+    case "lost_reason": return toText(opp.lost_reason);
+    case "close_date": return toText(opp.close_date);
+    default: {
+      const cf = /^custom_fields\.(.+)$/.exec(key);
+      if (cf) return customFieldValue(opp, cf[1]);
+      return null;
+    }
+  }
 }
 
 function customFieldValue(contact, id) {
@@ -148,9 +186,11 @@ function mergeValue(context, rawTag) {
   if (!rawTag) return "";
   const raw = String(rawTag).trim();
   const key = raw.toLowerCase();
-  const { contact, user, location, customValues, customFieldKeys, triggerLinks, extra, timezone } = normalize(context);
+  const { contact, user, location, customValues, customFieldKeys, triggerLinks, extra, timezone, opportunity } = normalize(context);
 
   if (Object.prototype.hasOwnProperty.call(extra, key)) return toText(extra[key]);
+
+  if (key.startsWith("opportunity.")) return opportunityValue(opportunity, key.slice("opportunity.".length));
 
   // {{trigger_link.<key>}} -> tracked URL for this contact (empty when the link does not exist in this sub-account)
   if (key.startsWith("trigger_link.")) {
@@ -431,8 +471,9 @@ async function resolveAssignedUser(contact, subAccountId, { cache = null, db = n
  *   account                    a shared cache from loadAccountMergeData (campaigns / workflow runs)
  *   userCache                  Map shared across recipients for assigned-user lookups
  *   extra                      additional tags, e.g. { "membership.login_link": url }
+ *   opportunity                the workflow's opportunity (Deal doc + pipeline_name) for {{opportunity.*}}
  */
-async function loadMergeContext({ subAccountId = null, subAccount = null, contact = null, user = undefined, fallbackUser = null, texts = null, account = null, userCache = null, extra = null, db = null } = {}) {
+async function loadMergeContext({ subAccountId = null, subAccount = null, contact = null, user = undefined, fallbackUser = null, texts = null, account = null, userCache = null, extra = null, opportunity = null, db = null } = {}) {
   const acc = subAccountId ? await loadAccountMergeData(subAccountId, { subAccount, texts, cache: account, db }) : (account || {});
   let u = user;
   if (u === undefined) {
@@ -448,6 +489,7 @@ async function loadMergeContext({ subAccountId = null, subAccount = null, contac
     customFieldKeys: acc.customFieldKeys || null,
     triggerLinks: acc.triggerLinks || null,
     extra: extra || {},
+    opportunity: opportunity || {},
   };
 }
 

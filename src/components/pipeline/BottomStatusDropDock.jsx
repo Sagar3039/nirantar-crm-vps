@@ -1,4 +1,4 @@
-import { Trophy, XCircle, Archive } from "lucide-react";
+import { Trophy, XCircle, Archive, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const TARGETS = [
@@ -7,13 +7,24 @@ const TARGETS = [
   { key: "abandoned", label: "Abandoned", hint: "Drop to abandon", icon: Archive, active: "border-line-2 bg-surface-4 text-ink", iconCls: "text-ink-3" }
 ];
 
+const DELETE_TARGET = {
+  key: "delete",
+  label: "Delete",
+  hint: "Drop to delete (asks first)",
+  icon: Trash2,
+  active: "border-red-500/70 bg-red-500/20 text-red-200",
+  iconCls: "text-red-400"
+};
+
 /**
  * Status drop targets shown while a card is dragged. Accepts both the board's prop names
  * (isVisible/onDragOver/onDragLeave/onDrop) and the original ones (isDragging/on…Target).
+ * `showDelete` adds a Delete zone (the board confirms before deleting).
  */
 export default function BottomStatusDropDock({
   isDragging = false,
   isVisible,
+  showDelete = false,
   dragOverStatusTarget = null,
   onDragOverTarget,
   onDragLeaveTarget,
@@ -26,18 +37,19 @@ export default function BottomStatusDropDock({
   const over = onDragOverTarget || onDragOver;
   const leave = onDragLeaveTarget || onDragLeave;
   const drop = onDropTarget || onDrop;
+  const targets = showDelete ? [...TARGETS, DELETE_TARGET] : TARGETS;
 
   return (
     <aside
       aria-label="Drop a card here to change its status"
       aria-hidden={!shown}
       className={cn(
-        "fixed bottom-6 left-1/2 z-50 -translate-x-1/2 transition-[transform,opacity] duration-200 ease-out",
-        "flex items-center gap-2 rounded-xl border border-line-2 bg-surface-2 p-2 shadow-2xl",
+        "fixed inset-x-3 bottom-4 z-50 mx-auto max-w-max transition-[transform,opacity] duration-200 ease-out sm:bottom-6",
+        "flex flex-wrap items-center justify-center gap-2 rounded-xl border border-line-2 bg-surface-2 p-2 shadow-2xl",
         shown ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-24 opacity-0 pointer-events-none"
       )}
     >
-      {TARGETS.map(({ key, label, hint, icon: Icon, active, iconCls }) => {
+      {targets.map(({ key, label, hint, icon: Icon, active, iconCls }) => {
         const isOver = dragOverStatusTarget === key;
         return (
           <div
@@ -46,8 +58,8 @@ export default function BottomStatusDropDock({
             onDragLeave={(e) => leave?.(e, key)}
             onDrop={(e) => drop?.(e, key)}
             className={cn(
-              "flex min-w-[148px] select-none items-center gap-2.5 rounded-lg border border-dashed px-4 py-2.5 transition-colors duration-150",
-              isOver ? cn("border-solid", active) : "border-line-2 text-ink-2"
+              "flex min-w-[112px] select-none items-center gap-2.5 rounded-lg border border-dashed px-3 py-2.5 transition-colors duration-150 sm:min-w-[140px] sm:px-4",
+              isOver ? cn("border-solid", active) : key === "delete" ? "border-red-500/30 text-red-300/90" : "border-line-2 text-ink-2"
             )}
           >
             <Icon aria-hidden="true" className={cn("pointer-events-none h-4 w-4", iconCls)} />

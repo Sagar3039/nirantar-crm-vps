@@ -1,11 +1,16 @@
 /**
  * Pure report helpers shared by the sub-account Reporting page and the agency Reports page.
- * No imports, no Firestore: everything takes plain arrays of docs so it can be unit tested
- * (tests/growth-reporting.test.js).
+ * No Firestore: everything takes plain arrays of docs so it can be unit tested
+ * (tests/growth-reporting.test.js, tests/forecast-math.test.js). Opportunity maths comes from the pure
+ * forecastMath module so reports, dashboards and the Forecast tab count won / lost deals the same way.
  *
  * The app writes dates under different names over time (created_at, created_date, start_time,
  * Firestore Timestamps, epoch numbers), so every helper goes through toDate()/recordDate().
  */
+import {
+  statusOf, dealCreatedAt, dealClosedAt, prepareStages, findStage, defaultPipelineOf, outcomeTotals, createdInRange,
+  closedInRange, averageDaysToClose, lostReasonBreakdown, sourceBreakdown, ownerLeaderboard,
+} from "../../pipeline/forecast/forecastMath.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY = 86400000;
@@ -37,10 +42,11 @@ export function recordDate(record, fields = CREATED_FIELDS) {
 }
 
 /**
- * When a deal was won / lost. The pipeline stamps last_status_change on every status move;
- * close_date is the *expected* close date, so it is deliberately not used here.
+ * When a deal was won / lost (for recordDate / periodTotals). won_at / lost_at are stamped by dealWriteFields, older
+ * deals only have last_status_change; close_date is the *expected* close date, so it is deliberately not used here.
+ * Prefer forecastMath.dealClosedAt, which picks won_at or lost_at by status.
  */
-export const DEAL_CLOSED_FIELDS = ["last_status_change", "won_at", "closed_at", "updated_at", "updated_date", ...CREATED_FIELDS];
+export const DEAL_CLOSED_FIELDS = ["won_at", "lost_at", "last_status_change", "closed_at", "updated_at", "updated_date", ...CREATED_FIELDS];
 
 /**
  * Totals for two back-to-back windows of `days` ending at `now`: { current, previous }.
@@ -305,37 +311,118 @@ export function messagingReport(activities) {
   return out;
 }
 
-/** Deals (opportunities) + succeeded payments. */
-export function salesReport(deals, transactions = [], pipelineNames = {}) {
-  const list = deals || [];
-  const status = (d) => (["won", "lost", "abandoned"].includes(d.status) ? d.status : "open");
-  const agg = (s) => {
-    const rows = list.filter((d) => status(d) === s);
-    return { count: rows.length, value: rows.reduce((t, d) => t + num(d.value), 0) };
-  };
-  const open = agg("open");
-  const won = agg("won");
-  const lost = agg("lost");
+/**
+ * Opportunities + succeeded payments for a period.
+ *   created / open         -> deals created in the range (open = still open)
+ *   won / lost / abandoned -> deals CLOSED in the range (won_at / lost_at / last_status_change, then updated_at)
+ *   winRate                -> won / (won + lost), abandoned left out (null when nothing was decided)
+ *   byStage                -> deals created in the range per pipeline and stage, matched by stage_id, in stage
+ *                             order (deals without a pipeline belong to the default pipeline)
+ *   lostReasons / bySource / byOwner -> lost deals by reason, won revenue by source, sales by owner
+ * `pipelineNames` ({ id: name }) still works on its own; pass `pipelines` (docs with stages) for stage order.
+ */
+export function salesReport(deals, transactions = [], pipelineNames = {}, { range = null, pipelines = [] } = {}) {
+  const list = Array.isArray(deals) ? deals : [];
+  const pipes = (pipelines || []).filter((p) => p && !p.deleted_at).map((p) => ({ ...p, stages: prepareStages(p.stages) }));
+  const byId = new Map(pipes.map((p) => [p.id, p]));
+  const def = defaultPipelineOf(pipes);
+  const pipeRank = new Map(
+    [...pipes]
+      .sort((a, b) => Number(b === def) - Number(a === def) || String(a.name || "").localeCompare(String(b.name || "")))
+      .map((p, i) => [p.id, i])
+  );
+  const nameOf = (id) => pipelineNames[id] || byId.get(id)?.name || (id ? "Pipeline" : "No pipeline");
+
+  const created = createdInRange(list, range);
+  const openRows = created.filter((d) => statusOf(d) === "open");
+  const outcome = outcomeTotals(list, range);
+  const wonRows = closedInRange(list, "won", range);
+
   const stageMap = new Map();
-  for (const d of list) {
-    const pipe = pipelineNames[d.pipeline_id] || (d.pipeline_id ? "Pipeline" : "No pipeline");
-    const key = `${pipe}\u0000${d.stage || "No stage"}`;
-    if (!stageMap.has(key)) stageMap.set(key, { pipeline: pipe, stage: d.stage || "No stage", count: 0, value: 0 });
+  for (const d of created) {
+    const pipe = byId.get(d.pipeline_id) || (!d.pipeline_id ? def : null);
+    const st = pipe ? findStage(d, pipe.stages) : null;
+    const pipeId = pipe ? pipe.id : d.pipeline_id || "";
+    const stageKey = st ? `id:${st.id || st.name}` : `name:${String(d.stage || "").trim().toLowerCase()}`;
+    const key = `${pipeId}\u0000${stageKey}`;
+    if (!stageMap.has(key)) {
+      stageMap.set(key, {
+        pipeline: nameOf(pipeId),
+        stage: st ? st.name : String(d.stage || "").trim() || "No stage",
+        rank: pipe ? pipeRank.get(pipe.id) ?? 999 : 1000,
+        order: st ? st.order : 999,
+        count: 0, open: 0, won: 0, lost: 0, value: 0,
+      });
+    }
     const row = stageMap.get(key);
     row.count++;
     row.value += num(d.value);
+    const s = statusOf(d);
+    if (s === "open") row.open++;
+    else if (s === "won") row.won++;
+    else if (s === "lost") row.lost++;
   }
+  const byStage = [...stageMap.values()]
+    .sort((a, b) => a.rank - b.rank || a.pipeline.localeCompare(b.pipeline) || a.order - b.order || b.count - a.count)
+    .map(({ rank: _rank, order: _order, ...row }) => row);
+
   const paid = (transactions || []).filter((t) => t.status === "succeeded");
   const refunded = (transactions || []).filter((t) => t.status === "refunded");
   return {
-    total: list.length,
-    open, won, lost,
-    winRate: won.count + lost.count ? Math.round((won.count / (won.count + lost.count)) * 1000) / 10 : 0,
-    byStage: [...stageMap.values()].sort((a, b) => a.pipeline.localeCompare(b.pipeline) || b.count - a.count),
+    total: created.length,
+    created: created.length,
+    open: { count: openRows.length, value: openRows.reduce((t, d) => t + num(d.value), 0) },
+    won: outcome.won,
+    lost: outcome.lost,
+    abandoned: outcome.abandoned,
+    winRate: outcome.winRate,
+    avgDealSize: outcome.won.count ? Math.round((outcome.won.value / outcome.won.count) * 100) / 100 : null,
+    avgDaysToClose: averageDaysToClose(wonRows),
+    byStage,
+    lostReasons: lostReasonBreakdown(closedInRange(list, "lost", range)),
+    bySource: sourceBreakdown(wonRows),
+    byOwner: ownerLeaderboard(list, range).filter((r) => r.won || r.lost || r.open),
     paymentsCount: paid.length,
     collectedCents: paid.reduce((s, t) => s + num(t.amount_cents), 0),
     refundedCents: refunded.reduce((s, t) => s + num(t.amount_cents), 0),
   };
+}
+
+/**
+ * Opportunity value per month: `won` = value of deals WON that month (by won date), `created` = value of deals
+ * created that month (new pipeline). Months come from the range, or from the data for "all time".
+ */
+export function salesByMonth(deals, range) {
+  const buckets = new Map();
+  const bucket = (k) => {
+    if (!buckets.has(k)) buckets.set(k, { key: k, month: monthLabel(k), won: 0, wonCount: 0, created: 0, createdCount: 0 });
+    return buckets.get(k);
+  };
+  for (const d of deals || []) {
+    const c = dealCreatedAt(d);
+    if (c) {
+      const b = bucket(monthKey(c));
+      b.created += num(d.value);
+      b.createdCount++;
+    }
+    if (statusOf(d) === "won") {
+      const w = dealClosedAt(d);
+      if (w) {
+        const b = bucket(monthKey(w));
+        b.won += num(d.value);
+        b.wonCount++;
+      }
+    }
+  }
+  let keys = [...buckets.keys()].sort();
+  if (range?.from && range?.to) keys = monthsBetween(range.from, range.to);
+  else if (range?.from) keys = keys.filter((k) => k >= monthKey(range.from));
+  return keys.map((k) => buckets.get(k) || { key: k, month: monthLabel(k), won: 0, wonCount: 0, created: 0, createdCount: 0 });
+}
+
+/** Value of deals won in the range (by won date). */
+export function wonValueInRange(deals, range) {
+  return outcomeTotals(deals, range).won.value;
 }
 
 export function formatDuration(seconds) {
@@ -376,4 +463,25 @@ export function downloadCsv(filename, csv) {
 }
 
 export const fmtMoney = (v) => `$${num(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+
+/** Whole-unit money in a currency (ISO code); the code + number when the browser does not know the code. */
+export function fmtCurrency(v, currency = "USD") {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD", maximumFractionDigits: 0 }).format(num(v));
+  } catch {
+    return `${currency} ${num(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  }
+}
+
+/** A sub-account's currency code (same rule as pipelineOps.currencyFor): business_currency, "USD" when unset. */
+export function currencyOf(subAccount) {
+  const c = String(subAccount?.business_currency || subAccount?.currency || "").trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(c) ? c : "USD";
+}
+
+/** The one currency these sub-accounts share, else null (mixed currencies). */
+export function sharedCurrency(subAccounts = []) {
+  const codes = new Set((subAccounts || []).map(currencyOf));
+  return codes.size <= 1 ? [...codes][0] || "USD" : null;
+}
 export const fmtCents = (c) => `$${(num(c) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

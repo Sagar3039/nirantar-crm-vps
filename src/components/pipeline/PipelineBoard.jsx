@@ -1,9 +1,8 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import {
   Plus,
-  Search,
   ChevronDown,
   Upload,
   LayoutGrid,
@@ -16,11 +15,12 @@ import {
   SearchX,
   Check,
   RefreshCw,
-  X,
   FileSpreadsheet,
-  Trash2,
-  Edit2,
-  Phone
+  AlertTriangle,
+  SquareCheck,
+  Pencil,
+  Layers,
+  Eye
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,8 +30,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
+import { addDoc, collection, deleteDoc, doc, getDocs, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 
-import OpportunityCard from "./OpportunityCard";
 import BottomStatusDropDock from "./BottomStatusDropDock";
 import OpportunityModal from "./OpportunityModal";
 import PipelineManagerModal from "./PipelineManagerModal";
@@ -41,30 +41,66 @@ import ImportOpportunitiesModal from "./ImportOpportunitiesModal";
 import ForecastTab from "./ForecastTab";
 import PipelinesTab from "./PipelinesTab";
 import BulkActionsTab from "./BulkActionsTab";
+import LostReasonDialog from "./LostReasonDialog";
+import { useCardConfig } from "./card/useCardConfig";
 
+import { useBoardData, loadErrorMessage } from "./board/useBoardData";
+import FilterBar, { StatusFilterMenu, ActiveFilterChips } from "./board/FilterBar";
+import SortMenu from "./board/SortMenu";
+import SavedViews from "./board/SavedViews";
+import KanbanView, { COLUMN_PAGE } from "./board/KanbanView";
+import ListView from "./board/ListView";
+import BulkActionBar from "./board/BulkActionBar";
 import {
-  COLD_OPPORTUNITIES_STAGES,
-  HOT_OPPORTUNITIES_STAGES,
-  WARM_OPPORTUNITIES_STAGES,
-  DEFAULT_CUSTOMIZE_CARD_CONFIG,
-  migrateOldCardFields,
-  formatCurrency,
-  STATUS_CONFIG,
-  findDealStage,
-  dealStageName,
-  stageWriteFields
-} from "./pipelineConstants";
+  DEFAULT_FILTERS,
+  normalizeFilters,
+  normalizeSort,
+  applyFilters,
+  searchDeals,
+  sortDeals,
+  groupByStage,
+  countActiveFilters,
+  buildDealsCsv,
+  downloadTextFile,
+  slugForFile
+} from "./board/boardModel";
+import { buildUpdateOps, buildDeleteOps, commitOps, recordBulkAction, updatableFields, writeErrorMessage } from "./board/bulkOps";
+
 import { cn } from "@/lib/utils";
-import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, StatusPill } from "@/components/app/kit";
-import { requestDialer } from "@/lib/dialerStore";
-import { _getDocs, _getDoc, _addDoc, _updateDoc, _deleteDoc, cleanData } from "@/lib/firestoreCrud";
-import { doc, setDoc, deleteDoc } from "firebase/firestore";
+import { Page, PageHeader, PageTabs, Segmented, Section, Toolbar, EmptyState, SearchInput } from "@/components/app/kit";
 import { db } from "@/lib/firebase";
+import { cleanData } from "@/lib/firestoreCrud";
 import { useAuth } from "@/lib/AuthContext";
 import { confirmAction } from "@/components/app/confirm";
-import { combineDeals, dealFromLegacy, lostReasonsFor } from "@/lib/crmModel";
-import { listAssignees, migrateOpportunities } from "@/lib/crmApi";
-import LostReasonDialog from "./LostReasonDialog";
+import { dealFromLegacy, lostReasonsFor } from "@/lib/crmModel";
+import { canPerform, getScopedUser } from "@/lib/permissions";
+import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
+import {
+  dealWriteFields,
+  dealProbability,
+  findStage,
+  formatMoney,
+  normalizeStages,
+  validateStages,
+  countDeals,
+  subscribeDeals
+} from "@/lib/pipelineOps";
+
+const NO_EDIT = "You can view opportunities but not change them. Ask an admin for edit access.";
+const NO_DELETE = "You do not have permission to delete opportunities.";
+const NO_PIPELINES = "You do not have permission to manage pipelines.";
+const plural = (n, one = "opportunity", many = "opportunities") => `${n} ${n === 1 ? one : many}`;
+const STATUS_ACTIVITY = { won: "Marked Won", lost: "Marked Lost", abandoned: "Marked Abandoned", open: "Reopened" };
+// Fields put back exactly as they were when a change is undone (not stamped with "now" again).
+const EXACT_ON_UNDO = ["last_stage_change", "last_status_change", "won_at", "lost_at", "lost_reason", "lost_note", "probability"];
+
+function readPrefs(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "null") || {};
+  } catch {
+    return {};
+  }
+}
 
 export default function PipelineBoard({
   accountId = null,
@@ -72,447 +108,307 @@ export default function PipelineBoard({
   accountPicker = null
 }) {
   const { user } = useAuth();
+  const uid = user?.uid || null;
 
-  // Primary Navigation Tab: 'opportunities' | 'forecast' | 'pipelines' | 'bulk_actions'
+  // Last used pipeline, filters, sort and view, per person and sub-account.
+  const prefsKey = `opp_board_prefs_${uid || "anon"}_${accountId || "none"}`;
+  const [initialPrefs] = useState(() => readPrefs(prefsKey));
+
   const [activeTab, setActiveTab] = useState("opportunities");
-
-  // Primary Entity State
-  const [pipelines, setPipelines] = useState([]);
-  const [activePipelineId, setActivePipelineId] = useState(null);
-  const [deals, setDeals] = useState([]);
-  const [contacts, setContacts] = useState([]);
-  const [subAccount, setSubAccount] = useState(null);
-  const [assignees, setAssignees] = useState([]);
-  const [loading, setLoading] = useState(Boolean(accountId));
-  const [refreshing, setRefreshing] = useState(false);
-  const migrationTried = useRef(false);
-
-  // Lost-reason prompt: { deal } while open
-  const [lostPrompt, setLostPrompt] = useState(null);
-
-  // View state: 'kanban' | 'list'
-  const [boardView, setBoardView] = useState("kanban");
-
-  // Search & Filter State
+  const [activePipelineId, setActivePipelineId] = useState(initialPrefs.pipelineId || null);
+  const [boardView, setBoardView] = useState(initialPrefs.view === "list" ? "list" : "kanban");
   const [searchQuery, setSearchQuery] = useState("");
+  const [filters, setFiltersState] = useState(() => normalizeFilters(initialPrefs.filters || DEFAULT_FILTERS));
+  const [sort, setSortState] = useState(() => normalizeSort(initialPrefs.sort));
+  const [activeViewId, setActiveViewId] = useState(initialPrefs.viewId || null);
 
-  // Card configuration & fields visibility (persisted in localStorage)
-  const [cardConfig, setCardConfig] = useState(() => {
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem(`ghl_card_config_${accountId || "global"}`);
-      if (saved) return JSON.parse(saved);
-      const oldSaved = localStorage.getItem(`ghl_card_fields_${accountId || "global"}`);
-      if (oldSaved) {
-        return migrateOldCardFields(JSON.parse(oldSaved));
-      }
-      return DEFAULT_CUSTOMIZE_CARD_CONFIG;
+      localStorage.setItem(prefsKey, JSON.stringify({ pipelineId: activePipelineId, view: boardView, filters, sort, viewId: activeViewId }));
     } catch {
-      return DEFAULT_CUSTOMIZE_CARD_CONFIG;
+      /* storage full or blocked: preferences are a convenience only */
     }
-  });
+  }, [prefsKey, activePipelineId, boardView, filters, sort, activeViewId]);
 
-  // Modal State
+  const setFilters = (next) => { setFiltersState(normalizeFilters(next)); setActiveViewId(null); };
+  const setSort = (next) => { setSortState(normalizeSort(next)); setActiveViewId(null); };
+
+  const data = useBoardData({ accountId, user, activePipelineId });
+  const {
+    subAccount, currency, agencyId, pipelines, activePipeline, defaultPipeline, assignees, customFields, dropLegacy, retry
+  } = data;
+  const rawDeals = data.deals;
+
+  // Permissions (same helper as the other pages): viewers and staff without the opportunity permissions get a read-only board.
+  const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
+  const canCreate = canPerform(scopedUser, "opportunities", "create");
+  const canEdit = canPerform(scopedUser, "opportunities", "edit");
+  const canDelete = canPerform(scopedUser, "opportunities", "delete");
+  const canManagePipelines = canEdit;
+  const canCreatePipeline = canEdit && canCreate;
+  const canDeletePipeline = canEdit && canDelete;
+
+  // Card layout (Customize Card): per person and sub-account, saved on their profile (card/useCardConfig).
+  const { cardConfig, saveCardConfig: handleSaveCardConfig } = useCardConfig(accountId, uid);
+
+  // Modals & dialogs
   const [showOpportunityModal, setShowOpportunityModal] = useState(false);
   const [editingDeal, setEditingDeal] = useState(null);
   const [prefilledStage, setPrefilledStage] = useState(null);
-  const [showPipelineManager, setShowPipelineManager] = useState(false);
-  const [editingPipelineForModal, setEditingPipelineForModal] = useState(null);
+  const [modalTab, setModalTab] = useState("details");
+  const [manager, setManager] = useState({ open: false, mode: "edit", pipeline: null });
   const [showManageFields, setShowManageFields] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [pipelineDropdownOpen, setPipelineDropdownOpen] = useState(false);
+  const [lostPrompt, setLostPrompt] = useState(null); // { deal } or { bulk: true }
 
-  // Drag & Drop State
+  // Drag & drop
   const [draggingDeal, setDraggingDeal] = useState(null);
-  const [dragOverStageName, setDragOverStageName] = useState(null);
+  const [dragOverStageId, setDragOverStageId] = useState(null);
   const [dragOverStatusTarget, setDragOverStatusTarget] = useState(null);
 
-  const agencyId = subAccount?.agency_id || null;
+  // Selection & bulk
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState(null);
+  const [historyKey, setHistoryKey] = useState(0);
+  const [columnLimits, setColumnLimits] = useState({});
 
-  // Load pipelines, opportunities (Deal + legacy Opportunity) and contacts of this sub-account.
-  const loadData = useCallback(async (isRefresh = false) => {
-    if (!accountId) {
-      setLoading(false);
-      return;
-    }
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+  /* ── derived data ─────────────────────────────────────────────────────────────────────────────── */
 
-    try {
-      const [loadedPipelines, loadedOpps, loadedDeals, loadedContacts, sub] = await Promise.all([
-        _getDocs("Pipeline", { sub_account_id: accountId }).catch(() => []),
-        _getDocs("Opportunity", { sub_account_id: accountId }).catch(() => []),
-        _getDocs("Deal", { sub_account_id: accountId }).catch(() => []),
-        _getDocs("Contact", { sub_account_id: accountId }).catch(() => []),
-        _getDoc("SubAccount", accountId).catch(() => null)
-      ]);
-      setSubAccount(sub);
-
-      let finalPipelines = loadedPipelines || [];
-
-      // A new sub-account starts with the three default pipelines.
-      if (finalPipelines.length === 0) {
-        try {
-          const seed = (name, stages, isDefault) =>
-            _addDoc("Pipeline", { name, stages, is_default: isDefault, sub_account_id: accountId, agency_id: sub?.agency_id || null, created_at: new Date().toISOString() });
-          finalPipelines = [
-            await seed("Cold Opportunities", COLD_OPPORTUNITIES_STAGES, true),
-            await seed("Hot Opportunities", HOT_OPPORTUNITIES_STAGES, false),
-            await seed("Warm Opportunities", WARM_OPPORTUNITIES_STAGES, false)
-          ];
-        } catch (seedErr) {
-          console.warn("Could not create the default pipelines:", seedErr);
-        }
-      }
-
-      setPipelines(finalPipelines);
-
-      setActivePipelineId((prevId) => {
-        if (prevId && finalPipelines.some((p) => p.id === prevId)) return prevId;
-        const defaultP = finalPipelines.find((p) => p.is_default) || finalPipelines[0];
-        return defaultP ? defaultP.id : null;
-      });
-
-      setDeals(combineDeals(loadedDeals || [], loadedOpps || [], finalPipelines));
-      setContacts(Array.isArray(loadedContacts) ? loadedContacts : []);
-
-      // Older builds wrote a separate `Opportunity` collection. Move it into `Deal` once per visit;
-      // until that succeeds the legacy docs stay visible (and editing one migrates it).
-      if ((loadedOpps || []).length && !migrationTried.current) {
-        migrationTried.current = true;
-        migrateOpportunities(accountId)
-          .then(async (res) => {
-            if (!res?.total) return;
-            const [d2, o2] = await Promise.all([
-              _getDocs("Deal", { sub_account_id: accountId }).catch(() => null),
-              _getDocs("Opportunity", { sub_account_id: accountId }).catch(() => [])
-            ]);
-            if (d2) setDeals(combineDeals(d2, o2, finalPipelines));
-            if (res.migrated) toast.success(`Moved ${res.migrated} older ${res.migrated === 1 ? "opportunity" : "opportunities"} into this pipeline.`);
-          })
-          .catch((err) => console.warn("Opportunity migration skipped:", err?.message || err));
-      }
-    } catch (err) {
-      console.error("Error loading pipeline data:", err);
-      toast.error("Could not load the pipeline. Refresh the page to try again.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [accountId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  // Staff of this sub-account for Owner / Followers.
-  useEffect(() => {
-    if (!accountId) return undefined;
-    let cancelled = false;
-    listAssignees(accountId).then((list) => { if (!cancelled) setAssignees(list); });
-    return () => { cancelled = true; };
-  }, [accountId]);
-
-  // Current Active Pipeline & Stages
-  const activePipeline = useMemo(() => {
-    return pipelines.find((p) => p.id === activePipelineId) || pipelines[0] || null;
-  }, [pipelines, activePipelineId]);
-
-  const stages = useMemo(() => {
-    if (!activePipeline?.stages || activePipeline.stages.length === 0) {
-      return COLD_OPPORTUNITIES_STAGES;
-    }
-    return [...activePipeline.stages].sort((a, b) => (a.order || 0) - (b.order || 0));
-  }, [activePipeline]);
-
+  const stages = useMemo(() => activePipeline?.stages || [], [activePipeline]);
+  const pipelineById = useMemo(() => new Map(pipelines.map((p) => [p.id, p])), [pipelines]);
+  const assigneesById = useMemo(() => new Map(assignees.map((a) => [a.id, a])), [assignees]);
   const lostReasons = useMemo(() => lostReasonsFor(activePipeline, subAccount), [activePipeline, subAccount]);
+  const rawById = useMemo(() => new Map(rawDeals.map((d) => [d.id, d])), [rawDeals]);
 
-  // Filtered Deals for the Active Pipeline
-  // Each deal's `stage` is resolved to the current stage name: by `stage_id` first (survives a
-  // stage rename), then by the stored name for older deals.
-  const pipelineDeals = useMemo(() => {
-    return deals
-      .filter((d) => {
-        if (!activePipeline) return true;
-        if (d.pipeline_id) return d.pipeline_id === activePipeline.id;
-        return true;
-      })
-      .map((d) => {
-        const st = findDealStage(d, stages);
-        const name = st ? (typeof st === "string" ? st : st.name) : null;
-        return name && name !== d.stage ? { ...d, stage: name } : d;
-      });
-  }, [deals, activePipeline, stages]);
+  // Show each deal under its current stage name (resolved by stage_id first, so a renamed stage still matches).
+  const pipelineDeals = useMemo(
+    () => rawDeals.map((d) => {
+      const st = findStage(d, stages);
+      return st && st.name !== d.stage ? { ...d, stage: st.name } : d;
+    }),
+    [rawDeals, stages]
+  );
+  const now = useMemo(() => Date.now(), [rawDeals]);
+  const searched = useMemo(() => searchDeals(pipelineDeals, searchQuery), [pipelineDeals, searchQuery]);
+  const filtered = useMemo(
+    () => applyFilters(searched, filters, { uid, stages, customFields, now }),
+    [searched, filters, uid, stages, customFields, now]
+  );
+  const sorted = useMemo(() => sortDeals(filtered, sort, { stages, now }), [filtered, sort, stages, now]);
+  const columns = useMemo(() => groupByStage(sorted, stages), [sorted, stages]);
+  const totals = useMemo(() => {
+    let total = 0;
+    let weighted = 0;
+    for (const d of sorted) {
+      const v = Number(d.value) || 0;
+      total += v;
+      weighted += (v * dealProbability(d, stages)) / 100;
+    }
+    return { total, weighted };
+  }, [sorted, stages]);
+  const tagOptions = useMemo(() => [...new Set(pipelineDeals.flatMap((d) => (Array.isArray(d.tags) ? d.tags : [])).map((t) => String(t).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [pipelineDeals]);
+  const sourceOptions = useMemo(() => [...new Set(pipelineDeals.map((d) => String(d.source || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [pipelineDeals]);
+  const narrowed = Boolean(searchQuery.trim()) || countActiveFilters(filters) > 0;
 
-  // Search Filtered Deals
-  const searchFilteredDeals = useMemo(() => {
-    if (!searchQuery.trim()) return pipelineDeals;
-    const q = searchQuery.toLowerCase().trim();
-    return pipelineDeals.filter((d) => {
-      const titleMatch = d.title?.toLowerCase().includes(q);
-      const contactMatch = d.contact_name?.toLowerCase().includes(q);
-      const companyMatch = d.contact_company?.toLowerCase().includes(q);
-      const emailMatch = d.contact_email?.toLowerCase().includes(q);
-      const phoneMatch = d.contact_phone?.includes(q);
-      const tagsMatch = Array.isArray(d.tags) && d.tags.some((t) => t.toLowerCase().includes(q));
-      const valueMatch = String(d.value).includes(q);
-      return titleMatch || contactMatch || companyMatch || emailMatch || phoneMatch || tagsMatch || valueMatch;
+  // Selection only holds deals of the open pipeline.
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (!prev.size) return prev;
+      const next = new Set([...prev].filter((id) => rawById.has(id)));
+      return next.size === prev.size ? prev : next;
     });
-  }, [pipelineDeals, searchQuery]);
+  }, [rawById]);
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setSelectMode(false);
+    setColumnLimits({});
+  }, [activePipeline?.id]);
+  const selectedDeals = useMemo(() => [...selectedIds].map((id) => rawById.get(id)).filter(Boolean), [selectedIds, rawById]);
 
-  // Per-Stage Stats & Bucketing
-  const stageStats = useMemo(() => {
-    const map = {};
-    for (const st of stages) {
-      const stName = typeof st === "string" ? st : st.name;
-      map[stName] = { deals: [], count: 0, totalSum: 0 };
+  // The Pipelines tab shows counts and totals for every pipeline: listen to all deals only while it is open.
+  const [allDeals, setAllDeals] = useState(null);
+  useEffect(() => {
+    if (activeTab !== "pipelines" || !accountId) {
+      setAllDeals(null);
+      return undefined;
     }
+    return subscribeDeals({
+      accountId,
+      uid,
+      restricted: data.restricted,
+      onChange: setAllDeals,
+      onError: (err) => console.warn("Pipeline totals could not be loaded:", err?.code || err)
+    });
+  }, [activeTab, accountId, uid, data.restricted]);
+  const clearSelection = () => setSelectedIds(new Set());
+  const toggleSelect = (id) => setSelectedIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const setManySelected = (ids, on) => setSelectedIds((prev) => {
+    const next = new Set(prev);
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+    return next;
+  });
 
-    const defaultStageName = stages[0]?.name || "Lead In";
+  /* ── writes ──────────────────────────────────────────────────────────────────────────────────── */
 
-    for (const deal of searchFilteredDeals) {
-      const targetStage = deal.stage && map[deal.stage] ? deal.stage : defaultStageName;
-      if (!map[targetStage]) {
-        map[targetStage] = { deals: [], count: 0, totalSum: 0 };
-      }
-      map[targetStage].deals.push(deal);
-      map[targetStage].count += 1;
-      map[targetStage].totalSum += Number(deal.value) || 0;
-    }
+  // Deferred callbacks (undo buttons in toasts) must see the latest data, not the render they were created in.
+  const latest = useRef({});
+  latest.current = { rawById, pipelines, pipelineById, activePipeline, currency, agencyId };
 
-    return map;
-  }, [stages, searchFilteredDeals]);
+  const pipelineOf = (deal, patch = {}) => {
+    const { pipelineById: byId, activePipeline: active } = latest.current;
+    return byId.get(patch.pipeline_id || deal?.pipeline_id) || active;
+  };
 
-  /**
-   * Writes a change to the Deal. A legacy Opportunity doc is migrated on edit: the full record is
-   * written to Deal under the same id and the Opportunity doc is deleted.
-   * Tenant keys never change on update (the rules reject it).
-   */
-  const persistDeal = useCallback(async (deal, patch) => {
-    const now = new Date().toISOString();
-    if (deal._legacy) {
-      const data = cleanData({
-        ...dealFromLegacy(deal, patch),
-        sub_account_id: accountId,
-        agency_id: deal.agency_id || agencyId,
-        updated_at: now
-      });
-      await setDoc(doc(db, "Deal", deal.id), data);
-      await deleteDoc(doc(db, "Opportunity", deal.id)).catch(() => null);
-      return { id: deal.id, ...data };
-    }
-    // eslint-disable-next-line no-unused-vars
-    const { id: _id, sub_account_id: _s, agency_id: _a, _legacy: _l, ...rest } = patch;
-    await _updateDoc("Deal", deal.id, { ...rest, updated_at: now });
-    return { ...deal, ...rest, updated_at: now };
-  }, [accountId, agencyId]);
-
-  const logActivity = useCallback((deal, activityTitle, description) => {
-    if (!deal?.contact_id || !accountId) return;
-    _addDoc("Activity", {
+  // `extra` carries ids for reports (from_stage_id / to_stage_id give exact time-in-stage in the Forecast tab).
+  const logActivity = (deal, activityTitle, description, extra = null) => {
+    if (!deal?.id || !accountId) return;
+    addDoc(collection(db, "Activity"), cleanData({
       type: "opportunity",
       title: activityTitle,
       description,
-      contact_id: deal.contact_id,
+      ...(extra || {}),
+      pipeline_id: deal.pipeline_id || null,
+      contact_id: deal.contact_id || null,
       contact_name: deal.contact_name || "",
       deal_id: deal.id,
       sub_account_id: accountId,
-      agency_id: agencyId,
+      agency_id: latest.current.agencyId,
       owner_email: user?.email || null,
       status: "completed",
       created_date: new Date().toISOString()
-    }).catch(() => null);
-  }, [accountId, agencyId, user]);
+    })).catch((err) => console.warn("Activity entry not saved:", err?.code || err));
+  };
 
-  /** Optimistic update + persist; reverts and explains on failure. */
-  const updateDeal = useCallback(async (deal, patch, { success } = {}) => {
-    const previous = deals;
-    setDeals((prev) => prev.map((d) => (d.id === deal.id ? { ...d, ...patch } : d)));
-    try {
-      const saved = await persistDeal(deal, patch);
-      setDeals((prev) => prev.map((d) => (d.id === deal.id ? saved : d)));
-      if (success) toast.success(success);
-      return saved;
-    } catch (err) {
-      console.error("Failed to update opportunity:", err);
-      setDeals(previous);
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to edit opportunities." : "Could not save the change. It was undone.");
-      return null;
-    }
-  }, [deals, persistDeal]);
-
-  const moveDealToStage = useCallback(async (deal, stageName) => {
-    if (!deal) return;
-    const current = findDealStage(deal, stages);
-    const currentName = current ? (typeof current === "string" ? current : current.name) : deal.stage;
-    if (currentName === stageName) return;
-    const now = new Date().toISOString();
-    const saved = await updateDeal(
-      deal,
-      { ...stageWriteFields(stageName, stages), pipeline_id: activePipeline?.id || deal.pipeline_id || "", last_stage_change: now },
-      { success: `Moved to "${stageName}"` }
-    );
-    if (saved) logActivity(deal, `Opportunity Moved: ${deal.title}`, `Stage updated to "${stageName}"`);
-  }, [updateDeal, activePipeline, logActivity, stages]);
-
-  const applyStatus = useCallback(async (deal, newStatus, extra = {}) => {
-    const now = new Date().toISOString();
-    const keepProbability = typeof deal.probability === "number" && deal.probability > 0 && deal.probability < 100;
-    const patch = {
-      status: newStatus,
-      last_status_change: now,
-      probability: newStatus === "won" ? 100 : newStatus === "open" ? (keepProbability ? deal.probability : 50) : 0,
-      lost_reason: newStatus === "lost" ? extra.lost_reason || null : null,
-      lost_note: newStatus === "lost" ? extra.lost_note || null : null
-    };
-    const saved = await updateDeal(deal, patch);
-    if (!saved) return;
-    if (newStatus === "won") {
-      confetti({ particleCount: 90, spread: 60, origin: { y: 0.7 } });
-      toast.success("Opportunity won", { description: `${deal.title} • ${formatCurrency(deal.value)}` });
-    } else if (newStatus === "lost") {
-      toast.success("Marked as Lost", { description: patch.lost_reason ? `Reason: ${patch.lost_reason}` : deal.title });
-    } else if (newStatus === "abandoned") {
-      toast.success("Marked as Abandoned", { description: deal.title });
+  /**
+   * Writes one deal change through dealWriteFields. A legacy `Opportunity` doc is migrated on edit (the Deal is written
+   * under the same id, the old doc deleted). `exact` overrides fields after dealWriteFields (used by undo).
+   */
+  const writeDeal = async (deal, patch, { exact = null } = {}) => {
+    const prev = latest.current.rawById.get(deal.id) || deal;
+    const fields = { ...dealWriteFields(prev, patch, pipelineOf(prev, patch), { currency: latest.current.currency }), ...(exact || {}) };
+    if (prev._legacy) {
+      const dataToWrite = cleanData({
+        ...dealFromLegacy(prev, fields),
+        sub_account_id: accountId,
+        agency_id: prev.agency_id || latest.current.agencyId || null
+      });
+      await setDoc(doc(db, "Deal", prev.id), dataToWrite);
+      await deleteDoc(doc(db, "Opportunity", prev.id)).catch((err) => console.warn("Old opportunity copy not removed:", err?.code || err));
+      dropLegacy(prev.id);
     } else {
-      toast.success("Opportunity reopened", { description: deal.title });
+      await updateDoc(doc(db, "Deal", prev.id), updatableFields(fields));
     }
-    const label = newStatus === "open" ? "Reopened" : `Marked ${newStatus[0].toUpperCase()}${newStatus.slice(1)}`;
-    logActivity(deal, `Opportunity ${label}: ${deal.title}`,
-      newStatus === "lost" && patch.lost_reason ? `Lost reason: ${patch.lost_reason}${patch.lost_note ? ` - ${patch.lost_note}` : ""}` : `Status set to ${newStatus}`);
-  }, [updateDeal, logActivity]);
+    return { prev, fields };
+  };
+
+  /** Puts back exactly the fields one change touched, on that one deal only. */
+  const undoChange = async (prev, fields, message) => {
+    const current = latest.current.rawById.get(prev.id) || { ...prev, ...fields, _legacy: false };
+    const revert = {};
+    for (const k of Object.keys(fields)) {
+      if (["updated_at", "created_at", "currency"].includes(k)) continue;
+      if (k === "pipeline_id" && !prev.pipeline_id) continue;
+      revert[k] = prev[k] ?? null;
+    }
+    const exact = {};
+    for (const k of EXACT_ON_UNDO) if (k in revert) exact[k] = revert[k];
+    try {
+      await writeDeal(current, revert, { exact });
+      toast.success(message || "Change undone", { description: prev.title });
+      const stage = findStage(prev, pipelineOf(prev)?.stages || []);
+      logActivity(prev, `Opportunity Change Undone: ${prev.title}`, "status" in revert ? `Status set back to ${prev.status || "open"}` : `Moved back to "${stage?.name || prev.stage || "previous stage"}"`);
+    } catch (err) {
+      console.error("Undo failed:", err);
+      toast.error(writeErrorMessage(err, "undo the change"));
+    }
+  };
+  const undoRef = useRef(undoChange);
+  undoRef.current = undoChange;
+  const undoAction = (prev, fields, message) => ({ label: "Undo", onClick: () => undoRef.current(prev, fields, message) });
+
+  const moveDealToStage = async (deal, stageOrName) => {
+    if (!deal) return;
+    if (!canEdit) { toast.error(NO_EDIT); return; }
+    const stage = typeof stageOrName === "object" && stageOrName ? stageOrName : stages.find((s) => s.name === stageOrName);
+    if (!stage) return;
+    const raw = rawById.get(deal.id) || deal;
+    const from = findStage(raw, stages);
+    if (from?.id === stage.id) return;
+    try {
+      const { prev, fields } = await writeDeal(raw, { stage_id: stage.id, stage: stage.name });
+      toast.success(`Moved to "${stage.name}"`, { description: raw.title, duration: 8000, action: undoAction(prev, fields, `Moved back to "${from?.name || prev.stage || "its stage"}"`) });
+      logActivity(raw, `Opportunity Moved: ${raw.title}`, `Stage changed${from ? ` from "${from.name}"` : ""} to "${stage.name}"`, { from_stage_id: from?.id || null, to_stage_id: stage.id });
+    } catch (err) {
+      console.error("Move failed:", err);
+      toast.error(writeErrorMessage(err, "move this opportunity"));
+    }
+  };
+
+  const applyStatus = async (deal, newStatus, extra = {}) => {
+    const raw = rawById.get(deal.id) || deal;
+    const patch = { status: newStatus };
+    if (newStatus === "lost") {
+      patch.lost_reason = extra.lost_reason || null;
+      patch.lost_note = extra.lost_note || null;
+    }
+    // Older builds forced 0 / 100 on close; a reopened deal follows its stage's probability again.
+    if (newStatus === "open" && (raw.probability === 0 || raw.probability === 100)) patch.probability = null;
+    try {
+      const { prev, fields } = await writeDeal(raw, patch);
+      const undo = { duration: 8000, action: undoAction(prev, fields, `Status set back to ${prev.status || "open"}`) };
+      if (newStatus === "won") {
+        confetti({ particleCount: 90, spread: 60, origin: { y: 0.7 } });
+        toast.success("Opportunity won", { description: `${raw.title} · ${formatMoney(raw.value, raw.currency || currency)}`, ...undo });
+      } else if (newStatus === "lost") {
+        toast.success("Marked as Lost", { description: patch.lost_reason ? `Reason: ${patch.lost_reason}` : raw.title, ...undo });
+      } else if (newStatus === "abandoned") {
+        toast.success("Marked as Abandoned", { description: raw.title, ...undo });
+      } else {
+        toast.success("Opportunity reopened", { description: raw.title, ...undo });
+      }
+      logActivity(raw, `Opportunity ${STATUS_ACTIVITY[newStatus]}: ${raw.title}`,
+        newStatus === "lost" && patch.lost_reason ? `Lost reason: ${patch.lost_reason}${patch.lost_note ? ` - ${patch.lost_note}` : ""}` : `Status set to ${newStatus}`);
+    } catch (err) {
+      console.error("Status change failed:", err);
+      toast.error(writeErrorMessage(err, "change the status"));
+    }
+  };
 
   /** "Lost" always asks for a reason first. */
-  const requestStatusChange = useCallback((deal, newStatus) => {
-    if (!deal || deal.status === newStatus) return;
-    if (newStatus === "lost") {
-      setLostPrompt({ deal });
-      return;
-    }
-    applyStatus(deal, newStatus);
-  }, [applyStatus]);
-
-  // Drag & Drop Handlers
-  const handleDragStart = useCallback((e, deal) => {
-    setDraggingDeal(deal);
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", deal.id);
-  }, []);
-
-  const handleDragEnd = useCallback(() => {
-    setDraggingDeal(null);
-    setDragOverStageName(null);
-    setDragOverStatusTarget(null);
-  }, []);
-
-  const handleStageDragOver = useCallback((e, stageName) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    setDragOverStageName(stageName);
-    setDragOverStatusTarget(null);
-  }, []);
-
-  const handleStageDragLeave = useCallback((e, stageName) => {
-    if (!e.currentTarget.contains(e.relatedTarget)) {
-      setDragOverStageName((curr) => (curr === stageName ? null : curr));
-    }
-  }, []);
-
-  const dealFromDrop = (e) => {
-    const dealId = e.dataTransfer?.getData("text/plain") || draggingDeal?.id;
-    return draggingDeal || deals.find((d) => d.id === dealId);
+  const requestStatusChange = (deal, newStatus) => {
+    if (!deal) return;
+    if (!canEdit) { toast.error(NO_EDIT); return; }
+    const raw = rawById.get(deal.id) || deal;
+    if (String(raw.status || "open").toLowerCase() === newStatus) return;
+    if (newStatus === "lost") { setLostPrompt({ deal: raw }); return; }
+    applyStatus(raw, newStatus);
   };
 
-  // Drop onto a Stage Column
-  const handleDropOnStage = (e, destinationStageName) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const targetDeal = dealFromDrop(e);
-    setDraggingDeal(null);
-    setDragOverStageName(null);
-    setDragOverStatusTarget(null);
-    moveDealToStage(targetDeal, destinationStageName);
-  };
-
-  const handleStatusDockDragOver = useCallback((e, targetStatus) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    setDragOverStatusTarget(targetStatus);
-    setDragOverStageName(null);
-  }, []);
-
-  const handleStatusDockDragLeave = useCallback((e, targetStatus) => {
-    if (!e.currentTarget.contains(e.relatedTarget)) {
-      setDragOverStatusTarget((curr) => (curr === targetStatus ? null : curr));
-    }
-  }, []);
-
-  const handleDropOnStatusDock = (e, targetStatus) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const targetDeal = dealFromDrop(e);
-    setDraggingDeal(null);
-    setDragOverStageName(null);
-    setDragOverStatusTarget(null);
-    requestStatusChange(targetDeal, targetStatus);
-  };
-
-  // Save Deal (Create or Update) from the opportunity modal
-  const handleSaveDeal = async (payload) => {
-    const now = new Date().toISOString();
-    // eslint-disable-next-line no-unused-vars
-    const { id: payloadId, sub_account_id: _s, ...fields } = payload;
-    const base = { ...fields, pipeline_id: fields.pipeline_id || activePipeline?.id || "" };
-    // Always store the stage id next to the name (the modal may only know the name).
-    if (base.stage && base.stage_id === undefined) {
-      const targetPipeline = pipelines.find((p) => p.id === base.pipeline_id) || activePipeline;
-      const targetStages = targetPipeline?.stages?.length ? targetPipeline.stages : stages;
-      base.stage_id = stageWriteFields(base.stage, targetStages).stage_id;
-    }
-    try {
-      if (payloadId) {
-        const existing = deals.find((d) => d.id === payloadId) || { id: payloadId };
-        if (dealStageName(existing, stages) !== base.stage) base.last_stage_change = now;
-        if ((existing.status || "open") !== base.status) base.last_status_change = now;
-        if (base.status !== "lost") { base.lost_reason = null; base.lost_note = null; }
-        const saved = await persistDeal(existing, base);
-        setDeals((prev) => prev.map((d) => (d.id === payloadId ? saved : d)));
-        toast.success("Opportunity updated");
-      } else {
-        const created = await _addDoc("Deal", {
-          ...base,
-          status: base.status || "open",
-          sub_account_id: accountId,
-          agency_id: agencyId,
-          created_by: user?.uid || null,
-          created_at: now,
-          updated_at: now,
-          last_stage_change: now
-        });
-        setDeals((prev) => [created, ...prev]);
-        logActivity(created, `New Opportunity: ${created.title}`, `Value: ${formatCurrency(created.value)} in stage "${created.stage}"`);
-        toast.success("Opportunity created");
-      }
-    } catch (err) {
-      console.error("Save opportunity error:", err);
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to save opportunities." : "Could not save the opportunity. Try again.");
-      throw err;
-    }
-  };
-
-  // Delete Deal (callers confirm first)
+  // Delete one deal (callers confirm first; the modal confirms itself).
   const handleDeleteDeal = async (dealId) => {
-    const deal = deals.find((d) => d.id === dealId);
+    if (!canDelete) { toast.error(NO_DELETE); return; }
+    const raw = rawById.get(dealId);
     try {
-      await _deleteDoc(deal?._legacy ? "Opportunity" : "Deal", dealId);
-      setDeals((prev) => prev.filter((d) => d.id !== dealId));
-      toast.success("Opportunity deleted");
+      await deleteDoc(doc(db, raw?._legacy ? "Opportunity" : "Deal", dealId));
+      if (raw?._legacy) dropLegacy(dealId);
+      toast.success("Opportunity deleted", { description: raw?.title });
     } catch (err) {
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to delete opportunities." : "Could not delete the opportunity.");
+      console.error("Delete failed:", err);
+      toast.error(writeErrorMessage(err, "delete this opportunity"));
     }
   };
 
   const confirmAndDeleteDeal = async (deal) => {
     if (!deal) return;
+    if (!canDelete) { toast.error(NO_DELETE); return; }
     const ok = await confirmAction({
       title: `Delete "${deal.title || "this opportunity"}"?`,
       description: "The opportunity is permanently deleted. This cannot be undone.",
@@ -522,149 +418,449 @@ export default function PipelineBoard({
     if (ok) handleDeleteDeal(deal.id);
   };
 
-  // Save Pipeline Changes
-  const handleSavePipeline = async (pipelineData) => {
-    const patch = { name: pipelineData.name, stages: pipelineData.stages };
-    if (Array.isArray(pipelineData.lost_reasons)) patch.lost_reasons = pipelineData.lost_reasons;
-    await _updateDoc("Pipeline", pipelineData.id, patch);
-    setPipelines((prev) =>
-      prev.map((p) => (p.id === pipelineData.id ? { ...p, ...patch } : p))
-    );
+  /* ── drag & drop ─────────────────────────────────────────────────────────────────────────────── */
+
+  const handleDragStart = (e, deal) => {
+    if (!canEdit || selectMode) { e.preventDefault(); return; }
+    setDraggingDeal(deal);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", deal.id);
+  };
+  const resetDrag = () => {
+    setDraggingDeal(null);
+    setDragOverStageId(null);
+    setDragOverStatusTarget(null);
+  };
+  const handleStageDragOver = (e, stageId) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverStageId !== stageId) setDragOverStageId(stageId);
+    if (dragOverStatusTarget) setDragOverStatusTarget(null);
+  };
+  const handleStageDragLeave = (e, stageId) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDragOverStageId((curr) => (curr === stageId ? null : curr));
+  };
+  const dealFromDrop = (e) => {
+    const dealId = e.dataTransfer?.getData("text/plain") || draggingDeal?.id;
+    return rawById.get(dealId) || draggingDeal;
+  };
+  const handleDropOnStage = (e, stage) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = dealFromDrop(e);
+    resetDrag();
+    moveDealToStage(target, stage);
+  };
+  const handleStatusDockDragOver = (e, key) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverStatusTarget !== key) setDragOverStatusTarget(key);
+    if (dragOverStageId) setDragOverStageId(null);
+  };
+  const handleStatusDockDragLeave = (e, key) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDragOverStatusTarget((curr) => (curr === key ? null : curr));
+  };
+  const handleDropOnStatusDock = (e, key) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = dealFromDrop(e);
+    resetDrag();
+    if (key === "delete") confirmAndDeleteDeal(target);
+    else requestStatusChange(target, key);
   };
 
-  // Create New Pipeline
-  const handleCreatePipeline = async (pipelineData) => {
-    const created = await _addDoc("Pipeline", {
-      ...pipelineData,
-      sub_account_id: accountId,
-      agency_id: agencyId,
-      created_at: new Date().toISOString()
-    });
-    setPipelines((prev) => [...prev, created]);
-    setActivePipelineId(created.id);
-  };
+  /* ── opportunity modal ───────────────────────────────────────────────────────────────────────── */
 
-  // Duplicate Pipeline
-  const handleDuplicatePipeline = async (sourcePipeline) => {
-    const duplicatedData = {
-      name: `${sourcePipeline.name} (Copy)`,
-      stages: sourcePipeline.stages || COLD_OPPORTUNITIES_STAGES,
-      lost_reasons: Array.isArray(sourcePipeline.lost_reasons) ? sourcePipeline.lost_reasons : null,
-      is_default: false,
-      sub_account_id: accountId,
-      agency_id: agencyId,
-      created_at: new Date().toISOString()
-    };
-    const created = await _addDoc("Pipeline", duplicatedData);
-    setPipelines((prev) => [...prev, created]);
-    toast.success(`Duplicated pipeline: "${created.name}"`);
-  };
-
-  // Delete Pipeline
-  const handleDeletePipeline = async (pipelineId) => {
-    await _deleteDoc("Pipeline", pipelineId);
-    setPipelines((prev) => prev.filter((p) => p.id !== pipelineId));
-    const remaining = pipelines.filter((p) => p.id !== pipelineId);
-    if (remaining.length > 0) {
-      setActivePipelineId(remaining[0].id);
-    }
-  };
-
-  // Set Default Pipeline
-  const handleSetDefaultPipeline = async (pipelineId) => {
-    for (const p of pipelines) {
-      await _updateDoc("Pipeline", p.id, { is_default: p.id === pipelineId }).catch(() => null);
-    }
-    setPipelines((prev) =>
-      prev.map((p) => ({ ...p, is_default: p.id === pipelineId }))
-    );
-    toast.success("Default pipeline set");
-  };
-
-  // Save Card Preferences (Matches GoHighLevel Customize Card)
-  const handleSaveCardConfig = (newConfig) => {
-    setCardConfig(newConfig);
-    try {
-      localStorage.setItem(
-        `ghl_card_config_${accountId || "global"}`,
-        JSON.stringify(newConfig)
-      );
-    } catch (e) {
-      console.warn("Could not save card config to localStorage:", e);
-    }
-  };
-
-  // Export to CSV
-  const handleExportCSV = () => {
-    if (pipelineDeals.length === 0) {
-      toast.info("No opportunities in this pipeline to export");
-      return;
-    }
-
-    const headers = [
-      "Opportunity Name",
-      "Contact Name",
-      "Contact Email",
-      "Contact Phone",
-      "Company",
-      "Value",
-      "Stage",
-      "Status",
-      "Probability",
-      "Close Date",
-      "Tags"
-    ];
-
-    const rows = pipelineDeals.map((d) => [
-      `"${(d.title || "").replace(/"/g, '""')}"`,
-      `"${(d.contact_name || "").replace(/"/g, '""')}"`,
-      `"${(d.contact_email || "").replace(/"/g, '""')}"`,
-      `"${(d.contact_phone || "").replace(/"/g, '""')}"`,
-      `"${(d.contact_company || "").replace(/"/g, '""')}"`,
-      d.value || 0,
-      `"${(d.stage || "").replace(/"/g, '""')}"`,
-      d.status || "open",
-      typeof d.probability === "number" ? d.probability : "",
-      d.close_date || "",
-      `"${(Array.isArray(d.tags) ? d.tags.join("; ") : "").replace(/"/g, '""')}"`
-    ]);
-
-    const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute(
-      "download",
-      `${(activePipeline?.name || "opportunities").toLowerCase().replace(/\s+/g, "_")}_export.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success("Opportunities exported to CSV");
-  };
-
-  const openAddDealModal = (stageName = null) => {
+  const openAddDealModal = (stage = null) => {
+    if (!canCreate) { toast.error("You do not have permission to add opportunities."); return; }
     setEditingDeal(null);
-    setPrefilledStage(stageName || stages[0]?.name || "Lead In");
+    setPrefilledStage(stage?.name || stages[0]?.name || null);
+    setModalTab("details");
     setShowOpportunityModal(true);
   };
 
-  const openEditDealModal = (deal) => {
+  /** `tab` comes from the card's quick actions ("notes", "tasks", "appointments", "activity"). */
+  const openEditDealModal = (deal, tab = "details") => {
     setEditingDeal(deal);
     setPrefilledStage(null);
+    setModalTab(typeof tab === "string" ? tab : "details");
     setShowOpportunityModal(true);
   };
 
-  const openCreatePipelineModal = () => {
-    setEditingPipelineForModal(null);
-    setShowPipelineManager(true);
+  // Save from the opportunity modal: every write goes through dealWriteFields with the deal's own pipeline.
+  const handleSaveDeal = async (payload) => {
+    const { id: payloadId, sub_account_id: _s, agency_id: _a, _legacy: _l, ...fields } = payload || {};
+    try {
+      if (payloadId) {
+        if (!canEdit) throw Object.assign(new Error(NO_EDIT), { code: "permission-denied" });
+        const prev = rawById.get(payloadId) || editingDeal || { id: payloadId };
+        const prevPipeline = pipelineOf(prev);
+        const prevStage = findStage(prev, prevPipeline?.stages || []);
+        const { fields: written } = await writeDeal(prev, fields);
+        const nextPipeline = pipelineOf(prev, written);
+        const label = written.title || prev.title || "Opportunity";
+        if ((written.pipeline_id && written.pipeline_id !== prev.pipeline_id && prev.pipeline_id) || (written.stage_id && written.stage_id !== prevStage?.id)) {
+          const dest = nextPipeline && nextPipeline.id !== prevPipeline?.id ? `${nextPipeline.name} › ${written.stage}` : written.stage;
+          logActivity({ ...prev, ...written }, `Opportunity Moved: ${label}`, `Stage changed${prevStage ? ` from "${prevStage.name}"` : ""} to "${dest}"`, { from_stage_id: prevStage?.id || null, to_stage_id: written.stage_id || null });
+        }
+        const prevStatus = String(prev.status || "open").toLowerCase();
+        if (written.status && written.status !== prevStatus) {
+          logActivity({ ...prev, ...written }, `Opportunity ${STATUS_ACTIVITY[written.status] || "Updated"}: ${label}`,
+            written.status === "lost" && written.lost_reason ? `Lost reason: ${written.lost_reason}${written.lost_note ? ` - ${written.lost_note}` : ""}` : `Status set to ${written.status}`);
+          if (written.status === "won") confetti({ particleCount: 90, spread: 60, origin: { y: 0.7 } });
+        }
+        toast.success("Opportunity updated", nextPipeline && activePipeline && nextPipeline.id !== activePipeline.id ? { description: `Moved to the "${nextPipeline.name}" pipeline.` } : undefined);
+      } else {
+        if (!canCreate) throw Object.assign(new Error("No permission"), { code: "permission-denied" });
+        const pipeline = pipelineById.get(fields.pipeline_id) || activePipeline;
+        // "Only assigned data" staff must own what they create (firestore.rules), or they could not see it afterwards.
+        const ownerFix = data.restricted && fields.owner_id !== uid
+          ? { owner_id: uid, owner_name: user?.displayName || user?.full_name || user?.email || null }
+          : {};
+        const dataToWrite = cleanData({
+          ...dealWriteFields(null, { ...fields, ...ownerFix, pipeline_id: fields.pipeline_id || pipeline?.id || "" }, pipeline, { currency }),
+          sub_account_id: accountId,
+          agency_id: agencyId,
+          created_by: uid
+        });
+        const ref = await addDoc(collection(db, "Deal"), dataToWrite);
+        logActivity({ id: ref.id, ...dataToWrite }, `New Opportunity: ${dataToWrite.title}`,
+          `Value: ${formatMoney(dataToWrite.value, dataToWrite.currency || currency)} in stage "${dataToWrite.stage}"`);
+        const hiddenByFilter = applyFilters([dataToWrite], filters, { uid, stages, customFields, now: Date.now() }).length === 0;
+        toast.success("Opportunity created", pipeline && activePipeline && pipeline.id !== activePipeline.id
+          ? { description: `Saved in the "${pipeline.name}" pipeline.` }
+          : hiddenByFilter ? { description: "It is hidden by your current filters." } : undefined);
+      }
+    } catch (err) {
+      console.error("Save opportunity error:", err);
+      toast.error(writeErrorMessage(err, payloadId ? "save this opportunity" : "add opportunities"));
+      throw err;
+    }
   };
 
-  const openEditPipelineModal = (pipe) => {
-    setEditingPipelineForModal(pipe);
-    setShowPipelineManager(true);
+  /* ── pipelines ───────────────────────────────────────────────────────────────────────────────── */
+
+  const openCreatePipeline = () => {
+    if (!canCreatePipeline) { toast.error(NO_PIPELINES); return; }
+    setManager({ open: true, mode: "create", pipeline: null });
   };
+  const openEditPipeline = (pipe) => {
+    if (!canManagePipelines) { toast.error(NO_PIPELINES); return; }
+    setManager({ open: true, mode: "edit", pipeline: pipe || activePipeline });
+  };
+
+  /*
+   * The pipeline manager and the Pipelines tab run the whole delete flow themselves (usePipelineDelete in
+   * manage/DeletePipelineDialog.jsx: count, ask where the opportunities go, move them, confirm, pick a new default)
+   * and the manager handles stage moves / renames around a save. These handlers are the single Firestore steps they
+   * call: they throw on failure and those screens show the message.
+   */
+  const noPipelinePermission = () => Object.assign(new Error(NO_PIPELINES), { code: "permission-denied" });
+
+  // Save from the pipeline manager.
+  const handleSavePipeline = async (pipelineData) => {
+    if (!canManagePipelines) throw noPipelinePermission();
+    const { id, sub_account_id: _s, agency_id: _a, created_at: _c, ...rest } = pipelineData || {};
+    if (!id) throw new Error("This pipeline no longer exists.");
+    const before = pipelineById.get(id);
+    const nextStages = normalizeStages(rest.stages || before?.stages || []);
+    const problem = validateStages(nextStages);
+    if (problem) throw new Error(problem);
+    await updateDoc(doc(db, "Pipeline", id), cleanData({
+      ...rest,
+      name: String(rest.name || "").trim() || before?.name || "Pipeline",
+      stages: nextStages,
+      updated_at: new Date().toISOString()
+    }));
+  };
+
+  // Create from the pipeline manager, then open the new pipeline on the board.
+  const handleCreatePipeline = async (pipelineData) => {
+    if (!canCreatePipeline) throw noPipelinePermission();
+    const { id: _id, sub_account_id: _s, agency_id: _a, is_default: _d, ...rest } = pipelineData || {};
+    const nextStages = normalizeStages(rest.stages || []);
+    const problem = validateStages(nextStages);
+    if (problem) throw new Error(problem);
+    const nowIso = new Date().toISOString();
+    const ref = await addDoc(collection(db, "Pipeline"), cleanData({
+      ...rest,
+      name: String(rest.name || "").trim() || "New Pipeline",
+      stages: nextStages,
+      lost_reasons: Array.isArray(rest.lost_reasons) ? rest.lost_reasons : [],
+      is_default: pipelines.length === 0,
+      sub_account_id: accountId,
+      agency_id: agencyId,
+      created_at: nowIso,
+      updated_at: nowIso
+    }));
+    setActivePipelineId(ref.id);
+    setActiveTab("opportunities");
+    return { id: ref.id };
+  };
+
+  // Duplicate (Pipelines tab menu): same stages with new ids, no opportunities. Shows its own messages.
+  const handleDuplicatePipeline = async (source) => {
+    if (!canCreatePipeline) { toast.error(NO_PIPELINES); return; }
+    try {
+      const { id: _id, is_default: _d, created_at: _c, updated_at: _u, sub_account_id: _s, agency_id: _a, created_via: _v, ...rest } = source || {};
+      const nowIso = new Date().toISOString();
+      const name = `${source?.name || "Pipeline"} (Copy)`;
+      const ref = await addDoc(collection(db, "Pipeline"), cleanData({
+        ...rest,
+        name,
+        stages: normalizeStages(source?.stages || [], { freshIds: true }),
+        lost_reasons: Array.isArray(source?.lost_reasons) ? source.lost_reasons : [],
+        is_default: false,
+        sub_account_id: accountId,
+        agency_id: agencyId,
+        created_at: nowIso,
+        updated_at: nowIso
+      }));
+      toast.success(`Created "${name}"`, {
+        description: "Same stages, no opportunities.",
+        action: { label: "Open", onClick: () => { setActivePipelineId(ref.id); setActiveTab("opportunities"); } }
+      });
+    } catch (err) {
+      console.error("Duplicate pipeline failed:", err);
+      toast.error(writeErrorMessage(err, "duplicate this pipeline"));
+    }
+  };
+
+  // Make one pipeline the default (exactly one is_default). Shows success / error and rethrows for the delete flow.
+  const handleSetDefaultPipeline = async (pipelineId) => {
+    if (!canManagePipelines) {
+      toast.error(NO_PIPELINES);
+      throw noPipelinePermission();
+    }
+    const target = latest.current.pipelineById.get(pipelineId);
+    try {
+      const batch = writeBatch(db);
+      const nowIso = new Date().toISOString();
+      for (const p of latest.current.pipelines) {
+        const want = p.id === pipelineId;
+        if (Boolean(p.is_default) !== want) batch.update(doc(db, "Pipeline", p.id), { is_default: want, updated_at: nowIso });
+      }
+      await batch.commit();
+      toast.success(`"${target?.name || "Pipeline"}" is now the default pipeline`);
+    } catch (err) {
+      console.error("Set default pipeline failed:", err);
+      toast.error(writeErrorMessage(err, "change the default pipeline"));
+      throw err;
+    }
+  };
+
+  /**
+   * Final step of a pipeline delete (after its opportunities were moved). Refuses while the pipeline still has
+   * opportunities, so none are ever left without a pipeline; keeps exactly one default afterwards.
+   */
+  const handleDeletePipeline = async (pipelineId) => {
+    if (!canDeletePipeline) throw Object.assign(new Error("You do not have permission to delete pipelines."), { code: "permission-denied" });
+    if (data.restricted) throw new Error("Only team members who can see every opportunity can delete a pipeline.");
+    const all = latest.current.pipelines;
+    const target = latest.current.pipelineById.get(pipelineId);
+    if (all.length <= 1) throw new Error("You need at least one pipeline. Create another one before deleting this.");
+    const left = await countDeals(accountId, pipelineId);
+    if (left > 0) {
+      throw Object.assign(
+        new Error(`"${target?.name || "This pipeline"}" still has ${plural(left)}. Move them to another pipeline first.`),
+        { code: "deals-left" }
+      );
+    }
+    await deleteDoc(doc(db, "Pipeline", pipelineId));
+    try {
+      const defaults = await getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId), where("is_default", "==", true)));
+      if (defaults.empty) {
+        const next = all.find((p) => p.id !== pipelineId);
+        if (next) await updateDoc(doc(db, "Pipeline", next.id), { is_default: true, updated_at: new Date().toISOString() });
+      }
+    } catch (err) {
+      console.warn("Default pipeline not checked after delete:", err);
+      toast.warning("The pipeline was deleted. Check under Pipelines that one is still marked as the default.");
+    }
+    if (activePipeline?.id === pipelineId) setActivePipelineId(null);
+    return true;
+  };
+
+  /* ── bulk actions ────────────────────────────────────────────────────────────────────────────── */
+
+  const runBulk = async ({ operation, label, details, makePatch, pipelineFor, verb }) => {
+    if (!canEdit) { toast.error(NO_EDIT); return; }
+    const targets = selectedDeals;
+    if (!targets.length) return;
+    setBulkBusy(true);
+    setBulkProgress({ done: 0, total: targets.length });
+    try {
+      const ops = buildUpdateOps(targets, makePatch, {
+        pipelineFor: pipelineFor || ((d, patch) => pipelineOf(d, patch)),
+        currency,
+        accountId,
+        agencyId
+      });
+      if (!ops.length) {
+        toast.info("Nothing to change: the selected opportunities already match.");
+        return;
+      }
+      setBulkProgress({ done: 0, total: ops.length });
+      const res = await commitOps(ops, { onProgress: (done, total) => setBulkProgress({ done, total }) });
+      const migrated = ops.filter((o) => o.kind === "migrate" && res.ids.includes(o.id)).map((o) => o.id);
+      if (migrated.length) dropLegacy(migrated);
+      await recordBulkAction({
+        accountId, agencyId, user, operation, details,
+        label: `${label}: ${plural(res.done)}`,
+        count: res.done,
+        failed: res.total - res.done,
+        pipeline: activePipeline
+      });
+      setHistoryKey((k) => k + 1);
+      if (res.error) {
+        console.error("Bulk update stopped:", res.error);
+        toast.error(`${res.done} of ${res.total} updated. ${writeErrorMessage(res.error, verb)}`);
+      } else {
+        toast.success(`${label}: ${plural(res.done)}`);
+        clearSelection();
+      }
+    } catch (err) {
+      console.error("Bulk update failed:", err);
+      toast.error(writeErrorMessage(err, verb));
+    } finally {
+      setBulkBusy(false);
+      setBulkProgress(null);
+    }
+  };
+
+  const bulkSetStatus = (status, { reason = null, note = null } = {}) => {
+    const label = { open: "Reopened", won: "Marked won", lost: "Marked lost", abandoned: "Marked abandoned" }[status];
+    return runBulk({
+      operation: "status",
+      label,
+      details: status === "lost" && reason ? `Reason: ${reason}` : null,
+      verb: "change the status",
+      makePatch: (d) => {
+        const cur = String(d.status || "open").toLowerCase();
+        if (cur === status && status !== "lost") return null;
+        const patch = { status };
+        if (status === "lost") { patch.lost_reason = reason || null; patch.lost_note = note || null; }
+        if (status === "open" && (d.probability === 0 || d.probability === 100)) patch.probability = null;
+        return patch;
+      }
+    });
+  };
+  const requestBulkStatus = (status) => {
+    if (status === "lost") setLostPrompt({ bulk: true });
+    else bulkSetStatus(status);
+  };
+  const bulkMoveToStage = (stage) => runBulk({
+    operation: "stage",
+    label: `Moved to "${stage.name}"`,
+    details: `${activePipeline?.name || ""} › ${stage.name}`,
+    verb: "move these opportunities",
+    makePatch: (d) => (findStage(d, stages)?.id === stage.id && d.pipeline_id ? null : { stage_id: stage.id, stage: stage.name })
+  });
+  const bulkMoveToPipeline = (pipeline, stage) => runBulk({
+    operation: "pipeline",
+    label: `Moved to ${pipeline.name}`,
+    details: `${pipeline.name} › ${stage.name}`,
+    verb: "move these opportunities",
+    pipelineFor: () => pipeline,
+    makePatch: () => ({ pipeline_id: pipeline.id, stage_id: stage.id, stage: stage.name })
+  });
+  const bulkAssignOwner = (assignee) => runBulk({
+    operation: "owner",
+    label: assignee ? `Assigned to ${assignee.name || assignee.email || "team member"}` : "Owner removed",
+    verb: "change the owner",
+    makePatch: (d) => ((d.owner_id || null) === (assignee?.id || null)
+      ? null
+      : { owner_id: assignee?.id || null, owner_name: assignee ? assignee.name || assignee.email || null : null })
+  });
+  const bulkTags = ({ add = [], remove = [] }) => {
+    const low = (t) => String(t).trim().toLowerCase();
+    const rm = new Set(remove.map(low));
+    const parts = [add.length && `added ${add.join(", ")}`, remove.length && `removed ${remove.join(", ")}`].filter(Boolean);
+    return runBulk({
+      operation: "tags",
+      label: "Tags updated",
+      details: parts.join("; "),
+      verb: "update the tags",
+      makePatch: (d) => {
+        const cur = Array.isArray(d.tags) ? d.tags : [];
+        const next = cur.filter((t) => !rm.has(low(t)));
+        for (const t of add) if (!next.some((x) => low(x) === low(t))) next.push(t);
+        const same = next.length === cur.length && next.every((t, i) => t === cur[i]);
+        return same ? null : { tags: next };
+      }
+    });
+  };
+  const bulkDelete = async () => {
+    if (!canDelete) { toast.error(NO_DELETE); return; }
+    const targets = selectedDeals;
+    if (!targets.length) return;
+    const ok = await confirmAction({
+      title: `Delete ${plural(targets.length)}?`,
+      description: `${plural(targets.length, "opportunity is", "opportunities are")} permanently deleted. This cannot be undone.`,
+      confirmText: `Delete ${targets.length}`,
+      tone: "danger"
+    });
+    if (!ok) return;
+    setBulkBusy(true);
+    setBulkProgress({ done: 0, total: targets.length });
+    try {
+      const res = await commitOps(buildDeleteOps(targets), { onProgress: (done, total) => setBulkProgress({ done, total }) });
+      dropLegacy(targets.filter((d) => d._legacy && res.ids.includes(d.id)).map((d) => d.id));
+      await recordBulkAction({ accountId, agencyId, user, operation: "delete", label: `Deleted ${plural(res.done)}`, count: res.done, failed: res.total - res.done, pipeline: activePipeline });
+      setHistoryKey((k) => k + 1);
+      if (res.error) toast.error(`${res.done} of ${res.total} deleted. ${writeErrorMessage(res.error, "delete opportunities")}`);
+      else {
+        toast.success(`Deleted ${plural(res.done)}`);
+        clearSelection();
+      }
+    } catch (err) {
+      toast.error(writeErrorMessage(err, "delete opportunities"));
+    } finally {
+      setBulkBusy(false);
+      setBulkProgress(null);
+    }
+  };
+  const selectedContactIds = useMemo(() => [...new Set(selectedDeals.map((d) => d.contact_id).filter(Boolean))], [selectedDeals]);
+  const bulkWorkflow = async (automation) => {
+    if (!automation || !selectedContactIds.length) return;
+    try {
+      const res = await enrollContactsInWorkflow({ accountId, automationId: automation.id, contactIds: selectedContactIds });
+      const name = res?.workflowName || automation.name || "the workflow";
+      const parts = [`${res?.enrolled ?? 0} added to "${name}"`];
+      if (res?.skipped) parts.push(`${res.skipped} already in it`);
+      if (res?.failed) parts.push(`${res.failed} failed`);
+      if (res?.notFound) parts.push(`${res.notFound} not found`);
+      (res?.failed ? toast.warning : toast.success)(parts.join(" · "));
+      await recordBulkAction({
+        accountId, agencyId, user, operation: "workflow",
+        label: `Added to workflow "${name}"`,
+        details: parts.join(" · "),
+        count: res?.enrolled ?? 0,
+        failed: res?.failed ?? 0,
+        pipeline: activePipeline
+      });
+      setHistoryKey((k) => k + 1);
+    } catch (err) {
+      console.error("Add to workflow failed:", err);
+      toast.error(err?.message || "Could not add the contacts to the workflow.");
+      throw err;
+    }
+  };
+
+  /* ── export ──────────────────────────────────────────────────────────────────────────────────── */
+
+  const exportDeals = (list, what) => {
+    if (!list.length) {
+      toast.info(narrowed ? "No opportunity matches your search and filters, so there is nothing to export." : "There are no opportunities in this pipeline to export.");
+      return;
+    }
+    const csv = buildDealsCsv(list, { pipelinesById: pipelineById, assigneesById, currency });
+    const day = new Date().toISOString().slice(0, 10);
+    downloadTextFile(`${slugForFile(activePipeline?.name)}_${what}_${day}.csv`, csv);
+    toast.success(`Exported ${plural(list.length)}`);
+  };
+
+  /* ── render ──────────────────────────────────────────────────────────────────────────────────── */
 
   const TABS = [
     { key: "opportunities", label: "Opportunities" },
@@ -672,8 +868,6 @@ export default function PipelineBoard({
     { key: "pipelines", label: "Pipelines", count: pipelines.length || null },
     { key: "bulk_actions", label: "Bulk Actions" }
   ];
-
-  const pipelineTotal = pipelineDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
 
   if (!accountId) {
     return (
@@ -690,469 +884,536 @@ export default function PipelineBoard({
     );
   }
 
-  if (loading) {
+  const skeleton = (
+    <div className="flex gap-3 overflow-hidden" aria-hidden="true">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="w-[280px] shrink-0 rounded-xl border border-line bg-surface-1 p-2">
+          <div className="mx-1 mb-3 mt-1.5 h-3 w-24 animate-pulse rounded bg-surface-3" />
+          {[0, 1].map((j) => (
+            <div key={j} className="mb-2 h-[76px] animate-pulse rounded-lg border border-line bg-surface-2" />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
+  const errorState = (err, what) => (
+    <Section>
+      <EmptyState
+        icon={AlertTriangle}
+        title="Could Not Load"
+        body={loadErrorMessage(err, what)}
+        action={
+          <Button size="sm" variant="outline" onClick={retry}>
+            <RefreshCw aria-hidden="true" />
+            Try Again
+          </Button>
+        }
+      />
+    </Section>
+  );
+
+  const header = (
+    <PageHeader
+      title={title}
+      description={
+        canEdit
+          ? "Track every deal from first contact to close. Drag a card to move it between stages."
+          : "Track every deal from first contact to close. You have view-only access."
+      }
+      actions={
+        activeTab === "opportunities" ? (
+          <>
+            {accountPicker}
+            {!canEdit && (
+              <span title={NO_EDIT} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-2.5 text-[12.5px] text-ink-3">
+                <Eye aria-hidden="true" className="h-3.5 w-3.5" /> View only
+              </span>
+            )}
+            {canCreate && activePipeline && (
+              <>
+                <Button size="sm" variant="outline" onClick={() => setShowImportModal(true)}>
+                  <Upload aria-hidden="true" />
+                  Import
+                </Button>
+                <Button size="sm" onClick={() => openAddDealModal()}>
+                  <Plus aria-hidden="true" />
+                  Add Opportunity
+                </Button>
+              </>
+            )}
+          </>
+        ) : accountPicker
+      }
+    >
+      <PageTabs items={TABS} value={activeTab} onChange={setActiveTab} />
+    </PageHeader>
+  );
+
+  if (data.pipelinesStatus === "loading" || (data.seeding && !pipelines.length)) {
     return (
       <Page width="full" className="min-h-full">
         <PageHeader title={title} description="Track every deal from first contact to close." actions={accountPicker} />
         <p className="sr-only" role="status">Loading opportunities…</p>
-        <div className="flex gap-3 overflow-hidden" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="w-[280px] shrink-0 rounded-xl border border-line bg-surface-1 p-2">
-              <div className="mx-1 mb-3 mt-1.5 h-3 w-24 rounded bg-surface-3 animate-pulse" />
-              {[0, 1].map((j) => (
-                <div key={j} className="mb-2 h-[76px] rounded-lg border border-line bg-surface-2 animate-pulse" />
-              ))}
-            </div>
-          ))}
-        </div>
+        {skeleton}
       </Page>
     );
   }
 
+  if (data.pipelinesStatus === "error") {
+    return (
+      <Page width="full" className="min-h-full">
+        <PageHeader title={title} description="Track every deal from first contact to close." actions={accountPicker} />
+        {errorState(data.pipelinesError, "the pipelines")}
+      </Page>
+    );
+  }
+
+  if (!pipelines.length) {
+    return (
+      <Page width="full" className="min-h-full">
+        <PageHeader title={title} description="Track every deal from first contact to close." actions={accountPicker} />
+        <Section>
+          <EmptyState
+            icon={Layers}
+            title="No Pipelines Yet"
+            body={
+              canCreatePipeline
+                ? data.seedError
+                  ? `The starter pipelines could not be created (${writeErrorMessage(data.seedError, "create pipelines").replace(/\.$/, "")}). Create your first pipeline to start tracking deals.`
+                  : "Create a pipeline to define the stages your deals move through."
+                : "This sub-account has no pipeline yet. Ask an admin to create one."
+            }
+            action={
+              canCreatePipeline ? (
+                <>
+                  <Button size="sm" onClick={openCreatePipeline}>
+                    <Plus aria-hidden="true" />
+                    Create Pipeline
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={retry}>
+                    <RefreshCw aria-hidden="true" />
+                    Try Again
+                  </Button>
+                </>
+              ) : null
+            }
+          />
+        </Section>
+        <PipelineManagerModal
+          open={manager.open}
+          onOpenChange={(v) => setManager((m) => ({ ...m, open: v }))}
+          mode="create"
+          pipeline={null}
+          pipelines={pipelines}
+          accountId={accountId}
+          subAccount={subAccount}
+          onSavePipeline={handleSavePipeline}
+          onCreatePipeline={handleCreatePipeline}
+        />
+      </Page>
+    );
+  }
+
+  // Nothing shows only because of the Status filter (e.g. every deal is won): say so and offer "All statuses".
+  const otherStatusCount = filters.status === "all" ? 0 : pipelineDeals.filter((d) => String(d.status || "open").toLowerCase() !== filters.status).length;
+  const statusOnly = !searchQuery.trim() && countActiveFilters({ ...filters, status: "open" }) === 0 && otherStatusCount > 0;
+  const statusName = { open: "open", won: "won", lost: "lost", abandoned: "abandoned" }[filters.status] || "";
+
+  const boardBody = () => {
+    if (data.dealsStatus === "error") return errorState(data.dealsError, "the opportunities");
+    if (data.dealsStatus === "loading") {
+      return (
+        <>
+          <p className="sr-only" role="status">Loading opportunities…</p>
+          {skeleton}
+        </>
+      );
+    }
+    if (!stages.length) {
+      return (
+        <Section>
+          <EmptyState
+            icon={Layers}
+            title="This Pipeline Has No Stages"
+            body="Add at least one stage so opportunities have somewhere to go."
+            action={canManagePipelines ? (
+              <Button size="sm" variant="outline" onClick={() => openEditPipeline(activePipeline)}>
+                <Pencil aria-hidden="true" />
+                Edit Pipeline
+              </Button>
+            ) : null}
+          />
+        </Section>
+      );
+    }
+    if (pipelineDeals.length === 0) {
+      return (
+        <Section>
+          <EmptyOpportunitiesState
+            pipelineName={activePipeline?.name}
+            onAddOpportunity={() => openAddDealModal()}
+            onImport={() => setShowImportModal(true)}
+            canAdd={canCreate}
+            canImport={canCreate}
+          />
+          <div className="mx-auto -mt-4 mb-2 flex max-w-xl flex-wrap items-center justify-center gap-1.5 text-[12px] text-ink-3">
+            <span className="mr-1 text-ink-4">Stages</span>
+            {stages.map((st, i) => (
+              <span key={st.id} className="inline-flex items-center gap-1.5">
+                {i > 0 && <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />}
+                <span className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-ink-2">{st.name}</span>
+              </span>
+            ))}
+          </div>
+        </Section>
+      );
+    }
+    if (sorted.length === 0) {
+      return (
+        <Section>
+          <EmptyState
+            icon={SearchX}
+            title="No Matching Opportunities"
+            body={
+              statusOnly
+                ? `No ${statusName} opportunities in ${activePipeline?.name || "this pipeline"}. ${plural(otherStatusCount)} ${otherStatusCount === 1 ? "has" : "have"} another status.`
+                : searchQuery.trim()
+                  ? `Nothing in ${activePipeline?.name || "this pipeline"} matches "${searchQuery.trim()}" with the current filters.`
+                  : "No opportunity matches the current filters."
+            }
+            action={
+              statusOnly ? (
+                <Button size="sm" variant="outline" onClick={() => setFilters({ ...filters, status: "all" })}>
+                  Show All Statuses
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => { setSearchQuery(""); setFilters(DEFAULT_FILTERS); }}>
+                  Clear Search & Filters
+                </Button>
+              )
+            }
+          />
+        </Section>
+      );
+    }
+    if (boardView === "list") {
+      return (
+        <ListView
+          deals={sorted}
+          stages={stages}
+          currency={currency}
+          sort={sort}
+          onSortChange={setSort}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          onSelectAll={setManySelected}
+          canSelect={canEdit}
+          onOpen={openEditDealModal}
+          assigneesById={assigneesById}
+          now={now}
+        />
+      );
+    }
+    return (
+      <KanbanView
+        stages={stages}
+        columns={columns}
+        currency={currency}
+        cardConfig={cardConfig}
+        accountId={accountId}
+        pipelineName={activePipeline?.name || ""}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        canCreate={canCreate}
+        openContactId={showOpportunityModal ? editingDeal?.contact_id || null : null}
+        selectMode={selectMode && canEdit}
+        selectedIds={selectedIds}
+        onToggleSelect={toggleSelect}
+        onToggleColumn={setManySelected}
+        draggingId={draggingDeal?.id || null}
+        dragOverStageId={dragOverStageId}
+        onDragStart={handleDragStart}
+        onDragEnd={resetDrag}
+        onStageDragOver={handleStageDragOver}
+        onStageDragLeave={handleStageDragLeave}
+        onDropOnStage={handleDropOnStage}
+        onEdit={openEditDealModal}
+        onStatusChange={requestStatusChange}
+        onMoveToStage={moveDealToStage}
+        onDelete={confirmAndDeleteDeal}
+        onAdd={openAddDealModal}
+        limits={columnLimits}
+        onShowMore={(stageId) => setColumnLimits((l) => ({ ...l, [stageId]: (l[stageId] || COLUMN_PAGE) + COLUMN_PAGE }))}
+        emptyHint={narrowed ? "No matches" : "No opportunities"}
+      />
+    );
+  };
+
   return (
     <Page width="full" className="min-h-full">
-      <PageHeader
-        title={title}
-        description="Track every deal from first contact to close. Drag a card to move it between stages."
-        actions={
-          activeTab === "opportunities" ? (
-            <>
-              {accountPicker}
-              <Button size="sm" variant="outline" onClick={() => setShowImportModal(true)}>
-                <Upload aria-hidden="true" />
-                Import
-              </Button>
-              <Button size="sm" onClick={() => openAddDealModal()}>
-                <Plus aria-hidden="true" />
-                Add Opportunity
-              </Button>
-            </>
-          ) : accountPicker
-        }
-      >
-        <PageTabs items={TABS} value={activeTab} onChange={setActiveTab} />
-      </PageHeader>
+      {header}
 
-      {/* =========================================================================
-          TAB 1: OPPORTUNITIES (Board & List)
-         ========================================================================= */}
+      {/* ── TAB 1: OPPORTUNITIES (board & list) ── */}
       {activeTab === "opportunities" && (
-        <div className="flex flex-1 flex-col gap-4 min-h-0">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
           <Toolbar>
             {/* Pipeline selector */}
             <DropdownMenu open={pipelineDropdownOpen} onOpenChange={setPipelineDropdownOpen}>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  aria-label={`Pipeline: ${activePipeline?.name || "Cold Opportunities"}. Change pipeline`}
-                  className="inline-flex h-8 max-w-[240px] items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] font-medium text-ink hover:bg-surface-3 transition-colors data-[state=open]:bg-surface-3"
+                  aria-label={`Pipeline: ${activePipeline?.name || "none"}. Change pipeline`}
+                  className="inline-flex h-8 max-w-[240px] items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3 data-[state=open]:bg-surface-3"
                 >
                   <KanbanSquare aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-                  <span className="truncate">{activePipeline?.name || "Cold Opportunities"}</span>
+                  <span className="truncate">{activePipeline?.name || "Pipeline"}</span>
                   <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-60">
+              <DropdownMenuContent align="start" className="w-64">
                 <p className="eyebrow px-2 pb-1 pt-1.5">Pipelines</p>
-                {pipelines.map((p) => {
-                  const isSelected = p.id === activePipelineId;
-                  return (
-                    <DropdownMenuItem
-                      key={p.id}
-                      onClick={() => {
-                        setActivePipelineId(p.id);
-                        setPipelineDropdownOpen(false);
-                      }}
-                      className="justify-between gap-2"
-                    >
-                      <span className={cn("truncate", isSelected && "text-ink")}>{p.name}</span>
-                      {isSelected && <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-blue-400" />}
+                <div className="max-h-72 overflow-y-auto">
+                  {pipelines.map((p) => {
+                    const isSelected = p.id === activePipeline?.id;
+                    return (
+                      <DropdownMenuItem key={p.id} onClick={() => setActivePipelineId(p.id)} className="justify-between gap-2">
+                        <span className={cn("truncate", isSelected && "text-ink")}>
+                          {p.name}
+                          {p.id === defaultPipeline?.id && <span className="ml-1.5 text-[11px] text-ink-4">Default</span>}
+                        </span>
+                        {isSelected && <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-blue-400" />}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </div>
+                {canManagePipelines && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => openEditPipeline(activePipeline)} className="gap-2">
+                      <Pencil aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                      <span>Edit stages of this pipeline</span>
                     </DropdownMenuItem>
-                  );
-                })}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => {
-                    setPipelineDropdownOpen(false);
-                    openCreatePipelineModal();
-                  }}
-                  className="gap-2"
-                >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                  <span>Create Pipeline</span>
-                </DropdownMenuItem>
+                    {canCreatePipeline && (
+                      <DropdownMenuItem onClick={openCreatePipeline} className="gap-2">
+                        <Plus aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                        <span>Create Pipeline</span>
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onClick={() => setActiveTab("pipelines")} className="gap-2">
+                      <Layers aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                      <span>Manage all pipelines</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <p className="text-[12.5px] text-ink-3 tabular-nums">
-              {pipelineDeals.length} {pipelineDeals.length === 1 ? "opportunity" : "opportunities"}
-              <span className="mx-1.5 text-ink-4">·</span>
-              <span className="text-ink-2">{formatCurrency(pipelineTotal)}</span>
-            </p>
+            {data.dealsStatus === "ready" && (
+              <p className="text-[12.5px] text-ink-3 tabular-nums">
+                {narrowed ? `${sorted.length} of ${plural(pipelineDeals.length)}` : plural(sorted.length)}
+                <span className="mx-1.5 text-ink-4">·</span>
+                <span className="text-ink-2" title={formatMoney(totals.total, currency)}>{formatMoney(totals.total, currency, { compact: true })}</span>
+                <span className="mx-1.5 text-ink-4">·</span>
+                <span title="Value × win probability">{formatMoney(totals.weighted, currency, { compact: true })} weighted</span>
+              </p>
+            )}
 
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search opportunities…"
-                  aria-label="Search opportunities"
-                  className="h-8 w-56 rounded-lg border border-line-2 bg-surface-1 pl-8 pr-7 text-[13px] text-ink placeholder:text-ink-4 transition-colors focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-search-cancel-button]:hidden"
-                />
-                {searchQuery && (
-                  <button
-                    aria-label="Clear search"
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-ink-4 hover:text-ink"
-                  >
-                    <X aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-
+            <div className="flex w-full flex-wrap items-center gap-2 lg:ml-auto lg:w-auto">
+              <SearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search name, contact, phone, tag…"
+                aria-label="Search opportunities"
+                className="w-full sm:w-60"
+              />
+              <StatusFilterMenu value={filters.status} onChange={(status) => setFilters({ ...filters, status })} />
+              <FilterBar
+                filters={filters}
+                onChange={setFilters}
+                uid={uid}
+                assignees={assignees}
+                tagOptions={tagOptions}
+                sourceOptions={sourceOptions}
+                customFields={customFields}
+                currency={currency}
+              />
+              <SortMenu sort={sort} onChange={setSort} />
+              <SavedViews
+                accountId={accountId}
+                agencyId={agencyId}
+                uid={uid}
+                canManageShared={data.isAdminHere}
+                filters={filters}
+                sort={sort}
+                activeViewId={activeViewId}
+                onApply={(view) => {
+                  setFiltersState(normalizeFilters(view.filters));
+                  setSortState(normalizeSort(view.sort));
+                  setActiveViewId(view.id);
+                }}
+                onReset={() => {
+                  setFiltersState(normalizeFilters(DEFAULT_FILTERS));
+                  setSortState(normalizeSort(null));
+                  setActiveViewId(null);
+                }}
+              />
               <Segmented
+                aria-label="Layout"
                 value={boardView}
                 onChange={setBoardView}
                 items={[
-                  {
-                    key: "kanban",
-                    label: (
-                      <span className="inline-flex items-center gap-1.5">
-                        <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-                        Board
-                      </span>
-                    )
-                  },
-                  {
-                    key: "list",
-                    label: (
-                      <span className="inline-flex items-center gap-1.5">
-                        <ListIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                        List
-                      </span>
-                    )
-                  }
+                  { key: "kanban", label: <span className="inline-flex items-center gap-1.5"><LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />Board</span> },
+                  { key: "list", label: <span className="inline-flex items-center gap-1.5"><ListIcon aria-hidden="true" className="h-3.5 w-3.5" />List</span> }
                 ]}
               />
-
+              {boardView === "kanban" && canEdit && (
+                <Button
+                  size="sm"
+                  variant={selectMode ? "default" : "ghost"}
+                  aria-pressed={selectMode}
+                  onClick={() => { if (selectMode) clearSelection(); setSelectMode((v) => !v); }}
+                  title="Pick several cards to change them together"
+                >
+                  <SquareCheck aria-hidden="true" />
+                  {selectMode ? "Done" : "Select"}
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => setShowManageFields(true)}>
                 <SlidersHorizontal aria-hidden="true" />
-                Customize Cards
+                <span className="hidden sm:inline">Customize Cards</span>
               </Button>
-
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button size="icon" variant="ghost" aria-label="More actions" className="h-8 w-8">
                     <MoreHorizontal aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuItem onClick={handleExportCSV} className="gap-2">
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuItem onClick={() => exportDeals(sorted, narrowed ? "filtered" : "all")} className="gap-2">
                     <FileSpreadsheet aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                    <span>Export to CSV</span>
+                    <span>{narrowed ? `Export ${plural(sorted.length)} (filtered)` : "Export to CSV"}</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setShowImportModal(true)} className="gap-2">
-                    <Upload aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
-                    <span>Import Opportunities</span>
-                  </DropdownMenuItem>
+                  {canCreate && (
+                    <DropdownMenuItem onClick={() => setShowImportModal(true)} className="gap-2">
+                      <Upload aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                      <span>Import Opportunities</span>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onClick={() => setShowManageFields(true)} className="gap-2">
                     <SettingsIcon aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                     <span>Manage Card Fields</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => loadData(true)} className="gap-2">
-                    <RefreshCw aria-hidden="true" className={cn("h-3.5 w-3.5 text-ink-3", refreshing && "animate-spin")} />
-                    <span>{refreshing ? "Refreshing…" : "Refresh Data"}</span>
+                  <DropdownMenuItem onClick={retry} className="gap-2">
+                    <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                    <span>Reload</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
           </Toolbar>
 
-          {/* Board / List */}
-          {pipelineDeals.length === 0 ? (
-            <Section>
-              <EmptyOpportunitiesState
-                pipelineName={activePipeline?.name}
-                onAddOpportunity={() => openAddDealModal()}
-                onImport={() => setShowImportModal(true)}
-              />
-              {stages.length > 0 && (
-                <div className="mx-auto -mt-4 mb-2 flex max-w-xl flex-wrap items-center justify-center gap-1.5 text-[12px] text-ink-3">
-                  <span className="mr-1 text-ink-4">Stages</span>
-                  {stages.map((st, i) => {
-                    const stName = typeof st === "string" ? st : st.name;
-                    return (
-                      <span key={stName} className="inline-flex items-center gap-1.5">
-                        {i > 0 && <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />}
-                        <span className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-ink-2">{stName}</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-            </Section>
-          ) : boardView === "kanban" ? (
-            <div className="-mx-5 overflow-x-auto px-5 pb-2 lg:-mx-8 lg:px-8">
-              <div className="flex min-h-[calc(100vh-260px)] items-stretch gap-3">
-                {stages.map((st) => {
-                  const stName = typeof st === "string" ? st : st.name;
-                  const stats = stageStats[stName] || { deals: [], count: 0, totalSum: 0 };
-                  const isDragOver = dragOverStageName === stName;
+          <ActiveFilterChips filters={filters} onChange={setFilters} assignees={assignees} customFields={customFields} />
 
-                  return (
-                    <section
-                      key={stName}
-                      aria-label={`${stName}: ${stats.count} opportunities, ${formatCurrency(stats.totalSum)}`}
-                      onDragOver={(e) => handleStageDragOver(e, stName)}
-                      onDragLeave={(e) => handleStageDragLeave(e, stName)}
-                      onDrop={(e) => handleDropOnStage(e, stName)}
-                      className={cn(
-                        "group/lane flex w-[284px] shrink-0 flex-col rounded-xl border bg-surface-1 transition-colors duration-150",
-                        isDragOver ? "border-primary/50 bg-primary/[0.04]" : "border-line"
-                      )}
-                    >
-                      <header className="flex h-10 items-center gap-2 pl-3 pr-1.5">
-                        <h3 className="truncate text-[13px] font-medium text-ink">{stName}</h3>
-                        <span className="text-[12px] text-ink-4 tabular-nums">{stats.count}</span>
-                        <span className="ml-auto text-[12px] text-ink-3 tabular-nums">{formatCurrency(stats.totalSum)}</span>
-                        <button
-                          type="button"
-                          onClick={() => openAddDealModal(stName)}
-                          aria-label={`Add opportunity to ${stName}`}
-                          title={`Add opportunity to ${stName}`}
-                          className="grid h-6 w-6 place-items-center rounded-md text-ink-4 hover:bg-surface-3 hover:text-ink transition-colors"
-                        >
-                          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                        </button>
-                      </header>
-
-                      <div className="flex flex-1 flex-col gap-2 px-2 pb-2">
-                        {stats.deals.map((deal) => (
-                          <OpportunityCard
-                            key={deal.id}
-                            deal={deal}
-                            stages={stages}
-                            cardConfig={cardConfig}
-                            isBeingDragged={draggingDeal?.id === deal.id}
-                            onDragStart={handleDragStart}
-                            onDragEnd={handleDragEnd}
-                            onEdit={openEditDealModal}
-                            accountId={accountId}
-                            onStatusChange={requestStatusChange}
-                            onMoveToStage={moveDealToStage}
-                            onDelete={() => confirmAndDeleteDeal(deal)}
-                          />
-                        ))}
-
-                        {stats.deals.length === 0 ? (
-                          <div
-                            className={cn(
-                              "grid flex-1 min-h-[96px] place-items-center rounded-lg border border-dashed text-center text-[12px] transition-colors",
-                              isDragOver ? "border-primary/50 text-blue-300" : "border-line text-ink-4"
-                            )}
-                          >
-                            {draggingDeal ? "Drop here" : searchQuery ? "No matches" : "No opportunities"}
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openAddDealModal(stName)}
-                            className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-ink-4 opacity-0 group-hover/lane:opacity-100 focus-visible:opacity-100 hover:bg-surface-2 hover:text-ink-2 transition-[opacity,background-color,color]"
-                          >
-                            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                            Add Opportunity
-                          </button>
-                        )}
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            /* List view */
-            <Section flush className="overflow-hidden">
-              {searchFilteredDeals.length === 0 ? (
-                <EmptyState
-                  icon={SearchX}
-                  title="No Matching Opportunities"
-                  body={`Nothing in this pipeline matches "${searchQuery}". Try a different name, contact or company.`}
-                  action={
-                    <Button size="sm" variant="outline" onClick={() => setSearchQuery("")}>
-                      Clear Search
-                    </Button>
-                  }
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[13px]">
-                    <thead className="border-b border-line text-[12px] font-medium text-ink-3">
-                      <tr className="h-9 whitespace-nowrap">
-                        <th scope="col" className="px-5 font-medium">Opportunity</th>
-                        <th scope="col" className="px-3 font-medium">Contact</th>
-                        <th scope="col" className="px-3 font-medium">Stage</th>
-                        <th scope="col" className="px-3 text-right font-medium">Value</th>
-                        <th scope="col" className="px-3 text-right font-medium">Probability</th>
-                        <th scope="col" className="px-3 font-medium">Status</th>
-                        <th scope="col" className="px-3 font-medium">Close Date</th>
-                        <th scope="col" className="px-5 text-right font-medium"><span className="sr-only">Actions</span></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {searchFilteredDeals.map((deal) => {
-                        const statusInfo = STATUS_CONFIG[deal.status || "open"] || STATUS_CONFIG.open;
-                        return (
-                          <tr
-                            key={deal.id}
-                            onClick={() => openEditDealModal(deal)}
-                            className="group h-11 cursor-pointer transition-colors hover:bg-surface-2"
-                          >
-                            <td className="px-5 font-medium text-ink">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditDealModal(deal);
-                                }}
-                                className="max-w-[260px] truncate text-left hover:text-blue-300"
-                              >
-                                {deal.title}
-                              </button>
-                            </td>
-                            <td className="px-3">
-                              <p className="truncate text-ink-2">{deal.contact_name || "—"}</p>
-                              {deal.contact_company && <p className="truncate text-[12px] text-ink-4">{deal.contact_company}</p>}
-                            </td>
-                            <td className="px-3 text-ink-2">{deal.stage || "—"}</td>
-                            <td className="px-3 text-right font-medium text-ink tabular-nums">{formatCurrency(deal.value)}</td>
-                            <td className="px-3 text-right text-ink-2 tabular-nums">{typeof deal.probability === "number" ? `${deal.probability}%` : "—"}</td>
-                            <td className="px-3">
-                              <StatusPill tone={statusInfo.tone}>{statusInfo.label}</StatusPill>
-                              {deal.status === "lost" && deal.lost_reason && (
-                                <p className="mt-0.5 truncate text-[11.5px] text-ink-4" title={`Lost reason: ${deal.lost_reason}`}>{deal.lost_reason}</p>
-                              )}
-                            </td>
-                            <td className="px-3 text-ink-3 tabular-nums">
-                              {deal.close_date
-                                ? new Date(deal.close_date).toLocaleDateString([], {
-                                    month: "short",
-                                    day: "numeric",
-                                    year: "numeric"
-                                  })
-                                : "—"}
-                            </td>
-                            <td className="px-5 text-right" onClick={(e) => e.stopPropagation()}>
-                              <div className="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                                {deal.contact_phone && (
-                                  <button
-                                    aria-label={`Call ${deal.contact_name || deal.contact_phone}`}
-                                    type="button"
-                                    onClick={() => requestDialer(deal.contact_phone, true)}
-                                    className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
-                                    title="Call"
-                                  >
-                                    <Phone aria-hidden="true" className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  aria-label={`Edit ${deal.title}`}
-                                  type="button"
-                                  onClick={() => openEditDealModal(deal)}
-                                  className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
-                                  title="Edit"
-                                >
-                                  <Edit2 aria-hidden="true" className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  aria-label={`Delete ${deal.title}`}
-                                  type="button"
-                                  onClick={() => confirmAndDeleteDeal(deal)}
-                                  className="grid h-7 w-7 place-items-center rounded-md text-ink-3 hover:bg-red-500/10 hover:text-red-300"
-                                  title="Delete"
-                                >
-                                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Section>
+          {data.restricted && (
+            <p className="text-[12px] text-ink-4">You see the opportunities you own or follow.</p>
           )}
+
+          {boardBody()}
         </div>
       )}
 
-      {/* =========================================================================
-          TAB 2: FORECAST
-         ========================================================================= */}
+      {/* ── TAB 2: FORECAST ── */}
       {activeTab === "forecast" && (
         <ForecastTab
           pipeline={activePipeline}
           stages={stages}
           deals={pipelineDeals}
+          currency={currency}
+          pipelines={pipelines}
+          accountId={accountId}
+          subAccount={subAccount}
+          assignees={assignees}
           onOpenOpportunity={openEditDealModal}
         />
       )}
 
-      {/* =========================================================================
-          TAB 3: PIPELINES MANAGEMENT
-         ========================================================================= */}
+      {/* ── TAB 3: PIPELINES ── */}
       {activeTab === "pipelines" && (
         <PipelinesTab
           pipelines={pipelines}
-          deals={deals}
-          activePipelineId={activePipelineId}
+          deals={allDeals || pipelineDeals}
+          accountId={accountId}
+          currency={currency}
+          canManage={canManagePipelines}
+          canCreate={canCreatePipeline}
+          canDelete={canDeletePipeline}
+          activePipelineId={activePipeline?.id || null}
           onSelectPipeline={(id) => {
             setActivePipelineId(id);
             setActiveTab("opportunities");
           }}
-          onEditPipeline={openEditPipelineModal}
-          onCreatePipeline={openCreatePipelineModal}
-          onDuplicatePipeline={handleDuplicatePipeline}
-          onDeletePipeline={handleDeletePipeline}
-          onSetDefaultPipeline={handleSetDefaultPipeline}
+          onEditPipeline={openEditPipeline}
+          onCreatePipeline={openCreatePipeline}
+          onDuplicatePipeline={canCreatePipeline ? handleDuplicatePipeline : undefined}
+          onDeletePipeline={canDeletePipeline ? handleDeletePipeline : undefined}
+          onSetDefaultPipeline={canManagePipelines ? handleSetDefaultPipeline : undefined}
         />
       )}
 
-      {/* =========================================================================
-          TAB 4: BULK ACTIONS AUDIT LOG
-         ========================================================================= */}
+      {/* ── TAB 4: BULK ACTIONS HISTORY ── */}
       {activeTab === "bulk_actions" && (
-        <BulkActionsTab
-          accountId={accountId}
-          activePipeline={activePipeline}
-          deals={pipelineDeals}
-          onRefreshData={() => loadData(true)}
-        />
+        <BulkActionsTab accountId={accountId} activePipeline={activePipeline} refreshKey={historyKey} />
       )}
 
-      {/* Floating Bottom Status Drop Dock (Won / Lost / Abandoned) */}
+      {/* Status drop targets while a card is dragged (Won / Lost / Abandoned / Delete) */}
       <BottomStatusDropDock
         isVisible={Boolean(draggingDeal)}
+        showDelete={canDelete}
         dragOverStatusTarget={dragOverStatusTarget}
         onDragOver={handleStatusDockDragOver}
         onDragLeave={handleStatusDockDragLeave}
         onDrop={handleDropOnStatusDock}
       />
 
-      {/* Opportunity Modal (Create / Edit) */}
+      {/* Bulk actions for the selected opportunities */}
+      {activeTab === "opportunities" && canEdit && (
+        <BulkActionBar
+          count={selectedDeals.length}
+          busy={bulkBusy}
+          progress={bulkProgress}
+          hidden={Boolean(draggingDeal)}
+          accountId={accountId}
+          stages={stages}
+          otherPipelines={pipelines.filter((p) => p.id !== activePipeline?.id && p.stages?.length)}
+          assignees={assignees}
+          canDelete={canDelete}
+          contactCount={selectedContactIds.length}
+          missingContactCount={selectedDeals.filter((d) => !d.contact_id).length}
+          onClear={clearSelection}
+          onStatus={requestBulkStatus}
+          onStage={bulkMoveToStage}
+          onMovePipeline={bulkMoveToPipeline}
+          onOwner={bulkAssignOwner}
+          onTags={bulkTags}
+          onWorkflow={bulkWorkflow}
+          onExport={() => exportDeals(sortDeals(selectedDeals, sort, { stages, now }), "selected")}
+          onDelete={bulkDelete}
+        />
+      )}
+
+      {/* Opportunity modal (create / edit) */}
       <OpportunityModal
         open={showOpportunityModal}
         onOpenChange={setShowOpportunityModal}
         deal={editingDeal}
         pipelines={pipelines}
-        activePipelineId={activePipelineId}
-        contacts={contacts}
+        activePipelineId={activePipeline?.id || null}
         accountId={accountId}
         agencyId={agencyId}
+        subAccount={subAccount}
+        currency={currency}
         prefilledStage={prefilledStage}
         assignees={assignees}
         lostReasons={lostReasons}
@@ -1160,31 +1421,42 @@ export default function PipelineBoard({
         onApplyCardConfig={handleSaveCardConfig}
         onSave={handleSaveDeal}
         onDelete={handleDeleteDeal}
-        onRefreshContacts={() => loadData(true)}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        initialTab={modalTab}
+        onOpenDeal={(other) => openEditDealModal(rawById.get(other?.id) || other)}
       />
 
-      {/* Lost reason (asked whenever an opportunity is marked Lost from the board) */}
+      {/* Lost reason (asked whenever opportunities are marked Lost from the board) */}
       <LostReasonDialog
         open={Boolean(lostPrompt)}
         onOpenChange={(v) => { if (!v) setLostPrompt(null); }}
-        dealTitle={lostPrompt?.deal?.title}
+        dealTitle={lostPrompt?.bulk ? plural(selectedDeals.length, "selected opportunity", "selected opportunities") : lostPrompt?.deal?.title}
         reasons={lostReasons}
         initialReason={lostPrompt?.deal?.lost_reason}
-        onSubmit={({ reason, note }) => applyStatus(lostPrompt.deal, "lost", { lost_reason: reason, lost_note: note })}
+        onSubmit={({ reason, note }) => (lostPrompt?.bulk
+          ? bulkSetStatus("lost", { reason, note })
+          : applyStatus(lostPrompt.deal, "lost", { lost_reason: reason, lost_note: note }))}
       />
 
-      {/* Pipeline & Stages Manager Modal */}
+      {/* Pipeline & stages manager */}
       <PipelineManagerModal
-        open={showPipelineManager}
-        onOpenChange={setShowPipelineManager}
-        pipeline={editingPipelineForModal || activePipeline}
+        open={manager.open}
+        onOpenChange={(v) => setManager((m) => ({ ...m, open: v }))}
+        mode={manager.mode}
+        pipeline={manager.mode === "create" ? null : manager.pipeline || activePipeline}
         pipelines={pipelines}
+        accountId={accountId}
+        subAccount={subAccount}
         onSavePipeline={handleSavePipeline}
         onCreatePipeline={handleCreatePipeline}
+        // Always our handler: without one the manager would delete directly, skipping the permission and orphan checks.
         onDeletePipeline={handleDeletePipeline}
+        onSetDefaultPipeline={handleSetDefaultPipeline}
+        canDelete={canDeletePipeline}
       />
 
-      {/* GoHighLevel Customize Card Drawer (Manage Fields) */}
+      {/* Customize card drawer */}
       <CustomizeCardDrawer
         open={showManageFields}
         onClose={() => setShowManageFields(false)}
@@ -1194,16 +1466,21 @@ export default function PipelineBoard({
         agencyId={agencyId}
       />
 
-      {/* Import Opportunities Modal */}
-      <ImportOpportunitiesModal
-        open={showImportModal}
-        onOpenChange={setShowImportModal}
-        activePipeline={activePipeline}
-        accountId={accountId}
-        agencyId={agencyId}
-        contacts={contacts}
-        onImportComplete={() => loadData(true)}
-      />
+      {/* Import opportunities (the import owns its contact matching) */}
+      {canCreate && (
+        <ImportOpportunitiesModal
+          open={showImportModal}
+          onOpenChange={setShowImportModal}
+          activePipeline={activePipeline}
+          pipelines={pipelines}
+          accountId={accountId}
+          agencyId={agencyId}
+          subAccount={subAccount}
+          assignees={assignees}
+          currency={currency}
+          onImportComplete={() => setHistoryKey((k) => k + 1)}
+        />
+      )}
     </Page>
   );
 }

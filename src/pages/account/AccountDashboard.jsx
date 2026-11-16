@@ -11,7 +11,12 @@ import {
 } from "recharts";
 import { format, subDays, subMonths } from "date-fns";
 import { Button } from "@/components/ui/button";
-import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill } from "@/components/app/kit";
+import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, NativeSelect } from "@/components/app/kit";
+import { useAuth } from "@/lib/AuthContext";
+import { currencyFor, formatMoney, isRestrictedUser } from "@/lib/pipelineOps";
+import { loadAccountDeals, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
+import { prepareStages, dealsOfPipeline, defaultPipelineOf, stageFunnel, dealClosedAt, statusOf } from "@/components/pipeline/forecast/forecastMath";
+import { WidgetNote, stageColor, share } from "@/components/pipeline/forecast/ForecastWidgets";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, getAggregateFromServer, count, sum } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { CREATED_FIELDS, DEAL_CLOSED_FIELDS, recordDate, periodTotals, trendOf } from "@/components/marketing/reporting/reportData";
@@ -20,12 +25,17 @@ const dealValue = (d) => Number(d?.value) || 0;
 const isoOf = (rec, fields) => recordDate(rec, fields)?.toISOString() || "";
 const byNewest = (fields) => (a, b) => (recordDate(b, fields)?.getTime() || 0) - (recordDate(a, fields)?.getTime() || 0);
 
-/** Exact totals for one sub-account from Firestore aggregation queries (nothing downloaded). */
-async function loadServerTotals(accountId) {
+/**
+ * Exact totals for one sub-account from Firestore aggregation queries (nothing downloaded). Deal totals are only
+ * aggregated for people who see every deal (`withDeals`): an unfiltered Deal aggregation is refused for staff limited
+ * to "only assigned data", whose numbers come from the deals they can read instead.
+ */
+async function loadServerTotals(accountId, { withDeals = true } = {}) {
   const scoped = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
   const agg = (q) => getAggregateFromServer(q, { n: count(), v: sum("value") }).then((s) => s.data());
-  const [c, all, won, lost, abandoned] = await Promise.all([
-    getAggregateFromServer(scoped("Contact"), { n: count() }).then((s) => s.data()),
+  const c = await getAggregateFromServer(scoped("Contact"), { n: count() }).then((s) => s.data());
+  if (!withDeals) return { contactCount: c.n || 0, deals: null };
+  const [all, won, lost, abandoned] = await Promise.all([
     agg(scoped("Deal")),
     agg(scoped("Deal", where("status", "==", "won"))),
     agg(scoped("Deal", where("status", "==", "lost"))),
@@ -33,12 +43,16 @@ async function loadServerTotals(accountId) {
   ]);
   return {
     contactCount: c.n || 0,
-    dealCount: all.n || 0,
-    dealValue: all.v || 0,
-    wonCount: won.n || 0,
-    wonValue: won.v || 0,
-    lostCount: (lost.n || 0) + (abandoned.n || 0),
-    lostValue: (lost.v || 0) + (abandoned.v || 0),
+    deals: {
+      dealCount: all.n || 0,
+      dealValue: all.v || 0,
+      wonCount: won.n || 0,
+      wonValue: won.v || 0,
+      lostCount: lost.n || 0,
+      lostValue: lost.v || 0,
+      abandonedCount: abandoned.n || 0,
+      abandonedValue: abandoned.v || 0,
+    },
   };
 }
 
@@ -78,18 +92,14 @@ const DONUT_COLORS = {
   unqualified: "#62666d"
 };
 
-const DEFAULT_STAGES = [
-  { name: "New Lead", color: "#3b82f6" },
-  { name: "Contacted", color: "#3b82f6" },
-  { name: "Meeting Scheduled", color: "#3b82f6" },
-  { name: "Proposal Sent", color: "#f59e0b" },
-  { name: "Negotiation", color: "#ec4899" },
-  { name: "Closed Won", color: "#10b981" }
-];
-
 export default function AccountDashboard() {
   const { accountId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth() || {};
+  const uid = user?.uid || null;
+  const restricted = Boolean(uid) && isRestrictedUser(user, accountId);
+  const [dealsError, setDealsError] = useState("");
+  const [funnelPipelineId, setFunnelPipelineId] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [deals, setDeals] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -105,14 +115,18 @@ export default function AccountDashboard() {
     if (!accountId) return;
     setLoading(true);
     setServerTotals(null);
-    loadServerTotals(accountId)
+    loadServerTotals(accountId, { withDeals: !restricted })
       .then(setServerTotals)
       .catch((err) => console.warn("Dashboard totals aggregation failed; using loaded records:", err?.code || err?.message));
 
     Promise.all([
       _getDoc("SubAccount", accountId).catch(() => null),
       _getDocs("Contact", { sub_account_id: accountId }).catch(() => []),
-      _getDocs("Deal", { sub_account_id: accountId }).catch(() => []),
+      // Staff limited to "only assigned data" only read the deals they own or follow (firestore.rules).
+      loadAccountDeals(user, accountId).then(
+        (rows) => { setDealsError(""); return rows; },
+        (err) => { console.warn("Dashboard: opportunities failed:", err?.code || err); setDealsError(dealLoadMessage(err)); return []; }
+      ),
       _getDocs("Activity", { sub_account_id: accountId }).catch(() => []),
       _getDocs("Pipeline", { sub_account_id: accountId }).catch(() => []),
       _getDocs("Campaign", { sub_account_id: accountId }).catch(() => []),
@@ -129,24 +143,31 @@ export default function AccountDashboard() {
 
   useEffect(() => {
     loadAccountData();
-  }, [accountId]);
+    // Reload when the person or their access changes, not on every new profile object.
+  }, [accountId, uid, restricted]);
+
+  const currency = currencyFor(account);
+  const money = (val) => formatMoney(val, currency);
 
   // --- Dynamic KPI Calculations ---
   const metrics = useMemo(() => {
-    const openDeals = deals.filter(d => d.status === "open" || !d.status);
-    const wonDeals = deals.filter(d => d.status === "won");
-    const lostDeals = deals.filter(d => d.status === "lost" || d.status === "abandoned");
+    const openDeals = deals.filter(d => statusOf(d) === "open");
+    const wonDeals = deals.filter(d => statusOf(d) === "won");
+    const lostDeals = deals.filter(d => statusOf(d) === "lost");
+    const abandonedDeals = deals.filter(d => statusOf(d) === "abandoned");
 
-    // Exact server-side totals when the aggregation succeeded; otherwise the loaded records.
-    const t = serverTotals;
+    // Exact server-side totals when the aggregation succeeded (people who see every deal); otherwise the loaded records.
+    const t = serverTotals?.deals || null;
     const wonDealsCount = t ? t.wonCount : wonDeals.length;
     const lostDealsCount = t ? t.lostCount : lostDeals.length;
+    const abandonedDealsCount = t ? t.abandonedCount : abandonedDeals.length;
     const totalDealsCount = t ? t.dealCount : deals.length;
-    const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount) : openDeals.length;
+    const openDealsCount = t ? Math.max(0, totalDealsCount - wonDealsCount - lostDealsCount - abandonedDealsCount) : openDeals.length;
     const revenueWon = t ? t.wonValue : wonDeals.reduce((s, d) => s + dealValue(d), 0);
-    const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
-    const totalContactsCount = t ? t.contactCount : contacts.length;
+    const pipelineValue = t ? Math.max(0, t.dealValue - t.wonValue - t.lostValue - t.abandonedValue) : openDeals.reduce((s, d) => s + dealValue(d), 0);
+    const totalContactsCount = serverTotals ? serverTotals.contactCount : contacts.length;
 
+    // Win rate = won / (won + lost); abandoned opportunities are left out (shown on their own).
     const closedCount = wonDealsCount + lostDealsCount;
     const winRate = closedCount > 0 ? Math.round((wonDealsCount / closedCount) * 100) : 0;
 
@@ -167,6 +188,7 @@ export default function AccountDashboard() {
       pipelineTrend,
       wonDealsCount,
       lostDealsCount,
+      abandonedDealsCount,
       openDealsCount,
       totalDealsCount
     };
@@ -175,10 +197,10 @@ export default function AccountDashboard() {
   // --- Dynamic Revenue Chart Data ---
   const revenueChartData = useMemo(() => {
     const now = new Date();
-    const wonDeals = deals.filter(d => d.status === "won");
+    const wonDeals = deals.filter(d => statusOf(d) === "won");
 
-    // When the deal was won (close_date is only the expected close date).
-    const getDealDate = (d) => recordDate(d, DEAL_CLOSED_FIELDS);
+    // When the deal was won: won_at, then last_status_change (close_date is only the expected close date).
+    const getDealDate = (d) => dealClosedAt(d);
 
     if (timeframe === "7d") {
       return Array.from({ length: 7 }).map((_, i) => {
@@ -236,36 +258,29 @@ export default function AccountDashboard() {
     });
   }, [deals, timeframe]);
 
-  // --- Dynamic Pipeline Funnel Data ---
+  // --- Pipeline funnel: one pipeline (the default one unless picked), its OPEN deals per stage (matched by stage id) ---
+  const funnelPipelines = useMemo(
+    () => pipelines
+      .filter((p) => p && !p.deleted_at)
+      .map((p) => ({ ...p, stages: prepareStages(p.stages) }))
+      .sort((a, b) => Number(b.is_default === true) - Number(a.is_default === true) || String(a.name || "").localeCompare(String(b.name || ""))),
+    [pipelines]
+  );
+  const defaultFunnelPipeline = defaultPipelineOf(funnelPipelines);
+  const funnelPipeline = funnelPipelines.find((p) => p.id === funnelPipelineId) || defaultFunnelPipeline;
   const funnelStagesData = useMemo(() => {
-    const rawStages = pipelines[0]?.stages?.length
-      ? pipelines[0].stages
-      : DEFAULT_STAGES;
-
-    const totalPipelineValue = deals.reduce((sum, d) => sum + (Number(d.value) || 0), 0) || 1;
-
-    return rawStages.map((st, idx) => {
-      const stageName = typeof st === "string" ? st : st.name;
-      const stageColor = st.color || DEFAULT_STAGES[idx % DEFAULT_STAGES.length].color;
-
-      const matchingDeals = deals.filter(d => {
-        if (!d.stage) return idx === 0;
-        return d.stage.toLowerCase() === stageName.toLowerCase();
-      });
-
-      const value = matchingDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-      const count = matchingDeals.length;
-      const percentage = Math.round((value / totalPipelineValue) * 100);
-
-      return {
-        name: stageName,
-        color: stageColor,
-        count,
-        value,
-        percentage: isNaN(percentage) ? 0 : percentage
-      };
+    if (!funnelPipeline) return { rows: [], unstaged: { count: 0, value: 0 } };
+    // Deals saved without a pipeline belong to the default pipeline.
+    const own = dealsOfPipeline(deals, funnelPipeline, { isDefault: funnelPipeline === defaultFunnelPipeline });
+    const { funnel, unstaged } = stageFunnel(own, funnelPipeline.stages);
+    const max = Math.max(0, ...funnel.map((r) => r.value));
+    const maxCount = Math.max(0, ...funnel.map((r) => r.count));
+    const rows = funnel.map((r) => {
+      const i = funnelPipeline.stages.findIndex((st) => (r.id && st.id === r.id) || st.name === r.name);
+      return { ...r, color: stageColor(funnelPipeline.stages[i], Math.max(0, i)), percentage: max ? share(r.value, max) : share(r.count, maxCount) };
     });
-  }, [deals, pipelines]);
+    return { rows, unstaged };
+  }, [deals, funnelPipeline, defaultFunnelPipeline]);
 
   // --- Contact Lifecycle Donut Data ---
   const contactStatusData = useMemo(() => {
@@ -338,7 +353,7 @@ export default function AccountDashboard() {
       stream.push({
         id: `deal-${d.id}`,
         title: isWon ? `Deal Won: ${d.title}` : isLost ? `Deal Lost: ${d.title}` : `Deal Stage: ${d.title}`,
-        subtitle: `${d.stage || "Opportunity"} • $${Number(d.value || 0).toLocaleString()} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
+        subtitle: `${d.stage || "Opportunity"} • ${formatMoney(d.value, currency)} ${d.contact_name ? `• ${d.contact_name}` : ""}`,
         timestamp: isoOf(d, ["updated_at", "updated_date", ...CREATED_FIELDS]),
         icon: GitBranch,
         badge: isWon ? "Won" : d.status || "Open",
@@ -365,7 +380,7 @@ export default function AccountDashboard() {
 
     if (activityFilter === "all") return stream.slice(0, 10);
     return stream.filter(s => s.category === activityFilter).slice(0, 10);
-  }, [activities, deals, contacts, activityFilter]);
+  }, [activities, deals, contacts, activityFilter, currency]);
 
   const pendingTasks = useMemo(() => {
     return activities
@@ -392,11 +407,7 @@ export default function AccountDashboard() {
     }
   };
 
-  const formatCurrency = (val) => {
-    if (val >= 1000000) return `$${(val / 1000000).toFixed(1)}M`;
-    if (val >= 1000) return `$${(val / 1000).toFixed(1)}k`;
-    return `$${Number(val || 0).toLocaleString()}`;
-  };
+  const formatCurrency = (val) => formatMoney(val, currency, { compact: true });
 
   const rangeItems = [
     { key: "7d", label: "7D" },
@@ -480,14 +491,14 @@ export default function AccountDashboard() {
           label="Open Deals"
           icon={GitBranch}
           value={metrics.openOpportunitiesCount}
-          hint={`${metrics.totalDealsCount} deals in pipeline`}
+          hint={restricted ? "Assigned to you or followed" : `${metrics.totalDealsCount} deals in pipeline`}
           to={`/account/${accountId}/opportunities`}
         />
         <StatCard
           label="Win Rate"
           icon={Target}
           value={`${metrics.winRate}%`}
-          hint={`${metrics.wonDealsCount} won of ${metrics.wonDealsCount + metrics.lostDealsCount} closed`}
+          hint={`${metrics.wonDealsCount} won of ${metrics.wonDealsCount + metrics.lostDealsCount} decided${metrics.abandonedDealsCount ? ` · ${metrics.abandonedDealsCount} abandoned not counted` : ""}`}
           className="col-span-2 lg:col-span-1"
         />
       </StatGrid>
@@ -499,6 +510,7 @@ export default function AccountDashboard() {
           description="Won deal value over the selected range"
           actions={<Segmented items={rangeItems} value={timeframe} onChange={setTimeframe} />}
         >
+          {dealsError && <div className="mb-3"><WidgetNote>{dealsError}</WidgetNote></div>}
           <div className="h-64 w-full sm:h-72">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={revenueChartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
@@ -519,7 +531,7 @@ export default function AccountDashboard() {
                       return (
                         <div className="rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[12px]">
                           <p className="text-ink-3">{data.fullDate}</p>
-                          <p className="mt-0.5 font-semibold tabular-nums text-ink">${Number(data.revenue || 0).toLocaleString()}</p>
+                          <p className="mt-0.5 font-semibold tabular-nums text-ink">{money(data.revenue)}</p>
                           <p className="text-ink-3 tabular-nums">{data.deals} deal{data.deals === 1 ? "" : "s"} won</p>
                         </div>
                       );
@@ -591,33 +603,61 @@ export default function AccountDashboard() {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Section
           title="Pipeline by Stage"
-          description="Deal value in each stage"
+          description={funnelPipeline ? `Open opportunities in each stage of ${funnelPipeline.name || "this pipeline"}` : "Open opportunities in each stage"}
           actions={
-            <Button variant="ghost" size="sm" onClick={() => navigate(`/account/${accountId}/opportunities`)}>
-              View Pipeline
-              <ArrowRight aria-hidden="true" />
-            </Button>
+            <>
+              {funnelPipelines.length > 1 && (
+                <NativeSelect size="sm" aria-label="Pipeline" className="w-40" value={funnelPipeline?.id || ""} onChange={(e) => setFunnelPipelineId(e.target.value)}>
+                  {funnelPipelines.map((p) => <option key={p.id} value={p.id}>{p.name || "Untitled pipeline"}</option>)}
+                </NativeSelect>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => navigate(`/account/${accountId}/opportunities`)}>
+                View Pipeline
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </>
           }
         >
-          <ul className="space-y-3.5">
-            {funnelStagesData.map((st) => (
-              <li key={st.name}>
-                <div className="flex items-center justify-between gap-3 text-[13px]">
-                  <span className="truncate text-ink-2">{st.name}</span>
-                  <span className="flex shrink-0 items-center gap-3 tabular-nums">
-                    <span className="text-ink-3">{st.count} deal{st.count === 1 ? "" : "s"}</span>
-                    <span className="w-14 text-right font-medium text-ink">{formatCurrency(st.value)}</span>
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-500"
-                    style={{ width: `${Math.max(st.percentage, st.count > 0 ? 8 : 0)}%` }}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
+          {dealsError && <div className="mb-3"><WidgetNote>{dealsError}</WidgetNote></div>}
+          {!funnelPipeline ? (
+            <EmptyState
+              compact
+              icon={GitBranch}
+              title="No pipelines yet"
+              body="Open Opportunities to set up a pipeline and its stages."
+              action={<Button variant="outline" size="sm" onClick={() => navigate(`/account/${accountId}/opportunities`)}>Open Opportunities</Button>}
+            />
+          ) : funnelStagesData.rows.length === 0 ? (
+            <EmptyState compact icon={GitBranch} title="No stages to show" body="Add stages to this pipeline, or turn on “Show in funnel” for them." />
+          ) : (
+            <ul className="space-y-3.5">
+              {funnelStagesData.rows.map((st) => (
+                <li key={st.id || st.name}>
+                  <div className="flex items-center justify-between gap-3 text-[13px]">
+                    <span className="flex min-w-0 items-center gap-2 text-ink-2">
+                      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: st.color }} />
+                      <span className="truncate">{st.name}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-3 tabular-nums">
+                      <span className="text-ink-3">{st.count} deal{st.count === 1 ? "" : "s"}</span>
+                      <span className="w-16 text-right font-medium text-ink">{formatCurrency(st.value)}</span>
+                    </span>
+                  </div>
+                  <div aria-hidden="true" className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+                    <div
+                      className="h-full rounded-full transition-[width] duration-500"
+                      style={{ width: `${st.percentage}%`, backgroundColor: st.color }}
+                    />
+                  </div>
+                </li>
+              ))}
+              {funnelStagesData.unstaged.count > 0 && (
+                <li className="text-[12px] text-ink-4">
+                  {funnelStagesData.unstaged.count} open deal{funnelStagesData.unstaged.count === 1 ? "" : "s"} ({formatCurrency(funnelStagesData.unstaged.value)}) in a stage this pipeline no longer has.
+                </li>
+              )}
+            </ul>
+          )}
           <dl className="mt-5 grid grid-cols-4 divide-x divide-line rounded-lg border border-line text-center">
             {[
               { label: "Open", value: metrics.openDealsCount },

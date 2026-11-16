@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   Layers,
   Plus,
@@ -7,7 +8,8 @@ import {
   CheckCircle2,
   Star,
   MoreHorizontal,
-  ChevronRight
+  ChevronRight,
+  Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,9 +19,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
+import { normalizeStages } from "@/lib/pipelineOps";
 import { formatCurrency } from "./pipelineConstants";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
+import { usePipelineDelete } from "./manage/DeletePipelineDialog";
+import { stagesForEditing } from "./manage/stageModel";
 
+/**
+ * Pipelines tab of the Opportunities page: every pipeline with its stages, opportunity count and open value.
+ * Deleting moves the pipeline's opportunities to another pipeline first (see usePipelineDelete).
+ *
+ * Props from the board: pipelines, deals (all loaded opportunities of the sub-account), activePipelineId,
+ * onSelectPipeline(id), onEditPipeline(p), onCreatePipeline(), onDuplicatePipeline(p), onDeletePipeline(id),
+ * onSetDefaultPipeline(id). Optional: accountId (else pipeline.sub_account_id), currency (else the deals' own / USD),
+ * canManage / canCreate / canDelete (default true: hide Edit + Set default / Create + Duplicate / Delete),
+ * confirmsDelete (onDeletePipeline already asks where the opportunities go and confirms: call it directly).
+ */
 export default function PipelinesTab({
   pipelines = [],
   deals = [],
@@ -29,18 +44,57 @@ export default function PipelinesTab({
   onCreatePipeline,
   onDuplicatePipeline,
   onDeletePipeline,
-  onSetDefaultPipeline
+  onSetDefaultPipeline,
+  accountId = null,
+  currency = null,
+  canManage = true,
+  canCreate = true,
+  canDelete = true,
+  confirmsDelete = false
 }) {
+  const { requestDelete, checkingId, dialog } = usePipelineDelete({
+    accountId,
+    pipelines,
+    deals,
+    onDeletePipeline,
+    onSetDefaultPipeline,
+    confirmsDelete
+  });
+
+  // Per pipeline: opportunities, open ones and their value. Deals without a pipeline (older data) count toward
+  // the default pipeline, where the board shows them.
+  const stats = useMemo(() => {
+    const fallbackId = (pipelines.find((p) => p.is_default) || pipelines[0])?.id || null;
+    const out = new Map(pipelines.map((p) => [p.id, { total: 0, open: 0, openValue: 0, currency: null }]));
+    for (const d of deals) {
+      const s = out.get(d.pipeline_id && out.has(d.pipeline_id) ? d.pipeline_id : fallbackId);
+      if (!s) continue;
+      s.total += 1;
+      if (String(d.status || "open").toLowerCase() === "open") {
+        s.open += 1;
+        s.openValue += Number(d.value) || 0;
+        if (!s.currency && d.currency) s.currency = d.currency;
+      }
+    }
+    return out;
+  }, [pipelines, deals]);
+
+  const duplicate = (p) =>
+    // Fresh stage ids: the copy must never share stage ids with the original.
+    onDuplicatePipeline?.({ ...p, stages: normalizeStages(stagesForEditing(p.stages || []), { freshIds: true }) });
+
   return (
     <Section
       flush
       title="Pipelines"
       description="Each pipeline has its own stages. Open one on the board, or edit its name and stages."
       actions={
-        <Button size="sm" onClick={onCreatePipeline}>
-          <Plus aria-hidden="true" />
-          Create Pipeline
-        </Button>
+        canCreate && onCreatePipeline ? (
+          <Button size="sm" onClick={onCreatePipeline}>
+            <Plus aria-hidden="true" />
+            Create Pipeline
+          </Button>
+        ) : null
       }
     >
       {pipelines.length === 0 ? (
@@ -57,17 +111,18 @@ export default function PipelinesTab({
                 <th scope="col" className="px-5 font-medium">Pipeline</th>
                 <th scope="col" className="px-3 font-medium">Stages</th>
                 <th scope="col" className="px-3 text-right font-medium">Opportunities</th>
-                <th scope="col" className="px-3 text-right font-medium">Total Value</th>
+                <th scope="col" className="px-3 text-right font-medium">Open Value</th>
                 <th scope="col" className="px-5 text-right font-medium"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {pipelines.map((p) => {
-                const pDeals = deals.filter((d) => (d.pipeline_id ? d.pipeline_id === p.id : true));
-                const totalVal = pDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
-                const stagesCount = p.stages?.length || 0;
+                const s = stats.get(p.id) || { total: 0, open: 0, openValue: 0 };
+                const stages = stagesForEditing(p.stages || []);
+                const stagesCount = stages.length;
                 const isDefault = Boolean(p.is_default);
                 const isSelected = p.id === activePipelineId;
+                const deleting = checkingId === p.id;
 
                 return (
                   <tr
@@ -90,15 +145,20 @@ export default function PipelinesTab({
                         {isDefault && <StatusPill tone="neutral" dot={false} className="shrink-0 whitespace-nowrap">Default</StatusPill>}
                         {isSelected && <StatusPill tone="blue" className="shrink-0 whitespace-nowrap">On Board</StatusPill>}
                       </div>
-                      <p className="mt-0.5 font-mono text-[11px] text-ink-4">{p.id.slice(0, 8)}</p>
+                      <p className="mt-0.5 text-[12px] text-ink-4 tabular-nums">
+                        {stagesCount} {stagesCount === 1 ? "stage" : "stages"}
+                      </p>
                     </td>
 
                     <td className="px-3">
                       <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 py-2 text-[12px] text-ink-2">
-                        {p.stages?.slice(0, 5).map((st, idx) => (
-                          <span key={idx} className="inline-flex items-center gap-1">
+                        {stages.slice(0, 5).map((st, idx) => (
+                          <span key={st.id || idx} className="inline-flex items-center gap-1">
                             {idx > 0 && <ChevronRight aria-hidden="true" className="h-3 w-3 text-ink-4" />}
-                            <span className="whitespace-nowrap rounded-md border border-line bg-surface-2 px-1.5 py-0.5">{st.name}</span>
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-line bg-surface-2 px-1.5 py-0.5">
+                              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: st.color }} />
+                              {st.name}
+                            </span>
                           </span>
                         ))}
                         {stagesCount > 5 && (
@@ -107,19 +167,26 @@ export default function PipelinesTab({
                       </div>
                     </td>
 
-                    <td className="px-3 text-right text-ink-2 tabular-nums">{pDeals.length}</td>
-                    <td className="px-3 text-right font-medium text-ink tabular-nums">{formatCurrency(totalVal)}</td>
+                    <td className="px-3 text-right tabular-nums">
+                      <span className="text-ink-2">{s.total}</span>
+                      {s.total > 0 && <span className="block text-[11.5px] text-ink-4">{s.open} open</span>}
+                    </td>
+                    <td className="px-3 text-right font-medium text-ink tabular-nums">
+                      {formatCurrency(s.openValue, currency || s.currency || "USD")}
+                    </td>
 
                     <td className="px-5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => onEditPipeline(p)} title="Edit name and stages">
-                          <Edit2 aria-hidden="true" className="text-ink-3" />
-                          Edit
-                        </Button>
+                        {canManage && onEditPipeline && (
+                          <Button variant="ghost" size="sm" onClick={() => onEditPipeline(p)} title="Edit name and stages">
+                            <Edit2 aria-hidden="true" className="text-ink-3" />
+                            Edit
+                          </Button>
+                        )}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button aria-label={`More actions for ${p.name}`} variant="ghost" size="icon" className="h-8 w-8">
-                              <MoreHorizontal aria-hidden="true" />
+                            <Button aria-label={`More actions for ${p.name}`} variant="ghost" size="icon" className="h-8 w-8" disabled={deleting}>
+                              {deleting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <MoreHorizontal aria-hidden="true" />}
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-48">
@@ -127,27 +194,27 @@ export default function PipelinesTab({
                               <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                               Open on Board
                             </DropdownMenuItem>
-                            {!isDefault && onSetDefaultPipeline && (
+                            {!isDefault && canManage && onSetDefaultPipeline && (
                               <DropdownMenuItem onClick={() => onSetDefaultPipeline(p.id)} className="gap-2">
                                 <Star aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                                 Set as Default
                               </DropdownMenuItem>
                             )}
-                            {onDuplicatePipeline && (
-                              <DropdownMenuItem onClick={() => onDuplicatePipeline(p)} className="gap-2">
+                            {canCreate && onDuplicatePipeline && (
+                              <DropdownMenuItem onClick={() => duplicate(p)} className="gap-2">
                                 <Copy aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                                 Duplicate Pipeline
                               </DropdownMenuItem>
                             )}
-                            {pipelines.length > 1 && (
+                            {canDelete && pipelines.length > 1 && onDeletePipeline && (
                               <>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
-                                  onClick={() => onDeletePipeline(p.id)}
+                                  onClick={() => requestDelete(p)}
                                   className="gap-2 text-red-300 focus:bg-red-500/10 focus:text-red-300"
                                 >
                                   <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                                  Delete Pipeline
+                                  Delete Pipeline…
                                 </DropdownMenuItem>
                               </>
                             )}
@@ -162,7 +229,7 @@ export default function PipelinesTab({
           </table>
         </div>
       )}
+      {dialog}
     </Section>
   );
 }
-

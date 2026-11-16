@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { createSnapshotsService, remapRefs, captureItem, normalizeComponents, COMPONENTS } = require("../src/snapshots");
+const { createSnapshotsService, remapRefs, mergePipelineStages, remapStageRefs, captureItem, normalizeComponents, COMPONENTS } = require("../src/snapshots");
 
 function makeDb() {
   const store = new Map();
@@ -287,4 +287,101 @@ test("share links: create, preview, import into another agency, revoke", async (
   await svc.revokeShareLink("A1", snap.id);
   await assert.rejects(svc.sharePreview(token), /not valid/);
   await assert.rejects(svc.importShared("A2", "short"), /not valid/);
+});
+
+// ---- pipelines: default flag, kept stage ids, stranded deals ----
+
+test("mergePipelineStages: keeps existing stage ids by name, never reuses another stage's id", () => {
+  const fresh = mergePipelineStages([{ id: "s1", name: "New" }, "Won"]);
+  assert.equal(fresh.stages[0].id, "s1");
+  assert.ok(fresh.stages[1].id && fresh.stages[1].id !== "s1");
+  assert.deepEqual(fresh.stages.map((s) => s.order), [0, 1]);
+  assert.equal(typeof fresh.stages[0].probability, "number");
+  assert.equal(fresh.idMap.size, 0);
+
+  const existing = [{ id: "t_new", name: "new" }, { id: "s2", name: "Lost stage" }];
+  const { stages, idMap } = mergePipelineStages([{ id: "s1", name: "New" }, { id: "s2", name: "Won" }, { id: "s3", name: "Paid" }], existing);
+  assert.equal(stages[0].id, "t_new", "same name keeps the existing id");
+  assert.equal(stages[0].name, "New");
+  assert.notEqual(stages[1].id, "s2", "s2 belongs to another existing stage");
+  assert.equal(stages[2].id, "s3");
+  assert.equal(idMap.get("s1"), "t_new");
+  assert.equal(idMap.get("s2"), stages[1].id);
+  assert.equal(idMap.has("s3"), false);
+});
+
+test("remapStageRefs: rewrites stage ids only next to a pipeline that has a map", () => {
+  const maps = new Map([["P", new Map([["s1", "t1"]])]]);
+  const out = remapStageRefs({
+    triggers: [{ config: { pipeline_id: "P", stage_id: "s1", from_stage_id: "s1", stage: "New" } }],
+    steps: [{ config: { pipeline_id: "Q", stage_id: "s1" } }, { config: { stage_id: "s1" } }, { config: { pipeline_id: "P", stage_ids: ["s1", "x"] } }],
+  }, maps);
+  assert.deepStrictEqual(out.triggers[0].config, { pipeline_id: "P", stage_id: "t1", from_stage_id: "t1", stage: "New" });
+  assert.equal(out.steps[0].config.stage_id, "s1");
+  assert.equal(out.steps[1].config.stage_id, "s1");
+  assert.deepEqual(out.steps[2].config.stage_ids, ["t1", "x"]);
+  assert.equal(remapStageRefs("x", new Map()), "x");
+});
+
+test("deploy overwrite: keeps the target's stage ids, moves deals of removed stages to the first stage, keeps its default", async () => {
+  const { db, svc } = setup();
+  db.store.set("Pipeline/pl1", { name: "Sales", is_default: true, stages: [{ id: "st1", name: "New" }, { id: "st2", name: "Won" }], sub_account_id: "src" });
+  const wf = db.store.get("Automation/wf1");
+  wf.steps[3].config.stage_id = "st1";
+  db.store.set("Automation/wf1", wf);
+  const snap = await svc.createSnapshot("A1", { name: "Pipes", sourceSubAccountId: "src", includeComponents: ["pipelines", "workflows"] });
+
+  db.store.set("Pipeline/tp", { name: "sales", is_default: true, stages: [{ id: "t_new", name: "New" }, { id: "t_gone", name: "Negotiation" }], sub_account_id: "tgt", agency_id: "A1" });
+  db.store.set("Deal/d1", { title: "stays", sub_account_id: "tgt", pipeline_id: "tp", stage_id: "t_new", stage: "New", status: "open" });
+  db.store.set("Deal/d2", { title: "stranded", sub_account_id: "tgt", pipeline_id: "tp", stage_id: "t_gone", stage: "Negotiation", status: "open", last_stage_change: "2026-01-01T00:00:00.000Z" });
+  db.store.set("Deal/d3", { title: "old by name", sub_account_id: "tgt", pipeline_id: "tp", stage: "Gone too", status: "open" });
+  db.store.set("Deal/d4", { title: "other pipeline", sub_account_id: "tgt", pipeline_id: "zz", stage_id: "t_gone", status: "open" });
+
+  const res = await svc.deploySnapshot("A1", snap.id, "tgt", { onConflict: "overwrite" });
+  assert.equal(res.results.pipelines.overwritten, 1);
+  assert.equal(res.deals_moved, 2);
+  const tp = db.store.get("Pipeline/tp");
+  assert.deepEqual(tp.stages.map((s) => [s.id, s.name]), [["t_new", "New"], ["st2", "Won"]]);
+  assert.equal(tp.is_default, true);
+  assert.equal(db.store.get("Deal/d1").stage_id, "t_new");
+  for (const id of ["d2", "d3"]) {
+    const d = db.store.get(`Deal/${id}`);
+    assert.equal(d.stage_id, "t_new", id);
+    assert.equal(d.stage, "New", id);
+    assert.ok(d.last_stage_change > "2026-01-01", id);
+  }
+  assert.equal(db.store.get("Deal/d4").stage_id, "t_gone", "other pipelines are untouched");
+  // The deployed workflow's stage reference follows the kept id.
+  const main = all(db, "Automation", "tgt").find((w) => w.name === "Main");
+  assert.equal(main.steps[3].config.pipeline_id, "tp");
+  assert.equal(main.steps[3].config.stage_id, "t_new");
+});
+
+test("deploy: a snapshot pipeline is only the default when the target has none", async () => {
+  const { db, svc } = setup();
+  db.store.set("Pipeline/pl1", { name: "Sales", is_default: true, stages: [{ id: "st1", name: "New" }], sub_account_id: "src" });
+  const snap = await svc.createSnapshot("A1", { name: "Pipes", sourceSubAccountId: "src", includeComponents: ["pipelines"] });
+  db.store.set("Pipeline/cold", { name: "Cold Opportunities", is_default: true, stages: [], sub_account_id: "tgt", agency_id: "A1" });
+
+  await svc.deploySnapshot("A1", snap.id, "tgt");
+  const copy = all(db, "Pipeline", "tgt").find((p) => p.name === "Sales");
+  assert.equal(copy.is_default, false);
+  assert.equal(db.store.get("Pipeline/cold").is_default, true);
+
+  await svc.deploySnapshot("A1", snap.id, "tgt2");
+  assert.equal(all(db, "Pipeline", "tgt2")[0].is_default, true, "a target without a default gets the snapshot's");
+});
+
+test("deploy skip: workflows point at the existing pipeline's stage of the same name", async () => {
+  const { db, svc } = setup();
+  const wf = db.store.get("Automation/wf1");
+  wf.steps[3].config.stage_id = "st1";
+  db.store.set("Automation/wf1", wf);
+  const snap = await svc.createSnapshot("A1", { name: "Pipes", sourceSubAccountId: "src", includeComponents: ["pipelines", "workflows"] });
+  db.store.set("Pipeline/tp", { name: "Sales", stages: [{ id: "mine_new", name: "New" }], sub_account_id: "tgt", agency_id: "A1" });
+  const res = await svc.deploySnapshot("A1", snap.id, "tgt", { onConflict: "skip" });
+  assert.equal(res.results.pipelines.skipped, 1);
+  assert.deepEqual(db.store.get("Pipeline/tp").stages, [{ id: "mine_new", name: "New" }], "a skipped pipeline is not touched");
+  const main = all(db, "Automation", "tgt").find((w) => w.name === "Main");
+  assert.equal(main.steps[3].config.stage_id, "mine_new");
 });

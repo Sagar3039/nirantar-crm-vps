@@ -156,6 +156,8 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
     triggerLinks: Object.fromEntries((lookups.triggerLinks || []).map((l) => [l.id, l.name])),
     campaigns: Object.fromEntries((lookups.campaigns || []).map((c) => [c.id, c.name])),
     stepNames: Object.fromEntries(flattenSteps(workflow.steps || []).map((x) => [x.id, stepLabel(x)])),
+    pipelines: Object.fromEntries((lookups.pipelines || []).map((p) => [p.id, p.name])),
+    staff: Object.fromEntries((lookups.staff || []).map((m) => [m.id, m.label || m.name || m.email])),
   };
   const ctx = { selected, issueIds, drag, startMove, wasDragged, isValidTarget, panMode, highlightIds: highlightIds || new Set(), lookupNames, onSelect, onAddStep, onDuplicate, onDelete };
 
@@ -170,7 +172,7 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
               tone="trigger"
               icon={def?.icon || "Zap"}
               title={def?.label || t.type}
-              subtitle={describeTrigger(t, { triggerLinks: lookupNames.triggerLinks })}
+              subtitle={describeTrigger(t, { triggerLinks: lookupNames.triggerLinks, pipelines: lookupNames.pipelines, staff: lookupNames.staff })}
               triggerId={t.id}
               kind="trigger"
               selected={selected?.kind === "trigger" && selected.id === t.id}

@@ -50,6 +50,15 @@ export const MERGE_TAGS = [
   { tag: "right_now.date", label: "Current Date" },
   { tag: "right_now.time", label: "Current Time" },
   { tag: "right_now.year", label: "Current Year" },
+  // Workflows started by an opportunity (or that created/updated one) fill these in on the server.
+  { tag: "opportunity.name", label: "Opportunity Name" },
+  { tag: "opportunity.value", label: "Opportunity Value" },
+  { tag: "opportunity.stage", label: "Opportunity Stage" },
+  { tag: "opportunity.pipeline", label: "Opportunity Pipeline" },
+  { tag: "opportunity.status", label: "Opportunity Status" },
+  { tag: "opportunity.owner", label: "Opportunity Owner" },
+  { tag: "opportunity.source", label: "Opportunity Source" },
+  { tag: "opportunity.lost_reason", label: "Opportunity Lost Reason" },
 ];
 
 // "-" is allowed so custom field ids / keys like "abc-123" match (same as the server).
@@ -62,7 +71,7 @@ const STANDARD_CONTACT_KEYS = new Set([
   "name", "full_name", "first_name", "last_name", "email", "phone", "company", "company_name", "job_title",
   "address", "city", "state", "postal_code", "country", "id",
 ]);
-const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "extra"];
+const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "extra", "opportunity"];
 
 /** Marker: a known tag whose data this browser does not have - kept for the server. */
 const KEEP = Symbol("keep");
@@ -80,7 +89,7 @@ function toText(v) {
 
 function normalize(context) {
   const isCtx = context && typeof context === "object" && CONTEXT_KEYS.some((k) => context[k] !== undefined);
-  if (!isCtx) return { contact: context || {}, user: null, location: null, customValues: null, customFieldKeys: null, extra: {} };
+  if (!isCtx) return { contact: context || {}, user: null, location: null, customValues: null, customFieldKeys: null, extra: {}, opportunity: null };
   const extra = {};
   for (const [k, v] of Object.entries(context.extra || {})) extra[String(k).toLowerCase()] = v;
   return {
@@ -90,6 +99,7 @@ function normalize(context) {
     customValues: context.customValues || context.custom_values || null,
     customFieldKeys: context.customFieldKeys || null,
     extra,
+    opportunity: context.opportunity && typeof context.opportunity === "object" ? context.opportunity : null,
   };
 }
 
@@ -113,10 +123,29 @@ function fullAddress(loc) {
 function resolve(context, tag) {
   const raw = String(tag || "").trim();
   const key = raw.toLowerCase();
-  const { contact, user, location, customValues, customFieldKeys, extra } = normalize(context);
+  const { contact, user, location, customValues, customFieldKeys, extra, opportunity } = normalize(context);
   const c = contact || {};
 
   if (Object.prototype.hasOwnProperty.call(extra, key)) return toText(extra[key]);
+  // Same names as the server (functions/src/lib/templateRender.js). Without an opportunity here the server fills it in.
+  if (key.startsWith("opportunity.")) {
+    if (!opportunity) return KEEP;
+    const o = opportunity;
+    switch (key.slice("opportunity.".length)) {
+      case "id": return have(o.id);
+      case "name": case "title": case "opportunity_name": return have(o.title || o.name);
+      case "value": case "monetary_value": case "lead_value": return o.value === undefined || o.value === null || o.value === "" ? KEEP : toText(Number(o.value) || 0);
+      case "currency": return have(o.currency);
+      case "stage": case "stage_name": case "pipeline_stage": return have(o.stage);
+      case "pipeline": case "pipeline_name": return have(o.pipeline_name);
+      case "status": return have(o.status);
+      case "owner": case "owner_name": case "assigned_to": return have(o.owner_name);
+      case "source": return have(o.source);
+      case "lost_reason": return have(o.lost_reason);
+      case "close_date": return have(o.close_date);
+      default: return KEEP;
+    }
+  }
   // The personalised, tracked URL is built by the server when the message is sent.
   if (key.startsWith("trigger_link.")) return KEEP;
   if (key.startsWith("custom_values.")) {

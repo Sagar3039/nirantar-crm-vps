@@ -1,25 +1,36 @@
-import { useState, useEffect } from "react";
-import {
-  Clock,
-  RotateCcw,
-  FileSpreadsheet
-} from "lucide-react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { Clock, RotateCcw, FileSpreadsheet, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { Section, EmptyState, StatusPill } from "@/components/app/kit";
+import { Section, EmptyState, StatusPill, Segmented } from "@/components/app/kit";
 
-export default function BulkActionsTab({
-  accountId,
-  activePipeline,
-  deals = [],
-  onRefreshData
-}) {
+const isImport = (a) => String(a.channel || a.type || "") === "opportunity_import";
+
+const KINDS = [
+  { key: "all", label: "All" },
+  { key: "import", label: "CSV Imports" },
+  { key: "edit", label: "Bulk Edits" }
+];
+
+function statusOf(item) {
+  const s = String(item.status || "completed").toLowerCase();
+  if (s === "failed") return { tone: "red", label: "Failed" };
+  if (Number(item.failed_count) > 0) return { tone: "amber", label: "Partly done" };
+  return { tone: "green", label: s === "completed" ? "Completed" : s };
+}
+
+/**
+ * History of opportunity CSV imports and bulk edits (status, stage, pipeline, owner, tags, workflow, delete) of this
+ * sub-account. `refreshKey` reloads it (the board bumps it after a bulk action).
+ */
+export default function BulkActionsTab({ accountId, activePipeline, refreshKey = 0 }) {
   const [actionsList, setActionsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [kind, setKind] = useState("all");
 
-  const loadBulkActions = async () => {
+  const loadBulkActions = useCallback(async () => {
     if (!accountId) {
       setActionsList([]);
       setLoading(false);
@@ -42,30 +53,47 @@ export default function BulkActionsTab({
     } finally {
       setLoading(false);
     }
-  };
+  }, [accountId]);
 
   useEffect(() => {
     loadBulkActions();
-  }, [accountId]);
+  }, [loadBulkActions, refreshKey]);
+
+  const shown = useMemo(
+    () => actionsList.filter((a) => kind === "all" || (kind === "import" ? isImport(a) : !isImport(a))),
+    [actionsList, kind]
+  );
 
   return (
     <Section
       flush
       title="Bulk Action History"
-      description="Imports and batch updates applied to opportunities in this account."
+      description="CSV imports and bulk edits applied to opportunities in this account."
       actions={
-        <Button variant="outline" size="sm" onClick={loadBulkActions} disabled={loading}>
-          <RotateCcw aria-hidden="true" className={loading ? "animate-spin" : undefined} />
-          {loading ? "Refreshing…" : "Refresh"}
-        </Button>
+        <>
+          <Segmented aria-label="Show" items={KINDS} value={kind} onChange={setKind} />
+          <Button variant="outline" size="sm" onClick={loadBulkActions} disabled={loading}>
+            <RotateCcw aria-hidden="true" className={loading ? "animate-spin" : undefined} />
+            {loading ? "Refreshing…" : "Refresh"}
+          </Button>
+        </>
       }
     >
-      {actionsList.length === 0 ? (
+      {shown.length === 0 ? (
         <div className="border-t border-line">
           <EmptyState
             icon={Clock}
             title={loading ? "Loading History…" : loadError ? "History Unavailable" : "No Bulk Actions Yet"}
-            body={loading ? undefined : loadError || "When you import opportunities from a CSV, each run is listed here."}
+            body={
+              loading
+                ? undefined
+                : loadError ||
+                  (kind === "import"
+                    ? "When you import opportunities from a CSV file, each run is listed here."
+                    : kind === "edit"
+                      ? "Select opportunities on the board or in the list, then change their status, stage, owner or tags in one go. Each run is listed here."
+                      : "CSV imports and bulk edits of opportunities are listed here.")
+            }
           />
         </div>
       ) : (
@@ -81,35 +109,45 @@ export default function BulkActionsTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {actionsList.map((item) => (
-                <tr key={item.id} className="h-12 transition-colors hover:bg-surface-2">
-                  <td className="px-5">
-                    <div className="flex items-center gap-2.5">
-                      <FileSpreadsheet aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-ink">{item.action_name}</p>
-                        {item.user_email && <p className="truncate text-[12px] text-ink-3">{item.user_email}</p>}
+              {shown.map((item) => {
+                const Icon = isImport(item) ? FileSpreadsheet : Layers;
+                const st = statusOf(item);
+                const failed = Number(item.failed_count) || 0;
+                return (
+                  <tr key={item.id} className="h-12 transition-colors hover:bg-surface-2">
+                    <td className="px-5 py-2">
+                      <div className="flex items-center gap-2.5">
+                        <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-ink">{item.action_name || item.name || "Bulk action"}</p>
+                          <p className="truncate text-[12px] text-ink-3">
+                            {[isImport(item) ? "CSV import" : "Bulk edit", item.details, item.user_email].filter(Boolean).join(" · ")}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="px-3 text-ink-2">{item.pipeline_name || activePipeline?.name || "All Pipelines"}</td>
-                  <td className="px-3 text-right text-ink tabular-nums">{item.count ?? item.stats?.total ?? 0}</td>
-                  <td className="px-3">
-                    <StatusPill tone={String(item.status || "").toLowerCase() === "failed" ? "red" : "green"} className="capitalize">{item.status || "completed"}</StatusPill>
-                  </td>
-                  <td className="px-5 text-right text-[12.5px] text-ink-3 tabular-nums">
-                    {item.executed_at || item.created_at
-                      ? new Date(item.executed_at || item.created_at).toLocaleString([], {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit"
-                        })
-                      : "—"}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-3 text-ink-2">{item.pipeline_name || activePipeline?.name || "All Pipelines"}</td>
+                    <td className="px-3 text-right text-ink tabular-nums">
+                      {item.count ?? item.stats?.total ?? 0}
+                      {failed > 0 && <span className="block text-[11.5px] text-amber-300">{failed} not changed</span>}
+                    </td>
+                    <td className="px-3">
+                      <StatusPill tone={st.tone} className="capitalize">{st.label}</StatusPill>
+                    </td>
+                    <td className="px-5 text-right text-[12.5px] text-ink-3 tabular-nums">
+                      {item.executed_at || item.created_at
+                        ? new Date(item.executed_at || item.created_at).toLocaleString([], {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit"
+                          })
+                        : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -117,4 +155,3 @@ export default function BulkActionsTab({
     </Section>
   );
 }
-

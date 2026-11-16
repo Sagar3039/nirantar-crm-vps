@@ -4,8 +4,11 @@
  *   Contact      written -> contact_created / contact_updated /
  *                           contact_field_changed / contact_status_changed /
  *                           tag_added / tag_removed
+ *                           + keeps the contact_* copies on the contact's deals in step
+ *                           (contact deleted -> its deals get contact_deleted: true)
  *   Deal         written -> opportunity_created / opportunity_stage_changed /
- *                           opportunity_status_changed
+ *                           opportunity_status_changed / opportunity_changed /
+ *                           opportunity_assigned / opportunity_deleted
  *                           (Deal is the pipeline board's source of truth;
  *                           the Opportunity collection is only a mirror, so
  *                           it is NOT watched - that would double-fire.)
@@ -13,7 +16,7 @@
  *   Activity     written -> inbound_message_received (Twilio SMS/WhatsApp webhook),
  *                           task_added / task_completed
  *   Schedule     every minute -> wakes contacts whose Wait step ended
- *   Schedule     daily        -> birthday_reminder
+ *   Schedule     daily        -> birthday_reminder, opportunity_stale
  *   HTTPS        automationWebhook -> inbound_webhook (a unique URL per workflow)
  *
  * The mailbox secrets are attached because a workflow's Send Email action
@@ -31,24 +34,62 @@ function snapshotData(snap) {
   return snap && snap.exists ? snap.data() : null;
 }
 
-function writtenHandler(detect) {
+/**
+ * Shared write handler. Workflows, staff notifications and the optional `afterWrite` job run independently: one of
+ * them failing never skips the others (a crashing workflow must not swallow the "assigned to you" email).
+ */
+function writtenHandler(detect, { afterWrite = null } = {}) {
   return async (event) => {
     const before = snapshotData(event.data?.before);
     const after = snapshotData(event.data?.after);
     const docId = event.params.docId;
+    const label = event.document || docId;
+    let events = [];
     try {
-      const events = detect(docId, before, after).map((e) => ({ ...e, record: after ? { id: docId, ...after } : null }));
-      await processEvents(events, event.id);
-      // My Staff > Notification Settings for the assigned team member (never fails the workflow run).
-      await require("./staffNotify").notifyStaff(events);
+      // Deleted records (opportunity_deleted) carry the last known data.
+      const record = after ? { id: docId, ...after } : before ? { id: docId, ...before } : null;
+      events = detect(docId, before, after).map((e) => ({ ...e, record }));
     } catch (err) {
-      console.error(`[automation] failed processing ${event.document || docId}:`, err);
+      console.error(`[automation] could not read the change to ${label}:`, err);
+    }
+    if (events.length) {
+      try {
+        await processEvents(events, event.id);
+      } catch (err) {
+        console.error(`[automation] workflows failed for ${label}:`, err);
+      }
+      try {
+        // My Staff > Notification Settings for the assigned team member.
+        await require("./staffNotify").notifyStaff(events);
+      } catch (err) {
+        console.error(`[automation] staff notifications failed for ${label}:`, err);
+      }
+    }
+    if (afterWrite) {
+      try {
+        await afterWrite(docId, before, after);
+      } catch (err) {
+        console.error(`[automation] follow-up job failed for ${label}:`, err);
+      }
     }
   };
 }
 
-const automationOnContactWrite = onDocumentWritten(options("Contact/{docId}"), writtenHandler(engine.detectContactEvents));
-const automationOnDealWrite = onDocumentWritten(options("Deal/{docId}"), writtenHandler(engine.detectDealEvents));
+/** Deals: say so when the loop guard stops a chain of workflow-made changes. */
+function logDealHopLimit(docId, before, after) {
+  if (after && engine.isAutomationWrite(before, after) && engine.automationHops(after) >= engine.MAX_AUTOMATION_HOPS) {
+    console.warn(`[automation] Deal ${docId}: ${engine.automationHops(after)} workflow changes in a row - not triggering more workflows (loop guard).`);
+  }
+}
+
+/** The Contact / Deal handlers (exported for tests). */
+const writeHandlers = {
+  Contact: writtenHandler(engine.detectContactEvents, { afterWrite: (id, before, after) => require("./opportunityJobs").syncContactToDeals(id, before, after) }),
+  Deal: writtenHandler(engine.detectDealEvents, { afterWrite: logDealHopLimit }),
+};
+
+const automationOnContactWrite = onDocumentWritten(options("Contact/{docId}"), writeHandlers.Contact);
+const automationOnDealWrite = onDocumentWritten(options("Deal/{docId}"), writeHandlers.Deal);
 const automationOnAppointmentWrite = onDocumentWritten(
   options("Appointment/{docId}"),
   writtenHandler(engine.detectAppointmentEvents)
@@ -139,41 +180,56 @@ const automationResumeWaiting = onSchedule(
   }
 );
 
-// ---- Birthday reminder (daily) ---------------------------------------------
+// ---- Daily: birthday reminder + stale opportunities --------------------------
+// (One schedule for both: the project is near its Cloud Run CPU quota, so no new function.)
 
 const automationBirthdays = onSchedule(
   { schedule: "every day 04:00", timeZone: "Etc/UTC", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS, retryCount: 0 },
   async () => {
-    const now = new Date();
-    const year = now.getUTCFullYear();
-    const snap = await db
-      .collection("Automation")
-      .where("status", "==", "active")
-      .where("trigger_types", "array-contains", engine.TRIGGER_TYPES.BIRTHDAY_REMINDER)
-      .get();
-    const bySub = new Map();
-    for (const d of snap.docs) {
-      const a = { id: d.id, ...d.data() };
-      if (!a.sub_account_id) continue;
-      if (!bySub.has(a.sub_account_id)) bySub.set(a.sub_account_id, []);
-      bySub.get(a.sub_account_id).push(a);
+    try {
+      await runBirthdayReminders();
+    } catch (err) {
+      console.error("[automation] birthday sweep failed:", err);
     }
-    for (const [subId, automations] of bySub) {
-      const contacts = await db.collection("Contact").where("sub_account_id", "==", subId).get();
-      for (const c of contacts.docs) {
-        const contact = { id: c.id, ...c.data() };
-        if (!engine.isBirthdayToday(contact.date_of_birth, now)) continue;
-        const event = { subAccountId: subId, contactId: contact.id, collection: "Contact", type: engine.TRIGGER_TYPES.BIRTHDAY_REMINDER, payload: { year }, record: contact };
-        for (const a of automations) {
-          // one enrollment per contact per workflow per year
-          await processEvents([event], `birthday_${year}_${contact.id}`, { onlyAutomationId: a.id }).catch((err) =>
-            console.error(`[automation] birthday run failed for ${a.id}/${contact.id}:`, err)
-          );
-        }
-      }
+    try {
+      const result = await require("./opportunityJobs").sweepStaleOpportunities();
+      if (result.fired) console.log("[automation] stale opportunity sweep:", result);
+    } catch (err) {
+      console.error("[automation] stale opportunity sweep failed:", err);
     }
   }
 );
+
+async function runBirthdayReminders() {
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const snap = await db
+    .collection("Automation")
+    .where("status", "==", "active")
+    .where("trigger_types", "array-contains", engine.TRIGGER_TYPES.BIRTHDAY_REMINDER)
+    .get();
+  const bySub = new Map();
+  for (const d of snap.docs) {
+    const a = { id: d.id, ...d.data() };
+    if (!a.sub_account_id) continue;
+    if (!bySub.has(a.sub_account_id)) bySub.set(a.sub_account_id, []);
+    bySub.get(a.sub_account_id).push(a);
+  }
+  for (const [subId, automations] of bySub) {
+    const contacts = await db.collection("Contact").where("sub_account_id", "==", subId).get();
+    for (const c of contacts.docs) {
+      const contact = { id: c.id, ...c.data() };
+      if (!engine.isBirthdayToday(contact.date_of_birth, now)) continue;
+      const event = { subAccountId: subId, contactId: contact.id, collection: "Contact", type: engine.TRIGGER_TYPES.BIRTHDAY_REMINDER, payload: { year }, record: contact };
+      for (const a of automations) {
+        // one enrollment per contact per workflow per year
+        await processEvents([event], `birthday_${year}_${contact.id}`, { onlyAutomationId: a.id }).catch((err) =>
+          console.error(`[automation] birthday run failed for ${a.id}/${contact.id}:`, err)
+        );
+      }
+    }
+  }
+}
 
 // ---- Inbound webhook -------------------------------------------------------
 
@@ -389,5 +445,7 @@ module.exports = {
   stopWorkflowEnrollment,
   enrollContactsInWorkflow,
   resolveAffiliateCode,
+  writtenHandler,
+  writeHandlers,
 };
 

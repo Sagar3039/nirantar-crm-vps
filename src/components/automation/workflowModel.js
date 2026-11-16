@@ -70,8 +70,38 @@ export const CONDITION_FIELDS = [
   { value: "contact.job_title", label: "Job title" },
   { value: "contact.source", label: "Lead source" },
   { value: "contact.assigned_to", label: "Assigned user" },
-  { value: "workflow.last_wait_result", label: "Result of last Wait (reply / click)", operators: ["equals", "not_equals"], options: ["replied", "clicked", "timeout"], ifElseOnly: true },
+  // Opportunity: the opportunity that started the workflow (or that a Create / update opportunity step wrote), else
+  // the contact's latest one. Same paths the backend engine resolves (engine.js OPPORTUNITY_FIELDS).
+  //   optionsFrom: "pipelines" (value = pipeline id) | "stages" (value = stage name, any pipeline) | "staff" (value = uid)
+  { value: "opportunity.status", label: "Opportunity status", group: "Opportunity", operators: ["equals", "not_equals"], options: OPPORTUNITY_STATUSES },
+  { value: "opportunity.pipeline", label: "Opportunity pipeline", group: "Opportunity", operators: ["equals", "not_equals"], optionsFrom: "pipelines" },
+  { value: "opportunity.stage", label: "Opportunity stage", group: "Opportunity", operators: ["equals", "not_equals"], optionsFrom: "stages" },
+  { value: "opportunity.value", label: "Opportunity value", group: "Opportunity", operators: ["greater_than", "less_than", "equals", "not_equals", "is_empty", "is_not_empty"], inputType: "number" },
+  { value: "opportunity.owner", label: "Opportunity owner", group: "Opportunity", operators: ["equals", "not_equals", "is_empty", "is_not_empty"], optionsFrom: "staff" },
+  { value: "opportunity.source", label: "Opportunity source", group: "Opportunity" },
+  { value: "opportunity.tags", label: "Opportunity tags", group: "Opportunity", operators: ["has_tag", "not_has_tag", "is_empty", "is_not_empty"] },
+  { value: "workflow.last_wait_result", label: "Result of last Wait (reply / click)", group: "Workflow", operators: ["equals", "not_equals"], options: ["replied", "clicked", "timeout"], ifElseOnly: true },
 ];
+
+/** "Opportunity changed" trigger: which change to react to (engine.dealChangedFields names). */
+export const OPPORTUNITY_CHANGE_FIELDS = [
+  { value: "", label: "Any change" },
+  { value: "title", label: "Name" },
+  { value: "value", label: "Value" },
+  { value: "owner", label: "Owner" },
+  { value: "status", label: "Status" },
+  { value: "stage", label: "Stage" },
+  { value: "pipeline", label: "Pipeline" },
+  { value: "source", label: "Source" },
+  { value: "tags", label: "Tags" },
+  { value: "close_date", label: "Close date" },
+  { value: "lost_reason", label: "Lost reason" },
+  { value: "followers", label: "Followers" },
+  { value: "custom_fields", label: "Any custom field" },
+];
+
+/** Owner choice of the opportunity steps meaning "the contact's assigned user" (otherwise a team member uid). */
+export const CONTACT_OWNER = "contact_owner";
 
 const TEXT_OPERATORS = ["equals", "not_equals", "contains", "not_contains", "starts_with", "is_empty", "is_not_empty"];
 
@@ -158,13 +188,35 @@ export const TRIGGER_CATALOG = [
     items: [
       { type: "opportunity_created", label: "Opportunity created", icon: "Briefcase", desc: "Runs when a deal is added to a pipeline.", fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }] },
       {
-        type: "opportunity_stage_changed", label: "Pipeline stage changed", icon: "GitBranch", desc: "Runs when a deal moves to another stage.",
-        fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }, { key: "stage", kind: "stage", label: "Moved to stage" }],
+        type: "opportunity_stage_changed", label: "Pipeline stage changed", icon: "GitBranch", desc: "Runs when a deal moves to another stage, or to another pipeline.",
+        fields: [
+          { key: "pipeline_id", kind: "pipeline", label: "Pipeline" },
+          { key: "from_stage", kind: "stage", idKey: "from_stage_id", label: "Moved from stage" },
+          { key: "stage", kind: "stage", label: "Moved to stage" },
+        ],
       },
       {
         type: "opportunity_status_changed", label: "Opportunity status changed", icon: "Trophy", desc: "Runs when a deal is marked open, won, lost or abandoned.",
-        fields: [{ key: "status", kind: "select", label: "New status", options: [anyOption, ...toOptions(OPPORTUNITY_STATUSES)] }],
+        fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }, { key: "status", kind: "select", label: "New status", options: [anyOption, ...toOptions(OPPORTUNITY_STATUSES)] }],
       },
+      {
+        type: "opportunity_changed", label: "Opportunity changed", icon: "PenLine", desc: "Runs when something on a deal changes - anything, or only the field you pick (value, owner, status, stage, a custom field...).",
+        fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }, { key: "field", kind: "opportunity_field", label: "What changed" }],
+      },
+      {
+        type: "opportunity_assigned", label: "Opportunity assigned", icon: "UserCog", desc: "Runs when a deal gets a new owner.",
+        fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }, { key: "owner_id", kind: "staff", label: "Assigned to" }],
+      },
+      {
+        type: "opportunity_stale", label: "Stale opportunity", icon: "Clock",
+        desc: "Runs once when an open deal has stayed in the same stage for the number of days you set (checked daily at 04:00 UTC). It runs again if the deal moves and gets stuck again.",
+        fields: [
+          { key: "days", kind: "number", label: "Days in the same stage", placeholder: "e.g. 7", min: 1 },
+          { key: "pipeline_id", kind: "pipeline", label: "Pipeline" },
+          { key: "stage", kind: "stage", label: "Stage" },
+        ],
+      },
+      { type: "opportunity_deleted", label: "Opportunity deleted", icon: "Delete", desc: "Runs when a deal is deleted. The steps run for the deal's contact.", fields: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline" }] },
     ],
   },
   {
@@ -271,7 +323,11 @@ export const ACTION_CATALOG = [
   {
     group: "Opportunities & appointments",
     items: [
-      { kind: "action", type: "create_update_opportunity", label: "Create / update opportunity", icon: "Briefcase", desc: "Create a deal, or move the contact's open deal to another stage." },
+      { kind: "action", type: "create_update_opportunity", label: "Create / update opportunity", icon: "Briefcase", desc: "Create a deal, or update the contact's deal in that pipeline: stage, status, value, owner and more." },
+      { kind: "action", type: "remove_opportunity", label: "Remove opportunity", icon: "Delete", desc: "Delete the contact's deals in a pipeline, or in every pipeline." },
+      { kind: "action", type: "assign_opportunity_user", label: "Assign opportunity owner", icon: "UserCog", desc: "Make a team member (or the contact's assigned user) the owner of the deal." },
+      { kind: "action", type: "add_opportunity_followers", label: "Add opportunity followers", icon: "UserPlus", desc: "Let team members follow the deal." },
+      { kind: "action", type: "remove_opportunity_followers", label: "Remove opportunity followers", icon: "UserMinus", desc: "Stop team members following the deal." },
       { kind: "action", type: "update_appointment_status", label: "Update appointment status", icon: "CalendarCheck", desc: "Confirm, complete, cancel or mark no-show on the contact's appointment." },
     ],
   },
@@ -359,7 +415,11 @@ export function createStep(type) {
   if (type === "assign_user") config.user = "";
   if (type === "set_dnd") Object.assign(config, { channel: "sms", enabled: true });
   if (type === "internal_notification") Object.assign(config, { recipients: [], subject: "", body: "" });
-  if (type === "create_update_opportunity") Object.assign(config, { pipeline_id: "", stage: "", title: "{{full_name}}", value: "", status: "open", allow_duplicate: false });
+  // v: 2 = the GoHighLevel behaviour (see runner.actionUpsertOpportunity); steps saved without it keep the old one.
+  if (type === "create_update_opportunity") Object.assign(config, { v: 2, pipeline_id: "", stage_id: "", stage: "", title: "", value: "", status: "", lost_reason: "", source: "", owner: "", allow_backward: true, allow_duplicate: false });
+  if (type === "remove_opportunity") config.pipeline_id = "";
+  if (type === "assign_opportunity_user") Object.assign(config, { user: "", pipeline_id: "", only_unassigned: false });
+  if (type === "add_opportunity_followers" || type === "remove_opportunity_followers") Object.assign(config, { users: [], pipeline_id: "" });
   if (type === "update_appointment_status") config.status = "confirmed";
   if (type === "add_to_workflow") config.workflow_id = "";
   if (type === "remove_from_workflow") config.workflow_id = "";
@@ -369,6 +429,28 @@ export function createStep(type) {
   if (type === "goal_event") Object.assign(config, { conditions: [{ field: "contact.tags", operator: "has_tag", value: "" }], match: "all", if_not_met: "continue" });
   if (type === "add_to_campaign") config.campaign_id = "";
   return { id, kind: "action", type, config };
+}
+
+/**
+ * A Create / update opportunity step saved before the newer options (no `v: 2`), converted to them on its first edit
+ * so it keeps doing what it showed: the stage gets its id (an empty stage meant "the first stage"), and the old
+ * default name ("{{full_name}}") and status ("open") become "not set" - new deals are still named after the contact
+ * and open, an updated deal keeps its name. From then on the step also updates a won / lost deal (GoHighLevel).
+ */
+export function upgradeOpportunityConfig(config = {}, pipelines = []) {
+  if (Number(config.v) >= 2) return config;
+  const pipeline = pipelines.find((p) => p.id === config.pipeline_id);
+  const stages = pipeline?.stages || [];
+  const stage = config.stage ? stages.find((st) => st.name === config.stage) : stages[0];
+  return {
+    ...config,
+    v: 2,
+    stage: config.stage || stage?.name || "",
+    stage_id: config.stage_id || stage?.id || "",
+    title: config.title === "{{full_name}}" ? "" : config.title || "",
+    status: !config.status || config.status === "open" ? "" : config.status,
+    allow_backward: config.allow_backward !== false,
+  };
 }
 
 export function browserTimeZone() {
@@ -594,6 +676,10 @@ export function validateWorkflow(workflow, ctx = {}) {
       issues.push({ scope: "trigger", id: t.id, message: "Trigger link clicked: the selected trigger link no longer exists." });
     }
     if (def.special === "webhook" && !t.config?.webhook_secret) issues.push({ scope: "trigger", id: t.id, message: "Inbound webhook has no secret. Re-add the trigger." });
+    if (t.type === "opportunity_stale") {
+      const days = Number(t.config?.days);
+      if (!Number.isInteger(days) || days < 1) issues.push({ scope: "trigger", id: t.id, message: "Stale opportunity: enter how many days (1 or more) a deal may stay in a stage." });
+    }
     for (const c of t.conditions || []) {
       const problem = conditionProblem(c);
       if (problem) issues.push({ scope: "trigger", id: t.id, message: `${def.label} filter: ${problem}` });
@@ -699,12 +785,29 @@ export function validateWorkflow(workflow, ctx = {}) {
         break;
       case "create_update_opportunity": {
         const pipeline = ctx.pipelines?.find((p) => p.id === c.pipeline_id);
+        // The stage is saved by id (older steps: by name only); either one still existing is fine.
+        const stageExists = (st) => (c.stage_id && st.id === c.stage_id) || (c.stage && st.name === c.stage);
         if (!c.pipeline_id) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: choose a pipeline." });
         else if (ctx.pipelines && !pipeline) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: the pipeline no longer exists." });
-        else if (pipeline && c.stage && !pipeline.stages.some((st) => st.name === c.stage)) issues.push({ scope: "step", id: s.id, message: `Create / update opportunity: stage "${c.stage}" no longer exists.` });
-        if (c.value !== "" && c.value !== undefined && !Number.isFinite(Number(c.value))) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: the value must be a number." });
+        else if (pipeline && (c.stage || c.stage_id) && !pipeline.stages.some(stageExists)) issues.push({ scope: "step", id: s.id, message: `Create / update opportunity: stage "${c.stage || c.stage_id}" no longer exists.` });
+        if (c.value !== "" && c.value !== undefined && c.value !== null && !Number.isFinite(Number(c.value))) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: the value must be a number." });
+        if (c.owner && c.owner !== CONTACT_OWNER && ctx.staffIds && !ctx.staffIds.has(c.owner)) issues.push({ scope: "step", id: s.id, message: "Create / update opportunity: the chosen owner is no longer on the team." });
         break;
       }
+      case "remove_opportunity":
+        if (!c.pipeline_id) issues.push({ scope: "step", id: s.id, message: "Remove opportunity: choose a pipeline (or all pipelines)." });
+        else if (c.pipeline_id !== "all" && ctx.pipelines && !ctx.pipelines.some((p) => p.id === c.pipeline_id)) issues.push({ scope: "step", id: s.id, message: "Remove opportunity: the pipeline no longer exists." });
+        break;
+      case "assign_opportunity_user":
+        if (!c.user) issues.push({ scope: "step", id: s.id, message: "Assign opportunity owner: choose a team member." });
+        else if (c.user !== CONTACT_OWNER && ctx.staffIds && !ctx.staffIds.has(c.user)) issues.push({ scope: "step", id: s.id, message: "Assign opportunity owner: the team member is no longer on the team." });
+        if (c.pipeline_id && c.pipeline_id !== "all" && ctx.pipelines && !ctx.pipelines.some((p) => p.id === c.pipeline_id)) issues.push({ scope: "step", id: s.id, message: "Assign opportunity owner: the pipeline no longer exists." });
+        break;
+      case "add_opportunity_followers":
+      case "remove_opportunity_followers":
+        if (!(c.users || []).length) issues.push({ scope: "step", id: s.id, message: `${label}: choose at least one team member.` });
+        if (c.pipeline_id && c.pipeline_id !== "all" && ctx.pipelines && !ctx.pipelines.some((p) => p.id === c.pipeline_id)) issues.push({ scope: "step", id: s.id, message: `${label}: the pipeline no longer exists.` });
+        break;
       case "update_appointment_status":
         if (!SETTABLE_APPOINTMENT_STATUSES.includes(c.status)) issues.push({ scope: "step", id: s.id, message: "Update appointment status: choose a status." });
         break;
@@ -752,6 +855,8 @@ export function isValidTimeZone(tz) {
 function conditionProblem(c) {
   if (!c || !c.field || !c.operator) return "choose a field and an operator.";
   if (operatorNeedsValue(c.operator) && !String(c.value ?? "").trim()) return "enter a value.";
+  const def = CONDITION_FIELDS.find((f) => f.value === c.field);
+  if (def?.inputType === "number" && operatorNeedsValue(c.operator) && !Number.isFinite(Number(c.value))) return "enter a number.";
   return null;
 }
 
@@ -766,7 +871,13 @@ export function describeTrigger(t, names = {}) {
   const c = t.config || {};
   const bits = [];
   for (const f of def.fields) {
-    const v = f.kind === "trigger_link" ? names.triggerLinks?.[c[f.key]] || c[f.key] : c[f.key];
+    const raw = c[f.key];
+    let v = raw;
+    if (f.kind === "trigger_link") v = names.triggerLinks?.[raw] || raw;
+    else if (f.kind === "pipeline") v = names.pipelines?.[raw] || raw;
+    else if (f.kind === "staff") v = raw ? names.staff?.[raw] || "a team member" : raw;
+    else if (f.kind === "opportunity_field") v = OPPORTUNITY_CHANGE_FIELDS.find((o) => o.value === raw)?.label || (String(raw || "").startsWith("custom_fields.") ? "a custom field" : raw);
+    if (f.kind === "opportunity_field" && !raw) v = "";
     if (v) bits.push(`${f.label.split(" (")[0].toLowerCase()}: ${v}`);
   }
   if ((t.conditions || []).length) bits.push(`${t.conditions.length} filter${t.conditions.length > 1 ? "s" : ""}`);
@@ -810,6 +921,13 @@ export function describeStep(step, lookups = {}) {
     case "set_dnd": return `${c.enabled === false ? "Turn off" : "Turn on"} DND · ${c.channel || "?"}`;
     case "internal_notification": return (c.recipients || []).length ? `To ${c.recipients.length} team member${c.recipients.length > 1 ? "s" : ""}` : "Choose recipients";
     case "create_update_opportunity": return c.stage ? `Stage: ${c.stage}` : c.pipeline_id ? "Pick a stage (default: first)" : "Choose a pipeline";
+    case "remove_opportunity": return c.pipeline_id === "all" ? "In every pipeline" : c.pipeline_id ? `In ${lookups.pipelines?.[c.pipeline_id] || "the chosen pipeline"}` : "Choose a pipeline";
+    case "assign_opportunity_user": return c.user === CONTACT_OWNER ? "To the contact's assigned user" : c.user ? `To ${lookups.staff?.[c.user] || "a team member"}` : "Choose a team member";
+    case "add_opportunity_followers":
+    case "remove_opportunity_followers": {
+      const n = (c.users || []).length;
+      return n ? `${n} team member${n > 1 ? "s" : ""}` : "Choose team members";
+    }
     case "update_appointment_status": return c.status ? `Set to ${String(c.status).replace("_", " ")}` : "Choose a status";
     case "add_to_workflow": return lookups.workflows?.[c.workflow_id] || "Choose a workflow";
     case "remove_from_workflow": return c.workflow_id === "all" ? "All other workflows" : lookups.workflows?.[c.workflow_id] || "Choose a workflow";

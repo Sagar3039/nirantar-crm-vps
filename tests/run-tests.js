@@ -28,6 +28,9 @@ const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
 // Build-wave suites (crm, conversations, sites, growth)
 const waveFiles = [
   'crm-model.test.js',
+  'opportunity-import.test.js',
+  'opportunity-form.test.js',
+  'forecast-math.test.js',
   'notifications-search.test.js',
   'conversation-state.test.js',
   'sites-model.test.js',

@@ -44,6 +44,7 @@ import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { cn } from "@/lib/utils";
 import { digitsOf, isEmailLike, isPhoneLike, mergeById, rankItems } from "./searchUtils";
+import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
 
 const DEBOUNCE_MS = 150;
 // Loaded lists are reused while the dropdown is reopened, then re-read so new records show up.
@@ -664,8 +665,12 @@ export default function NavSearchBar({
       if (scope === "subaccount" && accountId) {
         const [contactsSnap, oppsSnap, dealsSnap, apptsSnap, staffList] = await Promise.all([
           soft(getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))),
-          soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId)))),
-          soft(getDocs(query(collection(db, "Deal"), where("sub_account_id", "==", accountId)))),
+          // Staff limited to "only assigned data" may only read deals they own or follow (firestore.rules).
+          isRestrictedUser(user, accountId)
+            ? Promise.resolve({ docs: [] })
+            : soft(getDocs(query(collection(db, "Opportunity"), where("sub_account_id", "==", accountId)))),
+          soft(fetchDeals({ accountId, uid: user?.uid, restricted: isRestrictedUser(user, accountId) })
+            .then((rows) => ({ docs: rows.map(({ id, ...data }) => ({ id, data: () => data })) }))),
           soft(getDocs(query(collection(db, "Appointment"), where("sub_account_id", "==", accountId)))),
           // The team list is admin-only on the server, so staff / viewers skip the call and get no Team results.
           ["staff", "viewer"].includes(user?.subaccount_access?.[accountId]?.role || user?.role) && !user?.isPlatformAdmin

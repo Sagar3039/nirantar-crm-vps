@@ -39,6 +39,12 @@ const USERS = {
     automation: { enabled: true, edit_workflows: true, publish_workflows: false, view: true, create: true, edit: true, delete: true, publish: false },
     contacts: { enabled: true, edit_contacts: true, import_contacts: false, view: true, create: true, edit: true, delete: false, import: false },
   } } } }),
+  // Staff globally, but only a Viewer / an Admin of S1 (the per-sub-account role must win).
+  scopedViewer: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'viewer' } } }),
+  scopedAdmin: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'sub_account_admin' } } }),
+  // "Only assigned data" switched on.
+  restricted: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], restrict_assigned_data: true }),
+  restrictedAdmin: user({ role: 'sub_account_admin', agency_id: 'A', assigned_subaccounts: ['S1'], restrict_assigned_data: true }),
 };
 
 async function seed() {
@@ -68,6 +74,16 @@ async function seed() {
     await put('QuickNote', 'n1', { owner_uid: 'staffS1', text: 'mine' });
     await put('TwilioCredentials', 'S1', { sub_account_id: 'S1', auth_token: 'secret' });
     await put('SubAccountInvitations', 'inv1', { sub_account_id: 'S1', token: 'secret' });
+    const deal = (owner, extra = {}) => ({ title: 'D', sub_account_id: 'S1', agency_id: 'A', status: 'open', value: 100, owner_id: owner, follower_ids: [], created_by: owner, ...extra });
+    await put('Deal', 'dMine', deal('restricted'));
+    await put('Deal', 'dFollowed', deal('staffS1', { follower_ids: ['restricted'] }));
+    await put('Deal', 'dOther', deal('staffS1'));
+    await put('Deal', 'dOld', { title: 'Old', sub_account_id: 'S1', agency_id: 'A', status: 'Open', value: '250' }); // pre-contract shape
+    await put('Opportunity', 'legacy1', { name: 'Legacy', sub_account_id: 'S1', agency_id: 'A', created_by: 'someoneElse' });
+    await put('Opportunity', 'legacyS2', { name: 'Legacy', sub_account_id: 'S2', agency_id: 'A' });
+    await put('OpportunityView', 'vPrivate', { sub_account_id: 'S1', agency_id: 'A', owner_uid: 'staffS1', name: 'Mine', shared: false, filters: {} });
+    await put('OpportunityView', 'vShared', { sub_account_id: 'S1', agency_id: 'A', owner_uid: 'staffS1', name: 'Team', shared: true, filters: {} });
+    await put('OpportunityView', 'vAdmin', { sub_account_id: 'S1', agency_id: 'A', owner_uid: 'adminS1', name: 'Admin', shared: true, filters: {} });
   });
 }
 
@@ -90,7 +106,7 @@ describe('firestore.rules (emulator)', { skip }, () => {
     for (const [field, value] of [
       ['role', 'platform_admin'], ['role', 'agency_owner'], ['status', 'disabled'], ['agency_id', 'B'],
       ['assigned_subaccounts', ['S1', 'S2', 'S3']], ['permissions', { contacts: { delete: true } }],
-      ['subaccount_access', { S1: { role: 'sub_account_admin' } }],
+      ['subaccount_access', { S1: { role: 'sub_account_admin' } }], ['restrict_assigned_data', false],
     ]) {
       it(`a viewer cannot set their own ${field}`, () => assertFails(ref(as('viewerS1'), 'Users', 'viewerS1').update({ [field]: value })));
     }
@@ -424,5 +440,120 @@ describe('firestore.rules (emulator)', { skip }, () => {
     it('a CSV-imported contact needs "Import contacts from CSV"', () => assertFails(ref(as('staffNoPublish'), 'Contact', 'imp1').set({ name: 'i', sub_account_id: 'S1', agency_id: 'A', created_source: 'import' })));
     it('the same person can still add a contact by hand', () => assertSucceeds(ref(as('staffNoPublish'), 'Contact', 'man1').set({ name: 'm', sub_account_id: 'S1', agency_id: 'A' })));
     it('staff with default permissions can import', () => assertSucceeds(ref(as('staffS1'), 'Contact', 'imp2').set({ name: 'i', sub_account_id: 'S1', agency_id: 'A', created_source: 'import' })));
+  });
+
+  describe('the role inside the sub-account decides, not the global role', () => {
+    const newDeal = (uid, extra = {}) => ({ title: 'N', sub_account_id: 'S1', agency_id: 'A', status: 'open', value: 1, created_by: uid, ...extra });
+    it('a Viewer of this sub-account who is staff elsewhere cannot create or edit deals or contacts', async () => {
+      await assertSucceeds(ref(as('scopedViewer'), 'Deal', 'dOther').get());
+      await assertFails(ref(as('scopedViewer'), 'Deal', 'n1').set(newDeal('scopedViewer')));
+      await assertFails(ref(as('scopedViewer'), 'Deal', 'dOther').update({ title: 'x' }));
+      await assertFails(ref(as('scopedViewer'), 'Contact', 'n1').set({ name: 'n', sub_account_id: 'S1', agency_id: 'A' }));
+      await assertFails(ref(as('scopedViewer'), 'Contact', 'c1').update({ name: 'x' }));
+    });
+    it('an Admin of this sub-account who is staff globally keeps full control there', async () => {
+      await assertSucceeds(ref(as('scopedAdmin'), 'Deal', 'n2').set(newDeal('scopedAdmin')));
+      await assertSucceeds(ref(as('scopedAdmin'), 'Deal', 'dOther').update({ title: 'x' }));
+      await assertSucceeds(ref(as('scopedAdmin'), 'Deal', 'dOther').delete());
+      await assertSucceeds(ref(as('scopedAdmin'), 'Contact', 'c1').update({ name: 'x' }));
+      await assertSucceeds(ref(as('scopedAdmin'), 'Contact', 'c1').delete());
+    });
+  });
+
+  describe('opportunities: "only assigned data"', () => {
+    const mine = (uid, extra = {}) => ({ title: 'N', sub_account_id: 'S1', agency_id: 'A', status: 'open', value: 1, created_by: uid, owner_id: uid, ...extra });
+    it('a restricted person reads only the deals they own or follow', async () => {
+      await assertSucceeds(ref(as('restricted'), 'Deal', 'dMine').get());
+      await assertSucceeds(ref(as('restricted'), 'Deal', 'dFollowed').get());
+      await assertFails(ref(as('restricted'), 'Deal', 'dOther').get());
+    });
+    it('their board queries (owner / follower) work; an unfiltered query is refused', async () => {
+      const db = as('restricted');
+      await assertSucceeds(db.collection('Deal').where('sub_account_id', '==', 'S1').where('owner_id', '==', 'restricted').get());
+      await assertSucceeds(db.collection('Deal').where('sub_account_id', '==', 'S1').where('follower_ids', 'array-contains', 'restricted').get());
+      await assertFails(db.collection('Deal').where('sub_account_id', '==', 'S1').get());
+    });
+    it('they edit only their deals, and must own the deals they create', async () => {
+      await assertSucceeds(ref(as('restricted'), 'Deal', 'dMine').update({ title: 'x' }));
+      await assertSucceeds(ref(as('restricted'), 'Deal', 'dFollowed').update({ title: 'x' }));
+      await assertFails(ref(as('restricted'), 'Deal', 'dOther').update({ title: 'x' }));
+      await assertSucceeds(ref(as('restricted'), 'Deal', 'r1').set(mine('restricted')));
+      await assertFails(ref(as('restricted'), 'Deal', 'r2').set(mine('restricted', { owner_id: 'staffS1' })));
+    });
+    it('admins with the switch on, and everyone without it, see every deal', async () => {
+      await assertSucceeds(ref(as('restrictedAdmin'), 'Deal', 'dOther').get());
+      await assertSucceeds(as('restrictedAdmin').collection('Deal').where('sub_account_id', '==', 'S1').get());
+      await assertSucceeds(as('staffS1').collection('Deal').where('sub_account_id', '==', 'S1').get());
+      await assertSucceeds(ref(as('ownerA'), 'Deal', 'dOther').get());
+    });
+    it('the restricted person cannot switch the restriction off', () => assertFails(ref(as('restricted'), 'Users', 'restricted').update({ restrict_assigned_data: false })));
+  });
+
+  describe('opportunities: field checks', () => {
+    const base = (extra = {}) => ({ title: 'N', sub_account_id: 'S1', agency_id: 'A', status: 'open', value: 10, created_by: 'staffS1', ...extra });
+    it('a well-formed deal can be created, including the CSV import markers', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'Deal', 'f1').set(base()));
+      await assertSucceeds(ref(as('staffS1'), 'Deal', 'f2').set(base({ skip_automation: true, import_batch_id: 'imp_1' })));
+    });
+    it('status, value and the import markers must have the right type', async () => {
+      await assertFails(ref(as('staffS1'), 'Deal', 'f3').set(base({ status: 'Open' })));
+      await assertFails(ref(as('staffS1'), 'Deal', 'f4').set(base({ status: 'pending' })));
+      await assertFails(ref(as('staffS1'), 'Deal', 'f5').set(base({ value: '10' })));
+      await assertFails(ref(as('staffS1'), 'Deal', 'f6').set(base({ skip_automation: 'yes' })));
+      await assertFails(ref(as('staffS1'), 'Deal', 'f7').set(base({ import_batch_id: 7 })));
+      await assertFails(ref(as('staffS1'), 'Deal', 'dOther').update({ status: 'bogus' }));
+      await assertFails(ref(as('staffS1'), 'Deal', 'dOther').update({ value: 'lots' }));
+      await assertSucceeds(ref(as('staffS1'), 'Deal', 'dOther').update({ status: 'won', value: 500 }));
+    });
+    it('older deals keep working: unchanged fields are not re-checked', () => assertSucceeds(ref(as('staffS1'), 'Deal', 'dOld').update({ title: 'Renamed' })));
+    it('created_by is the caller and never changes', async () => {
+      await assertFails(ref(as('staffS1'), 'Deal', 'f8').set(base({ created_by: 'adminS1' })));
+      await assertFails(ref(as('staffS1'), 'Deal', 'f9').set({ ...base(), created_by: null }));
+      await assertFails(ref(as('adminS1'), 'Deal', 'dOther').update({ created_by: 'adminS1' }));
+    });
+    it('workflow and migration markers cannot be set or changed from the browser', async () => {
+      for (const [k, v] of [['migrated_from', 'Opportunity'], ['created_by_automation_id', 'wf1'], ['automation_meta', { last_run_id: 'r' }]]) {
+        await assertFails(ref(as('adminS1'), 'Deal', `m_${k}`).set(base({ created_by: 'adminS1', [k]: v })));
+        await assertFails(ref(as('adminS1'), 'Deal', 'dOther').update({ [k]: v }));
+      }
+      await assertFails(ref(as('staffS1'), 'Deal', 'dOther').update({ skip_automation: true }));
+    });
+    it('migrate-on-edit: a legacy Opportunity becomes a Deal with the same id, keeping its creator', async () => {
+      const legacy = { title: 'Legacy', sub_account_id: 'S1', agency_id: 'A', status: 'open', value: 0, created_by: 'someoneElse', migrated_from: 'Opportunity' };
+      await assertSucceeds(ref(as('staffS1'), 'Deal', 'legacy1').set(legacy));
+      await assertFails(ref(as('staffS1'), 'Deal', 'notLegacy').set(legacy));
+      await assertFails(ref(as('staffS1'), 'Deal', 'legacyS2').set(legacy)); // the twin lives in another sub-account
+    });
+    it('removing a legacy Opportunity needs the delete permission', async () => {
+      await assertFails(ref(as('staffS1'), 'Opportunity', 'legacy1').delete());
+      await assertSucceeds(ref(as('adminS1'), 'Opportunity', 'legacy1').delete());
+    });
+  });
+
+  describe('saved opportunity views', () => {
+    const view = (owner, extra = {}) => ({ sub_account_id: 'S1', agency_id: 'A', owner_uid: owner, name: 'V', shared: false, filters: {}, ...extra });
+    it('anyone in the sub-account (viewers too) can save views for themselves only', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'OpportunityView', 'v1').set(view('staffS1')));
+      await assertSucceeds(ref(as('viewerS1'), 'OpportunityView', 'v2').set(view('viewerS1', { shared: true })));
+      await assertFails(ref(as('staffS1'), 'OpportunityView', 'v3').set(view('adminS1')));
+      await assertFails(ref(as('ownerB'), 'OpportunityView', 'v4').set(view('ownerB')));
+    });
+    it('a personal view is private; a shared one is visible to the team', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'OpportunityView', 'vPrivate').get());
+      await assertFails(ref(as('viewerS1'), 'OpportunityView', 'vPrivate').get());
+      await assertFails(ref(as('adminS1'), 'OpportunityView', 'vPrivate').get());
+      await assertSucceeds(ref(as('viewerS1'), 'OpportunityView', 'vShared').get());
+      await assertFails(ref(as('ownerB'), 'OpportunityView', 'vShared').get());
+    });
+    it('the owner, or a sub-account admin for shared views, can change or remove a view', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'OpportunityView', 'vPrivate').update({ name: 'Renamed' }));
+      await assertSucceeds(ref(as('adminS1'), 'OpportunityView', 'vShared').update({ name: 'Team (edited)' }));
+      await assertFails(ref(as('adminS1'), 'OpportunityView', 'vPrivate').update({ name: 'x' }));
+      await assertFails(ref(as('staffS1'), 'OpportunityView', 'vAdmin').update({ name: 'x' }));
+      await assertFails(ref(as('staffS1'), 'OpportunityView', 'vAdmin').delete());
+      await assertFails(ref(as('adminS1'), 'OpportunityView', 'vShared').update({ owner_uid: 'adminS1' }));
+      await assertSucceeds(ref(as('adminS1'), 'OpportunityView', 'vShared').delete());
+      await assertSucceeds(ref(as('staffS1'), 'OpportunityView', 'vPrivate').delete());
+    });
   });
 });

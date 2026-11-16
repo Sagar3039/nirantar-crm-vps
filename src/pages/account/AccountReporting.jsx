@@ -1,8 +1,11 @@
 import { useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where, getDocs, getDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { pay } from "@/lib/billingApi";
+import { useAuth } from "@/lib/AuthContext";
+import { loadAccountDeals, dealLoadMessage } from "@/components/pipeline/forecast/dealReads";
+import { currencyOf } from "@/components/marketing/reporting/reportData";
 import { Page, PageHeader, PageTabs } from "@/components/app/kit";
 import { REPORT_TABS, RangePicker, ReportBody, ReportSkeleton, useReportState } from "@/components/marketing/reporting/ReportViews";
 
@@ -17,6 +20,8 @@ const nameMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r.na
 
 export default function AccountReporting() {
   const { accountId } = useParams();
+  const { user } = useAuth();
+  const uid = user?.uid || null;
   const state = useReportState();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState("");
@@ -27,21 +32,26 @@ export default function AccountReporting() {
     const safe = (p) => p.catch((err) => { console.warn("Reporting load failed:", err); return { __error: true }; });
     Promise.all([
       safe(scoped("Contact", accountId)),
-      safe(scoped("Deal", accountId)),
+      // Staff limited to "only assigned data" can only read the deals they own or follow (firestore.rules).
+      loadAccountDeals(user, accountId).catch((err) => { console.warn("Reporting: opportunities failed:", err); return { __error: err }; }),
       safe(scoped("Campaign", accountId)),
       safe(scoped("Appointment", accountId)),
       safe(scoped("Activity", accountId, where("type", "in", ["call", "email", "sms", "whatsapp"]))),
       safe(scoped("Pipeline", accountId)),
       safe(scoped("BookingCalendar", accountId)),
       safe(pay(accountId, "list", { type: "transaction" }).then((r) => r?.items || [])),
-    ]).then(([contacts, deals, campaigns, appointments, activities, pipelines, calendars, transactions]) => {
+      getDoc(doc(db, "SubAccount", accountId)).then((snap) => (snap.exists() ? snap.data() : null)).catch(() => null),
+    ]).then(([contacts, deals, campaigns, appointments, activities, pipelines, calendars, transactions, subAccount]) => {
       if (!alive) return;
       const rows = (v) => (Array.isArray(v) ? v : []);
-      const failed = [contacts, deals, campaigns, appointments, activities].some((v) => v?.__error);
+      const failed = [contacts, campaigns, appointments, activities].some((v) => v?.__error);
       setLoadError(failed ? "Some report data could not be loaded. Showing what is available." : "");
       setData({
         contacts: rows(contacts),
         deals: rows(deals),
+        dealsError: deals?.__error ? dealLoadMessage(deals.__error) : "",
+        currency: currencyOf(subAccount),
+        pipelines: rows(pipelines),
         campaigns: rows(campaigns),
         appointments: rows(appointments),
         activities: rows(activities),
@@ -51,7 +61,8 @@ export default function AccountReporting() {
       });
     });
     return () => { alive = false; };
-  }, [accountId]);
+    // Reload when the person or their access changes, not on every new profile object.
+  }, [accountId, uid, user?.restrict_assigned_data]);
 
   return (
     <Page>

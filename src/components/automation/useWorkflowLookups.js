@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { collection, getDocs, query, where, limit } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where, limit } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
 
@@ -9,7 +9,7 @@ import { db, functions } from "@/lib/firebase";
  * of contacts for test runs. Every query is scoped to one sub-account.
  */
 export function useWorkflowLookups(accountId) {
-  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [] });
+  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], opportunityCustomFields: [], lostReasons: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [] });
 
   useEffect(() => {
     if (!accountId) return undefined;
@@ -17,7 +17,7 @@ export function useWorkflowLookups(accountId) {
     const scoped = (coll, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((err) => { console.warn(`[workflow] could not load ${coll}:`, err?.message); return []; });
 
     (async () => {
-      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, contacts, workflows, staffRes, triggerLinks, forms, campaigns] = await Promise.all([
+      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, contacts, workflows, staffRes, triggerLinks, forms, campaigns, subAccount] = await Promise.all([
         scoped("EmailTemplate"),
         scoped("SmsTemplate"),
         scoped("Snippet"),
@@ -30,6 +30,8 @@ export function useWorkflowLookups(accountId) {
         scoped("TriggerLink"),
         scoped("Form"),
         scoped("Campaign"),
+        // Lost reasons for the opportunity steps (a pipeline's own list, else the sub-account's).
+        getDoc(doc(db, "SubAccount", accountId)).then((s) => (s.exists() ? s.data() : {})).catch(() => ({})),
       ]);
       // The Send SMS step accepts SMS templates and text snippets (same rule as the backend).
       const sms = new Map();
@@ -40,13 +42,16 @@ export function useWorkflowLookups(accountId) {
         loading: false,
         emailTemplates: emailTemplates.map((t) => ({ id: t.id, name: t.name || t.subject || "Email template", subject: t.subject || "" })),
         smsTemplates: Array.from(sms.values()),
-        pipelines: pipelines.map((p) => ({ id: p.id, name: p.name || "Pipeline", stages: (p.stages || []).map((s) => ({ id: s.id, name: s.name })) })),
+        pipelines: pipelines.map((p) => ({ id: p.id, name: p.name || "Pipeline", stages: (p.stages || []).map((s) => ({ id: s.id, name: s.name })), lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons.filter(Boolean) : [] })),
+        lostReasons: Array.isArray(subAccount?.lost_reasons) ? subAccount.lost_reasons.filter(Boolean) : [],
         tags: tags.map((t) => t.name).filter(Boolean),
         customFields: customFields.filter((f) => (f.object_type || "Contact") === "Contact").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
+        opportunityCustomFields: customFields.filter((f) => f.object_type === "Opportunity").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
         contacts,
         staff: staffRes
           .filter((m) => m.email && (m.status || "active") === "active")
-          .map((m) => ({ id: m.id || m.uid || m.email, email: String(m.email).toLowerCase(), name: m.full_name || m.name || m.email })),
+          // `name` is what older steps saved (Assign to user stores it); `label` is the person's display name for new pickers.
+          .map((m) => ({ id: m.id || m.uid || m.email, email: String(m.email).toLowerCase(), name: m.full_name || m.name || m.email, label: m.display_name || m.full_name || m.name || m.email })),
         triggerLinks: triggerLinks.map((l) => ({ id: l.id, name: l.name || l.key, key: l.key })),
         forms: forms.filter((f) => !f.deleted_at).map((f) => ({ id: f.id, name: f.name || "Untitled form" })),
         // Email / SMS campaigns only (the Campaign collection also holds social posts).

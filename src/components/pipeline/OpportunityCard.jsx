@@ -1,21 +1,26 @@
-import React, { useState, useMemo } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   MoreHorizontal,
-  GripVertical,
   Check,
   User,
   Calendar,
+  CalendarPlus,
   Trophy,
   XCircle,
   Archive,
   RotateCcw,
   Trash2,
   Pencil,
+  Eye,
   ArrowRightCircle,
   Phone,
   MessageSquare,
-  Tag
+  Mail,
+  StickyNote,
+  CheckSquare,
+  Tag,
+  AlertTriangle
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -28,22 +33,91 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import {
-  formatCurrency,
   getInitials,
   getAvatarBgColor,
   STATUS_CONFIG,
-  FIELD_DEFINITIONS,
-  DEFAULT_CUSTOMIZE_CARD_CONFIG,
   DEFAULT_CARD_FIELDS,
-  migrateOldCardFields,
-  dealStageName
+  migrateOldCardFields
 } from "./pipelineConstants";
+import { sanitizeCardConfig, cardFieldLabel } from "./card/cardConfig";
+import { calendarDaysUntil, relativeDays } from "./card/cardSignalsModel";
+import { findStage, dealProbability, daysInStage, isDealStale, formatMoney } from "@/lib/pipelineOps";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
 import TagBadge from "@/components/common/TagBadge";
 import { requestDialer } from "@/lib/dialerStore";
 import { toast } from "sonner";
 
+/** A stored date as a Date: "YYYY-MM-DD" is a local calendar day (not UTC midnight), Firestore Timestamps too. */
+function toDate(val) {
+  if (!val) return null;
+  if (typeof val?.toDate === "function") return val.toDate();
+  if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+    const [y, m, d] = val.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatDate(val) {
+  const d = toDate(val);
+  if (!d) return null;
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined
+  });
+}
+
+/** Whole days since a timestamp, as "Today" / "1 day" / "5 days" (null when the record has no such timestamp). */
+function daysSince(val) {
+  const d = toDate(val);
+  if (!d) return null;
+  const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+  return days === 0 ? "Today" : `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+const time = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** Short label for the next appointment chip ("Today 3:00 PM", "Tomorrow 9:30 AM", "Nov 18") + the full text. */
+function appointmentLabel(d) {
+  const days = calendarDaysUntil(d);
+  const full = d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  if (days === 0) return { short: `Today ${time(d)}`, full };
+  if (days === 1) return { short: `Tomorrow ${time(d)}`, full };
+  return { short: formatDate(d), full };
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function CountBadge({ n, tone = "neutral", dot = false }) {
+  if (dot && !(n > 0)) {
+    return <span aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-2 w-2 rounded-full border border-surface-2 bg-primary" />;
+  }
+  if (!n || n < 1) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute -right-1 -top-1 grid h-3.5 min-w-[14px] place-items-center rounded-full px-[3px] text-[9px] font-semibold leading-none tabular-nums",
+        tone === "red" ? "bg-red-500 text-white" : tone === "blue" ? "bg-primary text-white" : "border border-line-2 bg-surface-4 text-ink-2"
+      )}
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
+/**
+ * One opportunity on the board. The card is an <article>: its title is the button that opens the opportunity (so
+ * keyboard and screen-reader users get one clear control) and every quick action is its own button; clicking anywhere
+ * else on the card opens it too. Drag it to another stage (people who may edit only), or use "Move to Stage" in the
+ * "…" menu, which is always visible on touch screens and when the card has keyboard focus.
+ *
+ * `signals` (from useCardSignals, loaded for all visible cards at once): { openTasks, overdueTasks, nextTaskDue,
+ * notes, upcomingAppointments, nextAppointment, unread, unreadMessages }; null / missing = not loaded (shows nothing).
+ */
 export default function OpportunityCard({
   deal,
   stages = [],
@@ -51,6 +125,11 @@ export default function OpportunityCard({
   cardFields = DEFAULT_CARD_FIELDS,
   isBeingDragged = false,
   accountId: accountIdProp = null,
+  currency = "USD",
+  pipelineName = "",
+  signals = null,
+  canEdit = true,
+  canDelete = true,
   onDragStart,
   onDragEnd,
   onEdit,
@@ -62,113 +141,85 @@ export default function OpportunityCard({
   const params = useParams();
   const accountId = accountIdProp || params.accountId;
   const [menuOpen, setMenuOpen] = useState(false);
+  const titleId = useId();
 
-  // Normalize config from cardConfig or cardFields prop
-  const config = useMemo(() => {
-    if (cardConfig && Array.isArray(cardConfig.enabledFields)) {
-      return cardConfig;
-    }
-    if (cardFields) {
-      return migrateOldCardFields(cardFields);
-    }
-    return DEFAULT_CUSTOMIZE_CARD_CONFIG;
-  }, [cardConfig, cardFields]);
+  const config = useMemo(
+    () => sanitizeCardConfig(cardConfig && Array.isArray(cardConfig.enabledFields) ? cardConfig : cardFields ? migrateOldCardFields(cardFields) : null),
+    [cardConfig, cardFields]
+  );
+  const { layout, enabledFields, quickActions } = config;
+  const shows = (key) => enabledFields.includes(key);
 
-  const layout = config.layout || "default";
-  const enabledFields = config.enabledFields || [];
-  const quickActions = config.quickActions || {};
-
-  const status = deal.status || "open";
+  const title = deal.title || "Untitled opportunity";
+  const status = String(deal.status || "open").toLowerCase();
   const statusInfo = STATUS_CONFIG[status] || STATUS_CONFIG.open;
-  const probability = typeof deal.probability === "number" ? deal.probability : null;
-  const formattedValue = formatCurrency(deal.value);
-
-  const handleCardClick = (e) => {
-    if (e.target.closest("[data-no-card-click]")) return;
-    onEdit?.(deal);
-  };
-
-  const handleCallContact = (e) => {
-    e.stopPropagation();
-    const phone = deal.contact_phone || deal.phone;
-    if (phone) {
-      requestDialer(phone, true);
-    } else {
-      toast.error("No phone number associated with this contact");
-    }
-  };
-
-  const handleChatContact = (e) => {
-    e.stopPropagation();
-    if (accountId) {
-      navigate(`/account/${accountId}/conversations`);
-    }
-  };
-
-  const handleViewContact = (e) => {
-    e.stopPropagation();
-    if (deal.contact_id && accountId) {
-      navigate(`/account/${accountId}/contacts/${deal.contact_id}`);
-    }
-  };
-
-  // Format date helper
-  const formatDate = (val) => {
-    if (!val) return null;
-    try {
-      const d = val.toDate ? val.toDate() : new Date(val);
-      if (isNaN(d.getTime())) return String(val);
-      return d.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined
-      });
-    } catch {
-      return String(val);
-    }
-  };
-
-  const formattedCloseDate = formatDate(deal.close_date || deal.expected_close_date);
-
-  // Whole days since a timestamp (null when the record has no such timestamp).
-  const daysSince = (val) => {
-    if (!val) return null;
-    const d = val.toDate ? val.toDate() : new Date(val);
-    if (isNaN(d.getTime())) return null;
-    const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
-    return days === 0 ? "Today" : `${days} ${days === 1 ? "day" : "days"}`;
-  };
+  const money = formatMoney(deal.value, deal.currency || currency);
+  const stage = findStage(deal, stages);
+  const stageName = stage?.name || deal.stage || "";
+  const days = daysInStage(deal);
+  const stale = isDealStale(deal, stages);
+  const knowsStageTime = Number.isFinite(Date.parse(deal.last_stage_change || deal.created_at || deal.created_date || ""));
   const created = deal.created_at || deal.createdAt || deal.created_date;
+  const phone = deal.contact_phone || deal.phone || "";
+  const email = deal.contact_email || "";
+  const contactId = deal.contact_id || null;
+  const tags = Array.isArray(deal.tags) ? deal.tags.filter(Boolean) : [];
 
-  // Map field keys to deal values
-  const getFieldValue = (fieldKey) => {
-    switch (fieldKey) {
+  // Contact signals (null = still loading or could not be read).
+  const s = signals || null;
+  const nextTaskDays = s?.nextTaskDue ? calendarDaysUntil(s.nextTaskDue) : null;
+  const nextAppt = s?.nextAppointment ? toDate(s.nextAppointment) : null;
+  const upcomingAppt = nextAppt && nextAppt.getTime() >= Date.now() ? nextAppt : null;
+  const apptDays = upcomingAppt ? calendarDaysUntil(upcomingAppt) : null;
+
+  const open = (tab = "details") => onEdit?.(deal, tab);
+
+  // Clicks on the card body open it. Clicks on its own controls, and clicks inside menus / dialogs rendered in a
+  // portal (React still bubbles those through the card), do not.
+  const handleCardClick = (e) => {
+    if (!e.currentTarget.contains(e.target)) return;
+    if (e.target.closest("button, a, input, [role='menuitem'], [data-no-card-click]")) return;
+    open();
+  };
+
+  const callContact = () => {
+    if (phone) requestDialer(phone, true);
+    else toast.error("This contact has no phone number.");
+  };
+
+  const openConversation = () => {
+    if (contactId && accountId) navigate(`/account/${accountId}/conversations?contactId=${encodeURIComponent(contactId)}`);
+  };
+
+  const viewContact = () => {
+    if (contactId && accountId) navigate(`/account/${accountId}/contacts/${contactId}`);
+  };
+
+  // Field values for the configurable part of the card (null = nothing to show).
+  const getFieldValue = (key) => {
+    switch (key) {
       case "business_name":
         return deal.contact_company || deal.business_name || deal.company || null;
+      case "primary_company":
+        return deal.contact_company || deal.business_name || null;
       case "source":
         return deal.source || null;
-      case "value":
-        return formattedValue;
       case "lost_reason":
         return status === "lost" ? deal.lost_reason || null : null;
-      case "contact":
-        return deal.contact_name || null;
       case "contact_email":
-        return deal.contact_email || null;
+        return email || null;
       case "contact_phone":
-        return deal.contact_phone || null;
+        return phone || null;
       case "expected_close_date":
-        return formattedCloseDate;
+        return formatDate(deal.close_date || deal.expected_close_date);
       case "forecast_probability":
-        return probability === null ? null : `${probability}%`;
+        return `${dealProbability(deal, stages)}%`;
       case "pipeline":
-        return deal.pipeline_name || deal.pipeline || null;
+        return pipelineName || null;
       case "stage":
-        return dealStageName(deal, stages) || null;
-      case "status":
-        return statusInfo.label;
+        return stageName || null;
       case "created_on":
-        return formatDate(deal.created_at || deal.createdAt);
+        return formatDate(created);
       case "updated_on":
         return formatDate(deal.updated_at || deal.updatedAt);
       case "last_status_change":
@@ -182,144 +233,256 @@ export default function OpportunityCard({
       case "days_since_update":
         return daysSince(deal.updated_at || created);
       case "next_task_due":
-        return deal.next_task_due ? formatDate(deal.next_task_due) : null;
+        return s?.nextTaskDue ? formatDate(s.nextTaskDue) : null;
       case "days_until_next_task":
-        return deal.days_until_next_task ? `${deal.days_until_next_task} days` : null;
-      case "engagement_score":
-        return deal.engagement_score ? String(deal.engagement_score) : null;
+        return relativeDays(nextTaskDays);
       case "days_until_next_appointment":
-        return deal.days_until_next_appointment ? `${deal.days_until_next_appointment} days` : null;
-      case "additional_contacts":
-        return deal.additional_contacts ? String(deal.additional_contacts) : null;
-      case "primary_company":
-        return deal.contact_company || deal.business_name || null;
-      case "forecast_slippage_count":
-        return deal.forecast_slippage_count ? String(deal.forecast_slippage_count) : null;
-      case "forecast_slippage_days":
-        return deal.forecast_slippage_days ? `${deal.forecast_slippage_days} days` : null;
+        return relativeDays(apptDays);
       default:
-        return deal[fieldKey] || null;
+        return null;
     }
   };
+  const fieldTone = (key) => ((key === "next_task_due" || key === "days_until_next_task") && nextTaskDays !== null && nextTaskDays < 0 ? "text-red-300" : "text-ink-2");
 
-  // Fields to display in the body (excluding opportunity_name, smart_tags, opportunity_owner)
-  const bodyFields = enabledFields.filter(
-    (key) => key !== "opportunity_name" && key !== "smart_tags" && key !== "opportunity_owner"
-  );
+  // Value, contact, status, owner, tags and the name have a fixed place on the card.
+  const FIXED = new Set(["opportunity_name", "smart_tags", "opportunity_owner", "value", "contact", "status"]);
+  const bodyFields = enabledFields
+    .filter((key) => !FIXED.has(key))
+    .map((key) => ({ key, val: getFieldValue(key) }))
+    .filter((f) => f.val !== null && f.val !== undefined && f.val !== "");
 
   const ownerName = deal.owner_name || null;
+  const showStatusPill = status !== "open" || shows("status");
+  const unreadN = s?.unreadMessages || 0;
+  const hasUnread = Boolean(s?.unread);
+  const unreadText = hasUnread ? (unreadN > 0 ? `${plural(unreadN, "unread message")}` : "Marked unread") : "";
 
-  const hasTags = Array.isArray(deal.tags) && deal.tags.length > 0;
-  const phone = deal.contact_phone || deal.phone;
   const iconBtn =
-    "relative grid h-6 w-6 place-items-center rounded-md text-ink-4 hover:bg-surface-4 hover:text-ink transition-colors";
+    "relative grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-4 transition-colors hover:bg-surface-4 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
+
+  // Quick actions (Customize Card > Quick Actions).
+  const actions = [];
+  if (quickActions.call) {
+    actions.push(
+      <button key="call" type="button" onClick={callContact} className={cn(iconBtn, !phone && "opacity-50")}
+        aria-label={phone ? `Call ${phone}` : "Call (this contact has no phone number)"} title={phone ? `Call ${phone}` : "No phone number"}>
+        <Phone aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
+    );
+  }
+  if (quickActions.chat && contactId) {
+    const badge = hasUnread ? <CountBadge n={unreadN} tone="blue" dot /> : null;
+    const suffix = hasUnread ? ` (${unreadText.toLowerCase()})` : "";
+    if (phone) {
+      actions.push(
+        <button key="sms" type="button" onClick={openConversation} className={cn(iconBtn, hasUnread && "text-blue-300")}
+          aria-label={`Send an SMS: open the conversation${suffix}`} title={`SMS${hasUnread ? ` · ${unreadText}` : ""}`}>
+          <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
+          {badge}
+        </button>
+      );
+    }
+    if (email) {
+      actions.push(
+        <button key="email" type="button" onClick={openConversation} className={iconBtn}
+          aria-label={`Send an email: open the conversation${phone ? "" : suffix}`} title={`Email ${email}`}>
+          <Mail aria-hidden="true" className="h-3.5 w-3.5" />
+          {!phone && badge}
+        </button>
+      );
+    }
+    if (!phone && !email) {
+      actions.push(
+        <button key="conv" type="button" onClick={openConversation} className={cn(iconBtn, hasUnread && "text-blue-300")}
+          aria-label={`Open the conversation${suffix}`} title={`Conversation${hasUnread ? ` · ${unreadText}` : ""}`}>
+          <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
+          {badge}
+        </button>
+      );
+    }
+  }
+  if (quickActions.notes) {
+    const n = s?.notes || 0;
+    actions.push(
+      <button key="notes" type="button" onClick={() => open("notes")} className={iconBtn}
+        aria-label={n ? `Notes (${n}): add or read notes` : "Add a note"} title={n ? `${plural(n, "note")} · Add a note` : "Add a note"}>
+        <StickyNote aria-hidden="true" className="h-3.5 w-3.5" />
+        <CountBadge n={n} />
+      </button>
+    );
+  }
+  if (quickActions.tasks) {
+    const n = s?.openTasks || 0;
+    const overdue = s?.overdueTasks || 0;
+    const due = s?.nextTaskDue ? `next due ${formatDate(s.nextTaskDue)}` : "";
+    const label = n ? `${plural(n, "open task")}${overdue ? `, ${overdue} overdue` : ""}${due ? `, ${due}` : ""}` : "";
+    actions.push(
+      <button key="tasks" type="button" onClick={() => open("tasks")} className={cn(iconBtn, overdue > 0 && "text-red-300")}
+        aria-label={n ? `Tasks: ${label}. Add a task` : "Add a task"} title={n ? `${label} · Add a task` : "Add a task"}>
+        <CheckSquare aria-hidden="true" className="h-3.5 w-3.5" />
+        <CountBadge n={n} tone={overdue > 0 ? "red" : "neutral"} />
+      </button>
+    );
+  }
+  if (quickActions.appointment && !upcomingAppt) {
+    actions.push(
+      <button key="appt" type="button" onClick={() => open("appointments")} className={iconBtn} aria-label="Book an appointment" title="Book an appointment">
+        <CalendarPlus aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
+    );
+  }
+  if (quickActions.tags && tags.length > 0 && !shows("smart_tags")) {
+    actions.push(
+      <span key="tags" className="inline-flex h-6 shrink-0 items-center gap-1 px-1 text-[11px] text-ink-4 tabular-nums" title={`Tags: ${tags.join(", ")}`}>
+        <Tag aria-hidden="true" className="h-3.5 w-3.5" />
+        {tags.length}
+        <span className="sr-only">{tags.length === 1 ? "tag" : "tags"}</span>
+      </span>
+    );
+  }
+  const appt = quickActions.appointment && upcomingAppt ? appointmentLabel(upcomingAppt) : null;
+
+  const menuItem = "gap-2";
+  const canMove = canEdit && stages.length > 1;
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`${deal.title || "Unnamed Opportunity"}, ${formattedValue}, ${statusInfo.label}. Press Enter to open, drag to move.`}
-      onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-      draggable
-      onDragStart={(e) => onDragStart?.(e, deal)}
-      onDragEnd={onDragEnd}
+    <article
+      aria-labelledby={titleId}
+      draggable={canEdit}
+      onDragStart={canEdit ? (e) => onDragStart?.(e, deal) : undefined}
+      onDragEnd={canEdit ? onDragEnd : undefined}
       onClick={handleCardClick}
       className={cn(
-        "group relative rounded-lg border border-line bg-surface-2 px-3 py-2.5 select-none",
-        "cursor-grab active:cursor-grabbing transition-[border-color,background-color,opacity,transform] duration-150",
-        "hover:border-line-2 hover:bg-surface-3",
-        isBeingDragged ? "opacity-40 scale-[0.98] border-primary/50" : "opacity-100"
+        "group/card relative select-none overflow-hidden rounded-lg border bg-surface-2 pl-3.5 pr-2.5",
+        layout === "compact" ? "py-2" : "py-2.5",
+        canEdit ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
+        "transition-[border-color,background-color,opacity,transform] duration-150 hover:bg-surface-3 focus-within:border-line-2",
+        stale ? "border-amber-500/30 hover:border-amber-500/50" : "border-line hover:border-line-2",
+        isBeingDragged ? "scale-[0.98] border-primary/50 opacity-40" : "opacity-100"
       )}
     >
-      {/* Drag affordance */}
-      <GripVertical
-        aria-hidden="true"
-        className="absolute left-0 top-3 h-3.5 w-3.5 text-ink-4 opacity-0 group-hover:opacity-100 transition-opacity"
-      />
+      {/* Stage color on the card edge */}
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px]" style={{ background: stage?.color || "hsl(var(--line-2))" }} />
 
       {/* Title row */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start gap-1.5">
         <div className="min-w-0 flex-1">
-          <h4 className="text-[13px] font-medium leading-5 text-ink truncate" title={deal.title}>
-            {deal.title || "Unnamed Opportunity"}
+          <h4 className="text-[13px] font-medium leading-5 text-ink">
+            <button
+              type="button"
+              id={titleId}
+              onClick={() => open()}
+              title={title}
+              className="block max-w-full truncate rounded-sm text-left hover:underline hover:decoration-ink-4 hover:underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            >
+              {title}
+            </button>
           </h4>
-          {deal.contact_name && (
-            <p className="text-[12px] leading-4 text-ink-3 truncate">
-              {deal.contact_name}
-              {deal.contact_company ? ` · ${deal.contact_company}` : ""}
+          {(deal.contact_name || deal.contact_company) && (
+            <p className="truncate text-[12px] leading-4 text-ink-3">
+              {deal.contact_name || ""}
+              {deal.contact_name && deal.contact_company ? " · " : ""}
+              {deal.contact_company || ""}
             </p>
           )}
         </div>
 
-        <div data-no-card-click className="-mr-1 -mt-0.5 shrink-0">
+        {shows("opportunity_owner") && ownerName && (
+          <span
+            className={cn(
+              "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line-2 text-[9.5px] font-semibold text-ink-2",
+              getAvatarBgColor(ownerName)
+            )}
+            title={`Owner: ${ownerName}`}
+          >
+            <span aria-hidden="true">{getInitials(ownerName)}</span>
+            <span className="sr-only">Owner: {ownerName}</span>
+          </span>
+        )}
+
+        <div data-no-card-click className="-mr-1 shrink-0">
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="grid h-6 w-6 place-items-center rounded-md text-ink-4 hover:text-ink hover:bg-surface-4 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity"
-                aria-label="Opportunity actions"
+                className={cn(
+                  "grid h-6 w-6 place-items-center rounded-md text-ink-4 transition-opacity hover:bg-surface-4 hover:text-ink",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                  // Hidden until hover only where hovering exists; always there on touch screens and with keyboard focus.
+                  "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+                )}
+                aria-label={`Actions for ${title}`}
               >
-                <MoreHorizontal aria-hidden="true" className="w-4 h-4" />
+                <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onClick={() => onEdit?.(deal)} className="gap-2">
-                <Pencil aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                <span>Edit Opportunity</span>
+              <DropdownMenuItem onSelect={() => open()} className={menuItem}>
+                {canEdit ? <Pencil aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />}
+                <span>{canEdit ? "Edit Opportunity" : "View Opportunity"}</span>
               </DropdownMenuItem>
-              {deal.contact_id && accountId && (
-                <DropdownMenuItem onClick={handleViewContact} className="gap-2">
-                  <User aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                  <span>View Contact</span>
-                </DropdownMenuItem>
+              {contactId && accountId && (
+                <>
+                  <DropdownMenuItem onSelect={viewContact} className={menuItem}>
+                    <User aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                    <span>View Contact</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={openConversation} className={menuItem}>
+                    <MessageSquare aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                    <span>Open Conversation</span>
+                  </DropdownMenuItem>
+                </>
               )}
 
-              <DropdownMenuSeparator />
+              {canEdit && (
+                <>
+                  <DropdownMenuSeparator />
+                  {status !== "won" && (
+                    <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "won")} className={menuItem}>
+                      <Trophy aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Mark as Won</span>
+                    </DropdownMenuItem>
+                  )}
+                  {status !== "lost" && (
+                    <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "lost")} className={menuItem}>
+                      <XCircle aria-hidden="true" className="h-3.5 w-3.5 text-red-400" />
+                      <span>Mark as Lost</span>
+                    </DropdownMenuItem>
+                  )}
+                  {status !== "abandoned" && (
+                    <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "abandoned")} className={menuItem}>
+                      <Archive aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                      <span>Mark as Abandoned</span>
+                    </DropdownMenuItem>
+                  )}
+                  {status !== "open" && (
+                    <DropdownMenuItem onSelect={() => onStatusChange?.(deal, "open")} className={menuItem}>
+                      <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                      <span>Reopen Opportunity</span>
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
 
-              {status !== "won" && (
-                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "won")} className="gap-2">
-                  <Trophy aria-hidden="true" className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Mark as Won</span>
-                </DropdownMenuItem>
-              )}
-              {status !== "lost" && (
-                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "lost")} className="gap-2">
-                  <XCircle aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />
-                  <span>Mark as Lost</span>
-                </DropdownMenuItem>
-              )}
-              {status !== "abandoned" && (
-                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "abandoned")} className="gap-2">
-                  <Archive aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                  <span>Mark as Abandoned</span>
-                </DropdownMenuItem>
-              )}
-              {status !== "open" && (
-                <DropdownMenuItem onClick={() => onStatusChange?.(deal, "open")} className="gap-2">
-                  <RotateCcw aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
-                  <span>Reopen Opportunity</span>
-                </DropdownMenuItem>
-              )}
-
-              {stages.length > 1 && (
+              {canMove && (
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger className="gap-2">
-                    <ArrowRightCircle aria-hidden="true" className="w-3.5 h-3.5 text-ink-3" />
+                  <DropdownMenuSubTrigger className={menuItem}>
+                    <ArrowRightCircle aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                     <span>Move to Stage</span>
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-52">
-                    {stages.map((stage) => {
-                      const stageName = typeof stage === "string" ? stage : stage.name;
-                      const isCurrent = stageName === dealStageName(deal, stages);
+                    {stages.map((st) => {
+                      const isCurrent = stage ? st.id === stage.id : st.name === stageName;
                       return (
                         <DropdownMenuItem
-                          key={stageName}
+                          key={st.id || st.name}
                           disabled={isCurrent}
-                          onClick={() => onMoveToStage?.(deal, stageName)}
-                          className="gap-2"
+                          onSelect={() => onMoveToStage?.(deal, st)}
+                          className={menuItem}
                         >
-                          <span className="truncate">{stageName}</span>
-                          {isCurrent && <Check aria-hidden="true" className="ml-auto w-3.5 h-3.5 text-blue-400" />}
+                          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ background: st.color || "hsl(var(--line-2))" }} />
+                          <span className="truncate">{st.name}</span>
+                          {isCurrent && <Check aria-label="Current stage" className="ml-auto h-3.5 w-3.5 text-blue-400" />}
                         </DropdownMenuItem>
                       );
                     })}
@@ -327,39 +490,71 @@ export default function OpportunityCard({
                 </DropdownMenuSub>
               )}
 
-              <DropdownMenuSeparator />
-
-              <DropdownMenuItem
-                onClick={() => onDelete?.(deal)}
-                className="gap-2 text-red-300 focus:text-red-300 focus:bg-red-500/10"
-              >
-                <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
-                <span>Delete Opportunity</span>
-              </DropdownMenuItem>
+              {canDelete && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => onDelete?.(deal)}
+                    className="gap-2 text-red-300 focus:bg-red-500/10 focus:text-red-300"
+                  >
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span>Delete Opportunity</span>
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
 
-      {status === "lost" && deal.lost_reason && !enabledFields.includes("lost_reason") && (
+      {/* Value, status, time in stage */}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+        {shows("value") && <span className="text-[13px] font-medium tabular-nums text-ink">{money}</span>}
+        {showStatusPill && (
+          <StatusPill tone={statusInfo.tone} className="py-0 text-[11px]">
+            {statusInfo.label}
+          </StatusPill>
+        )}
+        {stale ? (
+          <span
+            className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 text-[11px] font-medium leading-[18px] text-amber-300"
+            title={`No stage change for ${plural(days, "day")}${stage?.rot_days ? ` (this stage turns stale after ${plural(stage.rot_days, "day")})` : ""}`}
+          >
+            <AlertTriangle aria-hidden="true" className="h-3 w-3" />
+            Stale · {plural(days, "day")} in stage
+          </span>
+        ) : knowsStageTime ? (
+          <span className="text-[11.5px] tabular-nums text-ink-4" title={`${plural(days, "day")} in ${stageName ? `"${stageName}"` : "this stage"}`}>
+            {days === 0 ? "New in stage" : `${days}d in stage`}
+          </span>
+        ) : null}
+        {hasUnread && !(quickActions.chat && contactId) && (
+          <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-blue-300">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+            {unreadText}
+          </span>
+        )}
+      </div>
+
+      {status === "lost" && deal.lost_reason && !shows("lost_reason") && (
         <p className="mt-1.5 truncate text-[12px] text-ink-3" title={deal.lost_note ? `${deal.lost_reason}: ${deal.lost_note}` : deal.lost_reason}>
           <span className="text-ink-4">Lost reason</span> {deal.lost_reason}
         </p>
       )}
 
       {/* Tags */}
-      {enabledFields.includes("smart_tags") && hasTags && (
+      {shows("smart_tags") && tags.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-1">
-          {deal.tags.slice(0, 3).map((tag, idx) => (
-            <TagBadge key={idx} tag={tag} showParent={true} size="xs" />
+          {tags.slice(0, 3).map((tag, idx) => (
+            <TagBadge key={`${tag}-${idx}`} tag={tag} showParent={true} size="xs" />
           ))}
-          {deal.tags.length > 3 && (
-            <span className="text-[11px] text-ink-4 tabular-nums">+{deal.tags.length - 3}</span>
+          {tags.length > 3 && (
+            <span className="text-[11px] tabular-nums text-ink-4" title={tags.slice(3).join(", ")}>+{tags.length - 3}</span>
           )}
         </div>
       )}
 
-      {/* Configurable fields (value, contact and status already have a fixed place on the card) */}
+      {/* Fields chosen in Customize Card */}
       {bodyFields.length > 0 && (
         <dl
           className={cn(
@@ -368,88 +563,44 @@ export default function OpportunityCard({
             layout === "compact" && "text-[11.5px] leading-4"
           )}
         >
-          {bodyFields.map((fieldKey) => {
-            if (fieldKey === "value" || fieldKey === "contact" || fieldKey === "status") return null;
-            const val = getFieldValue(fieldKey);
-            if (!val && val !== 0) return null;
-            const def = FIELD_DEFINITIONS[fieldKey];
-            const label = def?.label ? def.label.replace(/\s*\(EDT\)/g, "") : fieldKey;
-
+          {bodyFields.map(({ key, val }) => {
+            const label = cardFieldLabel(key);
             if (layout === "unlabeled") {
               return (
-                <dd key={fieldKey} className="text-ink-2 truncate">
-                  {val}
-                </dd>
+                <div key={key} className="min-w-0">
+                  <dt className="sr-only">{label}</dt>
+                  <dd className={cn("truncate", fieldTone(key))} title={`${label}: ${val}`}>{val}</dd>
+                </div>
               );
             }
             return (
-              <React.Fragment key={fieldKey}>
-                <dt className="text-ink-4 truncate max-w-[110px]">{label}</dt>
-                <dd className="text-ink-2 truncate tabular-nums">{val}</dd>
+              <React.Fragment key={key}>
+                <dt className="max-w-[110px] truncate text-ink-4" title={label}>{label}</dt>
+                <dd className={cn("truncate tabular-nums", fieldTone(key))} title={String(val)}>{val}</dd>
               </React.Fragment>
             );
           })}
         </dl>
       )}
 
-      {/* Footer: value, status, quick actions, owner */}
-      <div className="mt-2.5 flex items-center gap-2">
-        {enabledFields.includes("value") && (
-          <span className="text-[13px] font-medium text-ink tabular-nums">{formattedValue}</span>
-        )}
-        <StatusPill tone={statusInfo.tone} className="py-0 text-[11px]">
-          {statusInfo.label}
-        </StatusPill>
-
-        <div data-no-card-click className="ml-auto flex items-center gap-0.5">
-          {quickActions.call && (
+      {/* Quick actions */}
+      {(actions.length > 0 || appt) && (
+        <div data-no-card-click className="mt-2 flex items-center gap-0.5 border-t border-line pt-1.5">
+          {actions}
+          {appt && (
             <button
               type="button"
-              aria-label={phone ? `Call ${phone}` : "No phone number available"}
-              title={phone ? `Call ${phone}` : "No phone number available"}
-              onClick={handleCallContact}
-              className={iconBtn}
+              onClick={() => open("appointments")}
+              className="ml-auto inline-flex h-6 min-w-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 text-[11px] font-medium text-blue-300 transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              aria-label={`Next appointment ${appt.full}${s?.upcomingAppointments > 1 ? ` (${s.upcomingAppointments} upcoming)` : ""}. Open appointments`}
+              title={`Next appointment: ${appt.full}`}
             >
-              <Phone aria-hidden="true" className="w-3.5 h-3.5" />
+              <Calendar aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <span className="truncate tabular-nums">{appt.short}</span>
             </button>
-          )}
-          {quickActions.chat && (
-            <button
-              type="button"
-              aria-label="Open Conversations"
-              title="Open Conversations"
-              onClick={handleChatContact}
-              className={iconBtn}
-            >
-              <MessageSquare aria-hidden="true" className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {quickActions.tags && hasTags && (
-            <span className="inline-flex h-6 items-center gap-1 px-1 text-[11px] text-ink-4 tabular-nums" title="Tags">
-              <Tag aria-hidden="true" className="w-3.5 h-3.5" />
-              {deal.tags.length}
-            </span>
-          )}
-          {quickActions.appointment && formattedCloseDate && (
-            <span className="inline-flex h-6 items-center gap-1 px-1 text-[11px] text-ink-3 tabular-nums" title="Expected close date">
-              <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-ink-4" />
-              {formattedCloseDate}
-            </span>
-          )}
-          {enabledFields.includes("opportunity_owner") && ownerName && (
-            <span
-              className={cn(
-                "ml-1 grid h-5 w-5 place-items-center rounded-full border border-line-2 text-[9.5px] font-semibold text-ink-2",
-                getAvatarBgColor(ownerName)
-              )}
-              title={`Owner: ${ownerName}`}
-              aria-label={`Owner: ${ownerName}`}
-            >
-              {getInitials(ownerName)}
-            </span>
           )}
         </div>
-      </div>
-    </div>
+      )}
+    </article>
   );
 }

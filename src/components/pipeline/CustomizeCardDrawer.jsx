@@ -7,8 +7,9 @@ import {
   ExternalLink,
   Phone,
   MessageSquare,
+  Mail,
   Tag,
-  FileText,
+  StickyNote,
   CheckSquare,
   Calendar,
   ArrowUp,
@@ -25,12 +26,21 @@ import { db } from "@/lib/firebase";
 import { promptText } from "@/components/app/confirm";
 import {
   FIELD_DEFINITIONS,
-  ADD_FIELD_GROUPS,
   DEFAULT_CUSTOMIZE_CARD_CONFIG,
-  DEFAULT_ENABLED_FIELDS,
-  DEFAULT_QUICK_ACTIONS,
   migrateOldCardFields
 } from "./pipelineConstants";
+import {
+  CARD_FIELD_GROUPS,
+  LOCKED_FIELD,
+  MAX_CARD_FIELDS,
+  cardFieldLabel,
+  isCardField,
+  moveFieldNear,
+  sanitizeCardConfig,
+  toggleCardField
+} from "./card/cardConfig";
+
+const FULL_MESSAGE = `A card shows up to ${MAX_CARD_FIELDS} fields. Remove one to add another.`;
 
 export default function CustomizeCardDrawer({
   open,
@@ -41,45 +51,42 @@ export default function CustomizeCardDrawer({
   accountId = null,
   agencyId = null
 }) {
-  // Normalize incoming props (supports both cardConfig and legacy selectedFields)
-  const initialConfig = useMemo(() => {
-    if (cardConfig && Array.isArray(cardConfig.enabledFields)) {
-      return cardConfig;
-    }
-    if (selectedFields) {
-      return migrateOldCardFields(selectedFields);
-    }
-    return DEFAULT_CUSTOMIZE_CARD_CONFIG;
-  }, [cardConfig, selectedFields]);
+  // Normalize incoming props (supports both cardConfig and legacy selectedFields): supported fields only, max 8.
+  const initialConfig = useMemo(
+    () => sanitizeCardConfig(cardConfig && Array.isArray(cardConfig.enabledFields) ? cardConfig : selectedFields ? migrateOldCardFields(selectedFields) : null),
+    [cardConfig, selectedFields]
+  );
 
   // Working state
-  const [layout, setLayout] = useState(initialConfig.layout || "default");
-  const [enabledFields, setEnabledFields] = useState(initialConfig.enabledFields || DEFAULT_ENABLED_FIELDS);
-  const [quickActions, setQuickActions] = useState(initialConfig.quickActions || DEFAULT_QUICK_ACTIONS);
+  const [layout, setLayout] = useState(initialConfig.layout);
+  const [enabledFields, setEnabledFields] = useState(initialConfig.enabledFields);
+  const [quickActions, setQuickActions] = useState(initialConfig.quickActions);
   const [activeTab, setActiveTab] = useState("fields"); // "fields" | "quick_actions"
   const [searchQuery, setSearchQuery] = useState("");
 
   // Accordion collapsed state for "Add fields"
   const [collapsed, setCollapsed] = useState({
+    core: true,
     other: true,
     contact: true,
     associations: true,
     opportunity: true
   });
 
-  // Drag & drop state for reordering enabled fields
-  const [draggedIdx, setDraggedIdx] = useState(null);
+  // Drag & drop state for reordering enabled fields (by field id, so it also works while a search filters the list)
+  const [draggedId, setDraggedId] = useState(null);
 
   // Sync state whenever drawer opens or incoming config changes
   useEffect(() => {
     if (open) {
       const cfg = initialConfig;
-      setLayout(cfg.layout || "default");
-      setEnabledFields(cfg.enabledFields || DEFAULT_ENABLED_FIELDS);
-      setQuickActions(cfg.quickActions || DEFAULT_QUICK_ACTIONS);
+      setLayout(cfg.layout);
+      setEnabledFields(cfg.enabledFields);
+      setQuickActions(cfg.quickActions);
       setActiveTab("fields");
       setSearchQuery("");
       setCollapsed({
+        core: true,
         other: true,
         contact: true,
         associations: true,
@@ -123,45 +130,38 @@ export default function CustomizeCardDrawer({
     setCollapsed((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
   };
 
-  // Toggle field visibility
-  const toggleField = (fieldId) => {
-    if (fieldId === "opportunity_name") return; // Locked mandatory field
+  const isFull = enabledFields.length >= MAX_CARD_FIELDS;
 
-    setEnabledFields((prev) => {
-      if (prev.includes(fieldId)) {
-        return prev.filter((id) => id !== fieldId);
-      } else {
-        return [...prev, fieldId];
-      }
-    });
+  // Toggle field visibility (the opportunity name is locked; at most 8 fields)
+  const toggleField = (fieldId) => {
+    if (fieldId === LOCKED_FIELD) return;
+    if (!enabledFields.includes(fieldId) && isFull) {
+      toast.info(FULL_MESSAGE);
+      return;
+    }
+    setEnabledFields((prev) => toggleCardField(prev, fieldId));
   };
 
-  // Move field up/down in enabled list
-  const moveField = (fromIdx, toIdx) => {
-    if (toIdx < 0 || toIdx >= enabledFields.length) return;
-    setEnabledFields((prev) => {
-      const updated = [...prev];
-      const [moved] = updated.splice(fromIdx, 1);
-      updated.splice(toIdx, 0, moved);
-      return updated;
-    });
+  // Move a field next to another one (both by id)
+  const moveField = (fieldId, targetId) => {
+    if (!targetId) return;
+    setEnabledFields((prev) => moveFieldNear(prev, fieldId, targetId));
   };
 
   // HTML5 Drag & Drop reorder
-  const handleDragStart = (e, index) => {
-    setDraggedIdx(index);
+  const handleDragStart = (e, fieldId) => {
+    setDraggedId(fieldId);
     e.dataTransfer.effectAllowed = "move";
   };
 
-  const handleDragOver = (e, index) => {
+  const handleDragOver = (e, fieldId) => {
     e.preventDefault();
-    if (draggedIdx === null || draggedIdx === index) return;
-    moveField(draggedIdx, index);
-    setDraggedIdx(index);
+    if (!draggedId || draggedId === fieldId || fieldId === LOCKED_FIELD) return;
+    moveField(draggedId, fieldId);
   };
 
   const handleDragEnd = () => {
-    setDraggedIdx(null);
+    setDraggedId(null);
   };
 
   // Toggle quick action
@@ -173,13 +173,7 @@ export default function CustomizeCardDrawer({
   };
 
   const handleApply = () => {
-    const finalConfig = {
-      layout,
-      enabledFields,
-      maxFields: 8,
-      quickActions
-    };
-    onApply?.(finalConfig);
+    onApply?.(sanitizeCardConfig({ layout, enabledFields, quickActions }));
     toast.success("Card customization applied");
     onClose?.();
   };
@@ -189,19 +183,16 @@ export default function CustomizeCardDrawer({
 
   // Filtered enabled fields
   const filteredEnabledFields = enabledFields.filter((id) => {
-    const def = FIELD_DEFINITIONS[id];
-    if (!def) return false;
+    if (!isCardField(id)) return false;
     if (!q) return true;
-    return def.label.toLowerCase().includes(q);
+    return cardFieldLabel(id).toLowerCase().includes(q);
   });
 
   // Filtered add field groups
-  const filteredGroups = ADD_FIELD_GROUPS.map((group) => {
+  const filteredGroups = CARD_FIELD_GROUPS.map((group) => {
     const filteredKeys = group.fieldKeys.filter((key) => {
-      const def = FIELD_DEFINITIONS[key];
-      if (!def) return false;
       if (!q) return true;
-      return def.label.toLowerCase().includes(q) || group.title.toLowerCase().includes(q);
+      return cardFieldLabel(key).toLowerCase().includes(q) || group.title.toLowerCase().includes(q);
     });
     return {
       ...group,
@@ -215,19 +206,18 @@ export default function CustomizeCardDrawer({
     return !collapsed[groupId];
   };
 
-  // Fields to render inside Card Preview
-  // Exclude opportunity_name (in card header) and smart_tags (in badge) from key-value body
-  const previewBodyFields = enabledFields.filter(
-    (id) => id !== "opportunity_name" && id !== "smart_tags"
-  );
+  // Fields to render inside Card Preview: the same split as the card (name, tags, owner, value, contact and status
+  // have a fixed place, everything else is a labelled row).
+  const FIXED = new Set(["opportunity_name", "smart_tags", "opportunity_owner", "value", "contact", "status"]);
+  const previewBodyFields = enabledFields.filter((id) => !FIXED.has(id) && isCardField(id));
 
   const quickActionItems = [
-    { key: "call", title: "Call", desc: "One-click call to the contact's phone", icon: Phone },
-    { key: "chat", title: "Conversations", desc: "Open the contact's message thread", icon: MessageSquare },
-    { key: "tags", title: "Smart Tags", desc: "Show the smart tag count on cards", icon: Tag },
-    { key: "notes", title: "Notes", desc: "Open notes and attachments", icon: FileText },
-    { key: "tasks", title: "Tasks", desc: "Show task reminders and their count", icon: CheckSquare },
-    { key: "appointment", title: "Appointment Date", desc: "Show the next scheduled appointment", icon: Calendar }
+    { key: "call", title: "Call", desc: "Call the contact's phone with the dialer", icon: Phone },
+    { key: "chat", title: "SMS & Email", desc: "Open the contact's conversation; shows unread messages", icon: MessageSquare },
+    { key: "notes", title: "Notes", desc: "Add a note; shows how many the contact has", icon: StickyNote },
+    { key: "tasks", title: "Tasks", desc: "Add a task; shows open tasks (red when one is overdue)", icon: CheckSquare },
+    { key: "appointment", title: "Appointments", desc: "Book an appointment; shows the next one", icon: Calendar },
+    { key: "tags", title: "Tag Count", desc: "Show how many tags the opportunity has", icon: Tag }
   ];
 
   const checkboxClass = "h-4 w-4 shrink-0 cursor-pointer rounded border-line-2 accent-[#2563eb] disabled:cursor-not-allowed disabled:opacity-50";
@@ -247,72 +237,88 @@ export default function CustomizeCardDrawer({
           <section className="space-y-2" aria-labelledby="card-preview-title">
             <h3 id="card-preview-title" className="text-[12.5px] font-medium text-ink-2">Preview</h3>
             <div className="rounded-xl border border-line bg-canvas p-4" aria-hidden="true">
-              <div className="space-y-2.5 rounded-xl border border-line bg-surface-1 p-3.5">
-                <div className="flex items-start justify-between gap-2">
+              <div className={cn("relative overflow-hidden rounded-lg border border-line bg-surface-2 pl-3.5 pr-2.5", layout === "compact" ? "py-2" : "py-2.5")}>
+                <span className="absolute inset-y-0 left-0 w-[3px] bg-[#f59e0b]" />
+                <div className="flex items-start gap-1.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13.5px] font-semibold text-ink">Opportunity name</p>
-                    {enabledFields.includes("smart_tags") && (
-                      <span className="mt-1 inline-flex items-center rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
-                        Stale
-                      </span>
-                    )}
+                    <p className="truncate text-[13px] font-medium leading-5 text-ink">Opportunity name</p>
+                    <p className="truncate text-[12px] leading-4 text-ink-3">Jane Smith · Tech Innovators Inc.</p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {enabledFields.includes("opportunity_owner") && (
-                      <span className="grid h-6 w-6 place-items-center rounded-full border border-line-2 bg-surface-3 text-[10px] font-semibold text-ink-2">
-                        JD
-                      </span>
-                    )}
-                    <span className="h-4 w-4 rounded border border-line-2 bg-surface-1" />
-                  </div>
+                  {enabledFields.includes("opportunity_owner") && (
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line-2 bg-surface-4 text-[9.5px] font-semibold text-ink-2">
+                      JD
+                    </span>
+                  )}
                 </div>
 
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {enabledFields.includes("value") && <span className="text-[13px] font-medium tabular-nums text-ink">$50,000</span>}
+                  {enabledFields.includes("status") && <StatusPill tone="blue" className="py-0 text-[11px]">Open</StatusPill>}
+                  <span className="text-[11.5px] tabular-nums text-ink-4">3d in stage</span>
+                </div>
+
+                {enabledFields.includes("smart_tags") && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    <span className="inline-flex items-center rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">vip</span>
+                    <span className="inline-flex items-center rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">referral</span>
+                  </div>
+                )}
+
                 {previewBodyFields.length > 0 && (
-                  <div className={cn("space-y-1 text-[12px]", layout !== "default" && "space-y-0.5", layout === "compact" && "text-[11px]")}>
+                  <div
+                    className={cn(
+                      "mt-2 grid gap-y-0.5 text-[12px] leading-[18px]",
+                      layout === "unlabeled" ? "grid-cols-1" : "grid-cols-[auto_minmax(0,1fr)] gap-x-2",
+                      layout === "compact" && "text-[11.5px] leading-4"
+                    )}
+                  >
                     {previewBodyFields.map((fieldId) => {
-                      const def = FIELD_DEFINITIONS[fieldId];
-                      if (!def) return null;
+                      const sample = FIELD_DEFINITIONS[fieldId]?.sample;
                       if (layout === "unlabeled") {
-                        return (
-                          <p key={fieldId} className="truncate font-medium text-ink-2">{def.sample}</p>
-                        );
+                        return <p key={fieldId} className="truncate text-ink-2">{sample}</p>;
                       }
                       return (
-                        <p key={fieldId} className="flex items-baseline gap-1.5 leading-snug">
-                          <span className="shrink-0 text-ink-3">{def.label.replace(/\s*\(EDT\)/g, "")}:</span>
-                          <span className="truncate text-ink-2">{def.sample}</span>
-                        </p>
+                        <React.Fragment key={fieldId}>
+                          <span className="max-w-[110px] truncate text-ink-4">{cardFieldLabel(fieldId)}</span>
+                          <span className="truncate text-ink-2">{sample}</span>
+                        </React.Fragment>
                       );
                     })}
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
-                  <div className="flex items-center gap-3 text-ink-3">
+                {Object.values(quickActions).some(Boolean) && (
+                  <div className="mt-2 flex items-center gap-2.5 border-t border-line pt-2 text-ink-4">
                     {quickActions.call && <Phone className="h-3.5 w-3.5" />}
-                    {[
-                      { on: quickActions.chat, Icon: MessageSquare, n: 1 },
-                      { on: quickActions.tags, Icon: Tag, n: 2 },
-                      { on: quickActions.notes, Icon: FileText, n: 1 },
-                      { on: quickActions.tasks, Icon: CheckSquare, n: 1 }
-                    ]
-                      .filter((a) => a.on)
-                      .map(({ Icon, n }, i) => (
-                        <span key={i} className="relative">
-                          <Icon className="h-3.5 w-3.5" />
-                          <span className="absolute -right-2 -top-1.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-primary text-[9px] font-semibold text-white tabular-nums">
-                            {n}
-                          </span>
+                    {quickActions.chat && (
+                      <>
+                        <span className="relative">
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          <span className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-[14px] place-items-center rounded-full bg-primary px-[3px] text-[9px] font-semibold text-white tabular-nums">2</span>
                         </span>
-                      ))}
+                        <Mail className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                    {quickActions.notes && <StickyNote className="h-3.5 w-3.5" />}
+                    {quickActions.tasks && (
+                      <span className="relative">
+                        <CheckSquare className="h-3.5 w-3.5" />
+                        <span className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-[14px] place-items-center rounded-full border border-line-2 bg-surface-4 px-[3px] text-[9px] font-semibold text-ink-2 tabular-nums">1</span>
+                      </span>
+                    )}
+                    {quickActions.tags && !enabledFields.includes("smart_tags") && (
+                      <span className="inline-flex items-center gap-1 text-[11px] tabular-nums">
+                        <Tag className="h-3.5 w-3.5" />2
+                      </span>
+                    )}
+                    {quickActions.appointment && (
+                      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-blue-300">
+                        <Calendar className="h-3 w-3" />
+                        Tomorrow 3:00 PM
+                      </span>
+                    )}
                   </div>
-                  {quickActions.appointment && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10.5px] font-medium text-blue-300">
-                      <Calendar className="h-3 w-3" />
-                      Sep 5th, 3:00 pm
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
             </div>
           </section>
@@ -338,7 +344,7 @@ export default function CustomizeCardDrawer({
               value={activeTab}
               onChange={setActiveTab}
               items={[
-                { key: "fields", label: "Fields", count: `${enabledFields.length}/8` },
+                { key: "fields", label: "Fields", count: `${enabledFields.length}/${MAX_CARD_FIELDS}` },
                 { key: "quick_actions", label: "Quick Actions" }
               ]}
             />
@@ -354,27 +360,36 @@ export default function CustomizeCardDrawer({
 
                 {/* Enabled, reorderable fields */}
                 <div className="space-y-1.5">
-                  <h3 className="text-[12.5px] font-medium text-ink-2">Shown on Card</h3>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-[12.5px] font-medium text-ink-2">Shown on Card</h3>
+                    <p className={cn("text-[12px] tabular-nums", isFull ? "text-amber-300" : "text-ink-4")} aria-live="polite">
+                      {isFull ? `All ${MAX_CARD_FIELDS} fields used` : `${MAX_CARD_FIELDS - enabledFields.length} more can be added`}
+                    </p>
+                  </div>
                   {filteredEnabledFields.length === 0 ? (
                     <EmptyState compact title="No shown fields match" body="Try a different search term." />
                   ) : (
                     <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
                       {filteredEnabledFields.map((fieldId, index) => {
                         const def = FIELD_DEFINITIONS[fieldId];
-                        if (!def) return null;
-                        const isLocked = def.locked;
+                        const isLocked = fieldId === LOCKED_FIELD;
                         const inputId = `card-field-${fieldId}`;
+                        const label = cardFieldLabel(fieldId);
+                        // Neighbours in the list as shown (search may hide some): moving swaps with the visible one.
+                        const prevId = filteredEnabledFields[index - 1];
+                        const nextId = filteredEnabledFields[index + 1];
+                        const canMoveUp = Boolean(prevId) && prevId !== LOCKED_FIELD;
 
                         return (
                           <li
                             key={fieldId}
                             draggable={!isLocked}
-                            onDragStart={(e) => handleDragStart(e, index)}
-                            onDragOver={(e) => handleDragOver(e, index)}
+                            onDragStart={isLocked ? undefined : (e) => handleDragStart(e, fieldId)}
+                            onDragOver={(e) => handleDragOver(e, fieldId)}
                             onDragEnd={handleDragEnd}
                             className={cn(
                               "group flex h-10 items-center gap-2.5 px-2.5 transition-colors hover:bg-surface-2",
-                              draggedIdx === index && "bg-surface-3 opacity-50"
+                              draggedId === fieldId && "bg-surface-3 opacity-50"
                             )}
                           >
                             <GripVertical
@@ -390,14 +405,14 @@ export default function CustomizeCardDrawer({
                               className={checkboxClass}
                             />
                             <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer truncate text-[13px] text-ink">
-                              {def.label}
+                              {label}
                             </label>
-                            {def.isNew && <StatusPill tone="blue" dot={false}>New</StatusPill>}
+                            {def?.isNew && <StatusPill tone="blue" dot={false}>New</StatusPill>}
 
                             <div className="flex shrink-0 items-center gap-1">
                               {isLocked ? (
                                 <Lock aria-label="Required field" className="h-3.5 w-3.5 text-ink-4" />
-                              ) : def.hasCreateLink ? (
+                              ) : def?.hasCreateLink ? (
                                 <button
                                   type="button"
                                   onClick={handleCreateTag}
@@ -409,23 +424,23 @@ export default function CustomizeCardDrawer({
                               ) : null}
 
                               {!isLocked && (
-                                <div className="flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                                <div className="flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                                   <button
                                     type="button"
-                                    aria-label={`Move ${def.label} up`}
+                                    aria-label={`Move ${label} up`}
                                     title="Move up"
-                                    disabled={index <= 1} // Can't move above locked opportunity_name
-                                    onClick={() => moveField(index, index - 1)}
+                                    disabled={!canMoveUp} // never above the locked opportunity name
+                                    onClick={() => moveField(fieldId, prevId)}
                                     className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-30"
                                   >
                                     <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`Move ${def.label} down`}
+                                    aria-label={`Move ${label} down`}
                                     title="Move down"
-                                    disabled={index >= enabledFields.length - 1}
-                                    onClick={() => moveField(index, index + 1)}
+                                    disabled={!nextId}
+                                    onClick={() => moveField(fieldId, nextId)}
                                     className="grid h-6 w-6 place-items-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-30"
                                   >
                                     <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
@@ -469,18 +484,25 @@ export default function CustomizeCardDrawer({
                             {expanded && (
                               <ul id={panelId} className="pb-1.5">
                                 {group.fieldKeys.map((key) => {
-                                  const def = FIELD_DEFINITIONS[key];
-                                  if (!def) return null;
+                                  const checked = enabledFields.includes(key);
+                                  const blocked = !checked && isFull;
                                   return (
                                     <li key={key}>
-                                      <label className="flex h-9 cursor-pointer items-center gap-2.5 pl-9 pr-3 text-[13px] text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink">
+                                      <label
+                                        title={blocked ? FULL_MESSAGE : undefined}
+                                        className={cn(
+                                          "flex h-9 items-center gap-2.5 pl-9 pr-3 text-[13px] transition-colors",
+                                          blocked ? "cursor-not-allowed text-ink-4" : "cursor-pointer text-ink-2 hover:bg-surface-2 hover:text-ink"
+                                        )}
+                                      >
                                         <input
                                           type="checkbox"
-                                          checked={enabledFields.includes(key)}
+                                          checked={checked}
+                                          disabled={blocked}
                                           onChange={() => toggleField(key)}
                                           className={checkboxClass}
                                         />
-                                        <span className="truncate">{def.label}</span>
+                                        <span className="truncate">{cardFieldLabel(key)}</span>
                                       </label>
                                     </li>
                                   );

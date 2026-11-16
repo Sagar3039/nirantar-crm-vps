@@ -22,6 +22,7 @@ const { db } = require("./lib/admin");
 const { billingService } = require("./billing/hooks");
 const { enforceRateLimit } = require("./lib/rateLimit");
 const { writeAudit } = require("./lib/audit");
+const { normalizeStages, findStage, dealWriteFields } = require("./lib/dealModel");
 
 // ---------------------------------------------------------------- components ----
 
@@ -129,7 +130,8 @@ function captureItem(def, id, data) {
  *    "calendar_id", "group_id", "form_id" ... whatever the key is called)
  *  - custom-field references embedded in strings: "custom_fields.<id>", "contact.custom_fields.<id>", "cf:<id>"
  *  - object keys equal to a source id (e.g. { custom_fields: { <id>: value } })
- * Stage references are by stage name / stage ids that are copied unchanged, so they need no remap.
+ * Stage ids are copied unchanged, except where a deploy keeps the target's own stage ids (see mergePipelineStages /
+ * remapStageRefs).
  */
 function remapRefs(value, idMap) {
   const map = idMap instanceof Map ? idMap : new Map(Object.entries(idMap || {}));
@@ -148,6 +150,59 @@ function remapRefs(value, idMap) {
       return out;
     }
     return v;
+  };
+  return walk(value);
+}
+
+const lowerName = (s) => String((s && typeof s === "object" ? s.name : s) || "").trim().toLowerCase();
+
+/**
+ * Pure: the stages a deployed pipeline gets (dealModel.normalizeStages: ids, order, probability ...). When it
+ * overwrites (or is skipped in favour of) an existing pipeline, a stage whose name matches an existing stage keeps the
+ * existing id, so the deals in it stay where they are; an incoming id that belongs to an existing stage of another
+ * name gets a fresh id (otherwise that stage's deals would silently move). `idMap`: snapshot stage id -> final id,
+ * only for ids that changed.
+ */
+function mergePipelineStages(incoming, existing = null) {
+  const current = (Array.isArray(existing) ? existing : []).filter((s) => s && typeof s === "object" && s.id);
+  const keepByName = new Map();
+  for (const s of current) if (lowerName(s) && !keepByName.has(lowerName(s))) keepByName.set(lowerName(s), String(s.id));
+  const takenIds = new Set(current.map((s) => String(s.id)));
+  const prepared = (Array.isArray(incoming) ? incoming : []).filter(Boolean).map((s) => {
+    const raw = typeof s === "string" ? { name: s } : { ...s };
+    const from = raw.id ? String(raw.id) : null;
+    const keep = keepByName.get(lowerName(raw));
+    if (keep) raw.id = keep;
+    else if (from && takenIds.has(from)) delete raw.id;
+    return { ...raw, _from: from };
+  });
+  const idMap = new Map();
+  const stages = normalizeStages(prepared).map(({ _from, ...s }) => {
+    if (_from && _from !== s.id) idMap.set(_from, s.id);
+    return s;
+  });
+  return { stages, idMap };
+}
+
+/**
+ * Pure: points stage references at the stage ids a deploy kept. In any object that names a pipeline (`pipeline_id`,
+ * already remapped to the target) found in `stageMaps` (target pipeline id -> Map(old stage id -> new)), every key
+ * ending in "stage_id" (stage_id, from_stage_id ...) or "stage_ids" is rewritten. Stage names need no change.
+ */
+function remapStageRefs(value, stageMaps) {
+  if (!stageMaps || !stageMaps.size) return value;
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== "object") return v;
+    const map = typeof v.pipeline_id === "string" ? stageMaps.get(v.pipeline_id) : null;
+    const swap = (x) => (typeof x === "string" && map.has(x) ? map.get(x) : x);
+    const out = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (map && /stage_id$/.test(k)) out[k] = swap(val);
+      else if (map && /stage_ids$/.test(k) && Array.isArray(val)) out[k] = val.map(swap);
+      else out[k] = walk(val);
+    }
+    return out;
   };
   return walk(value);
 }
@@ -506,6 +561,21 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
     return out;
   }
 
+  /** After a pipeline was overwritten: its deals whose stage is gone move to its first stage. Returns how many moved. */
+  async function rehomeStrandedDeals(targetSubAccountId, pipelineId, stages, nowIso) {
+    if (!stages.length) return 0;
+    const pipeline = { id: pipelineId, stages };
+    const snap = await col("Deal").where("sub_account_id", "==", targetSubAccountId).where("pipeline_id", "==", pipelineId).limit(5000).get();
+    let moved = 0;
+    for (const d of snap.docs) {
+      const deal = d.data();
+      if (findStage(deal, stages)) continue;
+      await col("Deal").doc(d.id).set(dealWriteFields(deal, { stage_id: stages[0].id }, pipeline, { now: nowIso }), { merge: true });
+      moved++;
+    }
+    return moved;
+  }
+
   async function deploySnapshot(agencyId, snapshotId, targetSubAccountId, { callerUid = null, actor = null, onConflict = "skip", skipFeatureCheck = false } = {}) {
     if (!skipFeatureCheck) await assertSnapshotsFeature(agencyId);
     const policy = onConflict === "overwrite" ? "overwrite" : "skip";
@@ -514,6 +584,16 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
     const comps = normalizeComponents(snapshot.components);
     const nowIso = iso(clock());
     const stamp = { sub_account_id: targetSubAccountId, agency_id: agencyId, created_via: "snapshot", snapshot_id: snapshot.id || snapshotId };
+
+    // The target's pipelines: an overwrite keeps their stage ids, and only one pipeline may be the default.
+    const targetPipelines = new Map();
+    if ((comps.pipelines || []).length) {
+      const ps = await col("Pipeline").where("sub_account_id", "==", targetSubAccountId).limit(1000).get();
+      for (const d of ps.docs) if (!d.data().deleted_at) targetPipelines.set(d.id, d.data());
+    }
+    let hasDefault = [...targetPipelines.values()].some((p) => p.is_default === true);
+    const stageMaps = new Map(); // target pipeline id -> Map(snapshot stage id -> target stage id)
+    let dealsMoved = 0;
 
     // Phase 1: decide the target id of every item (existing doc on a name clash, or a new doc id),
     // so references between items (in any direction) can be rewritten before anything is written.
@@ -531,6 +611,11 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
         if (existingId) {
           idMap.set(item._sid, existingId);
           if (policy === "skip") {
+            // Workflows from the snapshot then point at the existing pipeline's stages of the same name.
+            if (def.key === "pipelines") {
+              const { idMap: m } = mergePipelineStages(item.stages, targetPipelines.get(existingId)?.stages);
+              if (m.size) stageMaps.set(existingId, m);
+            }
             result[def.key].skipped++;
             continue;
           }
@@ -547,7 +632,18 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
     // Phase 2: write.
     for (const { def, item, id, mode } of plan) {
       const { _sid, ...body } = item;
-      const data = { ...remapRefs(body, idMap), ...stamp };
+      let data = { ...remapRefs(body, idMap), ...stamp };
+      const current = def.key === "pipelines" && mode === "overwrite" ? targetPipelines.get(id) || null : null;
+      if (def.key === "pipelines") {
+        const { stages, idMap: m } = mergePipelineStages(data.stages, current?.stages);
+        data.stages = stages;
+        if (m.size) stageMaps.set(id, m);
+        if (current?.is_default) delete data.is_default; // the target's default stays its default
+        else if (data.is_default === true && hasDefault) data.is_default = false;
+        else if (data.is_default === true) hasDefault = true;
+      } else {
+        data = remapStageRefs(data, stageMaps); // pipelines are written first, so their maps are complete here
+      }
       if (def.key === "workflows") {
         // A deployed workflow always starts unpublished, so nothing sends before someone reviews it.
         data.status = "draft";
@@ -573,6 +669,7 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
       } else {
         await col(def.coll).doc(id).set({ ...data, updated_at: nowIso }, { merge: true });
         result[def.key].overwritten++;
+        if (current) dealsMoved += await rehomeStrandedDeals(targetSubAccountId, id, data.stages, nowIso);
       }
     }
 
@@ -641,7 +738,7 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
     await logAudit({
       agencyId, subAccountId: targetSubAccountId, actor, action: "snapshot.deploy", targetType: "snapshot", targetId: snapshot.id || snapshotId,
       summary: `Deployed "${snapshot.name}" to ${targetSub.data().name || targetSubAccountId} (${totals.created} created, ${totals.overwritten} overwritten, ${totals.skipped} skipped)`,
-      metadata: { on_conflict: policy, ...totals },
+      metadata: { on_conflict: policy, ...totals, deals_moved: dealsMoved },
     });
 
     return {
@@ -653,6 +750,7 @@ function createSnapshotsService({ db, billingService: bSvc = billingService(), c
       on_conflict: policy,
       results: result,
       totals,
+      deals_moved: dealsMoved, // deals of removed stages moved to the first stage (overwrite)
       deployed: {
         pipelines: written(["pipelines"]),
         workflows: written(["workflows"]),
@@ -840,6 +938,8 @@ module.exports = {
   createSnapshotsService,
   getSnapshotsService,
   remapRefs,
+  mergePipelineStages,
+  remapStageRefs,
   captureItem,
   normalizeComponents,
   snapshots,

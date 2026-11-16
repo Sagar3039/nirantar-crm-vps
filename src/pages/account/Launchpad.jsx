@@ -33,6 +33,8 @@ import { db, functions } from "@/lib/firebase";
 import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
 import { getEmailStatus } from "@/lib/emailService";
 import { useAuth } from "@/lib/AuthContext";
+import { isRestrictedUser } from "@/lib/pipelineOps";
+import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -243,7 +245,10 @@ export default function Launchpad() {
       const byAccount = (coll, ...extra) => query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra);
       const [numContacts, numDeals, numConvs, numTasks, numAutos, emailStatus] = await Promise.all([
         countOf(byAccount("Contact")),
-        countOf(byAccount("Deal")),
+        // Staff limited to "only assigned data" may not count every deal: count the ones they own or follow.
+        isRestrictedUser(user, accountId)
+          ? loadAccountDeals(user, accountId).then((list) => list.length).catch(() => 0)
+          : countOf(byAccount("Deal")),
         countOf(byAccount("Activity", where("type", "in", ["sms", "call", "voice", "email", "message"]))),
         countOf(byAccount("Activity", where("type", "==", "task"))),
         countOf(byAccount("Automation")),

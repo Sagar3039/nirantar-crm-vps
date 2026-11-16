@@ -25,6 +25,38 @@ export function lostReasonsFor(pipeline, subAccount) {
   return DEFAULT_LOST_REASONS;
 }
 
+/** The list a pipeline without its own reasons uses: the sub-account's list, else the default list. */
+export function accountLostReasons(subAccount) {
+  return lostReasonsFor(null, subAccount);
+}
+
+/** Text (one reason per line) or a list -> trimmed reasons without blanks or case-insensitive repeats, at most 30. */
+export function parseLostReasons(input) {
+  const raw = Array.isArray(input) ? input : String(input || "").split(/\r?\n/);
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    const r = String(item || "").trim().slice(0, 80);
+    if (!r || seen.has(r.toLowerCase())) continue;
+    seen.add(r.toLowerCase());
+    out.push(r);
+  }
+  return out.slice(0, 30);
+}
+
+/**
+ * What to store as Pipeline.lost_reasons. [] means "use the account's list", so later edits in
+ * Settings > Opportunities & Pipelines still reach this pipeline. Returned when the pipeline inherits
+ * (custom = false), when the custom list is empty, or when it is the same as the account's list.
+ */
+export function pipelineLostReasonsToSave({ custom = false, reasons = [] } = {}, subAccount = null) {
+  if (!custom) return [];
+  const list = parseLostReasons(reasons);
+  const inherited = accountLostReasons(subAccount);
+  const same = list.length === inherited.length && list.every((r, i) => r.toLowerCase() === String(inherited[i]).toLowerCase());
+  return same ? [] : list;
+}
+
 /**
  * A legacy `Opportunity` doc shown in Deal shape (read-only until it is edited or migrated).
  * Mirrors functions/src/wave/crmModel.js legacyOpportunityToDeal.

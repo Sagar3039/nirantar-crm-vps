@@ -1,455 +1,412 @@
-import { useState, useEffect } from "react";
-import {
-  Plus,
-  Trash2,
-  ArrowUp,
-  ArrowDown,
-  Check,
-  Layers,
-  AlertCircle,
-  Loader2,
-  FolderPlus
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Trash2, Layers, Loader2, FolderPlus } from "lucide-react";
+import { doc, getDoc } from "firebase/firestore";
+import { toast } from "sonner";
+import { db } from "@/lib/firebase";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { PageTabs, Field } from "@/components/app/kit";
+import { PageTabs, Field, NativeSelect } from "@/components/app/kit";
+import { lostReasonsFor, accountLostReasons, pipelineLostReasonsToSave } from "@/lib/crmModel";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger
-} from "@/components/ui/dropdown-menu";
-import { STAGE_COLOR_PALETTE, DEFAULT_PIPELINE_STAGES } from "./pipelineConstants";
-import { DEFAULT_LOST_REASONS } from "@/lib/crmModel";
-import { toast } from "sonner";
+  normalizeStages,
+  validateStages,
+  newStageId,
+  defaultStageProbability,
+  countDeals,
+  moveStageDeals,
+  renameStageOnDeals
+} from "@/lib/pipelineOps";
+import StageEditor from "./manage/StageEditor";
+import LostReasonsEditor from "./manage/LostReasonsEditor";
+import MoveStageDealsDialog from "./manage/MoveStageDealsDialog";
+import { usePipelineDelete } from "./manage/DeletePipelineDialog";
+import { relinkRenamedStages, friendlyError } from "./manage/pipelineAdmin";
+import {
+  PIPELINE_TEMPLATES,
+  colorForIndex,
+  stagesForEditing,
+  stagesForSave,
+  stageChanges,
+  addStageMove,
+  isMoveTarget
+} from "./manage/stageModel";
 
+const plural = (n) => `${n} ${n === 1 ? "opportunity" : "opportunities"}`;
+
+/** Draft for editing a saved pipeline. Stages keep their ids (deals point at them); missing ids are filled in. */
+function editDraft(pipeline, subAccount) {
+  const saved = stagesForEditing(normalizeStages(stagesForEditing(pipeline?.stages || [])));
+  const own = Array.isArray(pipeline?.lost_reasons) && pipeline.lost_reasons.some((r) => String(r || "").trim());
+  return {
+    name: pipeline?.name || "",
+    saved,
+    stages: saved.map((s) => ({ ...s })),
+    lostCustom: own,
+    lostText: lostReasonsFor(pipeline, subAccount).join("\n"),
+    lostTouched: false,
+    moves: []
+  };
+}
+
+/** Draft for a new pipeline, built from a template with fresh stage ids (never the template's / another pipeline's). */
+function createDraft(templateKey = PIPELINE_TEMPLATES[0].key, subAccount = null, name = "") {
+  const template = PIPELINE_TEMPLATES.find((t) => t.key === templateKey) || PIPELINE_TEMPLATES[0];
+  return {
+    name,
+    template: template.key,
+    saved: [],
+    stages: stagesForEditing(normalizeStages(template.stages, { freshIds: true })),
+    lostCustom: false,
+    lostText: accountLostReasons(subAccount).join("\n"),
+    lostTouched: false,
+    moves: []
+  };
+}
+
+/**
+ * Create or edit a pipeline: name, stages (name, colour, win chance, stale-after days, chart toggles, order), lost
+ * reasons, and delete. Used by the Opportunities board and Settings > Opportunities & Pipelines.
+ *
+ *   mode: "create" | "edit". Create when mode === "create" or there is no pipeline. Without `mode` (older callers)
+ *         the dialog shows Edit / New tabs as before.
+ *   accountId, subAccount: optional; fall back to pipeline.sub_account_id and a SubAccount read.
+ *   onSavePipeline({ id, name, stages, lost_reasons }), onCreatePipeline({ name, stages, is_default, lost_reasons }),
+ *   onDeletePipeline(id), onSetDefaultPipeline(id): may throw; this dialog shows the messages.
+ *   confirmsDelete: onDeletePipeline already runs the whole safe delete (destination, confirm, new default); the
+ *   Delete button then just calls it. Otherwise this dialog moves the opportunities first (usePipelineDelete).
+ */
 export default function PipelineManagerModal({
   open,
   onOpenChange,
   pipeline = null,
   pipelines = [],
+  mode,
+  accountId = null,
+  subAccount = null,
   onSavePipeline,
   onCreatePipeline,
-  onDeletePipeline
+  onDeletePipeline,
+  onSetDefaultPipeline,
+  confirmsDelete = false,
+  canDelete = true
 }) {
-  const [activeTab, setActiveTab] = useState("edit"); // "edit" | "create"
-  const [name, setName] = useState("");
-  const [stages, setStages] = useState([]);
+  const forceCreate = mode === "create" || !pipeline;
+  const showTabs = !mode && Boolean(pipeline);
+  const acc = accountId || pipeline?.sub_account_id || pipelines.find((p) => p.sub_account_id)?.sub_account_id || null;
+
+  const [view, setView] = useState(forceCreate ? "create" : "edit");
+  const [drafts, setDrafts] = useState({ edit: null, create: null });
+  const [loadedAccount, setLoadedAccount] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  // One reason per line; stored on the pipeline as lost_reasons (empty = the default list).
-  const [lostReasonsText, setLostReasonsText] = useState("");
+  const [checkingStageId, setCheckingStageId] = useState(null);
+  const [stageDelete, setStageDelete] = useState(null); // { stage, saved, count }
 
-  // New pipeline form
-  const [newPipelineName, setNewPipelineName] = useState("");
-  const [newPipelineStages, setNewPipelineStages] = useState(DEFAULT_PIPELINE_STAGES);
+  const account = subAccount || loadedAccount;
+  const inherited = useMemo(() => accountLostReasons(account), [account]);
 
+  // Fresh drafts each time the dialog opens (or the pipeline being edited changes).
   useEffect(() => {
-    if (open) {
-      if (pipeline) {
-        setName(pipeline.name || "Sales Pipeline");
-        setStages(
-          Array.isArray(pipeline.stages) && pipeline.stages.length > 0
-            ? pipeline.stages.map((s, idx) => ({
-                id: s.id || `stage-${idx}`,
-                name: s.name || `Stage ${idx + 1}`,
-                order: typeof s.order === "number" ? s.order : idx,
-                color: s.color || STAGE_COLOR_PALETTE[idx % STAGE_COLOR_PALETTE.length].value
-              }))
-            : DEFAULT_PIPELINE_STAGES
-        );
-      } else {
-        setName("Sales Pipeline");
-        setStages(DEFAULT_PIPELINE_STAGES);
-      }
-      setLostReasonsText((Array.isArray(pipeline?.lost_reasons) && pipeline.lost_reasons.length ? pipeline.lost_reasons : DEFAULT_LOST_REASONS).join("\n"));
-      setActiveTab(pipeline ? "edit" : "create");
-      setNewPipelineName("");
-      setNewPipelineStages(DEFAULT_PIPELINE_STAGES);
-      setShowDeleteConfirm(false);
-    }
-  }, [open, pipeline]);
+    if (!open) return;
+    setView(forceCreate ? "create" : "edit");
+    setDrafts({ edit: pipeline ? editDraft(pipeline, account) : null, create: createDraft(undefined, account) });
+    setStageDelete(null);
+    setSaving(false);
+    // account is applied separately below so a late SubAccount read does not wipe edits
+  }, [open, pipeline?.id, forceCreate]);
 
-  // Stage Manipulation for active pipeline
-  const handleAddStage = () => {
-    const nextOrder = stages.length;
-    const color = STAGE_COLOR_PALETTE[nextOrder % STAGE_COLOR_PALETTE.length].value;
-    setStages((prev) => [
-      ...prev,
-      {
-        id: `stage-${Date.now()}`,
-        name: `New Stage ${nextOrder + 1}`,
-        order: nextOrder,
-        color
-      }
-    ]);
-  };
+  // Read the SubAccount (for the account's lost reasons) when the caller did not pass it.
+  useEffect(() => {
+    if (!open || subAccount || !acc) return undefined;
+    let cancelled = false;
+    getDoc(doc(db, "SubAccount", acc))
+      .then((snap) => { if (!cancelled && snap.exists()) setLoadedAccount({ id: snap.id, ...snap.data() }); })
+      .catch(() => null);
+    return () => { cancelled = true; };
+  }, [open, subAccount, acc]);
 
-  const handleUpdateStageName = (index, newName) => {
-    setStages((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], name: newName };
+  // When the account's list arrives after opening, refresh the pre-filled reasons the person has not touched.
+  useEffect(() => {
+    if (!open || !account) return;
+    setDrafts((prev) => {
+      const next = { ...prev };
+      if (prev.edit && !prev.edit.lostTouched) next.edit = { ...prev.edit, lostText: lostReasonsFor(pipeline, account).join("\n") };
+      if (prev.create && !prev.create.lostTouched) next.create = { ...prev.create, lostText: accountLostReasons(account).join("\n") };
       return next;
     });
-  };
+  }, [open, account]);
 
-  const handleUpdateStageColor = (index, newColor) => {
-    setStages((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], color: newColor };
-      return next;
+  const { requestDelete, checkingId, dialog: deleteDialog } = usePipelineDelete({
+    accountId: acc,
+    pipelines,
+    onDeletePipeline,
+    onSetDefaultPipeline,
+    confirmsDelete,
+    onDeleted: () => onOpenChange?.(false)
+  });
+
+  const draft = drafts[view];
+  const patchDraft = (patch) => setDrafts((prev) => ({ ...prev, [view]: { ...prev[view], ...patch } }));
+
+  const addStage = () => {
+    const n = draft.stages.length;
+    patchDraft({
+      stages: [
+        ...draft.stages,
+        { id: newStageId(), name: `New Stage ${n + 1}`, order: n, color: colorForIndex(n), probability: "", rot_days: "", show_in_funnel: true, show_in_pie: true }
+      ]
     });
   };
 
-  const handleMoveStage = (index, direction) => {
-    const targetIndex = direction === "up" ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= stages.length) return;
-
-    setStages((prev) => {
-      const next = [...prev];
-      const temp = next[index];
-      next[index] = next[targetIndex];
-      next[targetIndex] = temp;
-      return next.map((s, i) => ({ ...s, order: i }));
+  // By id, not index: the list may have changed while the stage's opportunities were being counted.
+  const removeStage = (stageId, move = null) => {
+    setDrafts((prev) => {
+      const d = prev[view];
+      const moves = move ? addStageMove(d.moves, move) : d.moves;
+      return { ...prev, [view]: { ...d, stages: d.stages.filter((s) => s.id !== stageId), moves } };
     });
   };
 
-  const handleDeleteStage = (index) => {
-    if (stages.length <= 1) {
-      toast.error("A pipeline must have at least one stage");
+  // Deleting a stage: a saved stage with opportunities (or one other deleted stages' deals are headed to) asks
+  // where they should go; the move happens on Save.
+  const deleteStage = async (index) => {
+    const stage = draft.stages[index];
+    if (!stage || draft.stages.length <= 1) return;
+    const saved = view === "edit" ? draft.saved.find((s) => s.id === stage.id) || null : null;
+    let count = 0;
+    if (saved && pipeline?.id && acc) {
+      setCheckingStageId(stage.id);
+      try {
+        count = await countDeals(acc, pipeline.id, saved);
+      } catch (err) {
+        console.warn("Could not count the stage's opportunities:", err?.message || err);
+        count = null;
+      } finally {
+        setCheckingStageId(null);
+      }
+    }
+    const incoming = isMoveTarget(draft.moves, stage.id);
+    if (count === 0 && !incoming) {
+      removeStage(stage.id, { removedId: stage.id, from: null, toId: null });
       return;
     }
-    setStages((prev) => prev.filter((_, i) => i !== index).map((s, i) => ({ ...s, order: i })));
+    const pendingIn = draft.moves.filter((m) => m.toId === stage.id).reduce((n, m) => n + (m.count || 0), 0);
+    setStageDelete({ stage, saved, count: count === null ? null : count + pendingIn });
   };
 
-  // Save changes to current pipeline
-  const handleSaveCurrent = async (e) => {
-    e?.preventDefault();
-    if (!name.trim()) {
-      toast.error("Pipeline name cannot be empty");
-      return;
-    }
-    if (stages.length === 0) {
-      toast.error("Pipeline must have at least one stage");
-      return;
-    }
+  const confirmStageDelete = (toId) => {
+    if (!stageDelete) return;
+    const { stage, saved, count } = stageDelete;
+    removeStage(stage.id, { removedId: stage.id, from: saved, toId, count });
+    setStageDelete(null);
+  };
+
+  const lostReasonsToSave = () => pipelineLostReasonsToSave({ custom: draft.lostCustom, reasons: draft.lostText }, account);
+
+  const handleSaveEdit = async () => {
+    const name = draft.name.trim();
+    if (!name) return toast.error("Give the pipeline a name.");
+    const stages = normalizeStages(stagesForSave(draft.stages));
+    const problem = validateStages(stages);
+    if (problem) return toast.error(problem);
 
     setSaving(true);
     try {
-      const updatedStages = stages.map((s, i) => ({
-        id: s.id,
-        name: s.name.trim() || `Stage ${i + 1}`,
-        order: i,
-        color: s.color || "#3b82f6"
-      }));
-
-      const reasons = Array.from(new Set(lostReasonsText.split("\n").map((r) => r.trim()).filter(Boolean))).slice(0, 30);
-      await onSavePipeline?.({
-        id: pipeline?.id,
-        name: name.trim(),
-        stages: updatedStages,
-        lost_reasons: reasons
-      });
-
-      toast.success("Pipeline stages updated successfully");
+      // 1. Move the opportunities of deleted stages (before the stage disappears).
+      let moved = 0;
+      if (draft.moves.length && acc && pipeline?.id) {
+        for (const m of draft.moves) {
+          const to = stages.find((s) => s.id === m.toId) || stages[0];
+          moved += await moveStageDeals(acc, pipeline.id, m.from, to);
+        }
+      }
+      // 2. Save the pipeline.
+      await onSavePipeline?.({ id: pipeline.id, name, stages, lost_reasons: lostReasonsToSave() });
+      // 3. Keep the stage name copied onto deals right after a rename.
+      const { renamed } = stageChanges(draft.saved, stages);
+      let renameFailed = false;
+      if (renamed.length && acc && pipeline?.id) {
+        try {
+          await relinkRenamedStages(acc, pipeline.id, renamed, draft.saved.map((s) => s.id));
+          for (const r of renamed) await renameStageOnDeals(acc, pipeline.id, r.after);
+        } catch (err) {
+          console.error("Stage rename on deals failed:", err);
+          renameFailed = true;
+        }
+      }
+      if (renameFailed) toast.warning("Pipeline saved, but some opportunities still show the old stage name. Save again to retry.");
+      else toast.success(moved ? `Pipeline saved. Moved ${plural(moved)} out of deleted stages.` : "Pipeline saved");
       onOpenChange?.(false);
     } catch (err) {
-      console.error("Error updating pipeline:", err);
-      toast.error("Failed to update pipeline");
+      console.error("Error saving pipeline:", err);
+      toast.error(friendlyError(err, "Could not save the pipeline."));
     } finally {
       setSaving(false);
     }
   };
 
-  // Create new pipeline
-  const handleCreateNew = async (e) => {
-    e?.preventDefault();
-    if (!newPipelineName.trim()) {
-      toast.error("Please enter a name for the new pipeline");
-      return;
+  const handleCreate = async () => {
+    const name = draft.name.trim();
+    if (!name) return toast.error("Give the new pipeline a name.");
+    const stages = normalizeStages(stagesForSave(draft.stages), { freshIds: true });
+    const problem = validateStages(stages);
+    if (problem) return toast.error(problem);
+    if (pipelines.some((p) => String(p.name || "").trim().toLowerCase() === name.toLowerCase())) {
+      return toast.error(`A pipeline called “${name}” already exists. Pick another name.`);
     }
 
     setSaving(true);
     try {
-      const formattedStages = newPipelineStages.map((s, i) => ({
-        id: s.id,
-        name: s.name.trim() || `Stage ${i + 1}`,
-        order: i,
-        color: s.color || "#3b82f6"
-      }));
-
-      await onCreatePipeline?.({
-        name: newPipelineName.trim(),
-        stages: formattedStages,
-        is_default: false
-      });
-
-      toast.success(`Created pipeline "${newPipelineName.trim()}"`);
+      await onCreatePipeline?.({ name, stages, is_default: false, lost_reasons: lostReasonsToSave() });
+      toast.success(`Created pipeline “${name}”`);
       onOpenChange?.(false);
     } catch (err) {
       console.error("Error creating pipeline:", err);
-      toast.error("Failed to create pipeline");
+      toast.error(friendlyError(err, "Could not create the pipeline."));
     } finally {
       setSaving(false);
     }
   };
 
-  // Delete pipeline
-  const handleDeletePipeline = async () => {
-    if (pipelines.length <= 1) {
-      toast.error("Cannot delete the only remaining pipeline");
-      return;
-    }
-    if (!pipeline?.id) return;
-
-    setSaving(true);
-    try {
-      await onDeletePipeline?.(pipeline.id);
-      toast.success("Pipeline deleted");
-      onOpenChange?.(false);
-    } catch (err) {
-      console.error("Error deleting pipeline:", err);
-      toast.error("Failed to delete pipeline");
-    } finally {
-      setSaving(false);
-    }
+  const onSubmit = (e) => {
+    e.preventDefault();
+    if (saving || !draft) return;
+    if (view === "edit") handleSaveEdit();
+    else handleCreate();
   };
 
-  const iconBtn = "h-7 w-7 rounded-md text-ink-4 hover:bg-surface-3 hover:text-ink";
+  const isEdit = view === "edit";
+  const busy = saving || Boolean(checkingId);
+  const stageOptions = stageDelete ? draft.stages.filter((s) => s.id !== stageDelete.stage.id).map((s) => ({ id: s.id, name: s.name })) : [];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] max-w-2xl flex-col gap-0 p-0">
-        <div className="border-b border-line px-5 pt-4 pr-12">
-          <DialogTitle className="text-[15px] font-semibold text-ink">Manage Pipelines</DialogTitle>
+    <Dialog open={open} onOpenChange={(v) => { if (!saving) onOpenChange?.(v); }}>
+      <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 p-0">
+        <div className="border-b border-line px-5 pt-4 pr-12 pb-3">
+          <DialogTitle className="text-[15px] font-semibold text-ink">
+            {showTabs ? "Manage Pipelines" : isEdit ? `Edit “${pipeline?.name || "Pipeline"}”` : "New Pipeline"}
+          </DialogTitle>
           <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            Set the stage order, names and colours, or create a new pipeline.
+            {isEdit
+              ? "Rename stages, change their order and colours, and set how the forecast and charts treat them."
+              : "Name the pipeline and set up its stages. You can change everything later."}
           </DialogDescription>
-          <PageTabs
-            size="sm"
-            className="mt-3 border-b-0"
-            value={activeTab}
-            onChange={setActiveTab}
-            items={[
-              { key: "edit", label: "Edit Pipeline", icon: Layers },
-              { key: "create", label: "New Pipeline", icon: FolderPlus }
-            ]}
-          />
+          {showTabs && (
+            <PageTabs
+              size="sm"
+              className="mt-3 border-b-0"
+              value={view}
+              onChange={setView}
+              items={[
+                { key: "edit", label: "Edit Pipeline", icon: Layers },
+                { key: "create", label: "New Pipeline", icon: FolderPlus }
+              ]}
+            />
+          )}
         </div>
 
-        {activeTab === "edit" ? (
-          <form onSubmit={handleSaveCurrent} className="flex min-h-0 flex-1 flex-col">
+        {draft ? (
+          <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-              <Field label="Pipeline Name" required>
-                <Input
-                  required
-                  autoComplete="off"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Sales Pipeline"
-                />
-              </Field>
+              <div className={isEdit ? "" : "grid gap-4 sm:grid-cols-2"}>
+                <Field label="Pipeline Name" required>
+                  <Input
+                    required
+                    autoComplete="off"
+                    maxLength={80}
+                    value={draft.name}
+                    onChange={(e) => patchDraft({ name: e.target.value })}
+                    placeholder={isEdit ? "e.g. Sales Pipeline" : "e.g. Client Onboarding or Renewals"}
+                    disabled={saving}
+                  />
+                </Field>
+                {!isEdit && (
+                  <Field label="Start from" hint="Replaces the stages below.">
+                    <NativeSelect
+                      value={draft.template}
+                      disabled={saving}
+                      onChange={(e) => setDrafts((prev) => ({ ...prev, create: { ...createDraft(e.target.value, account, prev.create.name), lostCustom: prev.create.lostCustom, lostText: prev.create.lostText, lostTouched: prev.create.lostTouched } }))}
+                    >
+                      {PIPELINE_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                    </NativeSelect>
+                  </Field>
+                )}
+              </div>
 
               <div className="space-y-2">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-[12.5px] font-medium text-ink-2">
-                    Stages <span className="tabular-nums text-ink-4">{stages.length}</span>
+                    Stages <span className="tabular-nums text-ink-4">{draft.stages.length}</span>
                   </p>
-                  <p className="text-[12px] text-ink-3">Deals progress left to right on the board.</p>
+                  <p className="text-[12px] text-ink-3">Deals move left to right on the board.</p>
                 </div>
-
-                <ol className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
-                  {stages.map((stage, idx) => (
-                    <li key={stage.id || idx} className="flex h-11 items-center gap-2 px-2.5">
-                      <span className="w-5 shrink-0 text-center text-[12px] tabular-nums text-ink-4">{idx + 1}</span>
-
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            type="button"
-                            aria-label={`Change colour for ${stage.name || `stage ${idx + 1}`}`}
-                            title="Change stage colour"
-                            className="grid h-6 w-6 shrink-0 place-items-center rounded-md border border-line-2 transition-colors hover:border-ink-4"
-                          >
-                            <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: stage.color }} />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="grid w-44 grid-cols-4 gap-1 p-2">
-                          {STAGE_COLOR_PALETTE.map((c) => (
-                            <button
-                              key={c.value}
-                              type="button"
-                              aria-label={c.name}
-                              aria-pressed={stage.color === c.value}
-                              title={c.name}
-                              onClick={() => handleUpdateStageColor(idx, c.value)}
-                              className="grid h-8 w-8 place-items-center rounded-lg border border-line transition-colors hover:border-line-2 hover:bg-surface-3"
-                            >
-                              <span aria-hidden="true" className="grid h-4 w-4 place-items-center rounded-full" style={{ backgroundColor: c.value }}>
-                                {stage.color === c.value && <Check aria-hidden="true" className="h-3 w-3 text-white" />}
-                              </span>
-                            </button>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      <Input
-                        aria-label={`Stage ${idx + 1} name`}
-                        autoComplete="off"
-                        value={stage.name}
-                        onChange={(e) => handleUpdateStageName(idx, e.target.value)}
-                        placeholder="Stage name"
-                        className="h-8 flex-1"
-                      />
-
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Move stage up"
-                          title="Move stage up"
-                          disabled={idx === 0}
-                          onClick={() => handleMoveStage(idx, "up")}
-                          className={iconBtn}
-                        >
-                          <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Move stage down"
-                          title="Move stage down"
-                          disabled={idx === stages.length - 1}
-                          onClick={() => handleMoveStage(idx, "down")}
-                          className={iconBtn}
-                        >
-                          <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Delete stage"
-                          title="Delete stage"
-                          disabled={stages.length <= 1}
-                          onClick={() => handleDeleteStage(idx)}
-                          className="h-7 w-7 rounded-md text-ink-4 hover:bg-red-500/10 hover:text-red-300"
-                        >
-                          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-
-                <Button type="button" variant="ghost" size="sm" onClick={handleAddStage} className="text-ink-2">
-                  <Plus aria-hidden="true" />
-                  Add Stage
-                </Button>
+                <StageEditor
+                  stages={draft.stages}
+                  onChange={(stages) => patchDraft({ stages })}
+                  onAdd={addStage}
+                  onDelete={deleteStage}
+                  defaultProbability={defaultStageProbability}
+                  busyStageId={checkingStageId}
+                  disabled={saving}
+                />
+                {isEdit && draft.moves.length > 0 && (
+                  <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">
+                    When you save, opportunities in {draft.moves.length === 1 ? "the deleted stage" : `${draft.moves.length} deleted stages`} move to the stage you picked.
+                  </p>
+                )}
               </div>
 
-              <Field label="Lost Reasons" hint="One per line. Shown when an opportunity is marked Lost.">
-                <textarea
-                  rows={5}
-                  value={lostReasonsText}
-                  onChange={(e) => setLostReasonsText(e.target.value)}
-                  className="w-full rounded-lg border border-line-2 bg-surface-1 px-3 py-2 text-[13.5px] leading-5 text-ink placeholder:text-ink-4 transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
-                />
-              </Field>
-
-              {showDeleteConfirm && (
-                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-3">
-                  <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-red-400" />
-                  <p className="min-w-0 flex-1 text-[12.5px] text-red-200">
-                    Delete &ldquo;{name}&rdquo;? Its deals stay in the database.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={() => setShowDeleteConfirm(false)}>
-                      Keep Pipeline
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={handleDeletePipeline}
-                      disabled={saving}
-                      className="bg-red-600 text-white hover:bg-red-500"
-                    >
-                      Delete Pipeline
-                    </Button>
-                  </div>
-                </div>
-              )}
+              <LostReasonsEditor
+                idPrefix={`lost-${view}`}
+                custom={draft.lostCustom}
+                text={draft.lostText}
+                inherited={inherited}
+                disabled={saving}
+                onChange={(p) => patchDraft({ ...("custom" in p ? { lostCustom: p.custom } : {}), ...("text" in p ? { lostText: p.text } : {}), lostTouched: true })}
+              />
             </div>
 
             <div className="flex items-center gap-2 border-t border-line px-5 py-3">
               <div className="mr-auto">
-                {pipelines.length > 1 && !showDeleteConfirm && (
+                {canDelete && isEdit && pipeline?.id && pipelines.length > 1 && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => setShowDeleteConfirm(true)}
+                    disabled={busy}
+                    onClick={() => requestDelete(pipeline)}
                     className="text-red-300 hover:bg-red-500/10 hover:text-red-300"
                   >
-                    <Trash2 aria-hidden="true" />
+                    {checkingId ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Trash2 aria-hidden="true" />}
                     Delete Pipeline
                   </Button>
                 )}
               </div>
-              <Button type="button" variant="outline" onClick={() => onOpenChange?.(false)}>
+              <Button type="button" variant="outline" disabled={saving} onClick={() => onOpenChange?.(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving || !name.trim() || stages.length === 0}>
+              <Button type="submit" disabled={busy || !draft.name.trim() || draft.stages.length === 0}>
                 {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {saving ? "Saving…" : "Save Pipeline"}
+                {isEdit ? (saving ? "Saving…" : "Save Pipeline") : saving ? "Creating…" : "Create Pipeline"}
               </Button>
             </div>
           </form>
         ) : (
-          <form onSubmit={handleCreateNew} className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-              <Field label="Pipeline Name" required>
-                <Input
-                  required
-                  autoComplete="off"
-                  value={newPipelineName}
-                  onChange={(e) => setNewPipelineName(e.target.value)}
-                  placeholder="e.g. Client Onboarding or Renewals"
-                />
-              </Field>
-
-              <div className="space-y-2">
-                <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-[12.5px] font-medium text-ink-2">
-                    Default Stages <span className="tabular-nums text-ink-4">{newPipelineStages.length}</span>
-                  </p>
-                  <p className="text-[12px] text-ink-3">Rename or reorder them after you create the pipeline.</p>
-                </div>
-                <ol className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface-1">
-                  {newPipelineStages.map((st, idx) => (
-                    <li key={idx} className="flex h-10 items-center gap-2.5 px-3 text-[13px]">
-                      <span className="w-5 shrink-0 text-center text-[12px] tabular-nums text-ink-4">{idx + 1}</span>
-                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: st.color }} />
-                      <span className="truncate text-ink-2">{st.name}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
-              <Button type="button" variant="outline" onClick={() => setActiveTab("edit")}>
-                Back to Edit
-              </Button>
-              <Button type="submit" disabled={saving || !newPipelineName.trim()}>
-                {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
-                {saving ? "Creating…" : "Create Pipeline"}
-              </Button>
-            </div>
-          </form>
+          <div className="flex flex-1 items-center justify-center px-5 py-10 text-[13px] text-ink-3">
+            <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
+            Loading…
+          </div>
         )}
+
+        <MoveStageDealsDialog
+          open={Boolean(stageDelete)}
+          onOpenChange={(v) => { if (!v) setStageDelete(null); }}
+          stageName={stageDelete?.stage?.name}
+          count={stageDelete?.count ?? null}
+          options={stageOptions}
+          onConfirm={confirmStageDelete}
+        />
+        {deleteDialog}
       </DialogContent>
     </Dialog>
   );

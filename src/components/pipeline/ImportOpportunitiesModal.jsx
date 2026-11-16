@@ -1,294 +1,378 @@
-import { useState, useRef } from "react";
-import {
-  Upload,
-  FileSpreadsheet,
-  Download,
-  AlertCircle,
-  Check,
-  Loader2,
-  X,
-  FileText
-} from "lucide-react";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { StatusPill } from "@/components/app/kit";
-import { cn } from "@/lib/utils";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Upload, FileSpreadsheet, Download, AlertCircle, Check, Loader2, X, FileText, ArrowLeft, AlertTriangle } from "lucide-react";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
-import { addDoc, collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
-import { findDealStage, stageWriteFields } from "./pipelineConstants";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { NativeSelect, StatusPill } from "@/components/app/kit";
+import { cn } from "@/lib/utils";
+import { parseRFC4180Csv, downloadCsvFile } from "@/utils/csvHelper";
+import { listAssignees } from "@/lib/crmApi";
+import { currencyFor, isRestrictedUser } from "@/lib/pipelineOps";
+import { formatCurrency } from "./pipelineConstants";
+import { stagesForEditing } from "./manage/stageModel";
+import {
+  DUPLICATE_MODES,
+  MAX_IMPORT_ROWS,
+  importFields,
+  autoMapColumns,
+  buildImportRows,
+  planImport,
+  summarizePlan,
+  detectDateOrder,
+  hasAmbiguousDates,
+  buildReportCsv,
+  buildTemplateCsv
+} from "./manage/importModel";
+import { runOpportunityImport, loadDealsForImport, newImportBatchId } from "./manage/importRunner";
 
+const STEPS = [
+  { key: "upload", label: "Upload" },
+  { key: "map", label: "Match Columns" },
+  { key: "review", label: "Review" },
+  { key: "import", label: "Import" }
+];
+const STEP_INDEX = { upload: 0, map: 1, review: 2, importing: 3, done: 3 };
+const NAME_FIELDS = ["title", "contact_name", "contact_email", "contact_phone", "contact_company"];
+const ACTION_PILL = {
+  create: { tone: "green", label: "Create" },
+  update: { tone: "blue", label: "Update" },
+  skip: { tone: "neutral", label: "Skip" },
+  fail: { tone: "red", label: "Problem" }
+};
+
+/** "dmy" when this browser writes the day first (25/11/2026), else "mdy". */
+function localeDateOrder() {
+  try {
+    const parts = new Intl.DateTimeFormat(undefined).formatToParts(new Date(2026, 10, 25));
+    return parts.find((p) => p.type === "day" || p.type === "month")?.type === "day" ? "dmy" : "mdy";
+  } catch {
+    return "mdy";
+  }
+}
+
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/**
+ * Import opportunities from a CSV: upload -> match columns (auto-matched, editable) and choose options -> review
+ * (first 5 rows and what will happen to each row) -> import with progress -> summary with a downloadable report.
+ *
+ * Props: open, onOpenChange, activePipeline (default pipeline for rows without one), accountId, agencyId, contacts
+ * (existing contacts; loaded here when not passed), onImportComplete. Optional: pipelines, subAccount, assignees
+ * (loaded here when not passed), currency (else the sub-account's).
+ */
 export default function ImportOpportunitiesModal({
   open,
   onOpenChange,
   activePipeline,
   accountId,
   agencyId = null,
-  contacts = [],
+  contacts,
+  pipelines: pipelinesProp,
+  subAccount: subAccountProp,
+  assignees: assigneesProp,
+  currency: currencyProp,
   onImportComplete
 }) {
   const { user } = useAuth();
   const fileInputRef = useRef(null);
 
+  const [step, setStep] = useState("upload");
   const [file, setFile] = useState(null);
-  const [parsedRows, setParsedRows] = useState([]);
-  const [importing, setImporting] = useState(false);
+  const [headers, setHeaders] = useState([]);
+  const [dataRows, setDataRows] = useState([]);
+  const [mapping, setMapping] = useState([]);
   const [errorMsg, setErrorMsg] = useState("");
+  const [dragOver, setDragOver] = useState(false);
 
-  const resetState = () => {
+  const [defaultPipelineId, setDefaultPipelineId] = useState(null);
+  const [defaultStageId, setDefaultStageId] = useState(null);
+  const [createContacts, setCreateContacts] = useState(true);
+  const [duplicateMode, setDuplicateMode] = useState(null); // null = from the account setting
+  const [skipAutomation, setSkipAutomation] = useState(false);
+  const [dateOrderChoice, setDateOrderChoice] = useState(null); // null = detect
+
+  const [lookups, setLookups] = useState({ pipelines: null, subAccount: null, assignees: null, customFields: [], contacts: null });
+  const [existing, setExisting] = useState({ loading: false, deals: null, limited: false, failed: false });
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [outcome, setOutcome] = useState(null); // { results, counts }
+
+  const pipelines = useMemo(() => {
+    const list = pipelinesProp || lookups.pipelines || [];
+    return activePipeline && !list.some((p) => p.id === activePipeline.id) ? [activePipeline, ...list] : list;
+  }, [pipelinesProp, lookups.pipelines, activePipeline]);
+  const subAccount = subAccountProp || lookups.subAccount;
+  const assignees = useMemo(() => assigneesProp || lookups.assignees || [], [assigneesProp, lookups.assignees]);
+  const contactList = useMemo(() => contacts || lookups.contacts || [], [contacts, lookups.contacts]);
+  const currency = currencyProp || currencyFor(subAccount);
+  const allowDuplicates = subAccount?.opportunity_settings?.allow_duplicate_opportunities === true;
+  const dupMode = duplicateMode || (allowDuplicates ? "create" : "skip");
+
+  // Staff limited to "only assigned data" may only create opportunities they own (firestore.rules).
+  const restricted = isRestrictedUser(user, accountId);
+  const forceOwner = useMemo(
+    () => (restricted && user?.uid ? { id: user.uid, name: user.displayName || user.email || "Me" } : null),
+    [restricted, user?.uid, user?.displayName, user?.email]
+  );
+
+  const defaultPipeline = pipelines.find((p) => p.id === defaultPipelineId) || activePipeline || pipelines.find((p) => p.is_default) || pipelines[0] || null;
+  const defaultStages = useMemo(() => stagesForEditing(defaultPipeline?.stages || []), [defaultPipeline]);
+
+  const reset = () => {
+    setStep("upload");
     setFile(null);
-    setParsedRows([]);
-    setImporting(false);
+    setHeaders([]);
+    setDataRows([]);
+    setMapping([]);
     setErrorMsg("");
+    setDragOver(false);
+    setDefaultPipelineId(null);
+    setDefaultStageId(null);
+    setCreateContacts(true);
+    setDuplicateMode(null);
+    setSkipAutomation(false);
+    setDateOrderChoice(null);
+    setExisting({ loading: false, deals: null, limited: false, failed: false });
+    setProgress({ done: 0, total: 0 });
+    setOutcome(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleDownloadSample = () => {
-    const csvContent =
-      "Opportunity Name,Contact Name,Contact Email,Contact Phone,Company,Value,Stage,Status,Probability,Close Date,Tags\n" +
-      'Enterprise Deal,Acme Corp John,john@acme.com,+15551234567,Acme Corp,15000,Lead In,open,60,2026-11-30,"High Priority,Enterprise"\n' +
-      'Website Redesign,Sarah Miller,sarah@designhub.io,+15559876543,Design Hub,4500,Contacted,open,40,2026-12-15,"Design,Lead"\n' +
-      'SaaS Annual Plan,Devon Lane,devon@techflow.ai,+15554443322,TechFlow,12000,Proposal Sent,open,75,2026-11-20,"SaaS,Annual"';
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", "opportunities_import_template.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success("Sample template downloaded");
-  };
-
-  const parseCSV = (text) => {
-    const lines = text
-      .split(/\r\n|\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-
-    if (lines.length < 2) {
-      throw new Error("CSV file must contain a header row and at least one data row");
+  // Lookups the board does not pass: team members, opportunity custom fields, and (if missing) pipelines,
+  // sub-account and contacts.
+  useEffect(() => {
+    if (!open || !accountId) return undefined;
+    let cancelled = false;
+    const set = (patch) => { if (!cancelled) setLookups((prev) => ({ ...prev, ...patch })); };
+    if (!assigneesProp) listAssignees(accountId).then((list) => set({ assignees: list || [] })).catch(() => set({ assignees: [] }));
+    getDocs(query(collection(db, "CustomField"), where("sub_account_id", "==", accountId)))
+      .then((snap) => set({ customFields: snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((f) => /^opportunit/i.test(String(f.object_type || ""))) }))
+      .catch(() => set({ customFields: [] }));
+    if (!pipelinesProp) {
+      getDocs(query(collection(db, "Pipeline"), where("sub_account_id", "==", accountId)))
+        .then((snap) => set({ pipelines: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
+        .catch(() => set({ pipelines: [] }));
     }
-
-    const headers = lines[0].split(",").map((h) => h.replace(/^["']|["']$/g, "").trim().toLowerCase());
-    const rows = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      // Basic CSV splitter supporting quoted strings
-      const rawRow = lines[i];
-      const match = rawRow.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g);
-      const cells = match ? match.map((c) => c.replace(/^["']|["']$/g, "").trim()) : rawRow.split(",");
-
-      if (cells.length === 0 || !cells[0]) continue;
-
-      const rowObj = {};
-      headers.forEach((header, idx) => {
-        rowObj[header] = cells[idx] || "";
-      });
-
-      // Normalize fields
-      const oppTitle =
-        rowObj["opportunity name"] ||
-        rowObj["title"] ||
-        rowObj["deal name"] ||
-        rowObj["name"] ||
-        `Opportunity #${i}`;
-
-      const contactName =
-        rowObj["contact name"] ||
-        rowObj["contact"] ||
-        rowObj["name"] ||
-        "";
-
-      const contactEmail =
-        rowObj["contact email"] ||
-        rowObj["email"] ||
-        "";
-
-      const contactPhone =
-        rowObj["contact phone"] ||
-        rowObj["phone"] ||
-        "";
-
-      const company =
-        rowObj["company"] ||
-        rowObj["organization"] ||
-        "";
-
-      const val = parseFloat((rowObj["value"] || "0").replace(/[^0-9.]/g, "")) || 0;
-      const rawStage = rowObj["stage"] || activePipeline?.stages?.[0]?.name || "Lead In";
-      // Match the CSV stage to the pipeline's stage (case-insensitive) and store its id too.
-      const pipelineStages = activePipeline?.stages || [];
-      const stageFields = stageWriteFields(findDealStage({ stage: rawStage }, pipelineStages) || rawStage, pipelineStages);
-      const status = (rowObj["status"] || "open").toLowerCase();
-      const prob = parseInt(rowObj["probability"] || "50", 10) || 50;
-      const closeDate = rowObj["close date"] || rowObj["expected close"] || "";
-      const tagsStr = rowObj["tags"] || "";
-      const tags = tagsStr ? tagsStr.split(";").map((t) => t.trim()).filter(Boolean) : [];
-
-      rows.push({
-        title: oppTitle,
-        contact_name: contactName,
-        contact_email: contactEmail,
-        contact_phone: contactPhone,
-        contact_company: company,
-        value: val,
-        ...stageFields,
-        status: ["open", "won", "lost", "abandoned"].includes(status) ? status : "open",
-        probability: prob,
-        close_date: closeDate,
-        tags,
-        pipeline_id: activePipeline?.id || ""
-      });
+    if (!subAccountProp) {
+      getDoc(doc(db, "SubAccount", accountId))
+        .then((snap) => set({ subAccount: snap.exists() ? { id: snap.id, ...snap.data() } : null }))
+        .catch(() => null);
     }
+    if (!contacts) {
+      getDocs(query(collection(db, "Contact"), where("sub_account_id", "==", accountId)))
+        .then((snap) => set({ contacts: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
+        .catch(() => set({ contacts: [] }));
+    }
+    return () => { cancelled = true; };
+  }, [open, accountId]);
 
-    return rows;
-  };
+  // Closing (Cancel, X, Escape, or the parent) always starts the next import from scratch.
+  useEffect(() => {
+    if (!open) reset();
+  }, [open]);
 
-  const handleFileChange = (e) => {
-    const selected = e.target.files?.[0];
+  const fields = useMemo(() => importFields(lookups.customFields), [lookups.customFields]);
+
+  // Re-run auto-matching when custom fields arrive after the file was read (only for columns still unmatched).
+  useEffect(() => {
+    if (!headers.length || !lookups.customFields.length) return;
+    const auto = autoMapColumns(headers, fields);
+    setMapping((prev) => prev.map((k, i) => k || (auto[i]?.startsWith("cf:") && !prev.includes(auto[i]) ? auto[i] : "")));
+  }, [lookups.customFields]);
+
+  const closeValues = useMemo(() => {
+    const idx = mapping.indexOf("close_date");
+    return idx < 0 ? [] : dataRows.map((r) => r[idx]).filter(Boolean);
+  }, [mapping, dataRows]);
+  const ambiguousDates = useMemo(() => hasAmbiguousDates(closeValues), [closeValues]);
+  const detectedOrder = useMemo(() => detectDateOrder(closeValues, localeDateOrder()), [closeValues]);
+  const dateOrder = dateOrderChoice || detectedOrder;
+
+  const inReview = step === "review" || step === "importing" || step === "done";
+  const rows = useMemo(() => {
+    if (!inReview) return [];
+    return buildImportRows(dataRows, mapping, {
+      pipelines,
+      defaultPipelineId: defaultPipeline?.id || null,
+      defaultStageId: defaultStageId || defaultStages[0]?.id || null,
+      assignees,
+      customFields: lookups.customFields,
+      dateOrder,
+      forceOwner
+    });
+  }, [inReview, dataRows, mapping, pipelines, defaultPipeline, defaultStageId, defaultStages, assignees, lookups.customFields, dateOrder, forceOwner]);
+  const plan = useMemo(
+    () => (inReview && existing.deals ? planImport(rows, { contacts: contactList, deals: existing.deals, duplicateMode: dupMode, createContacts }) : null),
+    [inReview, rows, contactList, existing.deals, dupMode, createContacts]
+  );
+  const summary = useMemo(() => (plan ? summarizePlan(plan) : null), [plan]);
+
+  /* ── Upload ─────────────────────────────────────────────────────────────────────────────── */
+
+  const readFile = (selected) => {
     if (!selected) return;
-
-    if (!selected.name.endsWith(".csv") && selected.type !== "text/csv") {
-      setErrorMsg("Please upload a valid .csv spreadsheet file");
+    if (!/\.csv$/i.test(selected.name) && selected.type !== "text/csv") {
+      setErrorMsg("Please choose a .csv file. In Excel or Google Sheets use File → Download → CSV.");
       return;
     }
-
-    setFile(selected);
+    if (selected.size > 10 * 1024 * 1024) {
+      setErrorMsg("That file is larger than 10 MB. Split it into smaller files and import them one by one.");
+      return;
+    }
     setErrorMsg("");
-
     const reader = new FileReader();
+    reader.onerror = () => setErrorMsg("Could not read that file. Try saving it again as CSV.");
     reader.onload = (event) => {
-      try {
-        const text = event.target?.result;
-        const rows = parseCSV(text);
-        if (rows.length === 0) {
-          setErrorMsg("No valid opportunity records found in this file.");
-          setParsedRows([]);
-        } else {
-          setParsedRows(rows);
-        }
-      } catch (err) {
-        setErrorMsg(err.message || "Failed to parse CSV file");
-        setParsedRows([]);
+      const table = parseRFC4180Csv(String(event.target?.result || ""));
+      if (table.length < 2) {
+        setErrorMsg("The file needs a header row and at least one row of data.");
+        return;
       }
+      const head = table[0].map((h, i) => String(h || "").trim() || `Column ${i + 1}`);
+      const body = table.slice(1);
+      if (body.length > MAX_IMPORT_ROWS) {
+        setErrorMsg(`This file has ${body.length.toLocaleString()} rows. Import up to ${MAX_IMPORT_ROWS.toLocaleString()} at a time.`);
+        return;
+      }
+      setFile(selected);
+      setHeaders(head);
+      setDataRows(body);
+      setMapping(autoMapColumns(head, fields));
+      setStep("map");
     };
     reader.readAsText(selected);
   };
 
-  const handleExecuteImport = async () => {
-    if (parsedRows.length === 0) {
-      toast.error("No valid opportunities to import");
-      return;
-    }
-    if (!accountId) {
-      toast.error("Open a sub-account before importing opportunities.");
-      return;
-    }
+  const downloadTemplate = () => {
+    downloadCsvFile(buildTemplateCsv(activePipeline || defaultPipeline), "opportunities_import_template.csv");
+    toast.success("Template downloaded");
+  };
 
-    setImporting(true);
+  /* ── Map ────────────────────────────────────────────────────────────────────────────────── */
+
+  const setColumnField = (col, key) => {
+    setMapping((prev) => prev.map((k, i) => (i === col ? key : key && k === key ? "" : k)));
+  };
+  const example = (col) => {
+    for (const r of dataRows.slice(0, 20)) {
+      const v = String(r[col] ?? "").trim();
+      if (v) return v;
+    }
+    return "";
+  };
+  const hasName = mapping.some((k) => NAME_FIELDS.includes(k));
+  const mappedCount = mapping.filter(Boolean).length;
+
+  const goReview = async () => {
+    if (!hasName) return;
+    setStep("review");
+    if (existing.deals) return;
+    setExisting({ loading: true, deals: null, limited: false, failed: false });
     try {
-      const now = new Date().toISOString();
-      const byEmail = new Map(contacts.filter((c) => c.email).map((c) => [String(c.email).trim().toLowerCase(), c]));
-      const byPhone = new Map(contacts.filter((c) => c.phone).map((c) => [String(c.phone).replace(/\D/g, "").slice(-10), c]));
-      let linked = 0;
-
-      // Firestore batches hold up to 500 writes.
-      for (let i = 0; i < parsedRows.length; i += 400) {
-        const batch = writeBatch(db);
-        for (const row of parsedRows.slice(i, i + 400)) {
-          const match = (row.contact_email && byEmail.get(row.contact_email.trim().toLowerCase()))
-            || (row.contact_phone && byPhone.get(String(row.contact_phone).replace(/\D/g, "").slice(-10)))
-            || null;
-          if (match) linked++;
-          batch.set(doc(collection(db, "Deal")), {
-            ...row,
-            contact_id: match?.id || null,
-            contact_name: row.contact_name || (match ? `${match.first_name || ""} ${match.last_name || ""}`.trim() : ""),
-            sub_account_id: accountId,
-            agency_id: agencyId || null,
-            source: row.source || "CSV import",
-            created_by: user?.uid || null,
-            created_at: now,
-            updated_at: now,
-            last_stage_change: now
-          });
-        }
-        await batch.commit();
-      }
-      const createdCount = parsedRows.length;
-
-      // History row for the Bulk Actions tab (see integration-proposals/crm.md for the rule).
-      await addDoc(collection(db, "BulkAction"), {
-        action_name: `CSV Import: ${createdCount} opportunities`,
-        name: "CSV Import: Opportunities",
-        channel: "opportunity_import",
-        type: "opportunity_import",
-        status: "completed",
-        count: createdCount,
-        executed_at: now,
-        created_at: now,
-        completed_at: now,
-        pipeline_name: activePipeline?.name || "",
-        pipeline_id: activePipeline?.id || "",
-        sub_account_id: accountId,
-        agency_id: agencyId || null,
-        user_email: user?.email || null
-      }).catch(() => null);
-
-      toast.success(`Imported ${createdCount} ${createdCount === 1 ? "opportunity" : "opportunities"}${linked ? ` (${linked} linked to existing contacts)` : ""}`);
-      onImportComplete?.();
-      onOpenChange(false);
-      resetState();
+      const res = await loadDealsForImport(accountId, user?.uid, restricted);
+      setExisting({ loading: false, deals: res.deals, limited: res.limited, failed: false });
     } catch (err) {
-      console.error("Import error:", err);
-      toast.error(err?.code === "permission-denied" ? "You do not have permission to create opportunities." : `Import failed: ${err.message || "unknown error"}`);
-    } finally {
-      setImporting(false);
+      console.warn("Could not load existing opportunities for duplicate checks:", err?.message || err);
+      setExisting({ loading: false, deals: [], limited: false, failed: true });
     }
   };
 
-  const steps = ["Upload File", "Review Rows", "Import"];
-  const currentStep = importing ? 2 : file ? 1 : 0;
+  /* ── Import ─────────────────────────────────────────────────────────────────────────────── */
+
+  const runImport = async () => {
+    if (!plan || !accountId) {
+      if (!accountId) toast.error("Open a sub-account before importing opportunities.");
+      return;
+    }
+    if (!summary.create && !summary.update) {
+      toast.error("No rows can be imported. Fix the problems listed and try again.");
+      return;
+    }
+    setStep("importing");
+    try {
+      const res = await runOpportunityImport(
+        plan,
+        {
+          accountId,
+          agencyId: agencyId || subAccount?.agency_id || null,
+          uid: user?.uid || null,
+          userEmail: user?.email || null,
+          fileName: file?.name || "",
+          batchId: newImportBatchId(),
+          skipAutomation,
+          currency,
+          pipelines,
+          defaultPipeline
+        },
+        (done, total) => setProgress({ done, total })
+      );
+      setOutcome(res);
+      setStep("done");
+      const { created, updated, failed } = res.counts;
+      if (created + updated > 0) {
+        toast.success(`Imported ${plural(created + updated, "opportunity", "opportunities")}${failed ? ` (${failed} failed)` : ""}`);
+        onImportComplete?.(res);
+      } else toast.error("Nothing was imported. Download the report to see why.");
+    } catch (err) {
+      console.error("Import error:", err);
+      toast.error(`Import stopped: ${err?.message || "unknown error"}`);
+      setOutcome({ results: [], counts: { created: 0, updated: 0, skipped: 0, failed: rows.length, contactsCreated: 0 }, error: err?.message || "Unknown error" });
+      setStep("done");
+    }
+  };
+
+  const downloadReport = (results) => {
+    downloadCsvFile(buildReportCsv(headers, results), `opportunity_import_report_${new Date().toISOString().slice(0, 10)}.csv`);
+  };
+  const planResults = () =>
+    (plan?.entries || []).map((e) => ({
+      line: e.row.line,
+      outcome: e.action === "fail" ? "failed" : e.action === "skip" ? "skipped" : e.action === "update" ? "updated" : "created",
+      reason: [e.reason, ...(e.action === "fail" ? [] : e.row.warnings || [])].filter(Boolean).join("; ") || null,
+      cells: e.row.cells
+    }));
+
+  const handleOpenChange = (v) => {
+    if (!v && step === "importing") return; // never close mid-import
+    if (!v) reset();
+    onOpenChange(v);
+  };
+
+  /* ── Render ─────────────────────────────────────────────────────────────────────────────── */
+
+  const currentStep = STEP_INDEX[step] ?? 0;
+  const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(val) => {
-        if (!val) resetState();
-        onOpenChange(val);
-      }}
-    >
-      <DialogContent className="flex max-h-[88vh] max-w-xl flex-col gap-0 p-0">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col gap-0 p-0">
         <div className="border-b border-line px-5 py-4 pr-12">
           <DialogTitle className="text-[15px] font-semibold text-ink">Import Opportunities</DialogTitle>
           <DialogDescription className="mt-0.5 text-[12.5px] text-ink-3">
-            Upload a CSV file to add deals to{" "}
-            <span className="font-medium text-ink-2">{activePipeline?.name || "the current pipeline"}</span>.
+            Add or update opportunities from a CSV file. Rows without a pipeline go to{" "}
+            <span className="font-medium text-ink-2">{defaultPipeline?.name || "the current pipeline"}</span>.
           </DialogDescription>
-          <ol className="mt-3 flex items-center gap-2" aria-label="Import progress">
-            {steps.map((label, i) => {
-              const done = i < currentStep;
-              const active = i === currentStep;
+          <ol className="mt-3 flex flex-wrap items-center gap-2" aria-label="Import progress">
+            {STEPS.map((s, i) => {
+              const done = i < currentStep || step === "done";
+              const active = i === currentStep && step !== "done";
               return (
-                <li key={label} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
+                <li key={s.key} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
                   {i > 0 && <span aria-hidden="true" className="h-px w-6 bg-line-2" />}
                   <span
                     aria-hidden="true"
                     className={cn(
                       "grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-medium tabular-nums",
-                      active
-                        ? "bg-primary text-white"
-                        : done
-                          ? "bg-surface-4 text-ink-2"
-                          : "border border-line text-ink-3"
+                      active ? "bg-primary text-white" : done ? "bg-surface-4 text-ink-2" : "border border-line text-ink-3"
                     )}
                   >
                     {done ? <Check className="h-3 w-3" /> : i + 1}
                   </span>
                   <span className={cn("text-[12px]", active ? "font-medium text-ink" : "text-ink-3")}>
-                    {label}
+                    {s.label}
                     {done && <span className="sr-only"> (done)</span>}
                   </span>
                 </li>
@@ -298,87 +382,261 @@ export default function ImportOpportunitiesModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {!file ? (
+          {step === "upload" && (
             <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv"
-                onChange={handleFileChange}
-                className="hidden"
-                tabIndex={-1}
-                aria-hidden="true"
-              />
+              <input ref={fileInputRef} type="file" accept=".csv,text/csv" onChange={(e) => readFile(e.target.files?.[0])} className="hidden" tabIndex={-1} aria-hidden="true" />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex w-full flex-col items-center justify-center rounded-xl border border-dashed border-line-2 bg-surface-1 px-6 py-10 text-center transition-colors hover:border-primary/60 hover:bg-surface-2"
+                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => { e.preventDefault(); setDragOver(false); readFile(e.dataTransfer.files?.[0]); }}
+                className={cn(
+                  "flex w-full flex-col items-center justify-center rounded-xl border border-dashed bg-surface-1 px-6 py-10 text-center transition-colors hover:border-primary/60 hover:bg-surface-2",
+                  dragOver ? "border-primary/70 bg-surface-2" : "border-line-2"
+                )}
               >
                 <span className="mb-3 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface-2">
                   <Upload aria-hidden="true" className="h-[18px] w-[18px] text-ink-3" />
                 </span>
-                <span className="text-[13.5px] font-medium text-ink">Choose a CSV File</span>
-                <span className="mt-1 text-[12px] text-ink-3">
-                  Include a header row: Opportunity Name, Contact Name, Value, Stage and so on.
-                </span>
+                <span className="text-[13.5px] font-medium text-ink">Choose a CSV file or drop it here</span>
+                <span className="mt-1 text-[12px] text-ink-3">The first row should name the columns. You&apos;ll match them to opportunity fields next.</span>
               </button>
-            </>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex h-12 items-center gap-3 rounded-xl border border-line bg-surface-1 px-3">
-                <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-ink">{file.name}</p>
-                  <p className="text-[12px] tabular-nums text-ink-3">
-                    {(file.size / 1024).toFixed(1)} KB · {parsedRows.length} opportunities ready
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Remove file"
-                  title="Remove file"
-                  onClick={resetState}
-                  disabled={importing}
-                  className="h-7 w-7 text-ink-4 hover:bg-surface-3 hover:text-ink"
-                >
-                  <X aria-hidden="true" className="h-4 w-4" />
-                </Button>
+              <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
+                <FileSpreadsheet aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+                <span>Not sure how to lay it out?</span>
+                <button type="button" onClick={downloadTemplate} className="inline-flex items-center gap-1 rounded font-medium text-blue-300 transition-colors hover:text-blue-400">
+                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                  Download Template
+                </button>
               </div>
+            </>
+          )}
 
-              {parsedRows.length > 0 && (
-                <div className="max-h-56 overflow-auto rounded-xl border border-line">
+          {step === "map" && (
+            <>
+              <FileBar file={file} rows={dataRows.length} onRemove={reset} />
+
+              <section className="space-y-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-[13px] font-medium text-ink">Match your columns</h3>
+                  <p className="text-[12px] text-ink-3 tabular-nums">{mappedCount} of {headers.length} columns will be imported</p>
+                </div>
+                <div className="max-h-72 overflow-auto rounded-xl border border-line">
                   <table className="w-full text-left text-[12.5px]">
-                    <thead className="sticky top-0 border-b border-line bg-surface-2 text-[12px] text-ink-3">
+                    <thead className="sticky top-0 z-10 border-b border-line bg-surface-2 text-[12px] text-ink-3">
                       <tr>
-                        <th scope="col" className="h-9 px-3 font-medium">Opportunity</th>
-                        <th scope="col" className="h-9 px-3 font-medium">Contact</th>
-                        <th scope="col" className="h-9 px-3 text-right font-medium">Value</th>
-                        <th scope="col" className="h-9 px-3 font-medium">Stage</th>
+                        <th scope="col" className="h-9 px-3 font-medium">Column in your file</th>
+                        <th scope="col" className="h-9 px-3 font-medium">Example</th>
+                        <th scope="col" className="h-9 w-[44%] px-3 font-medium">Import as</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
-                      {parsedRows.slice(0, 10).map((row, idx) => (
-                        <tr key={idx} className="h-10 transition-colors hover:bg-surface-2">
-                          <td className="max-w-[160px] truncate px-3 font-medium text-ink">{row.title}</td>
-                          <td className="max-w-[130px] truncate px-3 text-ink-2">{row.contact_name || "—"}</td>
-                          <td className="px-3 text-right tabular-nums text-ink-2">${row.value.toLocaleString()}</td>
-                          <td className="px-3">
-                            <StatusPill dot={false}>{row.stage}</StatusPill>
+                      {headers.map((h, col) => (
+                        <tr key={`${h}-${col}`} className={cn("h-11", !mapping[col] && "text-ink-4")}>
+                          <td className="max-w-[180px] truncate px-3 font-medium text-ink-2" title={h}>{h}</td>
+                          <td className="max-w-[180px] truncate px-3 text-ink-3" title={example(col)}>{example(col) || "—"}</td>
+                          <td className="px-3 py-1.5">
+                            <NativeSelect size="sm" aria-label={`Import column ${h} as`} value={mapping[col] || ""} onChange={(e) => setColumnField(col, e.target.value)}>
+                              <option value="">Don&apos;t import</option>
+                              {fields.map((f) => {
+                                const usedBy = mapping.findIndex((k, i) => k === f.key && i !== col);
+                                return (
+                                  <option key={f.key} value={f.key}>
+                                    {f.custom ? `Custom: ${f.label}` : f.label}{usedBy >= 0 ? ` (now: ${headers[usedBy]})` : ""}
+                                  </option>
+                                );
+                              })}
+                            </NativeSelect>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  {parsedRows.length > 10 && (
-                    <p className="border-t border-line bg-surface-1 px-3 py-2 text-center text-[12px] tabular-nums text-ink-3">
-                      {parsedRows.length - 10} more opportunities will be imported
+                </div>
+                {!hasName && (
+                  <p role="alert" className="flex items-center gap-1.5 text-[12.5px] text-amber-300">
+                    <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
+                    Match a column to Opportunity name (or Contact name) so every opportunity gets a name.
+                  </p>
+                )}
+              </section>
+
+              <section className="grid gap-4 rounded-xl border border-line bg-surface-1 p-4 sm:grid-cols-2">
+                {forceOwner && (
+                  <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2 sm:col-span-2">
+                    Your account only works with opportunities assigned to you, so everything you import is assigned to you.
+                  </p>
+                )}
+                <div className="space-y-1.5">
+                  <label htmlFor="imp-pipeline" className="block text-[12.5px] font-medium text-ink-2">Pipeline for rows without one</label>
+                  <NativeSelect id="imp-pipeline" value={defaultPipeline?.id || ""} onChange={(e) => { setDefaultPipelineId(e.target.value); setDefaultStageId(null); }}>
+                    {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name || "Untitled pipeline"}</option>)}
+                  </NativeSelect>
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="imp-stage" className="block text-[12.5px] font-medium text-ink-2">Stage for rows without one</label>
+                  <NativeSelect id="imp-stage" value={defaultStageId || defaultStages[0]?.id || ""} onChange={(e) => setDefaultStageId(e.target.value)} disabled={!defaultStages.length}>
+                    {defaultStages.map((s, i) => <option key={s.id || i} value={s.id || ""}>{s.name}</option>)}
+                  </NativeSelect>
+                </div>
+                <p className="text-[12px] text-ink-3 sm:col-span-2">
+                  Pipeline and Stage columns can hold a name or an ID (capital letters don&apos;t matter). A blank stage uses the
+                  stage above, or the first stage of the row&apos;s pipeline.
+                </p>
+
+                {ambiguousDates && (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label htmlFor="imp-date-order" className="block text-[12.5px] font-medium text-ink-2">Dates like &ldquo;{closeValues.find((v) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(String(v).trim()))}&rdquo; mean</label>
+                    <NativeSelect id="imp-date-order" value={dateOrder} onChange={(e) => setDateOrderChoice(e.target.value)} className="sm:max-w-xs">
+                      <option value="dmy">Day first (31/12/2026)</option>
+                      <option value="mdy">Month first (12/31/2026)</option>
+                    </NativeSelect>
+                  </div>
+                )}
+
+                <label className="flex items-start gap-2.5 text-[13px] sm:col-span-2">
+                  <Checkbox checked={createContacts} onCheckedChange={(v) => setCreateContacts(v === true)} className="mt-0.5" />
+                  <span>
+                    <span className="block font-medium text-ink">Create contacts that don&apos;t exist yet</span>
+                    <span className="block text-[12px] text-ink-3">Rows are matched to contacts by email, then phone (last 10 digits). Off: unmatched rows are imported without a linked contact.</span>
+                  </span>
+                </label>
+
+                <fieldset className="space-y-1.5 sm:col-span-2">
+                  <legend className="text-[12.5px] font-medium text-ink-2">If the contact already has an open opportunity in that pipeline</legend>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {DUPLICATE_MODES.map((m) => (
+                      <label
+                        key={m.key}
+                        className={cn(
+                          "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-[12.5px] transition-colors",
+                          dupMode === m.key ? "border-primary/50 bg-primary/5" : "border-line hover:border-line-2"
+                        )}
+                      >
+                        <input type="radio" name="imp-dup" className="mt-0.5 accent-[rgb(59,130,246)]" checked={dupMode === m.key} onChange={() => setDuplicateMode(m.key)} />
+                        <span>
+                          <span className="block font-medium text-ink">{m.label}</span>
+                          <span className="block text-[12px] text-ink-3">{m.hint}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-[12px] text-ink-3">
+                    {allowDuplicates
+                      ? "Your account allows more than one open opportunity per contact in a pipeline."
+                      : "Your account allows one open opportunity per contact in each pipeline (Settings › Opportunities & Pipelines)."}
+                  </p>
+                </fieldset>
+
+                <label className="flex items-start gap-2.5 text-[13px] sm:col-span-2">
+                  <Checkbox checked={skipAutomation} onCheckedChange={(v) => setSkipAutomation(v === true)} className="mt-0.5" />
+                  <span>
+                    <span className="block font-medium text-ink">Don&apos;t trigger workflows for imported opportunities</span>
+                    <span className="block text-[12px] text-ink-3">Useful when moving old deals in: no &ldquo;opportunity created&rdquo; automations run for the opportunities this import creates. Updates to existing opportunities still run their workflows.</span>
+                  </span>
+                </label>
+              </section>
+            </>
+          )}
+
+          {step === "review" && (
+            <>
+              <FileBar file={file} rows={dataRows.length} />
+              {existing.loading || !plan ? (
+                <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3">
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                  Checking your existing contacts and opportunities…
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    <Stat label="New" value={summary.create} />
+                    <Stat label="Updates" value={summary.update} />
+                    <Stat label="Skipped" value={summary.skip} muted />
+                    <Stat label="Problems" value={summary.fail} danger={summary.fail > 0} />
+                    <Stat label="New contacts" value={summary.newContacts} muted />
+                  </div>
+                  {(existing.limited || existing.failed) && (
+                    <p className="flex items-start gap-1.5 text-[12.5px] text-amber-300">
+                      <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      {existing.failed
+                        ? "Existing opportunities couldn't be checked, so duplicates won't be detected."
+                        : "You can only see your own opportunities, so duplicates are only checked against those."}
                     </p>
                   )}
-                </div>
+
+                  <section className="space-y-2">
+                    <h3 className="text-[13px] font-medium text-ink">First {Math.min(5, rows.length)} rows</h3>
+                    <div className="overflow-x-auto rounded-xl border border-line">
+                      <table className="w-full text-left text-[12.5px]">
+                        <thead className="border-b border-line bg-surface-2 text-[12px] text-ink-3">
+                          <tr className="whitespace-nowrap">
+                            <th scope="col" className="h-9 px-3 font-medium">Row</th>
+                            <th scope="col" className="h-9 px-3 font-medium">Opportunity</th>
+                            <th scope="col" className="h-9 px-3 font-medium">Contact</th>
+                            <th scope="col" className="h-9 px-3 font-medium">Pipeline › Stage</th>
+                            <th scope="col" className="h-9 px-3 text-right font-medium">Value</th>
+                            <th scope="col" className="h-9 px-3 font-medium">Status</th>
+                            <th scope="col" className="h-9 px-3 font-medium">Owner</th>
+                            <th scope="col" className="h-9 px-3 font-medium">Will be</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                          {plan.entries.slice(0, 5).map((e) => {
+                            const r = e.row;
+                            const pill = ACTION_PILL[e.action];
+                            return (
+                              <tr key={r.line} className="h-10 align-middle">
+                                <td className="px-3 tabular-nums text-ink-4">{r.line}</td>
+                                <td className="max-w-[150px] truncate px-3 font-medium text-ink" title={r.title}>{r.title || "—"}</td>
+                                <td className="max-w-[140px] truncate px-3 text-ink-2" title={r.contact.email || r.contact.phone}>
+                                  {r.contact.name || r.contact.email || r.contact.phone || "—"}
+                                  {e.contactRef?.pending && <span className="ml-1 text-[11px] text-ink-4">(new)</span>}
+                                </td>
+                                <td className="max-w-[170px] truncate px-3 text-ink-2">{r.pipeline ? `${r.pipeline.name} › ${r.stage?.name || "—"}` : "—"}</td>
+                                <td className="px-3 text-right tabular-nums text-ink-2">{r.provided.has("value") ? formatCurrency(r.deal.value, currency) : "—"}</td>
+                                <td className="px-3 capitalize text-ink-2">{r.deal.status || "open"}</td>
+                                <td className="max-w-[110px] truncate px-3 text-ink-2">{r.deal.owner_name || "—"}</td>
+                                <td className="px-3" title={e.reason || undefined}>
+                                  <StatusPill tone={pill.tone} dot={false}>{pill.label}</StatusPill>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+
+                  <ProblemList
+                    entries={plan.entries.filter((e) => e.action === "fail" || e.action === "skip")}
+                    onDownload={() => downloadReport(planResults())}
+                  />
+                  {summary.warnings > 0 && (
+                    <p className="text-[12.5px] text-ink-3">
+                      {plural(summary.warnings, "row")} will import with a note (for example an owner that isn&apos;t a team member). They&apos;re listed in the report after the import.
+                    </p>
+                  )}
+                </>
               )}
+            </>
+          )}
+
+          {step === "importing" && (
+            <div className="space-y-3 py-8" role="status" aria-live="polite">
+              <p className="text-center text-[13.5px] font-medium text-ink">Importing… please keep this window open.</p>
+              <div className="mx-auto h-2 max-w-md overflow-hidden rounded-full bg-surface-3">
+                <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} />
+              </div>
+              <p className="text-center text-[12.5px] tabular-nums text-ink-3">
+                {progress.done.toLocaleString()} of {progress.total.toLocaleString()} saved ({pct}%)
+              </p>
             </div>
+          )}
+
+          {step === "done" && outcome && (
+            <DoneSummary outcome={outcome} onDownload={() => downloadReport(outcome.results)} />
           )}
 
           {errorMsg && (
@@ -387,35 +645,145 @@ export default function ImportOpportunitiesModal({
               <span>{errorMsg}</span>
             </div>
           )}
-
-          <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
-            <FileSpreadsheet aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
-            <span>Not sure about the columns?</span>
-            <button
-              type="button"
-              onClick={handleDownloadSample}
-              className="inline-flex items-center gap-1 rounded font-medium text-blue-300 transition-colors hover:text-blue-400"
-            >
-              <Download aria-hidden="true" className="h-3.5 w-3.5" />
-              Download Template
-            </button>
-          </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={importing}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={parsedRows.length === 0 || importing} onClick={handleExecuteImport}>
-            {importing && <Loader2 aria-hidden="true" className="animate-spin" />}
-            {importing
-              ? `Importing ${parsedRows.length}…`
-              : parsedRows.length > 0
-                ? `Import ${parsedRows.length} Opportunities`
-                : "Import Opportunities"}
-          </Button>
+        <div className="flex items-center gap-2 border-t border-line px-5 py-3">
+          <div className="mr-auto">
+            {step === "map" && (
+              <Button type="button" variant="ghost" size="sm" onClick={reset}>
+                <ArrowLeft aria-hidden="true" />
+                Choose Another File
+              </Button>
+            )}
+            {step === "review" && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setStep("map")}>
+                <ArrowLeft aria-hidden="true" />
+                Back to Columns
+              </Button>
+            )}
+          </div>
+          {step !== "done" && (
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={step === "importing"}>
+              Cancel
+            </Button>
+          )}
+          {step === "map" && (
+            <Button type="button" onClick={goReview} disabled={!hasName || !pipelines.length}>
+              Review Import
+            </Button>
+          )}
+          {step === "review" && (
+            <Button type="button" onClick={runImport} disabled={!plan || !(summary?.create || summary?.update)}>
+              {summary && (summary.create || summary.update)
+                ? `Import ${plural(summary.create + summary.update, "Opportunity", "Opportunities")}`
+                : "Nothing to Import"}
+            </Button>
+          )}
+          {step === "importing" && (
+            <Button type="button" disabled>
+              <Loader2 aria-hidden="true" className="animate-spin" />
+              Importing…
+            </Button>
+          )}
+          {step === "done" && (
+            <Button type="button" onClick={() => handleOpenChange(false)}>Done</Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function FileBar({ file, rows, onRemove }) {
+  if (!file) return null;
+  return (
+    <div className="flex h-12 items-center gap-3 rounded-xl border border-line bg-surface-1 px-3">
+      <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-medium text-ink">{file.name}</p>
+        <p className="text-[12px] tabular-nums text-ink-3">{(file.size / 1024).toFixed(1)} KB · {plural(rows, "row")}</p>
+      </div>
+      {onRemove && (
+        <Button type="button" variant="ghost" size="icon" aria-label="Remove file" title="Remove file" onClick={onRemove} className="h-7 w-7 text-ink-4 hover:bg-surface-3 hover:text-ink">
+          <X aria-hidden="true" className="h-4 w-4" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, muted = false, danger = false }) {
+  return (
+    <div className="rounded-lg border border-line bg-surface-1 px-3 py-2">
+      <p className="text-[11.5px] text-ink-3">{label}</p>
+      <p className={cn("text-[18px] font-semibold tabular-nums", danger ? "text-red-300" : muted ? "text-ink-2" : "text-ink")}>{Number(value || 0).toLocaleString()}</p>
+    </div>
+  );
+}
+
+function ProblemList({ entries, onDownload }) {
+  if (!entries.length) return null;
+  return (
+    <section className="space-y-2 rounded-xl border border-line bg-surface-1 p-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-[13px] font-medium text-ink">{plural(entries.length, "row")} won&apos;t be imported</h3>
+        <Button type="button" variant="ghost" size="sm" onClick={onDownload} className="text-blue-300">
+          <Download aria-hidden="true" />
+          Download These Rows
+        </Button>
+      </div>
+      <ul className="space-y-1 text-[12.5px]">
+        {entries.slice(0, 6).map((e) => (
+          <li key={e.row.line} className="flex gap-2">
+            <span className="w-14 shrink-0 tabular-nums text-ink-4">Row {e.row.line}</span>
+            <span className={e.action === "fail" ? "text-red-300" : "text-ink-2"}>{e.reason}</span>
+          </li>
+        ))}
+      </ul>
+      {entries.length > 6 && <p className="text-[12px] text-ink-4">…and {plural(entries.length - 6, "more row")}. Download the rows to see them all.</p>}
+    </section>
+  );
+}
+
+function DoneSummary({ outcome, onDownload }) {
+  const { counts, results, error } = outcome;
+  const reasons = new Map();
+  for (const r of results) {
+    if (!r.reason || (r.outcome !== "failed" && r.outcome !== "skipped")) continue;
+    const key = `${r.outcome}: ${r.reason.replace(/“[^”]*”/g, "“…”")}`;
+    reasons.set(key, (reasons.get(key) || 0) + 1);
+  }
+  const top = [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const hasReport = results.some((r) => r.reason);
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <Stat label="Created" value={counts.created} />
+        <Stat label="Updated" value={counts.updated} />
+        <Stat label="Skipped" value={counts.skipped} muted />
+        <Stat label="Failed" value={counts.failed} danger={counts.failed > 0} />
+        <Stat label="New contacts" value={counts.contactsCreated} muted />
+      </div>
+      {error && <p role="alert" className="text-[12.5px] text-red-300">The import stopped early: {error}</p>}
+      {top.length > 0 && (
+        <section className="space-y-1.5">
+          <h3 className="text-[13px] font-medium text-ink">Why some rows weren&apos;t imported</h3>
+          <ul className="space-y-1 text-[12.5px] text-ink-2">
+            {top.map(([reason, n]) => (
+              <li key={reason} className="flex gap-2">
+                <span className="w-10 shrink-0 text-right tabular-nums text-ink-4">{n}×</span>
+                <span className="first-letter:uppercase">{reason}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {hasReport && (
+        <Button type="button" variant="outline" size="sm" onClick={onDownload}>
+          <Download aria-hidden="true" />
+          Download Report (CSV)
+        </Button>
+      )}
+    </div>
   );
 }
