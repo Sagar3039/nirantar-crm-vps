@@ -193,14 +193,20 @@ export default function OpportunityModal({
   }, [open, deal?.id]);
 
   // Pipelines that arrive after the window opened: pick the default one if nothing is chosen yet.
+  // Works on the LATEST form (functional update): on open this effect runs in the same commit as the reset above,
+  // and reading `form` from this render would overwrite the freshly loaded deal with the previous (empty) form.
   useEffect(() => {
-    if (!open || form.pipelineId || !pipelines.length) return;
-    const pipeId = current?.pipeline_id && pipelines.some((p) => p.id === current.pipeline_id) ? current.pipeline_id : defaultPipelineId();
-    const st = sortedStages(pipelines.find((p) => p.id === pipeId));
-    const stageName = current ? dealStageName(current, st) || stageNameOf(st[0]) : prefilledStage && st.some((s) => stageNameOf(s) === prefilledStage) ? prefilledStage : stageNameOf(st[0]) || "";
-    const next = { ...form, pipelineId: pipeId, stage: stageName };
-    if (formSnapshot(form) === baseline) setBaseline(formSnapshot(next));
-    setForm(next);
+    if (!open || !pipelines.length) return;
+    setForm((f) => {
+      if (f.pipelineId) return f;
+      const pipeId = current?.pipeline_id && pipelines.some((p) => p.id === current.pipeline_id) ? current.pipeline_id : defaultPipelineId();
+      const st = sortedStages(pipelines.find((p) => p.id === pipeId));
+      const stageName = current ? dealStageName(current, st) || stageNameOf(st[0]) : prefilledStage && st.some((s) => stageNameOf(s) === prefilledStage) ? prefilledStage : stageNameOf(st[0]) || "";
+      const next = { ...f, pipelineId: pipeId, stage: stageName };
+      const before = formSnapshot(f);
+      setBaseline((b) => (b === before ? formSnapshot(next) : b));
+      return next;
+    });
   }, [open, pipelines]);
 
   // Fresh contact details for the quick view (the deal only carries a copy).

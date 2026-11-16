@@ -1213,9 +1213,9 @@ export default function PipelineBoard({
               <p className="text-[12.5px] text-ink-3 tabular-nums">
                 {narrowed ? `${sorted.length} of ${plural(pipelineDeals.length)}` : plural(sorted.length)}
                 <span className="mx-1.5 text-ink-4">·</span>
-                <span className="text-ink-2" title={formatMoney(totals.total, currency)}>{formatMoney(totals.total, currency, { compact: true })}</span>
+                <span className="text-ink-2" title={formatMoney(totals.total, currency)}>{formatMoney(totals.total, currency)}</span>
                 <span className="mx-1.5 text-ink-4">·</span>
-                <span title="Value × win probability">{formatMoney(totals.weighted, currency, { compact: true })} weighted</span>
+                <span title="Value × win probability">{formatMoney(totals.weighted, currency)} weighted</span>
               </p>
             )}
 
@@ -1225,7 +1225,7 @@ export default function PipelineBoard({
                 onChange={setSearchQuery}
                 placeholder="Search name, contact, phone, tag…"
                 aria-label="Search opportunities"
-                className="w-full sm:w-60"
+                className="w-full sm:w-52"
               />
               <StatusFilterMenu value={filters.status} onChange={(status) => setFilters({ ...filters, status })} />
               <FilterBar
@@ -1279,9 +1279,9 @@ export default function PipelineBoard({
                   {selectMode ? "Done" : "Select"}
                 </Button>
               )}
-              <Button size="sm" variant="ghost" onClick={() => setShowManageFields(true)}>
+              <Button size="sm" variant="ghost" onClick={() => setShowManageFields(true)} aria-label="Customize cards" title="Customize cards">
                 <SlidersHorizontal aria-hidden="true" />
-                <span className="hidden sm:inline">Customize Cards</span>
+                <span className="hidden 2xl:inline">Customize Cards</span>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

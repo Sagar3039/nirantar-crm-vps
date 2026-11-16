@@ -467,7 +467,7 @@ export const fmtMoney = (v) => `$${num(v).toLocaleString(undefined, { maximumFra
 /** Whole-unit money in a currency (ISO code); the code + number when the browser does not know the code. */
 export function fmtCurrency(v, currency = "USD") {
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD", maximumFractionDigits: 0 }).format(num(v));
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD", currencyDisplay: "narrowSymbol", maximumFractionDigits: 0 }).format(num(v));
   } catch {
     return `${currency} ${num(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
   }

@@ -413,6 +413,7 @@ export function formatCurrency(amount, currency = "USD", { compact = false } = {
   try {
     return new Intl.NumberFormat(undefined, {
       style: "currency",
+      currencyDisplay: "narrowSymbol",
       currency: code,
       maximumFractionDigits: compact || Number.isInteger(n) ? 0 : 2,
       notation: compact && Math.abs(n) >= 10000 ? "compact" : "standard"
