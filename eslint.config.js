@@ -34,6 +34,9 @@ export default [
     },
     rules: {
       "no-unused-vars": "off",
+      // The spreads above each carry their own `rules`, which this block replaces, so the important ones are listed here.
+      "no-undef": "error",
+      "react/jsx-no-undef": "error",
       "react/jsx-uses-vars": "error",
       "react/jsx-uses-react": "error",
       "unused-imports/no-unused-imports": "error",

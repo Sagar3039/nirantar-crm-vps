@@ -7,6 +7,9 @@ import DevicePhoneMockup from "./DevicePhoneMockup";
 import { sendSmsMessage } from "@/lib/smsService";
 import { renderTemplate } from "@/lib/templateRender";
 import { auth } from "@/lib/firebase";
+import { uploadFile, safeFileName } from "@/lib/storageUpload";
+
+const MAX_SNIPPET_FILES_BYTES = 10 * 1024 * 1024; // same cap as message attachments
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,6 +54,7 @@ export default function CreateTextSnippetModal({
   const [testPhone, setTestPhone] = useState("");
   const [sendingTest, setSendingTest] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
 
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -117,27 +121,35 @@ export default function CreateTextSnippetModal({
   };
 
   // Add attachment from file picker
-  const handleFileUpload = (e) => {
+  // Files go to Storage under this sub-account's conversation files, so inserting the snippet can attach them.
+  const handleFileUpload = async (e) => {
     const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setAttachments((prev) => [
-          ...prev,
-          {
-            name: file.name,
-            size: file.size,
-            url: event.target?.result,
-            type: file.type
-          }
-        ]);
-      };
-      reader.readAsDataURL(file);
-    });
-
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!files.length) return;
+    if (!accountId) {
+      toast.error("Open a sub-account to attach files.");
+      return;
+    }
+    const used = attachments.reduce((sum, a) => sum + (Number(a.size) || 0), 0);
+    const added = files.reduce((sum, f) => sum + f.size, 0);
+    if (used + added > MAX_SNIPPET_FILES_BYTES) {
+      toast.error("Attachments are limited to 10 MB in total.");
+      return;
+    }
+    setUploadingFiles(true);
+    try {
+      for (const file of files) {
+        const contentType = file.type || "application/octet-stream";
+        const path = `accounts/${accountId}/conversations/snippets/${Date.now()}_${safeFileName(file.name)}`;
+        const { url } = await uploadFile(path, file, { contentType, cacheControl: "private, max-age=3600" });
+        setAttachments((prev) => [...prev, { name: file.name, size: file.size, url, path, type: contentType, content_type: contentType }]);
+      }
+    } catch (err) {
+      console.error("Snippet attachment upload failed:", err);
+      toast.error("Could not upload that file. Try again.");
+    } finally {
+      setUploadingFiles(false);
+    }
   };
 
   // Add attachment through URL
@@ -326,6 +338,11 @@ export default function CreateTextSnippetModal({
                   tabIndex={-1}
                   aria-hidden="true"
                 />
+                {uploadingFiles && (
+                  <p className="flex items-center gap-2 text-[12.5px] text-ink-3" aria-live="polite">
+                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> Uploading...
+                  </p>
+                )}
                 {attachments.length > 0 && (
                   <ul className="divide-y divide-line rounded-lg border border-line">
                     {attachments.map((att, idx) => (
@@ -415,7 +432,7 @@ export default function CreateTextSnippetModal({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" disabled={saving} onClick={handleSubmit}>
+          <Button type="button" disabled={saving || uploadingFiles} onClick={handleSubmit}>
             {saving ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
             {saving ? "Saving…" : "Save Snippet"}
           </Button>

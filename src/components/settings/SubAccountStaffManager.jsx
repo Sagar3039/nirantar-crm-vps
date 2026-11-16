@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/dialog";
 import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
 import { confirmAction } from "@/components/app/confirm";
+import { uploadFile, resizeImageToBlob } from "@/lib/storageUpload";
 import { COUNTRIES } from "@/utils/countries";
 
 const AVATAR_COLORS = [
@@ -132,26 +133,6 @@ function normalizeStaffPhone(raw, dial) {
   return `+${dial}${v.replace(/\D/g, "").replace(/^0+/, "")}`;
 }
 
-/** Resizes a picked photo to a small square JPEG data URL (keeps the user record far below Firestore's 1 MB limit). */
-function resizeAvatar(file, size = 256) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const side = Math.min(img.width, img.height);
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL("image/jpeg", 0.85));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That file isn't an image we can read.")); };
-    img.src = url;
-  });
-}
-
 const cleanError = (err, fallback) => String(err?.message || fallback).replace(/^.*?:\s*(?=[A-Z])/, "").replace(/\s*\[\d{3}\]\s*$/, "");
 
 /** The user editor is a guided flow: one step at a time, Save & Next until the last step. */
@@ -207,6 +188,7 @@ export default function SubAccountStaffManager({ accountId }) {
   // Only a changed availability tab is saved: otherwise editing a name would overwrite the person's real schedule.
   const [availabilityDirty, setAvailabilityDirty] = useState(false);
   const savedSnapshotRef = useRef("");
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const [savedSteps, setSavedSteps] = useState(() => new Set());
   const setAvail = (patch) => { setAvailabilityDirty(true); setUserForm((p) => ({ ...p, availability: { ...p.availability, ...patch } })); };
   const [showAdvancedUserInfo, setShowAdvancedUserInfo] = useState(false);
@@ -513,11 +495,15 @@ export default function SubAccountStaffManager({ accountId }) {
       toast.error("That image is over 10 MB. Pick a smaller one.");
       return;
     }
+    setAvatarUploading(true);
     try {
-      const dataUrl = await resizeAvatar(file);
-      setUserForm(p => ({ ...p, avatar_url: dataUrl }));
+      const blob = await resizeImageToBlob(file);
+      const { url } = await uploadFile(`accounts/${accountId}/staff/${Date.now()}.jpg`, blob, { contentType: "image/jpeg" });
+      setUserForm(p => ({ ...p, avatar_url: url }));
     } catch (err) {
-      toast.error(cleanError(err, "Could not read that image."));
+      toast.error(cleanError(err, "Could not upload that image."));
+    } finally {
+      setAvatarUploading(false);
     }
   };
 
@@ -1278,7 +1264,7 @@ export default function SubAccountStaffManager({ accountId }) {
                         <Users aria-hidden="true" /> Copy From Another User
                       </Button>
                     )}
-                    <Button type="button" variant="outline" size="sm" disabled={savingUser} onClick={() => handleSaveUser({ exit: true })}>
+                    <Button type="button" variant="outline" size="sm" disabled={savingUser || avatarUploading} onClick={() => handleSaveUser({ exit: true })}>
                       Save &amp; Exit
                     </Button>
                   </div>
@@ -1385,8 +1371,8 @@ export default function SubAccountStaffManager({ accountId }) {
 
                       <div className="space-y-1">
                         <h3 className="text-[13.5px] font-semibold text-ink">Profile Image</h3>
-                        <p className="text-xs text-ink-3">
-                          JPG, PNG or WebP, up to 10 MB. It is cropped to a square.
+                        <p className="text-xs text-ink-3" aria-live="polite">
+                          {avatarUploading ? "Uploading photo..." : "JPG, PNG or WebP, up to 10 MB. It is cropped to a square."}
                         </p>
                         <input
                           ref={fileInputRef}
@@ -1921,11 +1907,11 @@ export default function SubAccountStaffManager({ accountId }) {
                         )}
                         <span className="mr-auto" />
                         {next && (
-                          <Button type="button" variant="outline" disabled={savingUser} onClick={() => handleSaveUser({ exit: true })}>
+                          <Button type="button" variant="outline" disabled={savingUser || avatarUploading} onClick={() => handleSaveUser({ exit: true })}>
                             Save &amp; Exit
                           </Button>
                         )}
-                        <Button type="button" disabled={savingUser} onClick={() => handleSaveUser(next ? { advance: true } : { exit: true })}>
+                        <Button type="button" disabled={savingUser || avatarUploading} onClick={() => handleSaveUser(next ? { advance: true } : { exit: true })}>
                           {savingUser && <Loader2 aria-hidden="true" className="animate-spin" />}
                           {next ? <>Save &amp; Next: {next.label} <ChevronRight aria-hidden="true" /></> : "Save & Finish"}
                         </Button>

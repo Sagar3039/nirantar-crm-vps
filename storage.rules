@@ -67,6 +67,30 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Sub-account logo (accounts/{a}/branding/...) and staff photos (accounts/{a}/staff/...). Public read: they appear
+    // on booking pages, invoices and in emails. Only images, at most 5 MB.
+    match /accounts/{accountId}/{kind}/{fileName} {
+      allow read: if kind in ['branding', 'staff'];
+      allow create: if kind in ['branding', 'staff']
+        && canEditAccount(accountId)
+        && request.resource.size > 0
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update: if false;
+      allow delete: if kind in ['branding', 'staff'] && canEditAccount(accountId);
+    }
+
+    // Your own profile photo: users/{uid}/... Public read (shown next to your name); only you can write it.
+    match /users/{uid}/{fileName} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.size > 0
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update: if false;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
     // Media Storage library: accounts/{a}/media/{folder}/{timestamp}_{name}
     match /accounts/{accountId}/media/{folder}/{fileName} {
       allow read: if canUseAccount(accountId);

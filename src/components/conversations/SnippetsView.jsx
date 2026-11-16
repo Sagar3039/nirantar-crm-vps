@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Plus, FolderPlus, Search, Trash2, Copy, Edit, Folder as FolderIcon,
   X, ChevronDown, MessageSquare, Mail, MoreVertical, Filter, FolderInput,
-  FolderOpen
+  FolderOpen, FileText
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/app/kit";

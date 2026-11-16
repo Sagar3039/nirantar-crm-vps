@@ -18,6 +18,7 @@ import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/app/kit";
 
 import { promptText } from "@/components/app/confirm";
+import { uploadFile, imageExtension } from "@/lib/storageUpload";
 const US_STATES = [
   "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
   "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
@@ -177,6 +178,7 @@ const defaultForm = {
 export default function BasicDetailsTab({ accountId, showHeader = true }) {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
+  const [logoUploading, setLogoUploading] = useState(false);
 
   const [form, setForm] = useState(defaultForm);
   const [loading, setLoading] = useState(true);
@@ -248,25 +250,30 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
     setTimeout(() => setCopiedId(false), 2500);
   };
 
-  // Logo upload handler (reads file as Base64 DataURL, validates max 2.5 MB)
-  const handleLogoUpload = (e) => {
+  // Logo upload: the file goes to Storage and only its URL is saved on the sub-account.
+  const handleLogoUpload = async (e) => {
     const file = e.target.files?.[0];
+    if (e.target) e.target.value = "";
     if (!file) return;
-
+    if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) {
+      toast.error("Pick a PNG, JPG, WebP or GIF image. (Many email apps don't show SVG logos.)");
+      return;
+    }
     if (file.size > 2.5 * 1024 * 1024) {
       toast.error("Logo file size exceeds 2.5 MB limit");
       return;
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result;
-      if (dataUrl) {
-        setForm(prev => ({ ...prev, logo_url: dataUrl }));
-        toast.success("Logo uploaded. Click 'Update Information' to save.");
-      }
-    };
-    reader.readAsDataURL(file);
+    setLogoUploading(true);
+    try {
+      const { url } = await uploadFile(`accounts/${accountId}/branding/logo_${Date.now()}.${imageExtension(file.type)}`, file);
+      setForm(prev => ({ ...prev, logo_url: url }));
+      toast.success("Logo uploaded. Click 'Update Information' to save.");
+    } catch (err) {
+      console.error("Logo upload failed:", err);
+      toast.error("Could not upload the logo. Try again.");
+    } finally {
+      setLogoUploading(false);
+    }
   };
 
   const removeLogo = () => {
@@ -505,7 +512,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     onChange={handleLogoUpload}
                     className="hidden"
                   />
@@ -514,9 +521,10 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer"
+                      disabled={logoUploading}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer disabled:opacity-60"
                     >
-                      Upload
+                      {logoUploading ? "Uploading..." : "Upload"}
                     </button>
                     <button
                       type="button"

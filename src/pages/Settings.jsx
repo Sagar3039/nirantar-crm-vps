@@ -32,6 +32,7 @@ import MediaStorageUsage from "@/components/settings/agency/MediaStorageUsage";
 import AuditLogTable from "@/components/settings/agency/AuditLogTable";
 import ApiDocsPanel from "@/components/settings/agency/ApiDocsPanel";
 import TwoFactorSettings from "@/components/settings/agency/TwoFactorSettings";
+import { uploadFile, resizeImageToBlob } from "@/lib/storageUpload";
 
 const navItems = [
   { id: "my-profile", label: "My Profile" },
@@ -228,6 +229,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
   const [passwords, setPasswords] = useState({ current: "", password: "", confirm: "" });
   const [passwordError, setPasswordError] = useState({ field: null, message: "" });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
   useEffect(() => {
@@ -268,18 +270,33 @@ function MyProfile({ user, refreshUserProfile, logout }) {
     }
   }, []);
 
-  const handleImageChange = (e) => {
+  // The photo is cropped to a 512 px square JPEG and uploaded to Storage; only its URL is saved on the profile.
+  const handleImageChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.size > 2.5 * 1024 * 1024) {
-      toast.error("Choose an image smaller than 2.5 MB.");
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
+      toast.error("Pick a JPG, PNG or WebP image.");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setFormData(prev => ({ ...prev, photoURL: reader.result }));
-    };
-    reader.readAsDataURL(file);
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("Choose an image smaller than 10 MB.");
+      return;
+    }
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    setPhotoUploading(true);
+    try {
+      const blob = await resizeImageToBlob(file, { size: 512 });
+      const { url } = await uploadFile(`users/${uid}/avatar_${Date.now()}.jpg`, blob, { contentType: "image/jpeg" });
+      setFormData(prev => ({ ...prev, photoURL: url }));
+      toast.success("Photo uploaded. Click Save Profile to keep it.");
+    } catch (err) {
+      console.error("Photo upload failed:", err);
+      toast.error("Could not upload that photo. Try again.");
+    } finally {
+      setPhotoUploading(false);
+    }
   };
 
   const handleUpdateProfile = async (e) => {
@@ -397,7 +414,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
       <Section flush title="Profile" description="How you appear to your team and in emails you send.">
         <form onSubmit={handleUpdateProfile}>
           <div className="divide-y divide-line border-t border-line">
-            <FieldRow label="Photo" description="Square image, 512×512 px recommended, up to 2.5 MB.">
+            <FieldRow label="Photo" description="JPG, PNG or WebP, up to 10 MB. It is cropped to a square.">
               <div className="flex items-center gap-4">
                 <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full border border-line-2 bg-surface-2">
                   {formData.photoURL ? (
@@ -411,8 +428,8 @@ function MyProfile({ user, refreshUserProfile, logout }) {
                   className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-line-2 bg-surface-1 px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-3 focus-within:ring-2 focus-within:ring-primary/40"
                 >
                   <Camera aria-hidden="true" className="h-4 w-4 text-ink-3" />
-                  Upload Photo
-                  <input id="avatar-upload" type="file" accept="image/*" onChange={handleImageChange} className="sr-only" />
+                  {photoUploading ? "Uploading..." : "Upload Photo"}
+                  <input id="avatar-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleImageChange} disabled={photoUploading} className="sr-only" />
                 </label>
               </div>
             </FieldRow>
@@ -482,7 +499,7 @@ function MyProfile({ user, refreshUserProfile, logout }) {
 
           </div>
           <SectionFooter hint="Email and phone change only through a verified sign-in.">
-            <Button type="submit" size="sm" disabled={savingProfile}>
+            <Button type="submit" size="sm" disabled={savingProfile || photoUploading}>
               {savingProfile ? "Saving…" : "Save Profile"}
             </Button>
           </SectionFooter>

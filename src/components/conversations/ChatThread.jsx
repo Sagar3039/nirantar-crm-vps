@@ -296,16 +296,43 @@ export default function ChatThread({
     toast.success("Snippet created successfully!");
   };
 
-  const handleInsertTemplate = (templateText) => {
-    if (!templateText) return;
-    const populated = renderTemplate(templateText, {
-      contact: contact || {},
-      user: currentUser || auth.currentUser || {},
-      subAccount: { id: accountId }
-    });
-    setMessage((prev) => (prev ? `${prev}\n${populated}` : populated));
+  const handleInsertTemplate = (templateText, snippetAttachments = []) => {
+    const list = Array.isArray(snippetAttachments) ? snippetAttachments : [];
+    // Files saved with the snippet are attached to the message; links added "through URL" go into the text.
+    const files = list.filter((att) => att?.path && att?.url && String(att.path).startsWith(`accounts/${accountId}/conversations/`));
+    const links = list.filter((att) => !att?.path && att?.url && !String(att.url).startsWith("data:")).map((att) => att.url);
+    const text = [templateText || "", ...links].filter(Boolean).join("\n");
+    if (!text && !files.length) return;
+    if (text) {
+      const populated = renderTemplate(text, {
+        contact: contact || {},
+        user: currentUser || auth.currentUser || {},
+        subAccount: { id: accountId }
+      });
+      setMessage((prev) => (prev ? `${prev}\n${populated}` : populated));
+    }
+    if (files.length) {
+      setAttachments((prev) => {
+        const have = new Set(prev.map((x) => x.path));
+        const added = files
+          .filter((att) => !have.has(att.path))
+          .map((att, i) => {
+            const contentType = att.content_type || att.type || "application/octet-stream";
+            return {
+              tempId: `snippet_${Date.now()}_${i}`,
+              path: att.path,
+              url: att.url,
+              name: att.name || String(att.path).split("/").pop(),
+              size: Number(att.size) || 0,
+              content_type: contentType,
+              preview: contentType.startsWith("image/") ? att.url : null,
+            };
+          });
+        return [...prev, ...added].slice(0, 10);
+      });
+    }
     setShowSnippetModal(false);
-    toast.success("Snippet template inserted!");
+    toast.success(files.length ? `Snippet inserted with ${files.length} attachment${files.length === 1 ? "" : "s"}.` : "Snippet template inserted!");
   };
 
   // Real attachments: each file is uploaded to accounts/{accountId}/conversations/{contactId}/ and sent with the
@@ -1180,7 +1207,7 @@ export default function ChatThread({
                     return (
                       <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                         key={tmpl.id || tmpl.name}
-                        onClick={() => handleInsertTemplate(rawBody)}
+                        onClick={() => handleInsertTemplate(rawBody, tmpl.attachments)}
                         className="p-3 rounded-lg border border-line bg-surface-2 hover:bg-surface-3 hover:border-line-2 transition-colors cursor-pointer space-y-2 group"
                       >
                         <div className="flex items-center justify-between">

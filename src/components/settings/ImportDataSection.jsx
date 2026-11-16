@@ -68,7 +68,8 @@ export default function ImportDataSection({ accountId }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedLog, setSelectedLog] = useState(null);
 
-  // Load existing contacts for deduplication check
+  // Load existing contacts for deduplication check (again after each import, so a second file dedupes against it)
+  const [contactsVersion, setContactsVersion] = useState(0);
   useEffect(() => {
     if (!accountId) return;
     const q = query(collection(db, "Contact"), where("sub_account_id", "==", accountId));
@@ -79,7 +80,7 @@ export default function ImportDataSection({ accountId }) {
       .catch((err) => {
         console.warn("Could not preload contacts for deduplication:", err);
       });
-  }, [accountId]);
+  }, [accountId, contactsVersion]);
 
   // Load persistent import history from Firestore Activity collection
   useEffect(() => {
@@ -211,7 +212,8 @@ export default function ImportDataSection({ accountId }) {
       accountId,
       fileName,
       onComplete: () => {
-        loadData();
+        // Import history updates live; the contact list used for duplicate checks is reloaded.
+        setContactsVersion((v) => v + 1);
       }
     });
   };
