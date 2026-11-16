@@ -49,6 +49,10 @@ const cfRef = (v, prefix) => (typeof v === "string" && v.startsWith(prefix)) || 
 function conditionSlots(conditions, out) {
   for (const c of Array.isArray(conditions) ? conditions : []) {
     if (!isObj(c)) continue;
+    // Nested AND/OR groups hold their own conditions.
+    if (c.kind === "group") { conditionSlots(c.conditions, out); continue; }
+    if (c.field === "contact.workflows" && c.value) out.push({ holder: c, key: "value", kind: "workflow", required: false });
+    else if (c.field === "appointment.calendar" && c.value) out.push({ holder: c, key: "value", kind: "calendar", required: false });
     if (c.field === "opportunity.pipeline") out.push({ holder: c, key: "value", kind: "pipeline", required: false });
     else if (c.field === "opportunity.owner" || c.field === "contact.assigned_to") out.push({ holder: c, key: "value", kind: "staff", required: false });
     if (cfRef(c.field, "contact.custom_fields.")) out.push({ holder: c, key: "field", kind: "custom_field", required: false, prefix: "contact.custom_fields.", object: "Contact" });
@@ -69,6 +73,15 @@ export function refSlots(wf) {
       if (c.campaign_id) out.push({ holder: c, key: "campaign_id", kind: "campaign", required: false });
       if (c.form_id) out.push({ holder: c, key: "form_id", kind: "form", required: false });
       if (c.owner_id) out.push({ holder: c, key: "owner_id", kind: "staff", required: false });
+      // Newer trigger filters. Kinds this importer can't match by name (smart lists, offers, products) come back as
+      // "missing" references, which Needs review lists for the user to pick again.
+      if (c.calendar_id) out.push({ holder: c, key: "calendar_id", kind: "calendar", required: false });
+      if (c.workflow_id) out.push({ holder: c, key: "workflow_id", kind: "workflow", required: false });
+      if (c.smart_list_id) out.push({ holder: c, key: "smart_list_id", kind: "smart_list", required: false });
+      if (c.offer_id) out.push({ holder: c, key: "offer_id", kind: "offer", required: false });
+      if (c.product_id) out.push({ holder: c, key: "product_id", kind: "product", required: false });
+      if (cfRef(c.date_field, "custom_fields.")) out.push({ holder: c, key: "date_field", kind: "custom_field", required: true, prefix: "custom_fields.", object: "Contact" });
+      if (Array.isArray(c.conditions)) conditionSlots(c.conditions, out);
       if (cfRef(c.field, "custom_fields.")) {
         const opp = t.type === "opportunity_changed";
         out.push({ holder: c, key: "field", kind: "custom_field", required: !opp, prefix: "custom_fields.", object: opp ? "Opportunity" : "Contact" });
@@ -91,7 +104,19 @@ export function refSlots(wf) {
     switch (s.type) {
       case "send_sms": if (c.template_id) out.push({ holder: c, key: "template_id", kind: "sms_template", required: true }); break;
       case "send_email": if (c.template_id) out.push({ holder: c, key: "template_id", kind: "email_template", required: true }); break;
-      case "assign_user": if (c.user) out.push({ holder: c, key: "user", kind: "staff", required: true }); break;
+      case "assign_user":
+        if (c.user) out.push({ holder: c, key: "user", kind: "staff", required: true });
+        if (Array.isArray(c.users) && c.users.length) out.push({ holder: c, key: "users", kind: "staff", many: true, required: true });
+        break;
+      case "add_task":
+      case "create_task":
+        if (c.assignee && c.assignee !== "contact_owner") out.push({ holder: c, key: "assignee", kind: "staff", required: false });
+        break;
+      // Sub-account specific choices that can't be matched by name in another sub-account are re-picked there
+      // (Needs review lists them).
+      case "update_custom_value": if (c.custom_value_id) out.push({ holder: c, key: "custom_value_id", kind: "custom_value", required: true }); break;
+      case "membership_access": if (c.offer_id && c.offer_id !== "all") out.push({ holder: c, key: "offer_id", kind: "offer", required: true }); break;
+      case "copy_contact": if (c.sub_account_id) out.push({ holder: c, key: "sub_account_id", kind: "sub_account", required: true }); break;
       case "internal_notification": if (Array.isArray(c.recipients)) out.push({ holder: c, key: "recipients", kind: "staff", email: true, many: true, required: true }); break;
       case "create_update_opportunity": {
         const pipelineId = c.pipeline_id;
@@ -134,6 +159,7 @@ export function indexLookups(lookups = {}) {
   const byKind = {
     email_template: list("emailTemplates"), sms_template: list("smsTemplates"), pipeline: list("pipelines"),
     trigger_link: list("triggerLinks"), campaign: list("campaigns"), form: list("forms"), workflow: list("workflows"),
+    calendar: list("calendars"),
   };
   return {
     byKind,

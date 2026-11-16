@@ -11,6 +11,8 @@ import { WORKFLOW_TEMPLATES } from '../src/components/automation/workflowTemplat
 
 const require = createRequire(import.meta.url);
 const engine = require('../functions/src/automation/engine.js');
+// Actions added outside engine.ACTION_TYPES (functions/src/automation/actions/) - dispatched by the runner too.
+const actionTypes = require('../functions/src/automation/actions/types.js');
 
 const sms = () => ({ ...M.createStep('send_sms'), config: { template_id: 't1' } });
 const ctx = { smsTemplateIds: new Set(['t1']), emailTemplateIds: new Set(['e1']) };
@@ -21,7 +23,7 @@ describe('catalog parity with backend engine', () => {
   });
   it('every UI action type is a backend action; wait / if_else are step kinds', () => {
     for (const s of Object.values(M.STEP_BY_TYPE)) {
-      if (s.kind === 'action') assert.ok(engine.VALID_ACTIONS.has(s.type), `backend lacks action ${s.type}`);
+      if (s.kind === 'action') assert.ok(engine.VALID_ACTIONS.has(s.type) || actionTypes.EXTRA_ACTIONS.has(s.type), `backend lacks action ${s.type}`);
     }
     assert.ok(M.STEP_BY_TYPE.wait && M.STEP_BY_TYPE.if_else);
   });
@@ -30,7 +32,7 @@ describe('catalog parity with backend engine', () => {
     for (const o of M.CONDITION_OPERATORS) assert.ok(engine.OPERATORS.includes(o.value), o.value);
   });
   it('updatable fields match the backend whitelist', () => {
-    assert.deepEqual(M.UPDATABLE_FIELDS.map((f) => f.value).sort(), [...engine.UPDATABLE_CONTACT_FIELDS].sort());
+    assert.deepEqual(M.UPDATABLE_FIELDS.map((f) => f.value).sort(), [...actionTypes.CONTACT_WRITABLE_FIELDS].sort());
   });
 });
 
@@ -95,7 +97,8 @@ describe('validation', () => {
     assert.match(M.validateWorkflow(base({ steps: [] }), ctx)[0].message, /at least one action/);
   });
   it('catches missing / deleted templates and empty fields', () => {
-    assert.match(M.validateWorkflow(base({ steps: [M.createStep('send_sms')] }), ctx)[0].message, /choose a message/);
+    assert.match(M.validateWorkflow(base({ steps: [M.createStep('send_sms')] }), ctx)[0].message, /write the message/); // new steps start in the composer
+    assert.match(M.validateWorkflow(base({ steps: [{ ...M.createStep('send_sms'), config: { mode: 'template', template_id: '' } }] }), ctx)[0].message, /choose a message/);
     assert.match(M.validateWorkflow(base({ steps: [{ ...sms(), config: { template_id: 'gone' } }] }), ctx)[0].message, /no longer exists/);
     assert.match(M.validateWorkflow(base({ steps: [M.createStep('add_tag')] }), ctx)[0].message, /enter a tag/);
     assert.match(M.validateWorkflow(base({ steps: [M.createStep('create_task')] }), ctx)[0].message, /title/);
@@ -181,7 +184,7 @@ describe('HighLevel-parity steps: validation of the newer steps', () => {
     for (const def of Object.values(M.STEP_BY_TYPE)) {
       const step = M.createStep(def.type);
       engine.compileProgram([step]);
-      if (['remove_assigned_user', 'set_dnd', 'update_appointment_status'].includes(def.type)) continue; // nothing to configure / valid default
+      if (['remove_assigned_user', 'set_dnd', 'update_appointment_status', 'end_workflow', 'drip'].includes(def.type)) continue; // nothing to configure / valid default
       if (def.type === 'wait') continue; // defaults to a valid 1 day
       assert.ok(M.validateWorkflow(wfWith(step), ctx).length > 0, `${def.type} should need configuration`);
     }
@@ -594,5 +597,212 @@ describe('builder audit: cloning, limits, drafts, secrets, time zones, runs', ()
     assert.equal(M.runSourceLabel({ trigger_type: 'tag_added' }), 'Contact tag added');
     assert.equal(M.runSourceKey({ trigger_type: 'tag_added', source: 'trigger' }), 'tag_added');
     assert.equal(M.runSourceKey({ trigger_type: 'manual_bulk_enroll', trigger_payload: { source: 'import' } }), 'source:import');
+  });
+});
+
+describe('GoHighLevel-parity triggers, conditions, goals and run labels', async () => {
+  const L = await import('../src/components/automation/runLabels.js');
+  const msgs = (w, c = ctx) => M.validateWorkflow(w, c).map((i) => i.message).join(' | ');
+  const withTrigger = (type, config) => ({ triggers: [{ ...M.createTrigger(type), config: { ...M.createTrigger(type).config, ...config } }], steps: [sms()] });
+
+  it('every new trigger is a backend trigger, in its group, with an icon', () => {
+    const fresh = ['contact_assigned', 'custom_date_reminder', 'note_added', 'note_changed', 'task_due_reminder', 'survey_submitted', 'invoice_sent', 'invoice_overdue',
+      'order_submitted', 'payment_refunded', 'subscription_created', 'subscription_cancelled', 'membership_access_granted', 'membership_access_revoked', 'review_received', 'scheduler'];
+    for (const type of fresh) {
+      assert.ok(M.TRIGGER_BY_TYPE[type], `catalog lacks ${type}`);
+      assert.ok(engine.VALID_TRIGGERS.has(type), `backend lacks ${type}`);
+      assert.ok(M.TRIGGER_BY_TYPE[type].icon && M.TRIGGER_BY_TYPE[type].desc, type);
+    }
+    assert.ok(M.TRIGGER_CATALOG.find((g) => g.group === 'Contact').items.some((t) => t.type === 'note_added'), 'merged into the existing group');
+    assert.ok(M.TRIGGER_CATALOG.some((g) => g.group === 'Memberships'));
+  });
+
+  it('new triggers start with sensible defaults; old trigger types keep an empty config', () => {
+    assert.deepEqual(M.createTrigger('scheduler').config, { frequency: 'daily', time: '09:00', audience: 'tag', tag: '', max_contacts: 500 });
+    assert.deepEqual(M.createTrigger('custom_date_reminder').config, { offset_days: 0, direction: 'before', time: '09:00' });
+    assert.equal(M.createTrigger('inbound_message_received').config.exclude_opt_out, true);
+    assert.deepEqual(M.createTrigger('tag_added').config, {});
+    const a = M.createTrigger('scheduler');
+    a.config.tag = 'x';
+    assert.equal(M.createTrigger('scheduler').config.tag, '', 'defaults are copied, not shared');
+  });
+
+  it('trigger filters exposed in the builder are the keys the engine reads', () => {
+    const keys = (type) => M.TRIGGER_BY_TYPE[type].fields.map((f) => f.key);
+    for (const t of ['email_opened', 'email_clicked', 'email_bounced']) assert.deepEqual(keys(t), ['campaign_id', 'workflow_id', 'source']);
+    assert.deepEqual(keys('appointment_created'), ['calendar_id', 'appointment_type']);
+    assert.deepEqual(keys('appointment_status_changed'), ['status', 'calendar_id', 'appointment_type']);
+    assert.deepEqual(keys('inbound_message_received'), ['channel', 'keywords', 'intent', 'exclude_opt_out']);
+    assert.deepEqual(keys('form_submitted'), ['form_id', 'answer_field']);
+    assert.deepEqual(keys('birthday_reminder'), ['days_before', 'time']);
+    assert.deepEqual(keys('inbound_webhook'), ['mapping']);
+    assert.ok(keys('payment_received').includes('max_amount'));
+    // each filter actually filters on the backend
+    const ev = { type: 'email_opened', payload: { source: 'bulk', workflow_id: '' } };
+    assert.ok(!engine.triggerMatches({ type: 'email_opened', config: { source: 'workflow' } }, ev));
+    const intents = M.TRIGGER_BY_TYPE.inbound_message_received.fields.find((f) => f.key === 'intent').options.map((o) => o.value);
+    assert.deepEqual(intents, ['', 'yes', 'no', 'stop']);
+    for (const i of intents.filter(Boolean)) assert.equal(engine.classifyReplyIntent({ yes: 'yes', no: 'no', stop: 'stop' }[i]), i);
+  });
+
+  it('validation of the new trigger settings', () => {
+    assert.match(msgs(withTrigger('scheduler', { tag: '' })), /Scheduler \(recurring\): enter the tag/);
+    assert.match(msgs(withTrigger('scheduler', { frequency: 'weekly', weekdays: [], tag: 'x' })), /choose at least one day of the week/);
+    assert.match(msgs(withTrigger('scheduler', { frequency: 'monthly', month_day: 40, tag: 'x' })), /day of the month/);
+    assert.match(msgs(withTrigger('scheduler', { audience: 'smart_list' })), /choose a smart list/);
+    assert.match(msgs(withTrigger('scheduler', { tag: 'x', max_contacts: 9000 })), /between 1 and 5,000 contacts/);
+    assert.match(msgs(withTrigger('scheduler', { tag: 'x', time: '25:00' })), /choose a time of day/);
+    assert.equal(msgs(withTrigger('scheduler', { tag: 'vip' })), '');
+    assert.equal(msgs(withTrigger('scheduler', { frequency: 'weekly', weekdays: [1, 3], tag: 'vip' })), '');
+    assert.match(msgs(withTrigger('custom_date_reminder', {})), /Custom date reminder: choose a date field/);
+    assert.match(msgs(withTrigger('custom_date_reminder', { field: 'date_of_birth', offset_days: 400 })), /0 to 365/);
+    assert.equal(msgs(withTrigger('custom_date_reminder', { field: 'custom_fields.renew', offset_days: 7, direction: 'after' })), '');
+    assert.match(msgs(withTrigger('birthday_reminder', { days_before: 45 })), /0 to 30/);
+    assert.match(msgs(withTrigger('task_due_reminder', { amount: '', unit: 'hours' })), /how long before the due time/);
+    assert.match(msgs(withTrigger('task_due_reminder', { amount: 1, unit: 'weeks' })), /minutes, hours or days/);
+    assert.match(msgs(withTrigger('invoice_overdue', { days: 0 })), /days past the due date/);
+    assert.match(msgs(withTrigger('payment_received', { min_amount: '50', max_amount: '10' })), /minimum amount is more than the maximum/);
+    assert.match(msgs(withTrigger('order_submitted', { min_amount: '-1' })), /amounts must be numbers/);
+    assert.match(msgs(withTrigger('review_received', { min_rating: '4', max_rating: '2' })), /lowest rating is higher/);
+    assert.match(msgs(withTrigger('form_submitted', { form_id: 'f1', answer_field: 'q1' })), /enter the answer to look for/);
+    assert.equal(msgs(withTrigger('form_submitted', { form_id: 'f1', answer_field: 'q1', answer_operator: 'is_not_empty' })), '');
+    assert.match(msgs(withTrigger('inbound_webhook', { mapping: [{ key: 'lead.email', field: '' }] })), /every mapped field needs/);
+    assert.match(msgs(withTrigger('inbound_webhook', { match_key: 'id' })), /external id/);
+    assert.equal(msgs(withTrigger('inbound_webhook', { mapping: [{ key: 'lead.email', field: 'email' }], match_key: 'id', match_field: 'custom_fields.ext' })), '');
+  });
+
+  it('describeTrigger reads the new settings in plain words', () => {
+    assert.match(M.describeTrigger({ type: 'scheduler', config: { frequency: 'weekly', weekdays: [4, 1], time: '08:30', audience: 'tag', tag: 'vip' } }), /Every Mon, Thu at 08:30 · contacts: tag “vip”/);
+    assert.match(M.describeTrigger({ type: 'inbound_webhook', config: { mapping: [{ key: 'a', field: 'email' }] } }), /1 mapped/);
+    assert.match(M.describeTrigger({ type: 'email_opened', config: { workflow_id: 'w1', source: 'workflow' } }, { workflows: { w1: 'Nurture' } }), /Nurture.*Workflow emails/);
+    assert.match(M.describeTrigger({ type: 'inbound_message_received', config: { exclude_opt_out: true, intent: 'yes' } }), /reply type: Yes-like/);
+  });
+
+  it('conditions: nested groups validate (depth, empty groups), typed values, old rows unchanged', () => {
+    const row = (field, operator, value) => ({ field, operator, value });
+    const ifElse = (conditions) => { const s = M.createStep('if_else'); s.branches[0].conditions = conditions; return s; };
+    const w = (conditions) => ({ triggers: [M.createTrigger('contact_created')], steps: [ifElse(conditions)] });
+    assert.equal(msgs(w([{ kind: 'group', match: 'any', conditions: [row('contact.tags', 'has_tag', 'a'), row('contact.tags', 'has_tag', 'b')] }])), '', 'a branch with only a group is fine');
+    assert.equal(msgs(w([{ kind: 'group', conditions: [{ kind: 'group', conditions: [row('contact.email', 'is_empty', '')] }] }])), '', 'group in a group');
+    assert.match(msgs(w([{ kind: 'group', conditions: [{ kind: 'group', conditions: [{ kind: 'group', conditions: [row('contact.email', 'is_empty', '')] }] }] }])), /nested 2 levels deep/);
+    assert.match(msgs(w([row('contact.tags', 'has_tag', 'a'), { kind: 'group', conditions: [] }])), /condition group is empty/);
+    assert.match(msgs(w([{ kind: 'group', conditions: [] }])), /needs at least one condition/);
+    assert.match(msgs(w([row('contact.date_of_birth', 'date_before', 'soon')])), /choose a date/);
+    assert.equal(msgs(w([row('contact.date_of_birth', 'date_before', '2000-01-01')])), '');
+    assert.equal(msgs(w([row('contact.date_added', 'date_on', 'today')])), '');
+    assert.match(msgs(w([row('contact.date_added', 'within_last_days', '1.5')])), /whole number of days/);
+    assert.match(msgs(w([row('contact.custom_fields.score', 'greater_or_equal', 'ten')])), /enter a number/);
+    assert.equal(msgs(w([row('contact.workflows', 'is_in_workflow', 'any')])), '');
+    assert.equal(msgs(w([row('contact.tags', 'has_tag', 'vip')])), '', 'old flat rows');
+    // the builder and the engine agree on which entries count
+    const sample = [row('a.b', 'equals', 'x'), { kind: 'group', conditions: [] }, { kind: 'group', conditions: [{ kind: 'group', conditions: [row('a.b', 'is_empty', '')] }] }, { field: 'a.b' }];
+    assert.equal(M.realConditions(sample).length, engine.realConditions(sample).length);
+    assert.equal(M.MAX_CONDITION_DEPTH, engine.MAX_CONDITION_DEPTH);
+    assert.deepEqual(M.conditionRows(sample).map((c) => c.operator), ['equals', 'is_empty', undefined]);
+  });
+
+  it('operators follow the field type (custom date / number fields, dates, workflows, appointments)', () => {
+    const ops = (field, cf) => M.operatorsForField(field, cf).map((o) => o.value);
+    assert.deepEqual(ops('contact.custom_fields.r', [{ id: 'r', name: 'Renewal', type: 'date' }]).sort(), [...M.DATE_CONDITION_OPERATORS].sort());
+    assert.ok(ops('contact.custom_fields.s', [{ id: 's', name: 'Score', type: 'number' }]).includes('greater_or_equal'));
+    assert.ok(ops('contact.custom_fields.t', [{ id: 't', name: 'Note' }]).includes('contains'), 'text custom fields: text operators');
+    assert.ok(ops('contact.custom_fields.t').includes('contains'), 'no type info: text operators (as before)');
+    assert.deepEqual(ops('contact.workflows'), ['is_in_workflow', 'not_in_workflow']);
+    assert.ok(ops('appointment.start_time').includes('within_next_days'));
+    assert.deepEqual(M.conditionFieldDef('appointment.calendar').optionsFrom, 'calendars');
+    for (const f of M.CONDITION_FIELDS) for (const op of f.operators || []) assert.ok(engine.OPERATORS.includes(op), `${f.value}: ${op}`);
+  });
+
+  it('goal events: catalog matches the engine; event goals need no conditions', () => {
+    assert.deepEqual(M.GOAL_EVENT_OPTIONS.map((g) => g.value).filter((v) => v !== 'conditions').sort(), Object.keys(engine.GOAL_EVENT_TYPES).sort());
+    for (const g of M.GOAL_EVENT_OPTIONS.filter((x) => x.value !== 'conditions')) assert.deepEqual(g.filters.map((f) => f.key), engine.GOAL_EVENT_TYPES[g.value].filters, g.value);
+    const goal = (config) => ({ triggers: [M.createTrigger('contact_created')], steps: [{ ...M.createStep('goal_event'), config: { ...M.createStep('goal_event').config, ...config } }] });
+    assert.equal(msgs(goal({ goal_type: 'tag_added', tag: 'paid', conditions: [] })), '');
+    assert.match(msgs(goal({ goal_type: 'nonsense', conditions: [] })), /Goal event: choose what reaches the goal/);
+    assert.match(msgs(goal({ goal_type: 'email_opened', workflow_id: 'gone', conditions: [] }), { ...ctx, workflowIds: new Set(['w1']) }), /the selected workflow no longer exists/);
+    assert.match(msgs(goal({ conditions: [] })), /add the condition that means the goal is reached/, 'classic goals still need a condition');
+    assert.equal(msgs(goal({ conditions: [{ kind: 'group', match: 'any', conditions: [{ field: 'contact.tags', operator: 'has_tag', value: 'x' }] }] })), '');
+  });
+
+  it('run labels: retrying steps, notes, failures fixed by a retry, queued / retry / appointment waits', () => {
+    assert.deepEqual(L.stepStatus({ status: 'retrying' }), { label: 'Retrying', tone: 'waiting' });
+    assert.deepEqual(L.stepStatus({ status: 'info' }), { label: 'Note', tone: 'skipped' });
+    assert.deepEqual(L.stepStatus({ status: 'failed', superseded: true }), { label: 'Fixed by retry', tone: 'skipped' });
+    assert.deepEqual(L.stepStatus({ status: 'failed' }), { label: 'Failed', tone: 'failed' });
+    assert.deepEqual(L.stepDetailLines({ status: 'retrying', attempts: 2, retry_at: 'T' }, (v) => `<${v}>`), ['Next try <T> · attempt 2 of 5']);
+    assert.deepEqual(L.stepDetailLines({ status: 'success', attempts: 3 }), ['3 attempts']);
+    assert.match(L.stepDetailLines({ status: 'failed', superseded: true }).join(), /later retry of this step succeeded/);
+    assert.ok(L.STEP_STATUS_FILTERS.includes('retrying') && L.STEP_STATUS_FILTERS.includes('info'));
+    assert.deepEqual(L.runStateNotes({ status: 'success', queued: true }), []);
+    assert.match(L.runStateNotes({ status: 'waiting', queued: true }).join(), /Queued/);
+    assert.match(L.runStateNotes({ status: 'waiting', retry: { node_id: 's', attempts: 3 } }).join(), /attempt 3/);
+    assert.match(L.runStateNotes({ status: 'waiting', wait_anchor: { type: 'appointment', amount: 1, unit: 'days', direction: 'before', target: 'T', if_cancelled: 'stop' } }, (v) => v).join(), /1 day before the appointment \(T\); moves if the appointment is rescheduled, stops if it is cancelled/);
+    assert.equal(L.runSourceNote({ source: 'workflow' }), 'from a workflow email');
+  });
+
+  it('dry-run outcome labels cover every outcome the server returns', () => {
+    const expected = { would_run: 'success', would_fail: 'failed', no_change: 'skipped', wait: 'waiting', continue: 'success', branch: 'success', jump: 'success', would_end: 'stopped', stop: 'stopped' };
+    for (const [outcome, tone] of Object.entries(expected)) {
+      const o = L.dryRunOutcome(outcome);
+      assert.equal(o.tone, tone, outcome);
+      assert.ok(o.label && !o.label.includes('_'), outcome);
+    }
+    assert.equal(L.dryRunOutcome('blocked_by_dnd').tone, 'skipped', 'unknown outcomes are guessed');
+    assert.equal(L.dryRunOutcome('').label, '');
+  });
+});
+
+describe('actions & flow control (GoHighLevel parity): composer, new actions, waits', () => {
+  const wfWith = (...steps) => ({ triggers: [M.createTrigger('contact_created')], steps });
+  const msgs = (w, c = {}) => M.validateWorkflow(w, c).map((i) => i.message).join(' | ');
+  const withCfg = (type, config) => ({ ...M.createStep(type), config: { ...M.createStep(type).config, ...config } });
+  it('inline vs template messages follow the backend rule (old steps keep their template)', () => {
+    assert.equal(M.isInlineMessage({ template_id: 't1' }), false);
+    assert.equal(M.isInlineMessage({ body: 'hi' }), true);
+    assert.equal(M.isInlineMessage({ mode: 'inline', body: '' }), true);
+    assert.equal(M.isInlineMessage({ mode: 'template', body: 'hi' }), false);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('send_sms', { body: 'Hi {{first_name}}' })), ctx), []);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('send_whatsapp', { body: '', attachments: [{ media_id: 'm1', size: 1 }] })), ctx), [], 'a picture message needs no text');
+    assert.match(msgs(wfWith(withCfg('send_email', { subject: '', body: 'x' }))), /enter the subject/);
+    assert.match(msgs(wfWith(withCfg('send_email', { subject: 's', body: 'b', attachments: [{ media_id: 'a', size: 11 * 1024 * 1024 }] }))), /10 MB/);
+    assert.match(M.describeStep(withCfg('send_sms', { body: 'Hello there' })), /Hello there/);
+    assert.match(M.describeStep(withCfg('send_email', { subject: 'Welcome' })), /Welcome/);
+  });
+  it('new actions validate their settings and describe themselves', () => {
+    const cases = [
+      ['copy_contact', { sub_account_id: '' }, /choose the sub-account/],
+      ['update_custom_value', { custom_value_id: '' }, /choose the custom value/],
+      ['ai_generate', { prompt: '' }, /write the prompt/],
+      ['slack_message', { webhook_url: 'https://example.com/x', text: 'x' }, /incoming webhook URL/],
+      ['google_sheets_row', { script_url: 'https://script.google.com/macros/s/abc/exec', columns: [] }, /at least one column/],
+      ['send_otp', { save_to: 'custom_fields.c', message: 'no code here' }, /\{\{otp\.code\}\}/],
+      ['membership_access', { action: 'grant', offer_id: '' }, /choose the offer/],
+      ['send_invoice', { items: [{ name: 'A', qty: 1, price: 0.1 }] }, /at least 0\.50/],
+      ['drip', { batch_size: 0 }, /batch size/],
+      ['assign_user', { mode: 'round_robin', users: [] }, /rotate between/],
+      ['custom_webhook', { url: 'https://x.io', body_type: 'json', body: '{"a": }' }, /not valid JSON/],
+      ['update_contact_field', { field: 'email', value: 'not-an-email' }, /not a valid address/],
+    ];
+    for (const [type, cfg, re] of cases) assert.match(msgs(wfWith(withCfg(type, cfg))), re, type);
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('custom_webhook', { url: 'https://x.io', body_type: 'json', body: '{"n": {{custom_fields.age}}, "e": "{{email}}"}' })), ctx), [], 'merge tags in JSON are fine');
+    assert.deepEqual(M.validateWorkflow(wfWith(withCfg('update_contact_field', { field: 'city', value: '', clear: true })), ctx), [], 'clearing a field');
+    for (const type of ['send_whatsapp', 'end_workflow', 'copy_contact', 'update_custom_value', 'ai_generate', 'slack_message', 'google_sheets_row', 'send_otp', 'membership_access', 'send_invoice', 'drip']) {
+      assert.ok(M.describeStep(M.createStep(type)), `${type} has a canvas description`);
+    }
+    assert.equal(M.describeStep(withCfg('drip', { batch_size: 10, interval_amount: 1, interval_unit: 'hours' })), '10 every hour');
+    assert.match(M.describeStep(withCfg('assign_user', { mode: 'round_robin', users: ['a', 'b'] })), /Round robin · 2 team members/);
+    assert.equal(M.STEP_BY_TYPE.copy_contact.agencyOnly, true, 'only agency owners are offered Copy contact');
+  });
+  it('wait until event / time of day: validation and descriptions', () => {
+    const ev = withCfg('wait', { mode: 'event', event: 'tag_added', tag: 'vip', amount: 2, unit: 'days', on_timeout: 'goto', timeout_step_id: 'gone' });
+    assert.match(msgs(wfWith(ev)), /no longer exists/);
+    const target = withCfg('add_tag', { tag: 'late' });
+    assert.deepEqual(M.validateWorkflow(wfWith({ ...ev, config: { ...ev.config, timeout_step_id: target.id } }, target), ctx), []);
+    assert.match(msgs(wfWith(withCfg('wait', { mode: 'event', event: 'condition', conditions: [], amount: 1, unit: 'days' }))), /add the conditions/);
+    assert.match(msgs(wfWith(withCfg('wait', { mode: 'event', event: 'replied', amount: 0, unit: 'days' }))), /timeout/);
+    assert.match(M.describeStep({ ...ev, config: { ...ev.config, on_timeout: 'end' } }), /tag “vip” is added, up to 2 days · then end/);
+    assert.match(msgs(wfWith(withCfg('wait', { mode: 'time_of_day', time: '9am' }))), /time of day/);
+    assert.equal(M.describeStep(withCfg('wait', { mode: 'time_of_day', time: '09:00', days: [1, 5] })), 'Wait until 09:00 on Mon, Fri');
+    assert.match(M.describeStep(withCfg('wait', { mode: 'event_time', anchor: 'appointment', amount: 1, unit: 'hours', direction: 'before', if_cancelled: 'continue' })), /continues if cancelled/);
   });
 });

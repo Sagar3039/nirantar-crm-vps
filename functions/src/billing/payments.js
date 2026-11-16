@@ -17,6 +17,9 @@
 const crypto = require("node:crypto");
 const core = require("./core");
 const { BillingError } = require("./service");
+// Workflow triggers "Subscription created / cancelled": PaySubscription has no Firestore trigger, so its writes are
+// reported here (queued runs; a no-op outside Cloud Functions, never throws).
+const automationEvents = require("../automation/emit");
 
 const bad = (m) => new BillingError("invalid-argument", m);
 const pre = (m) => new BillingError("failed-precondition", m);
@@ -146,8 +149,10 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
  *   clock, stripe (gateway from stripe.js or null), notify ({ email, sms } async senders or null),
  *   appUrl () => base URL of the web app used in links we send.
  */
-function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = () => process.env.APP_BASE_URL || DEFAULT_APP_URL }) {
+function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = () => process.env.APP_BASE_URL || DEFAULT_APP_URL, automation = automationEvents }) {
   const col = (t) => db.collection(COLL[t] || t);
+  /** Report a PaySubscription write to the workflow engine (created / cancelled triggers). */
+  const subscriptionWritten = (id, before, after) => Promise.resolve(automation?.emitDocChange?.("PaySubscription", id, before, after)).catch(() => null);
   const iso = (ms) => new Date(ms).toISOString();
   const today = () => iso(clock()).slice(0, 10);
   const token = () => crypto.randomBytes(12).toString("hex");
@@ -785,6 +790,7 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
       ? { ...strip(sub), cancel_at_period_end: true, cancel_requested_at: now }
       : { ...strip(sub), status: "canceled", canceled_at: now, ended_at: now, cancel_at_period_end: false };
     await col("subscription").doc(id).set(next);
+    await subscriptionWritten(id, sub, next);
     return { ok: true, status: next.status, cancel_at_period_end: Boolean(next.cancel_at_period_end) };
   }
 
@@ -833,7 +839,9 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         if (!cache.has(sub.account_id)) cache.set(sub.account_id, await getSettings(sub.account_id));
         const settings = cache.get(sub.account_id);
         if (sub.cancel_at_period_end) {
-          await col("subscription").doc(sub.id).set({ ...strip(sub), status: "canceled", canceled_at: iso(nowMs), ended_at: sub.next_billing_at, cancel_at_period_end: false });
+          const ended = { ...strip(sub), status: "canceled", canceled_at: iso(nowMs), ended_at: sub.next_billing_at, cancel_at_period_end: false };
+          await col("subscription").doc(sub.id).set(ended);
+          await subscriptionWritten(sub.id, sub, ended);
           out.push({ id: sub.id, result: "canceled_at_period_end" });
           continue;
         }
@@ -860,7 +868,9 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
           const plan = settings.subscriptions.retry_days;
           if (retries > plan.length) {
             const final = settings.subscriptions.final_action === "unpaid" ? "unpaid" : "canceled";
-            await col("subscription").doc(sub.id).set({ ...strip(sub), status: final, retry_count: retries, next_retry_at: null, last_failure: charge.failure_message || "Payment failed.", ...(final === "canceled" ? { canceled_at: iso(nowMs), ended_at: iso(nowMs) } : {}) });
+            const ended = { ...strip(sub), status: final, retry_count: retries, next_retry_at: null, last_failure: charge.failure_message || "Payment failed.", ...(final === "canceled" ? { canceled_at: iso(nowMs), ended_at: iso(nowMs) } : {}) };
+            await col("subscription").doc(sub.id).set(ended);
+            await subscriptionWritten(sub.id, sub, ended);
             out.push({ id: sub.id, result: final });
           } else {
             await col("subscription").doc(sub.id).set({ ...strip(sub), status: "past_due", retry_count: retries, next_retry_at: iso(nowMs + plan[retries - 1] * DAY), past_due_since: sub.past_due_since || iso(nowMs), last_failure: charge.failure_message || "Payment failed." });
@@ -1043,7 +1053,9 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         const extra = { source_link_id: doc.id, first_transaction_id: tx.id };
         if (mode === "stripe") Object.assign(extra, { stripe_subscription_id: stripeSub?.id || null, stripe_customer_id: stripeSub?.customer || null });
         else Object.assign(extra, { mock_behavior: mockBehavior || "ok", card_label: method });
-        await col("subscription").add(newSubscription({ accountId: doc.account_id, product, item: { price_cents: unit }, customer: { ...payer, contact_id: doc.contact_id || null }, mode, extra }));
+        const row = newSubscription({ accountId: doc.account_id, product, item: { price_cents: unit }, customer: { ...payer, contact_id: doc.contact_id || null }, mode, extra });
+        const subRef = await col("subscription").add(row);
+        await subscriptionWritten(subRef.id, null, row);
       }
     }
     if (couponId) await redeemCoupon(couponId);
@@ -1307,11 +1319,13 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
         const map = { active: "active", trialing: "trialing", past_due: "past_due", unpaid: "unpaid", canceled: "canceled", incomplete_expired: "canceled", incomplete: "incomplete", paused: "paused" };
         const end = obj.items?.data?.[0]?.current_period_end || obj.current_period_end;
         const status = event.type === "customer.subscription.deleted" ? "canceled" : map[obj.status] || sub.status;
-        await col("subscription").doc(sub.id).set({
+        const next = {
           ...strip(sub), status, cancel_at_period_end: Boolean(obj.cancel_at_period_end),
           ...(end ? { current_period_end: iso(end * 1000), next_billing_at: iso(end * 1000) } : {}),
           ...(status === "canceled" ? { canceled_at: sub.canceled_at || iso(clock()), ended_at: obj.ended_at ? iso(obj.ended_at * 1000) : iso(clock()) } : {}),
-        });
+        };
+        await col("subscription").doc(sub.id).set(next);
+        await subscriptionWritten(sub.id, sub, next);
         return { ok: true };
       }
       case "charge.refunded": {

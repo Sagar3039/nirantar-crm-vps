@@ -3,7 +3,7 @@
  *
  *   Contact      written -> contact_created / contact_updated /
  *                           contact_field_changed / contact_status_changed /
- *                           tag_added / tag_removed
+ *                           tag_added / tag_removed / contact_dnd / contact_assigned
  *                           + keeps the contact_* copies on the contact's deals in step
  *                           (contact deleted -> its deals get contact_deleted: true)
  *   Deal         written -> opportunity_created / opportunity_stage_changed /
@@ -13,12 +13,17 @@
  *                           the Opportunity collection is only a mirror, so
  *                           it is NOT watched - that would double-fire.)
  *   Appointment  written -> appointment_created / appointment_status_changed
- *   Activity     written -> inbound_message_received (Twilio SMS/WhatsApp webhook),
- *                           task_added / task_completed
- *                           (+ re-checks Waits anchored to a rescheduled / cancelled appointment)
- *   Schedule     every minute -> wakes contacts whose Wait / retry / queue time has come (batches for ~8 min)
- *   Schedule     daily        -> birthday_reminder (queued for 9:00 in each sub-account's time zone), opportunity_stale
- *   HTTPS        automationWebhook -> inbound_webhook (a unique URL per workflow; secret in AutomationSecret)
+ *   Activity     written -> inbound_message_received (SMS / WhatsApp / email), note_added / note_changed,
+ *                           task_added / task_completed (+ keeps the task's due reminders in step, sweeps.js)
+ *   Appointment  (afterWrite) re-checks Waits anchored to a rescheduled / cancelled appointment
+ *   Schedule     every minute -> scheduler / task_due_reminder / legacy Task task_completed / review_received
+ *                                (sweeps.runMinuteSweeps), then wakes contacts whose Wait / retry / queue time has
+ *                                come (batches for ~8 min)
+ *   Schedule     daily        -> birthday_reminder (with an optional days-before offset) and custom_date_reminder,
+ *                                queued for their local time in each sub-account's time zone; opportunity_stale;
+ *                                invoice_overdue + task reminder back-fill (sweeps.runDailySweeps)
+ *   HTTPS        automationWebhook -> inbound_webhook (a unique URL per workflow; secret in AutomationSecret; optional
+ *                                field mapping + external id; the posted body is kept for {{trigger.body.*}})
  *
  * The mailbox secrets are attached because a workflow's Send Email action
  * sends through the owner's synchronized Gmail / Outlook mailbox.
@@ -111,8 +116,10 @@ const automationOnAppointmentWrite = onDocumentWritten(options("Appointment/{doc
 // Clicks recorded by the trackLink endpoint ("Trigger Link Clicked").
 const automationOnLinkClick = onDocumentWritten(options("TriggerLinkClick/{docId}"), writtenHandler(engine.detectLinkClickEvents));
 
-// Activity covers inbound SMS (created) and tasks (created / completed), so it is watched on every write.
-const automationOnActivityWrite = onDocumentWritten(options("Activity/{docId}"), writtenHandler(engine.detectActivityEvents));
+// Activity covers inbound messages, notes and tasks (created / completed), so it is watched on every write. A task's
+// "Task due reminder" docs follow its due date / status (sweeps.syncTaskReminders; returns at once for non-tasks).
+writeHandlers.Activity = writtenHandler(engine.detectActivityEvents, { afterWrite: (id, before, after) => require("./sweeps").syncTaskReminders(id, before, after) });
+const automationOnActivityWrite = onDocumentWritten(options("Activity/{docId}"), writeHandlers.Activity);
 
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { requireActiveUser, requireAccountAccess, requireString, requirePermission, assertStaffCan, loadSubAccount } = require("../lib/guard");
@@ -198,10 +205,14 @@ const testWorkflow = onCall({ secrets: MAILBOX_SECRETS }, async (request) => {
 
 // ---- Wait-step resume (every minute) ---------------------------------------
 
-// Loops over due runs for up to ~480 s (5 at a time, each claimed in a transaction), see runner.resumeDueRuns.
+// First the time-based triggers (scheduler, task due reminders, legacy task completions, new reviews - sweeps.js,
+// at most ~60 s; their runs are queued), then the resume worker loops over due runs for up to ~480 s (5 at a time,
+// each claimed in a transaction), see runner.resumeDueRuns.
 const automationResumeWaiting = onSchedule(
   { schedule: "every 1 minutes", timeoutSeconds: 540, memory: "512MiB", secrets: MAILBOX_SECRETS, retryCount: 0 },
   async () => {
+    const sweeps = await require("./sweeps").runMinuteSweeps().catch((err) => { console.error("[automation] minute sweeps failed:", err); return null; });
+    if (sweeps && Object.values(sweeps).some((r) => r && (r.fired || r.enrolled))) console.log("[automation] minute sweeps:", sweeps);
     const result = await resumeDueRuns({ batchSize: 100 });
     if (result.resumed || result.stale) console.log("[automation] resume sweep:", result);
   }
@@ -229,19 +240,22 @@ const automationBirthdays = onSchedule(
     } catch (err) {
       console.error("[automation] stale opportunity sweep failed:", err);
     }
+    // Invoice overdue + task reminder back-fill (sweeps.js; never throws).
+    const daily = await require("./sweeps").runDailySweeps({ deadline });
+    if (Object.values(daily).some((r) => r && (r.fired || r.set))) console.log("[automation] daily sweeps:", daily);
   }
 );
 
-/** Local hour at which birthday workflows start, in each sub-account's time zone. */
+/** Local time at which birthday workflows start by default, in each sub-account's time zone. */
 const BIRTHDAY_HOUR = 9;
 const CONTACT_PAGE = 500;
 
 /** Every contact of a sub-account, page by page (document-id cursor), only the fields the sweep needs. */
-async function* contactPages(subId, pageSize = CONTACT_PAGE) {
+async function* contactPages(subId, pageSize = CONTACT_PAGE, fields = ["date_of_birth", "sub_account_id"]) {
   let last = null;
   for (;;) {
     let q = db.collection("Contact").where("sub_account_id", "==", subId).orderBy("__name__").limit(pageSize);
-    if (typeof q.select === "function") q = q.select("date_of_birth", "sub_account_id");
+    if (typeof q.select === "function") q = q.select(...fields);
     if (last) q = q.startAfter(last);
     const snap = await q.get();
     if (!snap.docs.length) return;
@@ -251,43 +265,78 @@ async function* contactPages(subId, pageSize = CONTACT_PAGE) {
   }
 }
 
+/** Published workflows with a trigger of `type`, grouped by sub-account: Map<subId, [{ automation, trigger }]>. */
+async function dateTriggersBySub(types) {
+  const bySub = new Map();
+  for (const type of types) {
+    const snap = await db.collection("Automation").where("status", "==", "active").where("trigger_types", "array-contains", type).get();
+    for (const d of snap.docs) {
+      const a = { id: d.id, ...d.data() };
+      if (!a.sub_account_id || a.deleted_at) continue;
+      for (const trigger of engine.getTriggers(a).filter((t) => t.type === type)) {
+        if (!bySub.has(a.sub_account_id)) bySub.set(a.sub_account_id, []);
+        bySub.get(a.sub_account_id).push({ automation: a, trigger });
+      }
+    }
+  }
+  return bySub;
+}
+
 /**
- * Birthday reminder: for each sub-account, the local dates whose 9:00 (sub-account time zone) falls in the next day
- * (from 2 h ago, so a slow run never misses one) get their birthday contacts queued to start at that 9:00.
- * One enrollment per contact per workflow per year (run id birthday_<year>_<contact>). Returns { subAccounts, queued }.
+ * Daily date reminders, queued for their local time of day in each sub-account's time zone (default 9:00):
+ *   birthday_reminder     the contact's birthday, or config.days_before days before it (0-30)
+ *   custom_date_reminder  a contact date field (config.field: date_of_birth / custom_fields.<id>), config.offset_days
+ *                         days before / after it (config.direction), at config.time; config.every_year repeats it
+ *                         yearly (default: yes for date of birth only)
+ * For each trigger, the local dates whose time of day falls in the next day (from 2 h ago, so a slow run never misses
+ * one) are checked. One enrollment per contact per trigger per occasion (birthdays: per year; run id
+ * birthday_<year>_<contact> for on-the-day birthdays, as before). Returns { subAccounts, queued }.
  */
 async function runBirthdayReminders({ now = Date.now(), deadline = null } = {}) {
-  const snap = await db
-    .collection("Automation")
-    .where("status", "==", "active")
-    .where("trigger_types", "array-contains", engine.TRIGGER_TYPES.BIRTHDAY_REMINDER)
-    .get();
-  const bySub = new Map();
-  for (const d of snap.docs) {
-    const a = { id: d.id, ...d.data() };
-    if (!a.sub_account_id || a.deleted_at) continue;
-    if (!bySub.has(a.sub_account_id)) bySub.set(a.sub_account_id, []);
-    bySub.get(a.sub_account_id).push(a);
-  }
+  const T = engine.TRIGGER_TYPES;
+  const bySub = await dateTriggersBySub([T.BIRTHDAY_REMINDER, T.CUSTOM_DATE_REMINDER]);
   let queued = 0;
-  for (const [subId, automations] of bySub) {
+  for (const [subId, entries] of bySub) {
     const sub = await loadSubAccount(subId).catch(() => null);
-    const slots = engine.localTimesInRange(sub?.timezone, now - 2 * 3600000, now + 24 * 3600000, BIRTHDAY_HOUR);
-    if (!slots.length) continue;
-    for await (const docs of contactPages(subId)) {
+    const tz = engine.validTimeZone(sub?.timezone) ? sub.timezone : "UTC";
+    const plans = entries.map((e) => {
+      const cfg = e.trigger.config || {};
+      const birthday = e.trigger.type === T.BIRTHDAY_REMINDER;
+      const { hour, minute } = engine.parseTimeOfDay(cfg.time, `${BIRTHDAY_HOUR}:00`);
+      const daysBefore = Math.max(0, Math.min(Math.floor(Number(cfg.days_before) || 0), 30));
+      return {
+        ...e, birthday, daysBefore,
+        field: birthday ? "date_of_birth" : String(cfg.field || "").replace(/^contact\./, ""),
+        everyYear: birthday || engine.reminderEveryYear(cfg),
+        slots: engine.localTimesInRange(tz, now - 2 * 3600000, now + 24 * 3600000, hour, minute),
+      };
+    }).filter((p) => p.slots.length && p.field);
+    if (!plans.length) continue;
+    const fields = plans.some((p) => p.field.startsWith("custom_fields.")) ? ["date_of_birth", "custom_fields", "sub_account_id"] : ["date_of_birth", "sub_account_id"];
+    for await (const docs of contactPages(subId, CONTACT_PAGE, fields)) {
       for (const c of docs) {
-        const dob = c.data().date_of_birth;
-        const slot = slots.find((s) => engine.isBirthdayOn(dob, s));
-        if (!slot) continue;
-        const event = { subAccountId: subId, contactId: c.id, collection: "Contact", type: engine.TRIGGER_TYPES.BIRTHDAY_REMINDER, payload: { year: slot.year, date: slot.date } };
-        const queueAt = new Date(Math.max(slot.at, Date.now())).toISOString();
-        for (const a of automations) {
-          // one enrollment per contact per workflow per year
-          const res = await processEvents([event], `birthday_${slot.year}_${c.id}`, { onlyAutomationId: a.id, queueAt, deadline }).catch((err) => {
-            console.error(`[automation] birthday run failed for ${a.id}/${c.id}:`, err);
-            return [];
-          });
-          queued += res.length;
+        const contact = c.data();
+        for (const plan of plans) {
+          const value = engine.contactDateValue(contact, plan.field);
+          if (value === undefined || value === null || value === "") continue;
+          for (const slot of plan.slots) {
+            const target = plan.birthday ? engine.addDaysYmd(slot.date, plan.daysBefore) : engine.dateReminderTarget(slot.date, plan.trigger.config || {});
+            if (!engine.dateMatchesTarget(value, target, { everyYear: plan.everyYear, timeZone: tz })) continue;
+            const year = Number(String(target).slice(0, 4));
+            const payload = plan.birthday
+              ? { trigger_id: plan.trigger.id, year, date: target, days_before: plan.daysBefore }
+              : { trigger_id: plan.trigger.id, field: plan.field, date: target, offset_days: Math.floor(Number(plan.trigger.config?.offset_days) || 0), direction: plan.trigger.config?.direction === "after" ? "after" : "before" };
+            const type = plan.birthday ? T.BIRTHDAY_REMINDER : T.CUSTOM_DATE_REMINDER;
+            const eventId = plan.birthday
+              ? (plan.daysBefore ? `birthday_${year}_d${plan.daysBefore}_${c.id}` : `birthday_${year}_${c.id}`)
+              : `datereminder_${String(plan.trigger.id).replace(/[^A-Za-z0-9_-]/g, "")}_${target}_${c.id}`;
+            const queueAt = new Date(Math.max(slot.at, Date.now())).toISOString();
+            const res = await processEvents([{ subAccountId: subId, contactId: c.id, collection: "Contact", type, payload }], eventId, { onlyAutomationId: plan.automation.id, queueAt, deadline }).catch((err) => {
+              console.error(`[automation] date reminder failed for ${plan.automation.id}/${c.id}:`, err);
+              return [];
+            });
+            queued += res.length;
+          }
         }
       }
     }
@@ -406,26 +455,48 @@ async function automationWebhookHandler(req, res) {
     await enforceRateLimit("webhook", subId, WEBHOOK_RATE_LIMIT_PER_MINUTE);
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
+    // The trigger's field mapping (builder: "Map posted fields"): payload keys -> contact fields / custom fields,
+    // each "overwrite" or "only if empty", plus an optional external id used to find the contact.
+    const hookCfg = engine.getTriggers(automation).find((t) => t.type === engine.TRIGGER_TYPES.INBOUND_WEBHOOK)?.config || {};
+    const mapped = engine.mapWebhookFields(body, hookCfg.mapping, hookCfg.match_key ? { key: hookCfg.match_key, field: hookCfg.match_field } : null);
     const fields = contactFromPayload(body);
-    if (!fields.email && !fields.phone) return res.status(400).json({ error: "Send at least an email or phone so a contact can be created." });
+    for (const m of mapped.values) {
+      if (m.field === "email") fields.email = String(m.value).toLowerCase();
+      else if (m.field === "phone") fields.phone = String(m.value);
+    }
+    if (!fields.email && !fields.phone && !mapped.matchValue) {
+      return res.status(400).json({ error: "Send at least an email or phone (or the mapped external id) so the contact can be found or created." });
+    }
     // Phone numbers are stored in international format (+<country><number>), like everywhere else in the CRM.
     const countryCode = fields.phone ? await defaultCountryCode(subId) : "91";
     if (fields.phone) {
       const { normalizePhoneNumber } = require("../lib/guard");
       const normalized = normalizePhoneNumber(fields.phone, countryCode);
-      if (!normalized && !fields.email) return res.status(400).json({ error: `"${fields.phone}" is not a valid phone number.` });
+      if (!normalized && !fields.email && !mapped.matchValue) return res.status(400).json({ error: `"${fields.phone}" is not a valid phone number.` });
       fields.phone = normalized || "";
     }
 
-    // Find an existing contact in THIS sub-account by email, then phone (any spelling of the same number).
+    // Find an existing contact in THIS sub-account by the mapped external id, then email, then phone (any spelling).
     let existing = null;
-    if (fields.email) {
+    if (mapped.matchValue) {
+      const q = await db.collection("Contact").where("sub_account_id", "==", subId).where(mapped.matchField, "==", mapped.matchValue).limit(1).get();
+      if (!q.empty) existing = q.docs[0];
+    }
+    if (!existing && fields.email) {
       const q = await db.collection("Contact").where("sub_account_id", "==", subId).where("email", "==", fields.email).limit(1).get();
       if (!q.empty) existing = q.docs[0];
     }
     if (!existing && fields.phone) existing = await findContactByPhone(subId, fields.phone, countryCode);
+    if (!existing && !fields.email && !fields.phone && !mapped.matchValue) {
+      return res.status(400).json({ error: "Send at least an email or phone so a contact can be created." });
+    }
 
     const referredBy = await resolveAffiliateCode(subId, body);
+    // Mapped values: standard fields / custom fields / tags (the external id is stored in its field too).
+    const mappedValues = [...mapped.values.filter((m) => m.field !== "email" && m.field !== "phone")];
+    if (mapped.matchValue && !mappedValues.some((m) => m.field === mapped.matchField)) mappedValues.push({ field: mapped.matchField, value: mapped.matchValue, mode: "if_empty" });
+    const currentValue = (doc, field) => (field.startsWith("custom_fields.") ? (doc.custom_fields || {})[field.slice(14)] : doc[field]);
+    const isBlank = (v) => v === undefined || v === null || String(v).trim() === "";
     let contactId;
     if (existing) {
       contactId = existing.id;
@@ -435,14 +506,28 @@ async function automationWebhookHandler(req, res) {
       for (const k of ["first_name", "last_name", "email", "phone", "company", "source"]) {
         if (fields[k] && !current[k]) update[k] = fields[k]; // fill blanks, never overwrite
       }
-      const merged = engine.normalizeTags([...(current.tags || []), ...fields.tags]);
+      let tags = [...(current.tags || []), ...fields.tags];
+      for (const m of mappedValues) {
+        if (m.field === "tags") { tags = [...tags, ...m.value]; continue; }
+        if (m.mode === "if_empty" && !isBlank(currentValue(current, m.field))) continue;
+        update[m.field] = m.value; // "custom_fields.<id>" is a field path, so other custom fields are kept
+      }
+      const merged = engine.normalizeTags(tags);
       if (merged.length !== engine.normalizeTags(current.tags).length) update.tags = merged;
       if (Object.keys(update).length) await existing.ref.update(update);
     } else {
+      const doc = { ...fields };
+      const custom = {};
+      for (const m of mappedValues) {
+        if (m.field === "tags") doc.tags = engine.normalizeTags([...(doc.tags || []), ...m.value]);
+        else if (m.field.startsWith("custom_fields.")) custom[m.field.slice(14)] = m.value;
+        else doc[m.field] = m.value;
+      }
       const created = await db.collection("Contact").add({
-        ...fields,
+        ...doc,
+        ...(Object.keys(custom).length ? { custom_fields: custom } : {}),
         status: "lead",
-        source: fields.source || "Inbound webhook",
+        source: doc.source || "Inbound webhook",
         ...(referredBy ? { referred_by: referredBy } : {}),
         sub_account_id: subId,
         created_date: new Date().toISOString(),
@@ -452,8 +537,10 @@ async function automationWebhookHandler(req, res) {
 
     const contact = { id: contactId, ...(await db.collection("Contact").doc(contactId).get()).data() };
     const eventId = `webhook_${crypto.randomUUID()}`;
+    // The posted body is kept on the run (size-limited) for {{trigger.body.*}} merge tags.
+    const kept = engine.sanitizeWebhookBody(body);
     const results = await processEvents(
-      [{ subAccountId: subId, contactId, collection: "Contact", type: engine.TRIGGER_TYPES.INBOUND_WEBHOOK, payload: { fields: Object.keys(body).slice(0, 50) }, record: contact }],
+      [{ subAccountId: subId, contactId, collection: "Contact", type: engine.TRIGGER_TYPES.INBOUND_WEBHOOK, payload: { fields: Object.keys(body).slice(0, 50), ...(kept ? { body: kept } : {}) }, record: contact }],
       eventId,
       { onlyAutomationId: automation.id, deadline }
     );

@@ -229,6 +229,8 @@ async function submitFormHandler(rawBody, { ip } = {}) {
     ...(agencyId ? { agency_id: agencyId } : {}),
     form_id: formId,
     form_name: formName,
+    // Surveys (multi-step forms) also fire the "Survey submitted" workflow trigger (automation/engine.js).
+    form_kind: form.kind === "survey" || (Array.isArray(form.steps) && form.steps.length > 1) ? "survey" : "form",
     contact_id: contactId,
     contact_created: created,
     answers,

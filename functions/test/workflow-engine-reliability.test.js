@@ -571,7 +571,7 @@ test("an opt-out (STOP) neither wakes a Wait-for-reply nor triggers Stop on resp
   await runner.processEvents([created()], "op");
   const act = { sub_account_id: "s1", contact_id: "c1", type: "sms", direction: "inbound", opt_keyword: "stop" };
   const [stopEvent] = engine.detectActivityEvents("m1", null, act);
-  assert.deepStrictEqual(stopEvent.payload, { channel: "sms", opt_out: true });
+  assert.deepStrictEqual(stopEvent.payload, { channel: "sms", body: "", intent: "stop", opt_out: true });
   await runner.processEvents([{ ...stopEvent, record: act }], "op-stop");
   assert.strictEqual(getRun("op_0_wr").wait_for_reply, true);
   assert.strictEqual(getRun("op_0_so").status, "waiting");

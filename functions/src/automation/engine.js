@@ -14,7 +14,12 @@
  *
  * Only events the backend can actually observe are listed. The growth triggers
  * (forms, email engagement, calls, payments) are fed by ./growthTriggers.js and
- * by the Activity watcher in ./triggers.js.
+ * by the Activity watcher in ./triggers.js; time-based ones (scheduler, date / task
+ * reminders, overdue invoices, reviews) by ./sweeps.js and triggers.runBirthdayReminders;
+ * subscriptions and memberships by their modules through ./emit.js.
+ *
+ * Conditions (trigger filters, If / Else, goals) are rows { field, operator, value } and nested AND / OR groups
+ * { kind: "group", match, conditions } (MAX_CONDITION_DEPTH levels). goalMatches() decides event goals.
  */
 
 // ---- Catalog ---------------------------------------------------------------
@@ -50,6 +55,23 @@ const TRIGGER_TYPES = Object.freeze({
   CALL_COMPLETED: "call_completed",
   PAYMENT_RECEIVED: "payment_received",
   INVOICE_PAID: "invoice_paid",
+  // GoHighLevel-parity triggers (see the detect* functions and the sweeps in triggers.js)
+  CONTACT_ASSIGNED: "contact_assigned",
+  CUSTOM_DATE_REMINDER: "custom_date_reminder",
+  SCHEDULER: "scheduler",
+  NOTE_ADDED: "note_added",
+  NOTE_CHANGED: "note_changed",
+  TASK_DUE_REMINDER: "task_due_reminder",
+  SURVEY_SUBMITTED: "survey_submitted",
+  INVOICE_SENT: "invoice_sent",
+  INVOICE_OVERDUE: "invoice_overdue",
+  ORDER_SUBMITTED: "order_submitted",
+  PAYMENT_REFUNDED: "payment_refunded",
+  SUBSCRIPTION_CREATED: "subscription_created",
+  SUBSCRIPTION_CANCELLED: "subscription_cancelled",
+  MEMBERSHIP_GRANTED: "membership_access_granted",
+  MEMBERSHIP_REVOKED: "membership_access_revoked",
+  REVIEW_RECEIVED: "review_received",
 });
 const VALID_TRIGGERS = new Set(Object.values(TRIGGER_TYPES));
 
@@ -103,7 +125,23 @@ const OPERATORS = Object.freeze([
   "less_than",
   "has_tag",
   "not_has_tag",
+  // numbers
+  "greater_or_equal",
+  "less_or_equal",
+  "number_equals",
+  // dates (calendar days in the sub-account's time zone, see evaluateDateCondition)
+  "date_before",
+  "date_after",
+  "date_on",
+  "within_last_days",
+  "within_next_days",
+  // "Is in workflow" (ctx.activeWorkflowIds)
+  "is_in_workflow",
+  "not_in_workflow",
 ]);
+
+/** If / Else, trigger filters and goals may nest AND / OR groups: { kind: "group", match, conditions } up to this depth. */
+const MAX_CONDITION_DEPTH = 3;
 
 /** Standard contact fields whose changes the engine reports (Contact Changed / Field Changed triggers). */
 const CONTACT_WATCHED_FIELDS = Object.freeze([
@@ -334,6 +372,10 @@ function detectContactEvents(contactId, before, after) {
       payload: { from: before.status || "", to: after.status || "" },
     });
   }
+  // "Assigned user changed": a new owner, or the owner removed (to = "").
+  if (changedFields.includes("assigned_to") && idOf(before.assigned_to) !== idOf(after.assigned_to)) {
+    events.push({ ...base, type: TRIGGER_TYPES.CONTACT_ASSIGNED, payload: { from: idOf(before.assigned_to), to: idOf(after.assigned_to) } });
+  }
   for (const tag of added) events.push({ ...base, type: TRIGGER_TYPES.TAG_ADDED, payload: { tag } });
   for (const tag of removed) events.push({ ...base, type: TRIGGER_TYPES.TAG_REMOVED, payload: { tag } });
   events.push(...dndEvents);
@@ -445,29 +487,75 @@ function detectAppointmentEvents(appointmentId, before, after) {
   };
 
   if (after.automation_skip) return []; // one-way / "disabled triggers" calendar imports never run workflows
+  // Calendar / type / time of the appointment, for the trigger's calendar filter and {{trigger.*}}.
+  const about = { calendar_id: appointmentCalendar(after), appointment_type: after.type || "", start_time: after.start_time || "" };
   if (!before) {
     // Events imported from an external calendar that match no contact are personal
     // calendar noise, not CRM bookings - don't run workflows for them.
     if (!after.contact_id && after.source && after.source !== "local") return [];
-    return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_CREATED, payload: { status: after.status || "", appointment_type: after.type || "" } }];
+    return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_CREATED, payload: { status: after.status || "", ...about } }];
   }
   if (!sameValue(before.status, after.status)) {
-    return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED, payload: { from: before.status || "", status: after.status || "" } }];
+    return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED, payload: { from: before.status || "", status: after.status || "", ...about } }];
   }
   // Moved to another time with the status unchanged (a second customer reschedule, or staff dragging it in the
   // calendar): report it as "rescheduled" so reschedule follow-ups run every time.
   if (before.start_time && after.start_time && !sameValue(before.start_time, after.start_time) && after.status !== "cancelled") {
-    return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED, payload: { from: before.status || "", status: "rescheduled", previous_start_time: before.start_time } }];
+    return [{ ...base, type: TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED, payload: { from: before.status || "", status: "rescheduled", previous_start_time: before.start_time, ...about } }];
   }
   return [];
 }
 
+/** The booking calendar of an appointment (booking pages write booking_calendar_id; older / synced ones calendar_id). */
+function appointmentCalendar(appt) {
+  return idOf(appt?.booking_calendar_id || appt?.calendar_id);
+}
+
+// ---- Replies, notes, tasks ---------------------------------------------------
+
+const YES_REPLY = /^(y|ya|yes+|yeah|yep|yup|sure|ok|okay|k|kk|confirm(ed)?|correct|absolutely|definitely|of course|sounds good|works for me|i'?m in|go ahead|si|haan|ha)$/;
+const NO_REPLY = /^(n|no+|nope|nah|not now|no thanks?|no thank you|not interested|negative|never)$/;
+const STOP_WORDS = /^(stop|stopall|stop all|unsubscribe|end|quit|cancel|cancel all|optout|opt out|opt-out|revoke|remove)$/;
+const STOP_PHRASES = /\b(unsubscribe|opt[\s-]?out|remove me|take me off|stop (texting|messaging|emailing|calling|sending)|do ?n[o']?t (text|message|email|call|contact) me|leave me alone)\b/;
+
 /**
- * Activity docs carry inbound SMS / WhatsApp (written by the Twilio webhook) and
- * tasks. `before` is null on creation.
- *   inbound sms/whatsapp created -> inbound_message_received
- *   task created                 -> task_added      (not for tasks a workflow made itself)
- *   task pending -> completed    -> task_completed
+ * What a short reply means, for the "Customer replied" intent filter: "yes" | "no" | "stop" (opt-out-like, also
+ * "please stop texting me") | "". `optOut` = the inbound webhook already flagged a STOP keyword.
+ */
+function classifyReplyIntent(text, optOut = false) {
+  if (optOut) return "stop";
+  const raw = String(text || "").toLowerCase().replace(/[\u{1F44D}\u{1F44C}✅]/gu, " yes ").trim();
+  const words = raw.replace(/[^\p{L}\p{N}'\s-]/gu, " ").replace(/\s+/g, " ").trim();
+  if (!words) return "";
+  if (STOP_WORDS.test(words) || STOP_PHRASES.test(words)) return "stop";
+  // Only short replies count as yes / no ("yes please", "no thanks!") - a long message is a real answer, not an intent.
+  const short = words.split(" ").length <= 4;
+  const first = words.replace(/\b(please|pls|thanks?|thank you)\b/g, "").replace(/\s+/g, " ").trim();
+  const all = (re) => re.test(first) || (Boolean(first) && first.split(" ").every((w) => re.test(w)));
+  if (short && all(YES_REPLY)) return "yes";
+  if (short && all(NO_REPLY)) return "no";
+  return "";
+}
+
+/** Notes the system writes itself (opt-out records, link clicks, profile-edit audit lines, workflow notes) are not "added" by anyone. */
+function isSystemNote(a) {
+  if (!a || a.automated || a.automation_id || a.system === true) return true;
+  if (a.sender_name === "System" || a.owner_name === "Trigger link") return true;
+  return /^(contact updated|clicked trigger link|(sms|whatsapp) opt-(out|in))$/i.test(String(a.title || "").trim());
+}
+
+const isTaskDone = (t) => Boolean(t) && (t.status === "completed" || t.completed === true);
+
+function taskPayload(t) {
+  return { title: t.title || "", due_date: t.due_date || "", assigned_to: idOf(t.assigned_to || t.assignee_id) };
+}
+
+/**
+ * Activity docs carry inbound SMS / WhatsApp / email, calls, notes and tasks. `before` is null on creation.
+ *   inbound sms/whatsapp/email created -> inbound_message_received (payload: channel, body, intent, opt_out)
+ *   note created / text edited         -> note_added / note_changed (not for workflow / system notes)
+ *   task created                       -> task_added      (not for tasks a workflow made itself)
+ *   task pending -> completed          -> task_completed  (status "completed" or completed: true)
  */
 function detectActivityEvents(activityId, before, after) {
   if (!after) return [];
@@ -479,7 +567,21 @@ function detectActivityEvents(activityId, before, after) {
   // STOP / opt-out keywords (smsInbound marks them opt_keyword: "stop") are flagged so they never count as a reply.
   if (!before && after.direction === "inbound" && (after.type === "sms" || after.type === "whatsapp" || after.type === "email") && !after.automated) {
     const optOut = after.opt_keyword === "stop";
-    events.push({ ...base, type: TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED, payload: { channel: after.type, ...(optOut ? { opt_out: true } : {}) } });
+    const body = String(after.description || after.body || "").slice(0, 1000);
+    const intent = classifyReplyIntent(after.type === "email" ? body.split(/\r?\n/)[0] : body, optOut);
+    events.push({
+      ...base, type: TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED,
+      payload: { channel: after.type, body, ...(intent ? { intent } : {}), ...(optOut ? { opt_out: true } : {}) },
+    });
+  }
+  // Notes people write (Contact, Opportunity, Conversations). Notes made by a workflow never trigger workflows, so two
+  // "note added -> add note" workflows can't feed each other.
+  if (after.type === "note" && !isSystemNote(after)) {
+    const payload = { title: after.title || "", body: String(after.description || "").slice(0, 1000) };
+    if (!before) events.push({ ...base, type: TRIGGER_TYPES.NOTE_ADDED, payload });
+    else if (before.type === "note" && String(before.description || "") !== String(after.description || "")) {
+      events.push({ ...base, type: TRIGGER_TYPES.NOTE_CHANGED, payload });
+    }
   }
   // Calls: the voice webhooks open the Activity as "ringing"/"initiated" and finalise it as completed / missed.
   if (after.type === "call" && (before?.status || "") !== (after.status || "")) {
@@ -488,12 +590,24 @@ function detectActivityEvents(activityId, before, after) {
     if (after.status === "completed") events.push({ ...base, type: TRIGGER_TYPES.CALL_COMPLETED, payload });
   }
   if (after.type === "task") {
-    if (!before && !after.automation_id) events.push({ ...base, type: TRIGGER_TYPES.TASK_ADDED, payload: { title: after.title || "" } });
-    if (before && before.status !== "completed" && after.status === "completed") {
-      events.push({ ...base, type: TRIGGER_TYPES.TASK_COMPLETED, payload: { title: after.title || "" } });
+    if (!before && !after.automation_id) events.push({ ...base, type: TRIGGER_TYPES.TASK_ADDED, payload: taskPayload(after) });
+    if (before && !isTaskDone(before) && isTaskDone(after)) {
+      events.push({ ...base, type: TRIGGER_TYPES.TASK_COMPLETED, payload: taskPayload(after) });
     }
   }
   return events;
+}
+
+/**
+ * Legacy `Task` docs (older Contacts screens) are not watched by a Firestore trigger: the per-minute sweep
+ * (triggers.js sweepLegacyTasks) sees recently updated ones and calls this. Returns the task_completed event or null.
+ */
+function legacyTaskCompletedEvent(taskId, task) {
+  if (!task || !isTaskDone(task) || !task.sub_account_id || !task.contact_id) return null;
+  return {
+    subAccountId: task.sub_account_id, contactId: task.contact_id, collection: "Task", recordId: taskId,
+    type: TRIGGER_TYPES.TASK_COMPLETED, payload: { ...taskPayload(task), legacy: true },
+  };
 }
 
 /** A TriggerLinkClick doc (created by the trackLink endpoint) fires "trigger_link_clicked" for the contact. */
@@ -515,11 +629,33 @@ function detectFormSubmissionEvents(submissionId, before, after) {
   const contactId = after.contact_id || after.contactId || null;
   if (!subAccountId || !contactId) return [];
   const answers = after.answers && typeof after.answers === "object" ? after.answers : {};
-  return [{
+  const event = {
     subAccountId, contactId, collection: "FormSubmission", recordId: submissionId,
     type: TRIGGER_TYPES.FORM_SUBMITTED,
     payload: { form_id: after.form_id || after.formId || "", form_name: after.form_name || "", answers: Object.fromEntries(Object.entries(answers).slice(0, 50)) },
-  }];
+  };
+  // Surveys (multi-step forms, sites/api.js stores form_kind) also fire "Survey submitted". "Form submitted" keeps
+  // firing for them too, as it always did.
+  return after.form_kind === "survey" ? [event, { ...event, type: TRIGGER_TYPES.SURVEY_SUBMITTED, payload: { ...event.payload, survey_id: event.payload.form_id } }] : [event];
+}
+
+/**
+ * Form "specific answer" filter: config.answer_field (field id), answer_operator ("equals" default | "not_equals" |
+ * "contains" | "is_not_empty" | "is_empty") and answer_value. Checkbox answers (lists) match when any item does.
+ */
+function answerMatches(cfg, answers) {
+  const key = idOf(cfg.answer_field);
+  if (!key) return true;
+  const raw = answers && typeof answers === "object" ? answers[key] : undefined;
+  const list = (Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw]).map((v) => lc(typeof v === "object" ? JSON.stringify(v) : v)).filter(Boolean);
+  const want = lc(cfg.answer_value);
+  switch (cfg.answer_operator || "equals") {
+    case "is_empty": return list.length === 0;
+    case "is_not_empty": return list.length > 0;
+    case "contains": return Boolean(want) && list.some((v) => v.includes(want));
+    case "not_equals": return !list.some((v) => v === want);
+    default: return want ? list.some((v) => v === want) : list.length > 0;
+  }
 }
 
 /**
@@ -549,27 +685,123 @@ function detectCampaignRecipientEvents(recipientId, before, after) {
  * sub-account in account_id and usually only the customer's email, so contactId may be null here:
  * growthTriggers.js resolves it from `contactEmail` before running workflows.
  */
+/** Payment sources that are a customer placing an order (payment link / checkout), not an invoice or a renewal. */
+const ORDER_SOURCES = new Set(["link", "checkout", "order", "store"]);
+
+/**
+ *   status becomes "succeeded"            -> payment_received (+ order_submitted for payment-link / checkout orders)
+ *   refunded_cents grows (full / partial) -> payment_refunded (payload.amount_cents = this refund)
+ */
 function detectPaymentEvents(txId, before, after) {
-  if (!after || after.status !== "succeeded" || (before && before.status === "succeeded")) return [];
+  if (!after) return [];
   const subAccountId = after.sub_account_id || after.account_id || "";
   if (!subAccountId) return [];
-  return [{
-    subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PayTransaction", recordId: txId,
-    type: TRIGGER_TYPES.PAYMENT_RECEIVED,
-    payload: { amount_cents: Number(after.amount_cents) || 0, source: after.source || "", source_id: after.source_id || "", description: after.description || "" },
-  }];
+  const base = { subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PayTransaction", recordId: txId };
+  const payload = { amount_cents: Number(after.amount_cents) || 0, source: after.source || "", source_id: after.source_id || "", description: after.description || "" };
+  const events = [];
+  if (after.status === "succeeded" && !(before && before.status === "succeeded")) {
+    events.push({ ...base, type: TRIGGER_TYPES.PAYMENT_RECEIVED, payload });
+    if (ORDER_SOURCES.has(lc(after.source))) events.push({ ...base, type: TRIGGER_TYPES.ORDER_SUBMITTED, payload });
+  }
+  const refunded = Number(after.refunded_cents) || 0;
+  const was = Number(before?.refunded_cents) || 0;
+  if (refunded > was && (after.status === "refunded" || after.status === "partially_refunded")) {
+    events.push({
+      ...base, type: TRIGGER_TYPES.PAYMENT_REFUNDED,
+      payload: { ...payload, amount_cents: refunded - was, refunded_total_cents: refunded, payment_cents: payload.amount_cents, full: after.status === "refunded", reason: after.refund_reason || "" },
+    });
+  }
+  return events;
 }
 
-/** PayInvoice -> invoice_paid when its status becomes "paid". */
+/** Invoice statuses that mean "sent to the customer, not paid yet". */
+const UNPAID_SENT = new Set(["sent", "viewed", "partially_paid", "overdue"]);
+
+/**
+ * PayInvoice:
+ *   status becomes "sent" (from draft, or created sent: text-to-pay) -> invoice_sent
+ *   status becomes "paid"                                            -> invoice_paid
+ * (invoice_overdue comes from the daily sweep: overdueInvoiceEvent.)
+ */
 function detectInvoiceEvents(invoiceId, before, after) {
-  if (!after || after.status !== "paid" || (before && before.status === "paid")) return [];
+  if (!after) return [];
   const subAccountId = after.sub_account_id || after.account_id || "";
   if (!subAccountId) return [];
-  return [{
-    subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PayInvoice", recordId: invoiceId,
-    type: TRIGGER_TYPES.INVOICE_PAID,
-    payload: { invoice_id: invoiceId, number: after.number || "", amount_cents: Number(after.total_cents) || 0 },
-  }];
+  const base = { subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PayInvoice", recordId: invoiceId };
+  const payload = { invoice_id: invoiceId, number: after.number || "", amount_cents: Number(after.total_cents) || 0, due_date: after.due_date || "" };
+  const events = [];
+  if (after.status === "sent" && !(before && UNPAID_SENT.has(before.status)) && before?.status !== "paid") {
+    events.push({ ...base, type: TRIGGER_TYPES.INVOICE_SENT, payload: { ...payload, source: after.source || "" } });
+  }
+  if (after.status === "paid" && !(before && before.status === "paid")) events.push({ ...base, type: TRIGGER_TYPES.INVOICE_PAID, payload });
+  return events;
+}
+
+/**
+ * Daily sweep: an invoice that was sent and is past its due date (by the sub-account's calendar date `today`,
+ * "YYYY-MM-DD"). Returns the invoice_overdue event or null. payload.days_overdue counts whole days.
+ */
+function overdueInvoiceEvent(invoiceId, inv, today) {
+  if (!inv || !UNPAID_SENT.has(inv.status) || !/^\d{4}-\d{2}-\d{2}/.test(String(inv.due_date || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(today || ""))) return null;
+  const due = String(inv.due_date).slice(0, 10);
+  if (due >= today) return null;
+  const subAccountId = inv.sub_account_id || inv.account_id || "";
+  if (!subAccountId) return null;
+  return {
+    subAccountId, contactId: inv.contact_id || null, contactEmail: lc(inv.customer_email), collection: "PayInvoice", recordId: invoiceId,
+    type: TRIGGER_TYPES.INVOICE_OVERDUE,
+    payload: { invoice_id: invoiceId, number: inv.number || "", amount_cents: Number(inv.total_cents) || 0, due_date: due, days_overdue: Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due}T00:00:00Z`)) / DAY_MS) },
+  };
+}
+
+const CANCELLED_SUBSCRIPTION = new Set(["canceled", "cancelled"]);
+
+/**
+ * PaySubscription (no Firestore trigger: payments.js reports its writes through ./emit.js):
+ *   created                      -> subscription_created
+ *   status becomes canceled      -> subscription_cancelled
+ */
+function detectSubscriptionEvents(subscriptionId, before, after) {
+  if (!after) return [];
+  const subAccountId = after.sub_account_id || after.account_id || "";
+  if (!subAccountId) return [];
+  const base = { subAccountId, contactId: after.contact_id || null, contactEmail: lc(after.customer_email), collection: "PaySubscription", recordId: subscriptionId };
+  const payload = {
+    subscription_id: subscriptionId, product_id: after.product_id || "", product_name: after.product_name || "",
+    amount_cents: Number(after.price_cents) || 0, interval: after.interval || "", status: after.status || "",
+  };
+  if (!before) return [{ ...base, type: TRIGGER_TYPES.SUBSCRIPTION_CREATED, payload }];
+  if (CANCELLED_SUBSCRIPTION.has(lc(after.status)) && !CANCELLED_SUBSCRIPTION.has(lc(before.status))) {
+    return [{ ...base, type: TRIGGER_TYPES.SUBSCRIPTION_CANCELLED, payload }];
+  }
+  return [];
+}
+
+/**
+ * Membership access granted / revoked (memberships.js reports it through ./emit.js).
+ *   kind: "granted" | "revoked";  member: { id, contact_id?, email };  offer: { id, name }
+ */
+function membershipEvent(kind, { subAccountId, member, offer, source = "" }) {
+  if (!subAccountId || !member) return null;
+  return {
+    subAccountId, contactId: member.contact_id || null, contactEmail: lc(member.email), collection: "Member", recordId: member.id || null,
+    type: kind === "revoked" ? TRIGGER_TYPES.MEMBERSHIP_REVOKED : TRIGGER_TYPES.MEMBERSHIP_GRANTED,
+    payload: { offer_id: offer?.id || "", offer_name: offer?.name || "", member_id: member.id || "", source: source || "" },
+  };
+}
+
+/**
+ * A Review doc (Reputation -> Reviews; reviews are recorded in the browser, so the per-minute sweep finds new ones).
+ * The contact is the review's contact_id, else the reviewer's email (resolved by the caller).
+ */
+function reviewReceivedEvent(reviewId, review) {
+  if (!review || !review.sub_account_id) return null;
+  const rating = Math.min(Math.max(Math.round(Number(review.rating) || 0), 0), 5);
+  return {
+    subAccountId: review.sub_account_id, contactId: review.contact_id || null, contactEmail: lc(review.reviewer_email || review.email),
+    collection: "Review", recordId: reviewId, type: TRIGGER_TYPES.REVIEW_RECEIVED,
+    payload: { review_id: reviewId, rating, platform: review.platform || "", reviewer_name: review.reviewer_name || "", text: String(review.review_text || review.text || "").slice(0, 1000) },
+  };
 }
 
 // ---- Trigger matching ------------------------------------------------------
@@ -620,6 +852,27 @@ function fromStageMatches(cfg, p, ctx) {
   );
 }
 
+/**
+ * Keyword filter: config holds "price, quote" (or a list). Empty = any text. Matches when the text contains ANY of the
+ * keywords as a whole word / phrase, case-insensitive ("price" matches "Price?" but not "priceless").
+ */
+function keywordsMatch(keywords, text) {
+  const list = (Array.isArray(keywords) ? keywords : String(keywords ?? "").split(/[,\n]/)).map(lc).filter(Boolean);
+  if (!list.length) return true;
+  const hay = ` ${lc(text).replace(/[^\p{L}\p{N}@.'-]+/gu, " ")} `;
+  return list.some((k) => hay.includes(` ${k.replace(/[^\p{L}\p{N}@.'-]+/gu, " ").trim()} `));
+}
+
+/** Optional amount filters in the account's currency units: config.min_amount / max_amount (empty = no limit). */
+function amountInRange(cfg, cents) {
+  const amount = Number(cents) || 0;
+  const min = Number(cfg?.min_amount);
+  const max = Number(cfg?.max_amount);
+  if (String(cfg?.min_amount ?? "").trim() !== "" && Number.isFinite(min) && min > 0 && amount < Math.round(min * 100)) return false;
+  if (String(cfg?.max_amount ?? "").trim() !== "" && Number.isFinite(max) && max >= 0 && amount > Math.round(max * 100)) return false;
+  return true;
+}
+
 /** "Opportunity changed" field filter: empty = any change; "custom_fields" = any custom field. */
 function changedFieldMatches(field, fields) {
   const list = Array.isArray(fields) ? fields : [];
@@ -661,14 +914,66 @@ function triggerMatches(trigger, event, ctx = null) {
       if (!Number.isFinite(days) || days < 1) return false;
       return optionalMatch(cfg.pipeline_id, p.pipeline_id) && stageMatches(cfg, p, ctx?.pipeline?.stages) && Number(p.days_in_stage) >= days;
     }
+    case TRIGGER_TYPES.APPOINTMENT_CREATED:
+      return optionalMatch(cfg.calendar_id, p.calendar_id) && optionalMatch(cfg.appointment_type, p.appointment_type);
     case TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED:
-      return optionalMatch(cfg.status, p.status);
-    case TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED:
-      return optionalMatch(cfg.channel, p.channel);
+      return optionalMatch(cfg.status, p.status) && optionalMatch(cfg.calendar_id, p.calendar_id) && optionalMatch(cfg.appointment_type, p.appointment_type);
+    case TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED: {
+      if (!optionalMatch(cfg.channel, p.channel)) return false;
+      // STOP / opt-out messages: skipped when the trigger says so, unless it asks for exactly those ("stop" intent).
+      if (p.opt_out && cfg.exclude_opt_out === true && cfg.intent !== "stop") return false;
+      if (cfg.intent && lc(cfg.intent) !== lc(p.intent)) return false;
+      return keywordsMatch(cfg.keywords, p.body);
+    }
+    case TRIGGER_TYPES.NOTE_ADDED:
+    case TRIGGER_TYPES.NOTE_CHANGED:
+      return keywordsMatch(cfg.keywords, `${p.title || ""}\n${p.body || ""}`);
+    case TRIGGER_TYPES.TASK_ADDED:
+    case TRIGGER_TYPES.TASK_COMPLETED:
+      return optionalMatch(cfg.assigned_to, p.assigned_to) && keywordsMatch(cfg.keywords, p.title);
+    case TRIGGER_TYPES.TASK_DUE_REMINDER:
+    case TRIGGER_TYPES.SCHEDULER:
+    case TRIGGER_TYPES.CUSTOM_DATE_REMINDER:
+      // Fired by a sweep for one trigger of one workflow (payload.trigger_id); never by another trigger's sweep.
+      return Boolean(p.trigger_id) && p.trigger_id === trigger.id;
+    case TRIGGER_TYPES.BIRTHDAY_REMINDER:
+      if (p.trigger_id && p.trigger_id !== trigger.id) return false;
+      return (Number(cfg.days_before) || 0) === (Number(p.days_before) || 0);
+    case TRIGGER_TYPES.CONTACT_ASSIGNED:
+      return optionalMatch(cfg.user_id, p.to) && optionalMatch(cfg.from_user_id, p.from);
     case TRIGGER_TYPES.TRIGGER_LINK_CLICKED:
       return optionalMatch(cfg.link_id, p.link_id);
     case TRIGGER_TYPES.FORM_SUBMITTED:
-      return optionalMatch(cfg.form_id, p.form_id);
+      return optionalMatch(cfg.form_id, p.form_id) && answerMatches(cfg, p.answers);
+    case TRIGGER_TYPES.SURVEY_SUBMITTED:
+      return optionalMatch(cfg.form_id, p.form_id) && answerMatches(cfg, p.answers);
+    case TRIGGER_TYPES.ORDER_SUBMITTED:
+      return optionalMatch(cfg.link_id, p.source_id) && amountInRange(cfg, p.amount_cents);
+    case TRIGGER_TYPES.PAYMENT_REFUNDED:
+      if (cfg.refund_type === "full" && !p.full) return false;
+      if (cfg.refund_type === "partial" && p.full) return false;
+      return amountInRange(cfg, p.amount_cents);
+    case TRIGGER_TYPES.INVOICE_SENT:
+    case TRIGGER_TYPES.INVOICE_PAID:
+      return amountInRange(cfg, p.amount_cents);
+    case TRIGGER_TYPES.INVOICE_OVERDUE: {
+      const days = Math.max(1, Math.floor(Number(cfg.days) || 1));
+      return Number(p.days_overdue) >= days && amountInRange(cfg, p.amount_cents);
+    }
+    case TRIGGER_TYPES.SUBSCRIPTION_CREATED:
+    case TRIGGER_TYPES.SUBSCRIPTION_CANCELLED:
+      return optionalMatch(cfg.product_id, p.product_id) && amountInRange(cfg, p.amount_cents);
+    case TRIGGER_TYPES.MEMBERSHIP_GRANTED:
+    case TRIGGER_TYPES.MEMBERSHIP_REVOKED:
+      return optionalMatch(cfg.offer_id, p.offer_id);
+    case TRIGGER_TYPES.REVIEW_RECEIVED: {
+      const rating = Number(p.rating) || 0;
+      const min = Number(cfg.min_rating);
+      const max = Number(cfg.max_rating);
+      if (Number.isFinite(min) && min > 0 && rating < min) return false;
+      if (Number.isFinite(max) && max > 0 && rating > max) return false;
+      return optionalMatch(cfg.platform, p.platform);
+    }
     case TRIGGER_TYPES.EMAIL_OPENED:
     case TRIGGER_TYPES.EMAIL_CLICKED:
     case TRIGGER_TYPES.EMAIL_BOUNCED:
@@ -680,15 +985,12 @@ function triggerMatches(trigger, event, ctx = null) {
       const min = Number(cfg.min_duration_seconds);
       return !(Number.isFinite(min) && min > 0) || Number(p.duration_seconds) >= min;
     }
-    case TRIGGER_TYPES.PAYMENT_RECEIVED: {
-      if (!optionalMatch(cfg.source, p.source)) return false;
-      const min = Number(cfg.min_amount);
-      return !(Number.isFinite(min) && min > 0) || Number(p.amount_cents) >= Math.round(min * 100);
-    }
+    case TRIGGER_TYPES.PAYMENT_RECEIVED:
+      return optionalMatch(cfg.source, p.source) && amountInRange(cfg, p.amount_cents);
     case TRIGGER_TYPES.CONTACT_DND:
       return optionalMatch(cfg.channel, p.channel) && (cfg.state === undefined || cfg.state === "" || cfg.state === "any" || (cfg.state === "on") === Boolean(p.enabled));
     default:
-      return true; // contact_created, contact_updated, appointment_created, birthday_reminder, inbound_webhook: no payload filter
+      return true; // contact_created, contact_updated, inbound_webhook: no payload filter
   }
 }
 
@@ -714,15 +1016,24 @@ const OPPORTUNITY_FIELDS = Object.freeze({
   followers: (o) => (Array.isArray(o.follower_ids) ? o.follower_ids : []),
 });
 
+/** Contact fields that are not stored under their own name. */
+const CONTACT_VIRTUAL_FIELDS = Object.freeze({
+  date_added: (c) => c.created_date || c.created_at || c.createdAt,
+});
+
 function resolveField(path, ctx) {
   if (typeof path !== "string" || !path.includes(".")) return undefined;
   // contact.assigned_to: the contact may store a uid, an email or a name; the runner resolves the team member and
   // passes every way of naming them (ctx.assignedAliases), so "is <uid>" matches older email / name values too.
   if (path === "contact.assigned_to" && Array.isArray(ctx.assignedAliases) && ctx.assignedAliases.length) return ctx.assignedAliases;
+  // "Is in workflow": the ids of the workflows the contact is running / waiting in (loaded by the runner).
+  if (path === "contact.workflows") return Array.isArray(ctx.activeWorkflowIds) ? ctx.activeWorkflowIds : [];
   const [root, ...rest] = path.split(".");
   if (root === "opportunity" && rest.length === 1 && OPPORTUNITY_FIELDS[rest[0]]) {
     return ctx.opportunity ? OPPORTUNITY_FIELDS[rest[0]](ctx.opportunity) : undefined;
   }
+  if (root === "contact" && rest.length === 1 && CONTACT_VIRTUAL_FIELDS[rest[0]]) return ctx.contact ? CONTACT_VIRTUAL_FIELDS[rest[0]](ctx.contact) : undefined;
+  if (root === "appointment" && rest.length === 1 && rest[0] === "calendar") return ctx.appointment ? appointmentCalendar(ctx.appointment) : undefined;
   let value = { contact: ctx.contact, opportunity: ctx.opportunity, appointment: ctx.appointment, workflow: ctx.workflow }[root];
   for (const key of rest) {
     if (value === undefined || value === null) return undefined;
@@ -737,10 +1048,98 @@ function isEmptyValue(v) {
   return String(v).trim() === "";
 }
 
+/** "1,250.50" / " 7 " -> number; anything else -> NaN. */
+function numericValue(v) {
+  if (isEmptyValue(v) || Array.isArray(v) || typeof v === "object") return NaN;
+  const n = Number(String(v).replace(/[,\s]/g, ""));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Calendar date ("YYYY-MM-DD") of a stored date value, in `timeZone` (date-only strings are calendar dates already):
+ * ISO strings, epoch ms, Date, Firestore Timestamps ({ seconds } / { _seconds } / toDate()). Null when not a date.
+ */
+function calendarDateOf(value, timeZone) {
+  if (value === undefined || value === null || value === "") return null;
+  let ms = NaN;
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (DATE_ONLY.test(s)) return s;
+    // A wall-clock time without a zone ("2026-03-14T10:00" from a datetime input) is already local.
+    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) return s.slice(0, 10);
+    ms = Date.parse(s);
+  } else if (typeof value === "number") ms = value;
+  else if (value instanceof Date) ms = value.getTime();
+  else if (typeof value === "object") {
+    if (typeof value.toDate === "function") ms = value.toDate().getTime();
+    else if (Number.isFinite(Number(value.seconds ?? value._seconds))) ms = Number(value.seconds ?? value._seconds) * 1000;
+  }
+  if (!Number.isFinite(ms)) return null;
+  const z = zonedParts(ms, validTimeZone(timeZone) ? timeZone : "UTC");
+  return `${z.year}-${pad2(z.month)}-${pad2(z.day)}`;
+}
+
+/** "YYYY-MM-DD" + n days. */
+function addDaysYmd(ymd, n) {
+  const m = DATE_ONLY.exec(String(ymd || ""));
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Math.trunc(Number(n) || 0)));
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+
+/** Today's calendar date for a condition: ctx.now (ms, tests) in ctx.timeZone (the sub-account's), else UTC. */
+function conditionToday(ctx) {
+  const now = Number.isFinite(Number(ctx?.now)) ? Number(ctx.now) : Date.now();
+  return calendarDateOf(now, ctx?.timeZone);
+}
+
+/**
+ * Date operators compare calendar days in the sub-account's time zone (ctx.timeZone):
+ *   date_before / date_after / date_on  value = "YYYY-MM-DD" (or "today")
+ *   within_last_days N                  the date is today or up to N days ago
+ *   within_next_days N                  the date is today or up to N days ahead
+ * A field that holds no date never passes (use "is empty" for that).
+ */
+function evaluateDateCondition(operator, actual, expected, ctx) {
+  const tz = ctx?.timeZone;
+  const day = calendarDateOf(Array.isArray(actual) ? actual[0] : actual, tz);
+  if (!day) return false;
+  const today = conditionToday(ctx);
+  if (operator === "within_last_days" || operator === "within_next_days") {
+    const n = numericValue(expected);
+    if (!Number.isFinite(n) || n < 0) return false;
+    return operator === "within_last_days" ? day >= addDaysYmd(today, -n) && day <= today : day >= today && day <= addDaysYmd(today, n);
+  }
+  const ref = lc(expected) === "today" ? today : calendarDateOf(expected, tz);
+  if (!ref) return false;
+  if (operator === "date_before") return day < ref;
+  if (operator === "date_after") return day > ref;
+  return day === ref;
+}
+
+const DATE_OPERATORS = new Set(["date_before", "date_after", "date_on", "within_last_days", "within_next_days"]);
+const NUMBER_OPERATORS = new Set(["greater_than", "less_than", "greater_or_equal", "less_or_equal", "number_equals"]);
+
 function evaluateCondition(condition, ctx) {
+  if (isConditionGroup(condition)) return evaluateGroup(condition, ctx, 2);
   const { field, operator } = condition || {};
   const expected = condition?.value;
   const actual = resolveField(field, ctx);
+
+  if (DATE_OPERATORS.has(operator)) return evaluateDateCondition(operator, actual, expected, ctx);
+  if (NUMBER_OPERATORS.has(operator)) {
+    // An empty field / empty compare value is "unknown", never 0: "score less than 5" is false for a blank score.
+    const a = numericValue(actual);
+    const b = numericValue(expected);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+    if (operator === "greater_than") return a > b;
+    if (operator === "less_than") return a < b;
+    if (operator === "greater_or_equal") return a >= b;
+    if (operator === "less_or_equal") return a <= b;
+    return a === b;
+  }
 
   switch (operator) {
     case "is_empty":
@@ -754,14 +1153,13 @@ function evaluateCondition(condition, ctx) {
       const has = normalizeTags(tags).some((t) => lc(t) === lc(expected));
       return operator === "has_tag" ? has : !has;
     }
-    case "greater_than":
-    case "less_than": {
-      // An empty field / empty compare value is "unknown", never 0: "score less than 5" is false for a blank score.
-      if (isEmptyValue(actual) || isEmptyValue(expected) || Array.isArray(actual)) return false;
-      const a = Number(String(actual).trim());
-      const b = Number(String(expected).trim());
-      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
-      return operator === "greater_than" ? a > b : a < b;
+    case "is_in_workflow":
+    case "not_in_workflow": {
+      // value: a workflow id, or "any" (in any other workflow).
+      const ids = Array.isArray(ctx.activeWorkflowIds) ? ctx.activeWorkflowIds.map(idOf) : [];
+      const want = idOf(expected);
+      const inIt = want === "any" ? ids.length > 0 : Boolean(want) && ids.includes(want);
+      return operator === "is_in_workflow" ? inIt : !inIt;
     }
     default:
       break;
@@ -792,11 +1190,43 @@ function evaluateCondition(condition, ctx) {
   }
 }
 
-/** No conditions = always passes. match: "all" (default) | "any". */
-function evaluateConditions(conditions, match, ctx) {
-  const list = Array.isArray(conditions) ? conditions.filter((c) => c && c.field && c.operator) : [];
+/** A nested AND / OR group inside a condition list: { kind: "group", match: "all" | "any", conditions: [...] }. */
+function isConditionGroup(c) {
+  return Boolean(c) && typeof c === "object" && (c.kind === "group" || (!c.field && Array.isArray(c.conditions)));
+}
+
+/**
+ * The entries of a condition list that actually say something: complete rows ({ field, operator }) and groups that
+ * contain at least one (at any depth - a group nested too deep still counts, and never passes). Old flat lists are
+ * just rows.
+ */
+function realConditions(list, depth = 1) {
+  if (depth > 10) return []; // malformed self-nesting guard
+  return (Array.isArray(list) ? list : []).filter((c) => {
+    if (isConditionGroup(c)) return realConditions(c.conditions, depth + 1).length > 0;
+    return Boolean(c && c.field && c.operator);
+  });
+}
+
+/** A group whose entries sit at `depth`. Deeper than MAX_CONDITION_DEPTH never passes (the builder refuses to publish it). */
+function evaluateGroup(group, ctx, depth) {
+  if (depth > MAX_CONDITION_DEPTH) return false;
+  return evaluateList(group.conditions, group.match, ctx, depth);
+}
+
+function evaluateList(conditions, match, ctx, depth) {
+  const list = realConditions(conditions, depth);
   if (!list.length) return true;
-  return match === "any" ? list.some((c) => evaluateCondition(c, ctx)) : list.every((c) => evaluateCondition(c, ctx));
+  const one = (c) => (isConditionGroup(c) ? evaluateGroup(c, ctx, depth + 1) : evaluateCondition(c, ctx));
+  return match === "any" ? list.some(one) : list.every(one);
+}
+
+/**
+ * No conditions = always passes. match: "all" (default) | "any". Entries are condition rows or nested groups
+ * ({ kind: "group", match, conditions }); the top list plus groups is at most MAX_CONDITION_DEPTH levels deep.
+ */
+function evaluateConditions(conditions, match, ctx) {
+  return evaluateList(conditions, match, ctx, 1);
 }
 
 // ---- Workflow graph (steps) -------------------------------------------------
@@ -1019,7 +1449,7 @@ function splitRemainder(node) {
 function chooseBranch(node, ctx, rand = Math.random()) {
   if (node.split) return chooseSplitBranch(node, rand);
   for (const branch of Array.isArray(node.branches) ? node.branches : []) {
-    const real = (branch.conditions || []).filter((c) => c && c.field && c.operator);
+    const real = realConditions(branch.conditions);
     if (!real.length) continue; // an empty branch never matches
     if (evaluateConditions(real, branch.match, ctx)) return branch.id;
   }
@@ -1130,7 +1560,7 @@ function goalsAhead(program, startId) {
 
 /** Is a goal step's condition met? A goal with no conditions is never "met" early. */
 function goalMet(node, ctx) {
-  const real = (node?.config?.conditions || []).filter((c) => c && c.field && c.operator);
+  const real = realConditions(node?.config?.conditions);
   return real.length > 0 && evaluateConditions(real, node.config?.match, ctx);
 }
 
@@ -1157,7 +1587,7 @@ const pad2 = (n) => String(n).padStart(2, "0");
  * it to queue each sub-account's birthday runs for 9:00 in that sub-account's own time zone.
  * Returns [{ year, month, day, date: "YYYY-MM-DD", at: epoch ms }].
  */
-function localTimesInRange(timeZone, fromMs, toMs, hour = 9) {
+function localTimesInRange(timeZone, fromMs, toMs, hour = 9, minute = 0) {
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const start = zonedParts(fromMs, tz);
   const out = [];
@@ -1166,10 +1596,274 @@ function localTimesInRange(timeZone, fromMs, toMs, hour = 9) {
     const year = d.getUTCFullYear();
     const month = d.getUTCMonth() + 1;
     const day = d.getUTCDate();
-    const at = zonedTimeToUtc(year, month, day, hour, 0, tz);
+    const at = zonedTimeToUtc(year, month, day, hour, minute, tz);
     if (at >= fromMs && at < toMs) out.push({ year, month, day, date: `${year}-${pad2(month)}-${pad2(day)}`, at });
   }
   return out;
+}
+
+// ---- Date reminders, schedules, task due times (pure; the sweeps live in triggers.js) ----
+
+/** "HH:MM" -> { hour, minute }; anything else -> the fallback ("09:00"). */
+function parseTimeOfDay(v, fallback = "09:00") {
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(v || "").trim()) || /^(\d{1,2}):(\d{2})$/.exec(fallback);
+  return { hour: Number(m[1]), minute: Number(m[2]) };
+}
+
+/** Raw value of a contact date field: "date_of_birth" or "custom_fields.<id>" (also "contact.custom_fields.<id>"). */
+function contactDateValue(contact, field) {
+  const f = String(field || "").replace(/^contact\./, "");
+  if (!contact || !f) return undefined;
+  if (f.startsWith("custom_fields.")) return (contact.custom_fields || {})[f.slice("custom_fields.".length)];
+  return contact[f];
+}
+
+/**
+ * Custom date reminder: the date a contact's field must hold for the reminder to fire on local day `dayYmd`.
+ *   direction "before" (default): fires `offset_days` days BEFORE the date  -> target = day + offset
+ *   direction "after"           : fires `offset_days` days AFTER the date   -> target = day - offset
+ */
+function dateReminderTarget(dayYmd, cfg = {}) {
+  const n = Math.max(0, Math.min(Math.floor(Number(cfg.offset_days) || 0), 365));
+  return addDaysYmd(dayYmd, cfg.direction === "after" ? -n : n);
+}
+
+/** Does the stored date `value` fall on `targetYmd`? every_year: month + day only (Feb 29 -> Feb 28 in other years). */
+function dateMatchesTarget(value, targetYmd, { everyYear = false, timeZone = null } = {}) {
+  const day = calendarDateOf(value, timeZone);
+  const t = DATE_ONLY.exec(String(targetYmd || ""));
+  if (!day || !t) return false;
+  if (!everyYear) return day === targetYmd;
+  return isBirthdayOn(day, { year: Number(t[1]), month: Number(t[2]), day: Number(t[3]) });
+}
+
+/** Whether a date reminder repeats every year: explicit config, else yes for date of birth only. */
+function reminderEveryYear(cfg = {}) {
+  if (cfg.every_year === true || cfg.every_year === "yes") return true;
+  if (cfg.every_year === false || cfg.every_year === "no") return false;
+  return String(cfg.field || "").replace(/^contact\./, "") === "date_of_birth";
+}
+
+const SCHEDULE_FREQUENCIES = Object.freeze(["daily", "weekly", "monthly"]);
+
+/**
+ * Recurring schedule ("Scheduler" trigger): the latest occurrence at or before `nowMs`, in `timeZone`.
+ *   cfg.frequency "daily" | "weekly" (cfg.weekdays [0-6, Sun = 0] or cfg.weekday) | "monthly" (cfg.month_day 1-31;
+ *   short months use their last day);  cfg.time "HH:MM" (default 09:00).
+ * Returns { at (epoch ms), key ("YYYY-MM-DDTHH:MM" local) } or null when the config is incomplete.
+ */
+function scheduleSlot(cfg = {}, nowMs = Date.now(), timeZone = "UTC") {
+  const tz = validTimeZone(timeZone) ? timeZone : "UTC";
+  const freq = SCHEDULE_FREQUENCIES.includes(cfg.frequency) ? cfg.frequency : null;
+  if (!freq) return null;
+  const { hour, minute } = parseTimeOfDay(cfg.time);
+  const weekdays = (Array.isArray(cfg.weekdays) ? cfg.weekdays : cfg.weekday !== undefined && cfg.weekday !== "" ? [cfg.weekday] : [])
+    .map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+  const monthDay = Math.floor(Number(cfg.month_day));
+  if (freq === "weekly" && !weekdays.length) return null;
+  if (freq === "monthly" && !(monthDay >= 1 && monthDay <= 31)) return null;
+  const today = zonedParts(nowMs, tz);
+  for (let i = 0; i <= 62; i++) {
+    const d = new Date(Date.UTC(today.year, today.month - 1, today.day - i));
+    const y = d.getUTCFullYear();
+    const mo = d.getUTCMonth() + 1;
+    const day = d.getUTCDate();
+    if (freq === "weekly" && !weekdays.includes(d.getUTCDay())) continue;
+    if (freq === "monthly") {
+      const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      if (day !== Math.min(monthDay, last)) continue;
+    }
+    const at = zonedTimeToUtc(y, mo, day, hour, minute, tz);
+    if (at <= nowMs) return { at, key: `${y}-${pad2(mo)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}` };
+  }
+  return null;
+}
+
+/**
+ * When a task is due (epoch ms) in `timeZone`: "YYYY-MM-DD" (+ optional task.due_time "HH:MM", default 09:00) or a
+ * wall-clock "YYYY-MM-DDTHH:MM" is local; an ISO instant with a zone is used as is. NaN when the task has no due date.
+ */
+function taskDueAt(task, timeZone = "UTC") {
+  const tz = validTimeZone(timeZone) ? timeZone : "UTC";
+  const raw = task?.due_at || task?.due_date || task?.dueDate || "";
+  if (raw && typeof raw === "object") {
+    if (typeof raw.toDate === "function") return raw.toDate().getTime();
+    const sec = Number(raw.seconds ?? raw._seconds);
+    return Number.isFinite(sec) ? sec * 1000 : NaN;
+  }
+  const s = String(raw || "").trim();
+  if (!s) return NaN;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?(:\d{2}(\.\d+)?)?$/.exec(s);
+  if (m) {
+    const { hour, minute } = m[4] !== undefined ? { hour: Number(m[4]), minute: Number(m[5]) } : parseTimeOfDay(task?.due_time);
+    return zonedTimeToUtc(Number(m[1]), Number(m[2]), Number(m[3]), hour, minute, tz);
+  }
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : NaN;
+}
+
+/** "Task due reminder": when to fire for this task (epoch ms): due time minus config.amount config.unit (0 = at due time). */
+function taskReminderAt(task, cfg = {}, timeZone = "UTC") {
+  const due = taskDueAt(task, timeZone);
+  if (!Number.isFinite(due)) return NaN;
+  const amount = Math.max(0, Number(cfg.amount) || 0);
+  const unit = WAIT_UNITS[cfg.unit] || WAIT_UNITS.hours;
+  return due - Math.min(amount * unit, MAX_WAIT_MS);
+}
+
+// ---- Goal events (the Goal step's "goal is reached when ..." events) -----------------------
+
+/**
+ * Event goals for the Goal step (config.goal_type; "conditions" = the classic condition list). Each maps to the
+ * trigger event that reaches it and the optional filters its config may carry.
+ */
+const GOAL_EVENT_TYPES = Object.freeze({
+  tag_added: { event: TRIGGER_TYPES.TAG_ADDED, filters: ["tag"] },
+  email_opened: { event: TRIGGER_TYPES.EMAIL_OPENED, filters: ["campaign_id", "workflow_id"] },
+  email_clicked: { event: TRIGGER_TYPES.EMAIL_CLICKED, filters: ["campaign_id", "workflow_id"] },
+  appointment_booked: { event: TRIGGER_TYPES.APPOINTMENT_CREATED, filters: ["calendar_id"] },
+  replied: { event: TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED, filters: ["channel"] },
+  form_submitted: { event: TRIGGER_TYPES.FORM_SUBMITTED, filters: ["form_id"] },
+  opportunity_won: { event: TRIGGER_TYPES.OPPORTUNITY_STATUS_CHANGED, filters: ["pipeline_id"] },
+});
+
+/** The trigger event types any goal can listen to (lets the runner skip events no goal cares about). */
+const GOAL_EVENT_TRIGGERS = Object.freeze(Array.from(new Set(Object.values(GOAL_EVENT_TYPES).map((g) => g.event))));
+
+/**
+ * Pure goal matcher for the runner: does `event` (a detect*() event: { type, payload }) reach `goal`?
+ *   goal = the Goal step's config { goal_type, tag?, campaign_id?, workflow_id?, calendar_id?, channel?, form_id?,
+ *          pipeline_id? }  (also accepted: { type, ... }). Empty filters mean "any".
+ * A reply only counts when it is not a STOP / opt-out; "opportunity won" only when the new status is won.
+ */
+function goalMatches(goal, event) {
+  if (!goal || !event || typeof goal !== "object") return false;
+  const kind = goal.goal_type || goal.type;
+  const def = GOAL_EVENT_TYPES[kind];
+  if (!def || event.type !== def.event) return false;
+  const p = event.payload || {};
+  switch (kind) {
+    case "tag_added": return optionalMatch(goal.tag, p.tag);
+    case "email_opened":
+    case "email_clicked": return optionalMatch(goal.campaign_id, p.campaign_id) && optionalMatch(goal.workflow_id, p.workflow_id);
+    case "appointment_booked": return optionalMatch(goal.calendar_id, p.calendar_id);
+    case "replied": return !p.opt_out && optionalMatch(goal.channel, p.channel);
+    case "form_submitted": return optionalMatch(goal.form_id, p.form_id);
+    case "opportunity_won": return lc(p.status) === "won" && optionalMatch(goal.pipeline_id, p.pipeline_id);
+    default: return false;
+  }
+}
+
+// ---- Inbound webhook payloads ------------------------------------------------
+
+/** Value at a dotted path of a posted body ("lead.email", "items.0.sku"); a top-level key with dots wins. */
+function getPath(obj, path) {
+  const p = String(path || "").trim();
+  if (!p || !obj || typeof obj !== "object") return undefined;
+  if (Object.prototype.hasOwnProperty.call(obj, p)) return obj[p];
+  let v = obj;
+  for (const k of p.split(".")) {
+    if (v === undefined || v === null || typeof v !== "object") return undefined;
+    v = v[k];
+  }
+  return v;
+}
+
+const MAPPABLE_CONTACT_FIELDS = new Set(["first_name", "last_name", "email", "phone", "company", "job_title", "source", "address", "city", "state", "postal_code", "country", "website", "date_of_birth", "tags"]);
+const CUSTOM_FIELD_TARGET = /^custom_fields\.[A-Za-z0-9_-]{1,128}$/;
+
+/** Is `field` something a webhook mapping may write (a standard field, "tags" or custom_fields.<id>)? */
+function webhookTargetAllowed(field) {
+  return MAPPABLE_CONTACT_FIELDS.has(String(field || "")) || CUSTOM_FIELD_TARGET.test(String(field || ""));
+}
+
+/**
+ * The inbound-webhook trigger's field mapping applied to a posted body.
+ *   mapping: [{ key: "lead.email", field: "email" | "custom_fields.<id>" | "tags" | ..., mode: "overwrite" | "if_empty" }]
+ *   match:   { key, field } - an external id: the payload key and the contact field it is stored in (find the
+ *            contact by it when there is no email / phone)
+ * Returns { values: [{ field, value, mode }], matchField, matchValue }. Empty values are skipped; objects / lists are
+ * stored as text (tags: a list or "a, b").
+ */
+function mapWebhookFields(body, mapping, match = null) {
+  const values = [];
+  for (const m of Array.isArray(mapping) ? mapping.slice(0, 100) : []) {
+    if (!m || !webhookTargetAllowed(m.field)) continue;
+    const raw = getPath(body, m.key);
+    if (raw === undefined || raw === null || raw === "") continue;
+    let value;
+    if (m.field === "tags") value = normalizeTags(Array.isArray(raw) ? raw.map(String) : String(raw).split(","));
+    else value = (typeof raw === "object" ? JSON.stringify(raw) : String(raw)).trim().slice(0, 2000);
+    if (Array.isArray(value) ? !value.length : !value) continue;
+    values.push({ field: m.field, value, mode: m.mode === "if_empty" ? "if_empty" : "overwrite" });
+  }
+  const matchField = match && webhookTargetAllowed(match.field) && match.field !== "tags" ? match.field : "";
+  const rawMatch = matchField ? getPath(body, match.key) : undefined;
+  const matchValue = rawMatch === undefined || rawMatch === null || typeof rawMatch === "object" ? "" : String(rawMatch).trim().slice(0, 500);
+  return { values, matchField: matchValue ? matchField : "", matchValue };
+}
+
+/**
+ * A size-limited copy of a posted body, kept on the run as trigger_payload.body for {{trigger.body.*}} merge tags:
+ * at most 5 levels, 100 keys per object, 50 list items, 2,000 characters per text; null when it is still over ~20 KB.
+ */
+function sanitizeWebhookBody(body) {
+  const walk = (v, depth) => {
+    if (v === null || typeof v === "number" || typeof v === "boolean") return v;
+    if (typeof v === "string") return v.slice(0, 2000);
+    if (depth >= 5 || typeof v !== "object") return undefined;
+    if (Array.isArray(v)) return v.slice(0, 50).map((x) => walk(x, depth + 1)).filter((x) => x !== undefined);
+    const out = {};
+    for (const [k, x] of Object.entries(v).slice(0, 100)) {
+      const key = String(k).slice(0, 100);
+      if (!key || key.startsWith("__")) continue;
+      const w = walk(x, depth + 1);
+      if (w !== undefined) out[key] = w;
+    }
+    return out;
+  };
+  const clean = body && typeof body === "object" ? walk(body, 0) : null;
+  if (!clean) return null;
+  return JSON.stringify(clean).length > 20000 ? null : clean;
+}
+
+/**
+ * Merge tags for the trigger that started a run: { "trigger.<path>": text } (lower-case keys, as the template renderer
+ * looks them up), e.g. trigger.body.lead.email, trigger.rating, trigger.amount_cents. Pass the result to the
+ * renderer's `extra` so {{trigger.body.*}} / {{trigger.*}} work in messages. At most 300 values.
+ */
+function flattenTriggerPayload(payload, type = "") {
+  const out = {};
+  if (type) out["trigger.type"] = String(type);
+  let count = 0;
+  const walk = (v, path, depth) => {
+    if (count >= 300 || v === undefined) return;
+    if (v === null || typeof v !== "object") {
+      out[path.toLowerCase()] = v === null ? "" : String(v);
+      count++;
+      return;
+    }
+    if (depth >= 6) return;
+    if (Array.isArray(v) && v.every((x) => x === null || typeof x !== "object")) {
+      out[path.toLowerCase()] = v.join(", ");
+      count++;
+    }
+    for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`, depth + 1);
+  };
+  if (payload && typeof payload === "object") for (const [k, v] of Object.entries(payload)) walk(v, `trigger.${k}`, 1);
+  return out;
+}
+
+/** Does any filter, condition or step of the workflow read appointment.* (so the runner should load an appointment)? */
+function usesAppointment(automation) {
+  const parts = [automation?.conditions, getSteps(automation), ...getTriggers(automation).map((t) => t.conditions)];
+  return /"appointment\./.test(JSON.stringify(parts));
+}
+
+/** Does any condition use "Is in workflow" (so the runner should load ctx.activeWorkflowIds)? */
+function usesWorkflowMembership(automation) {
+  const parts = [automation?.conditions, getSteps(automation), ...getTriggers(automation).map((t) => t.conditions)];
+  return /contact\.workflows|"(is_in_workflow|not_in_workflow)"/.test(JSON.stringify(parts));
 }
 
 // ---- Transient send failures -------------------------------------------------
@@ -1285,4 +1979,40 @@ module.exports = {
   workflowNeedsContact,
   usesOpportunity,
   flattenStepTree,
+  // GoHighLevel-parity triggers / conditions / goals
+  MAX_CONDITION_DEPTH,
+  isConditionGroup,
+  realConditions,
+  calendarDateOf,
+  addDaysYmd,
+  classifyReplyIntent,
+  isSystemNote,
+  keywordsMatch,
+  amountInRange,
+  answerMatches,
+  appointmentCalendar,
+  legacyTaskCompletedEvent,
+  detectSubscriptionEvents,
+  overdueInvoiceEvent,
+  membershipEvent,
+  reviewReceivedEvent,
+  parseTimeOfDay,
+  contactDateValue,
+  dateReminderTarget,
+  dateMatchesTarget,
+  reminderEveryYear,
+  SCHEDULE_FREQUENCIES,
+  scheduleSlot,
+  taskDueAt,
+  taskReminderAt,
+  GOAL_EVENT_TYPES,
+  GOAL_EVENT_TRIGGERS,
+  goalMatches,
+  getPath,
+  webhookTargetAllowed,
+  mapWebhookFields,
+  sanitizeWebhookBody,
+  flattenTriggerPayload,
+  usesAppointment,
+  usesWorkflowMembership,
 };

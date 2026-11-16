@@ -20,6 +20,11 @@
  *   - every pass has a time budget: steps that would run past it are parked (resume_at = now) and continued by
  *     the resume worker, so a Cloud Function timeout never cuts a run in half;
  *   - finished runs get `expires_at` (Firestore TTL) and keep the last MAX_STEP_LOG log entries.
+ *
+ * Wake-ups: a run parked in a Wait stores `watch_events` (the CRM event types that can end it early): "wait until
+ * event" steps (`wait_event`) and Goal steps further down (`goal_watch`). processEvents reads the contact's waiting
+ * runs once per write (waitingRunsFor) and wakes the ones whose event happened / goal is met (handleEventWaits).
+ * Newer actions live in ./actions (dispatched through actions.handlerFor) - see actions/index.js.
  */
 
 const crypto = require("node:crypto");
@@ -33,11 +38,13 @@ const { enforceRateLimit } = require("../lib/rateLimit");
 const { isPlatformAdmin, isAgencyOwner, assignedSubaccountsOf } = require("../lib/guard");
 const { deliverSms } = require("../twilioMessaging");
 const { resolveSendingMailbox, sendFromMailbox } = require("../mailbox");
+const actions = require("./actions");
+const flow = require("./actions/flow");
+const messaging = require("./actions/messaging");
 
 const EMAIL_RATE_LIMIT_PER_MINUTE = 60;
 const MAX_STEPS_PER_PASS = 100;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CUSTOM_FIELD_PATH = /^custom_fields\.[A-Za-z0-9_-]{1,128}$/;
 
 /** Transient failures: wait this long after attempt 1, 2, 3, 4; the 5th failure is final. */
 const RETRY_BACKOFF_MS = Object.freeze([60000, 300000, 900000, 3600000]);
@@ -90,6 +97,17 @@ function failStep(message, { retryable = false } = {}) {
   err.isStepFailure = true;
   err.retryable = retryable;
   throw err;
+}
+
+/**
+ * A provider error (Twilio via deliverSms) marked retryable when the provider answered 429 / 5xx or "too many
+ * requests" (twilioMessaging puts { status, code } in HttpsError.details). Anything else keeps the default classification.
+ */
+function providerError(err) {
+  const d = err?.details && typeof err.details === "object" ? err.details : {};
+  const status = Number(d.status ?? err?.status);
+  if (status === 429 || (status >= 500 && status <= 599) || Number(d.code) === 20429) err.retryable = true;
+  return err;
 }
 
 /**
@@ -281,8 +299,34 @@ async function opportunityMergeFor(run, texts) {
 }
 
 /**
+ * The appointment {{appointment.*}} tags describe: the one that triggered the run, else the contact's next upcoming
+ * (else latest) appointment. Adds `calendar_name`. Cached on the run.
+ */
+async function appointmentMergeFor(run, texts) {
+  const wanted = (texts || []).some((t) => /\{\{\s*appointment\./i.test(String(t ?? "")));
+  if (!wanted) return null;
+  if (run.mergeAppointment === undefined) {
+    let appt = null;
+    try {
+      const fromTrigger = run.recordCollection === "Appointment" && run.recordId ? { appointment: await loadDoc("Appointment", run.recordId) } : {};
+      appt = await anchorAppointment(run, fromTrigger, Date.now());
+    } catch (err) {
+      console.warn(`[automation] ${run.runId}: appointment for merge tags not loaded:`, err?.message);
+    }
+    if (appt && appt.sub_account_id && appt.sub_account_id !== run.automation.sub_account_id) appt = null;
+    if (appt && !appt.calendar_title && !appt.calendar_name && appt.booking_calendar_id) {
+      const cal = await loadDoc("BookingCalendar", appt.booking_calendar_id).catch(() => null);
+      if (cal && cal.sub_account_id === run.automation.sub_account_id) appt = { ...appt, calendar_name: cal.name || "" };
+    }
+    run.mergeAppointment = appt;
+  }
+  return run.mergeAppointment;
+}
+
+/**
  * Merge context for the run's contact (shared renderer: contact + custom fields, custom values, location,
- * assigned user, trigger links, opportunity). Sub-account data is cached on the run, so a workflow loads it once per pass.
+ * assigned user, trigger links, opportunity, appointment, trigger payload, AI output). Sub-account data is cached on
+ * the run, so a workflow loads it once per pass.
  */
 async function mergeContextFor(run, texts) {
   if (!run.mergeAccount) run.mergeAccount = {};
@@ -290,6 +334,7 @@ async function mergeContextFor(run, texts) {
   return loadMergeContext({
     subAccountId: run.automation.sub_account_id, subAccount: run.subAccount, contact: run.contact,
     texts, account: run.mergeAccount, userCache: run.mergeUsers, opportunity: await opportunityMergeFor(run, texts),
+    appointment: await appointmentMergeFor(run, texts), trigger: run.triggerPayload || {}, ai: { output: run.aiOutput || "" },
   });
 }
 
@@ -351,12 +396,15 @@ async function renderWorkflowEmail(run, template) {
   return { subject, body: renderTemplate(template.body, ctx), html: null };
 }
 
+/**
+ * Send email: a saved template or the email written in the step (inline composer), with Media Storage attachments.
+ * See actions/messaging.js for the content options.
+ */
 async function actionSendEmail(cfg, run) {
   const { automation, contact, runId } = run;
-  const template = await loadDoc("EmailTemplate", cfg.template_id);
-  if (!template || template.sub_account_id !== automation.sub_account_id) {
-    failStep("Email template not found in this sub-account (it may have been deleted).");
-  }
+  const content = await messaging.resolveEmailContent(cfg, run, H);
+  if (content.error) failStep(content.error);
+  const template = content.template || {};
   const to = String(contact.email || "").trim();
   if (isDnd(contact, "email")) failStep("Contact has Do Not Disturb enabled for email - not sent.");
   if (!EMAIL_REGEX.test(to)) failStep("Contact has no valid email address.");
@@ -373,7 +421,8 @@ async function actionSendEmail(cfg, run) {
   // A locked account sends nothing (the platform sender also checks the wallet in sendEmailInternal).
   try { await require("../billing/hooks").checkNotLocked(automation.sub_account_id); } catch (err) { failStep(err.message || "Sending is paused for this account."); }
 
-  const { subject, body, html: templateHtml } = await renderWorkflowEmail(run, template);
+  const { subject, body, html: templateHtml } = content;
+  const attachments = await messaging.loadEmailAttachments(content.files || [], H);
   const fromName = cfgFromName || defaults?.name || (ownerOk ? displayName(owner) : "") || "Automation";
 
   // Same instrumentation as campaigns: a recipient row (open pixel, tracked links, unsubscribe link) so
@@ -397,12 +446,12 @@ async function actionSendEmail(cfg, run) {
   let result;
   try {
     if (mailbox) {
-      result = await sendFromMailbox(mailbox, { to, subject, html: tracked.html, text: tracked.text, fromName, headers });
+      result = await sendFromMailbox(mailbox, { to, subject, html: tracked.html, text: tracked.text, fromName, headers, ...(attachments.length ? { attachments } : {}) });
     } else {
       try {
         const sent = await require("../email").sendEmailInternal({
           to, subject, text: tracked.text, html: tracked.html, subAccountId: automation.sub_account_id,
-          from: cfgFromEmail || undefined, senderName: fromName, headers,
+          from: cfgFromEmail || undefined, senderName: fromName, headers, ...(attachments.length ? { attachments } : {}),
         });
         result = { ...sent, provider: "sendgrid" };
       } catch (err) {
@@ -438,7 +487,8 @@ async function actionSendEmail(cfg, run) {
     status: "sent",
     direction: "outbound",
     automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read
-    template_id: template.id,
+    template_id: content.templateId || null,
+    ...(content.files?.length ? { attachments: content.files.map(({ url, name, content_type, size }) => ({ url, name, content_type, size })) } : {}),
     automation_id: automation.id,
     automation_name: automation.name || "",
     automation_run_id: runId,
@@ -449,35 +499,37 @@ async function actionSendEmail(cfg, run) {
   return `Email "${subject}" sent to ${to} from ${result.from}${mailbox ? "" : ownerOk ? "" : " (the sub-account's sender: the workflow owner is no longer on the team)"}.`;
 }
 
+/** Send SMS: a saved snippet / SMS template or the message written in the step, optional MMS media and sender number. */
 async function actionSendSms(cfg, run) {
   const { automation, contact, runId } = run;
-  let template = await loadDoc("Snippet", cfg.template_id);
-  if (!template) {
-    template = await loadDoc("SmsTemplate", cfg.template_id);
-  }
-  if (!template || template.sub_account_id !== automation.sub_account_id) {
-    failStep("Snippet or SMS template not found in this sub-account (it may have been deleted).");
-  }
+  const content = await messaging.resolveTextMessage(cfg, run, H, { channel: "sms" });
+  if (content.error) failStep(content.error);
   const phone = String(contact.phone || "").trim();
   if (isDnd(contact, "sms")) failStep("Contact has Do Not Disturb enabled for SMS - not sent.");
   if (phone.replace(/\D/g, "").length < 7) failStep("Contact has no valid phone number.");
-
-  const message = (await renderFor(run, template.body)).trim();
-  if (!message) failStep("SMS template renders to an empty message.");
+  const { message } = content;
 
   // A saved sender number that was later unassigned falls back to the sub-account's default number.
-  const { sid, formattedTo, isWhatsApp } = await deliverSms(automation.sub_account_id, {
-    to: phone,
-    from: cfg.from || undefined,
-    message,
-    fallbackFrom: true,
-  });
+  let sent;
+  try {
+    sent = await deliverSms(automation.sub_account_id, {
+      to: phone,
+      from: cfg.from || undefined,
+      message,
+      ...(content.mediaUrls.length ? { mediaUrls: content.mediaUrls } : {}),
+      fallbackFrom: true,
+    });
+  } catch (err) {
+    throw providerError(err);
+  }
+  const { sid, formattedTo, isWhatsApp } = sent;
 
   const label = `Automation: ${automation.name || "Workflow"}`;
   await db.collection("Activity").add({
     type: isWhatsApp ? "whatsapp" : "sms",
-    title: `SMS Sent to ${formattedTo.replace("whatsapp:", "")}`,
+    title: `${content.mediaUrls.length ? "MMS" : "SMS"} Sent to ${formattedTo.replace("whatsapp:", "")}`,
     description: message,
+    ...(content.files.length ? { attachments: content.files.map(({ url, name, content_type, size }) => ({ url, name, content_type, size })) } : {}),
     contact_id: contact.id,
     contact_name: contactName(contact),
     sub_account_id: automation.sub_account_id,
@@ -490,7 +542,7 @@ async function actionSendSms(cfg, run) {
     provider_sid: sid,
     direction: "outbound",
     automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read
-    template_id: template.id,
+    template_id: content.templateId || null,
     automation_id: automation.id,
     automation_name: automation.name || "",
     automation_run_id: runId,
@@ -510,98 +562,11 @@ async function actionTag(cfg, run, add) {
   return add ? `Tag "${tag}" added.` : `Tag "${tag}" removed.`;
 }
 
-async function actionUpdateField(cfg, run) {
-  const field = String(cfg.field || "");
-  const isCustom = CUSTOM_FIELD_PATH.test(field);
-  if (!isCustom && !engine.UPDATABLE_CONTACT_FIELDS.includes(field)) {
-    failStep(`Field "${field}" cannot be updated by a workflow.`);
-  }
-  const value = cfg.value === undefined || cfg.value === null ? "" : String(cfg.value);
-  if (field === "status" && !["lead", "prospect", "customer", "churned", "unqualified"].includes(value)) {
-    failStep(`"${value}" is not a valid contact status.`);
-  }
-  const current = isCustom ? run.contact.custom_fields?.[field.split(".")[1]] : run.contact[field];
-  if (String(current ?? "") === value) return `"${field}" already set to "${value}".`;
-
-  await db.collection("Contact").doc(run.contact.id).update({ [field]: value, ...workflowStamp(run) });
-  if (isCustom) {
-    run.contact.custom_fields = { ...(run.contact.custom_fields || {}), [field.split(".")[1]]: value };
-  } else {
-    run.contact[field] = value;
-  }
-  return `"${field}" set to "${value}".`;
-}
-
-// ---- Task + webhook actions -----------------------------------------------
-
-async function actionCreateTask(cfg, run) {
-  const { automation, contact, runId } = run;
-  const title = (await renderFor(run, cfg.title || "")).trim();
-  if (!title) failStep("Task title is empty.");
-  const description = (await renderFor(run, cfg.description || "")).trim();
-  const dueDays = Number(cfg.due_in_days);
-  const due = Number.isFinite(dueDays) && dueDays > 0 ? new Date(Date.now() + dueDays * 86400000).toISOString().slice(0, 10) : "";
-  // Same shape as tasks created from the Tasks page (Activity, type "task").
-  await db.collection("Activity").add({
-    type: "task",
-    title,
-    description: description || title,
-    contact_id: contact.id,
-    contact_name: contactName(contact),
-    sub_account_id: automation.sub_account_id,
-    due_date: due,
-    status: "pending",
-    automation_id: automation.id,
-    automation_name: automation.name || "",
-    automation_run_id: runId,
-    created_date: new Date().toISOString(),
-  });
-  return `Task "${title}" created${due ? ` (due ${due})` : ""}.`;
-}
+// Update contact field, Create task, Webhook, Assign to user and Internal notification live in ./actions
+// (actions/contact.js, tasks.js, webhooks.js) and are dispatched through actions.handlerFor().
 
 /** Kept for callers / tests: the full private-range check lives in netGuard (IPv4 + IPv6, mapped / NAT64 / 6to4). */
 const { isPrivateAddress } = netGuard;
-
-/**
- * Custom webhook (premium action, metered per step). Only public http(s) targets; the checked IP is pinned for the
- * request, redirects are not followed, hop-by-hop / metadata headers are dropped, 10 s timeout, response size cap.
- * HTTP 429 / 5xx and network errors are retried later; other non-2xx answers fail the step.
- */
-async function actionCustomWebhook(cfg, run, action = null) {
-  const { automation, contact, runId } = run;
-  const { url, address, family } = await netGuard.assertPublicUrl(String(cfg.url || "").trim());
-  const method = String(cfg.method || "POST").toUpperCase();
-  if (!["POST", "PUT", "PATCH", "GET"].includes(method)) failStep(`Unsupported HTTP method "${method}".`);
-  // Premium action: needs the Workflow Premium add-on and is metered at $0.01 per execution of each webhook step
-  // (a retry of the same step is the same execution and is not charged again).
-  const meterKey = `wf:${runId}:${action?.id || automation.id}:${Number(run.jumps) || 0}`;
-  await require("../billing/hooks").chargePremiumAction(automation.sub_account_id, meterKey).catch((e) => failStep(e.message));
-
-  const headers = {
-    "Content-Type": "application/json", "User-Agent": "Nirantar-Workflow/1.0",
-    ...(await netGuard.cleanHeaders(cfg.headers, (v) => renderFor(run, v))),
-  };
-  const payload = {
-    workflow: { id: automation.id, name: automation.name || "", run_id: runId },
-    contact: {
-      id: contact.id,
-      first_name: contact.first_name || "",
-      last_name: contact.last_name || "",
-      email: contact.email || "",
-      phone: contact.phone || "",
-      company: contact.company || "",
-      status: contact.status || "",
-      tags: engine.normalizeTags(contact.tags),
-    },
-    trigger: { type: run.triggerType || "", ...(run.triggerPayload || {}) },
-  };
-
-  const res = await netGuard.safeRequest({ url, address, family, method, headers, body: method === "GET" ? undefined : JSON.stringify(payload) });
-  if (res.status >= 300 && res.status < 400) failStep(`Webhook answered with a redirect (HTTP ${res.status}); redirects are not followed.`);
-  if (res.status === 429 || res.status >= 500) failStep(`Webhook responded with HTTP ${res.status}.`, { retryable: true });
-  if (!(res.status >= 200 && res.status < 300)) failStep(`Webhook responded with HTTP ${res.status}.`);
-  return `Webhook ${method} ${url.host} returned HTTP ${res.status}.`;
-}
 
 // ---- CRM actions: notes, assignment, opportunities, appointments, DND -------
 
@@ -632,25 +597,13 @@ async function activeTeamMember(value, run) {
   return user && userCanAccessSubAccount(user, run.subAccount) ? user : null;
 }
 
-async function actionAssignUser(cfg, run, assign) {
-  if (!assign) {
-    if (!String(run.contact.assigned_to || "")) return "Contact was not assigned.";
-    await db.collection("Contact").doc(run.contact.id).update({ assigned_to: "", ...workflowStamp(run) });
-    run.contact.assigned_to = "";
-    run.assignedAliases = [];
-    return "Assigned user removed.";
-  }
-  const value = String(cfg.user || "").trim();
-  if (!value) failStep("No team member selected.");
-  // Only someone on this sub-account's team (active, with access) can be assigned; stored as their user id.
-  const member = await activeTeamMember(value, run);
-  if (!member) failStep(`"${value}" is not an active member of this sub-account's team - choose another team member.`);
-  const name = memberName(member);
-  if (String(run.contact.assigned_to || "") === member.id) return `Already assigned to ${name}.`;
-  await db.collection("Contact").doc(run.contact.id).update({ assigned_to: member.id, ...workflowStamp(run) });
-  run.contact.assigned_to = member.id;
-  run.assignedAliases = assigneeAliases(member.id, member);
-  return `Assigned to ${name}.`;
+/** Remove assigned user (Assign to user - one member or round-robin - is in actions/contact.js). */
+async function actionRemoveAssignedUser(cfg, run) {
+  if (!String(run.contact.assigned_to || "")) return "Contact was not assigned.";
+  await db.collection("Contact").doc(run.contact.id).update({ assigned_to: "", ...workflowStamp(run) });
+  run.contact.assigned_to = "";
+  run.assignedAliases = [];
+  return "Assigned user removed.";
 }
 
 /** The step's pipeline (same sub-account only) and its stages as objects. */
@@ -839,17 +792,32 @@ async function actionRemoveOpportunity(cfg, run) {
   return `Removed ${deals.length} opportunit${deals.length === 1 ? "y" : "ies"}.`;
 }
 
-async function actionUpdateAppointmentStatus(cfg, run) {
+/**
+ * The appointment an Update appointment status step changes. which: "auto" (default) = the triggering appointment,
+ * else the contact's appointment with the latest start; "next" = the contact's next upcoming (not cancelled) one.
+ */
+async function stepAppointment(cfg, run) {
   const { automation, contact } = run;
+  if (cfg.which !== "next" && run.recordCollection === "Appointment" && run.recordId) {
+    const appt = await loadDoc("Appointment", run.recordId);
+    if (appt) return appt;
+  }
+  const snap = await db.collection("Appointment").where("sub_account_id", "==", automation.sub_account_id).where("contact_id", "==", contact.id).get();
+  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  if (cfg.which === "next") {
+    const now = Date.now();
+    return list.filter((a) => Date.parse(a.start_time || "") >= now && !CANCELLED_STATUSES.has(String(a.status || "").toLowerCase()))
+      .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))[0] || null;
+  }
+  return list.sort((a, b) => String(b.start_time || "").localeCompare(String(a.start_time || "")))[0] || null;
+}
+
+async function actionUpdateAppointmentStatus(cfg, run) {
+  const { automation } = run;
   const status = String(cfg.status || "");
   if (!APPOINTMENT_STATUSES.includes(status)) failStep("Choose an appointment status.");
-  let appt = null;
-  if (run.recordCollection === "Appointment" && run.recordId) appt = await loadDoc("Appointment", run.recordId);
-  if (!appt) {
-    const snap = await db.collection("Appointment").where("sub_account_id", "==", automation.sub_account_id).where("contact_id", "==", contact.id).get();
-    appt = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.start_time || "").localeCompare(String(a.start_time || "")))[0] || null;
-  }
-  if (!appt || appt.sub_account_id !== automation.sub_account_id) failStep("This contact has no appointment to update.");
+  const appt = await stepAppointment(cfg, run);
+  if (!appt || appt.sub_account_id !== automation.sub_account_id) failStep(cfg.which === "next" ? "This contact has no upcoming appointment to update." : "This contact has no appointment to update.");
   if (appt.status === status) return `Appointment already "${status}".`;
   // Stamped like contact / deal writes: other workflows' appointment triggers fire, this one's don't (no ping-pong).
   await db.collection("Appointment").doc(appt.id).update({ status, updated_at: new Date().toISOString(), ...workflowStamp(run) });
@@ -866,44 +834,6 @@ async function actionSetDnd(cfg, run) {
   await db.collection("Contact").doc(run.contact.id).update({ dnd_settings: next, ...workflowStamp(run) });
   run.contact.dnd_settings = next;
   return `DND "${channel}" turned ${enabled ? "on" : "off"}.`;
-}
-
-async function actionInternalNotification(cfg, run) {
-  const { automation, subAccount } = run;
-  const recipients = Array.from(new Set((Array.isArray(cfg.recipients) ? cfg.recipients : []).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean)));
-  if (!recipients.length) failStep("No recipients selected.");
-  const subject = (await renderFor(run, cfg.subject || "")).replace(/[\r\n]+/g, " ").trim();
-  const body = (await renderFor(run, cfg.body || "")).trim();
-  if (!subject || !body) failStep("Notification needs a subject and a message.");
-
-  // The owner's mailbox while the owner is on the team and has one; otherwise the sub-account's sender (SendGrid).
-  const sender = await resolveWorkflowSender(run, { needDefaults: false });
-  if (!sender.mailbox && !sender.defaults?.hasSendGrid) failStep(noSenderMessage(sender));
-  const fromName = sender.mailbox ? displayName(sender.owner) : sender.defaults?.name || "Automation";
-
-  const sent = [];
-  const skipped = [];
-  for (const to of recipients) {
-    // only people who really belong to this sub-account may be notified
-    const snap = await db.collection("Users").where("email", "==", to).limit(1).get();
-    const profile = snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
-    if (!userCanAccessSubAccount(profile, subAccount)) { skipped.push(to); continue; }
-    try {
-      await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
-      if (sender.mailbox) {
-        await sendFromMailbox(sender.mailbox, { to, subject, text: body, fromName });
-      } else {
-        await require("../email").sendEmailInternal({ to, subject, text: body, subAccountId: automation.sub_account_id, senderName: fromName });
-      }
-    } catch (err) {
-      // Some people already got it: retrying would email them twice, so this becomes a (permanent) step failure.
-      if (sent.length) failStep(`Notification sent to ${sent.join(", ")}, but not to ${to}: ${err?.message || "send failed"}.`);
-      throw err;
-    }
-    sent.push(to);
-  }
-  if (!sent.length) failStep(`None of the recipients belong to this sub-account (${skipped.join(", ")}).`);
-  return `Notification sent to ${sent.join(", ")}${skipped.length ? `; skipped (no access): ${skipped.join(", ")}` : ""}.`;
 }
 
 async function actionAddToWorkflow(cfg, run) {
@@ -964,8 +894,7 @@ function accountTimeZone(run) {
 /** Output targets the formatter may write: a contact custom field or one of the updatable standard fields. */
 function formatterTarget(field) {
   const f = String(field || "");
-  if (CUSTOM_FIELD_PATH.test(f) || engine.UPDATABLE_CONTACT_FIELDS.includes(f)) return f;
-  return null;
+  return actions.contact.writableField(f) ? f : null;
 }
 
 async function actionFormatter(cfg, run) {
@@ -979,7 +908,9 @@ async function actionFormatter(cfg, run) {
   if (!out.ok) failStep(`Formatter: ${out.error}`);
   const target = formatterTarget(cfg.output_field);
   if (!target) failStep("Formatter: choose where to save the result (a custom field or an updatable contact field).");
-  if (target === "status" && !["lead", "prospect", "customer", "churned", "unqualified"].includes(out.value)) failStep(`Formatter: "${out.value}" is not a valid contact status.`);
+  const checked = actions.contact.checkFieldValue(target, out.value);
+  if (checked.error) failStep(`Formatter: ${checked.error}`);
+  if (checked.value !== out.value) out.value = checked.value;
   await db.collection("Contact").doc(contact.id).update({ [target]: out.value, ...workflowStamp(run) });
   if (target.startsWith("custom_fields.")) contact.custom_fields = { ...(contact.custom_fields || {}), [target.split(".")[1]]: out.value };
   else contact[target] = out.value;
@@ -992,7 +923,7 @@ async function actionFormatter(cfg, run) {
  * skip ahead to it when their wait ends (see resumeDueRuns).
  */
 async function actionGoalEvent(cfg, run, ctx) {
-  const met = engine.goalMet({ config: cfg }, { ...ctx, contact: run.contact });
+  const met = (run.reachedGoalId && run.reachedGoalId === run.currentNodeId) || engine.goalMet({ config: cfg }, { ...ctx, contact: run.contact });
   if (met) {
     run.goalReached = true;
     return "Goal achieved.";
@@ -1063,7 +994,7 @@ function endedPatch(steps, status) {
   return {
     status, steps: trimSteps(steps), resume_at: null, wait_for_reply: false, wait_for_link: null, current_node_id: null,
     claimed_at: null, retry: null, retry_mode: null, queued: false, wait_anchor: null, wait_anchor_appointment_id: null,
-    finished_at: new Date().toISOString(), expires_at: ttlDate(),
+    ...flow.CLEARED_WATCH, finished_at: new Date().toISOString(), expires_at: ttlDate(),
   };
 }
 
@@ -1104,9 +1035,48 @@ async function wakeRun(ref, stillWaiting, message, patch) {
   });
 }
 
+/**
+ * Helpers handed to the action handlers in ./actions (separate files; this avoids a require cycle). Function
+ * declarations are hoisted, so the object is complete before any action runs.
+ */
+const H = {
+  db, engine, netGuard, failStep, providerError, workflowStamp, renderFor, mergeContextFor, renderWorkflowEmail, isDnd, loadDoc,
+  contactName, memberName, displayName, teamMember, activeTeamMember, resolveOwnerChoice, resolveWorkflowSender, noSenderMessage,
+  userCanAccessSubAccount, isAgencyOwner, isPlatformAdmin, enforceRateLimit, accountTimeZone, assigneeAliases, sendSimpleEmail,
+  sendFromMailbox: (...a) => sendFromMailbox(...a),
+  EMAIL_REGEX, EMAIL_RATE_LIMIT_PER_MINUTE,
+};
+
+/**
+ * A plain email from the workflow (one-time codes): the owner's mailbox while the owner is on the team, else the
+ * sub-account's sender. Returns { from, provider }.
+ */
+async function sendSimpleEmail(run, { to, subject, text }) {
+  const { automation } = run;
+  const sender = await resolveWorkflowSender(run, { needDefaults: false });
+  if (!sender.mailbox && !sender.defaults?.hasSendGrid) failStep(noSenderMessage(sender));
+  await enforceRateLimit("email", automation.sub_account_id, EMAIL_RATE_LIMIT_PER_MINUTE);
+  const fromName = sender.mailbox ? displayName(sender.owner) : sender.defaults?.name || "Automation";
+  if (sender.mailbox) {
+    const r = await sendFromMailbox(sender.mailbox, { to, subject, text, fromName });
+    return { from: r.from || null, provider: r.provider || null };
+  }
+  try {
+    const r = await require("../email").sendEmailInternal({ to, subject, text, subAccountId: automation.sub_account_id, senderName: fromName });
+    return { from: r.from || null, provider: "sendgrid" };
+  } catch (err) {
+    const step = new Error(`Email not sent: ${err?.message || "the sending service refused it"}.`);
+    step.isStepFailure = true;
+    step.retryable = engine.isRetryableError({ ...err, message: err?.message, isStepFailure: false });
+    throw step;
+  }
+}
+
 async function executeAction(action, run, ctx = {}) {
   if (!run.contact && !engine.CONTACTLESS_ACTIONS.has(action?.type)) failStep("This event has no linked contact.");
   const cfg = action?.config || {};
+  const handler = actions.handlerFor(action?.type);
+  if (handler) return handler.run(cfg, run, H, ctx, action);
   switch (action?.type) {
     case engine.ACTION_TYPES.SEND_REVIEW_REQUEST:
       return actionSendReviewRequest(cfg, run);
@@ -1124,18 +1094,10 @@ async function executeAction(action, run, ctx = {}) {
       return actionTag(cfg, run, true);
     case engine.ACTION_TYPES.REMOVE_TAG:
       return actionTag(cfg, run, false);
-    case engine.ACTION_TYPES.UPDATE_CONTACT_FIELD:
-      return actionUpdateField(cfg, run);
-    case engine.ACTION_TYPES.CREATE_TASK:
-      return actionCreateTask(cfg, run);
-    case engine.ACTION_TYPES.CUSTOM_WEBHOOK:
-      return actionCustomWebhook(cfg, run, action);
     case engine.ACTION_TYPES.ADD_NOTE:
       return actionAddNote(cfg, run);
-    case engine.ACTION_TYPES.ASSIGN_USER:
-      return actionAssignUser(cfg, run, true);
     case engine.ACTION_TYPES.REMOVE_ASSIGNED_USER:
-      return actionAssignUser(cfg, run, false);
+      return actionRemoveAssignedUser(cfg, run);
     case engine.ACTION_TYPES.UPSERT_OPPORTUNITY:
       return actionUpsertOpportunity(cfg, run);
     case engine.ACTION_TYPES.REMOVE_OPPORTUNITY:
@@ -1150,8 +1112,6 @@ async function executeAction(action, run, ctx = {}) {
       return actionUpdateAppointmentStatus(cfg, run);
     case engine.ACTION_TYPES.SET_DND:
       return actionSetDnd(cfg, run);
-    case engine.ACTION_TYPES.INTERNAL_NOTIFICATION:
-      return actionInternalNotification(cfg, run);
     case engine.ACTION_TYPES.ADD_TO_WORKFLOW:
       return actionAddToWorkflow(cfg, run);
     case engine.ACTION_TYPES.REMOVE_FROM_WORKFLOW:
@@ -1353,6 +1313,37 @@ async function withAssignee(ctx, subAccountId, automations) {
   return { ...ctx, assignedAliases: assigneeAliases(raw, user) };
 }
 
+/**
+ * Data some conditions need, loaded only when a workflow reads it (engine.usesWorkflowMembership / usesAppointment):
+ *   ctx.timeZone          the sub-account's time zone (date conditions compare calendar days there; else UTC)
+ *   ctx.activeWorkflowIds the workflows the contact is in right now ("Is in workflow")
+ *   ctx.appointment       for non-appointment triggers: the contact's next upcoming (else latest) appointment
+ * Mutates and returns ctx; anything already set is kept.
+ */
+async function withConditionData(ctx, subAccountId, automations, subAccount = null) {
+  if (!ctx) return ctx;
+  const list = (automations || []).filter(Boolean);
+  if (!ctx.timeZone) {
+    const tz = [subAccount?.timezone, ...list.map((a) => a?.settings?.time_window?.timezone)].find((z) => engine.validTimeZone(z));
+    if (tz) ctx.timeZone = tz;
+  }
+  const contactId = ctx.contact?.id;
+  if (contactId && !Array.isArray(ctx.activeWorkflowIds) && typeof engine.usesWorkflowMembership === "function" && list.some(engine.usesWorkflowMembership)) {
+    const ids = new Set();
+    for (const status of ["running", "waiting"]) {
+      const snap = await db.collection("AutomationRun").where("sub_account_id", "==", subAccountId).where("contact_id", "==", contactId).where("status", "==", status).get()
+        .catch((err) => { console.warn("[automation] workflow membership not loaded:", err?.message); return { docs: [] }; });
+      for (const d of snap.docs) if (!d.data().is_test && d.data().automation_id) ids.add(d.data().automation_id);
+    }
+    ctx.activeWorkflowIds = [...ids];
+  }
+  if (contactId && !ctx.appointment && typeof engine.usesAppointment === "function" && list.some(engine.usesAppointment)) {
+    ctx.appointment = await anchorAppointment({ automation: { sub_account_id: subAccountId }, contact: { id: contactId } }, {}, Date.now())
+      .catch((err) => { console.warn("[automation] appointment for conditions not loaded:", err?.message); return null; });
+  }
+  return ctx;
+}
+
 /** success / partial / failed / skipped from the log. A failed step that a manual retry later fixed does not count. */
 function finalStatus(steps) {
   const real = steps.filter((s) => (s.status === "success" || s.status === "failed") && !s.superseded);
@@ -1363,6 +1354,13 @@ function finalStatus(steps) {
 
 function stepLabel(node) {
   return node.name || (node.kind === engine.STEP_KINDS.ACTION ? node.type : node.kind);
+}
+
+/** A "wait until event" that is already satisfied when the contact arrives: a message, else null. */
+function eventAlreadyHappened(we, ctx) {
+  if (we.event === "condition" && we.conditions.length && engine.evaluateConditions(we.conditions, we.match, ctx)) return "The conditions are already true";
+  if (we.event === "tag_added" && we.tag && engine.normalizeTags(ctx.contact?.tags).some((t) => t.toLowerCase() === we.tag.toLowerCase())) return `The contact already has the tag "${we.tag}"`;
+  return null;
 }
 
 const compileErrorMessage = (err) => `This workflow can't run: ${err?.message || "its steps are invalid"} Open it in the builder and fix the steps, then publish it again.`;
@@ -1377,7 +1375,7 @@ const compileErrorMessage = (err) => `This workflow can't run: ${err?.message ||
  */
 async function advance({
   runRef, steps, startId, automation, ctx, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection,
-  jumps = 0, hops = 0, deadline = null, lockId = null, retry = null, singleStep = false, isTest = false,
+  jumps = 0, hops = 0, deadline = null, lockId = null, retry = null, singleStep = false, isTest = false, reachedGoalId = null,
 }) {
   const end = (status) => finish(runRef, automation, steps, status, { lockId });
   let program;
@@ -1388,12 +1386,15 @@ async function advance({
     return end("failed");
   }
 
+  await withConditionData(ctx, automation.sub_account_id, [automation], subAccount);
   const run = {
     automation, contact: ctx.contact ? { ...ctx.contact } : null, subAccount, runId, triggerType, triggerPayload, recordId, recordCollection, hops,
     deadline, jumps, isTest,
     // The opportunity the run is about (steps change it) vs. the contact's latest one (read-only context).
     opportunity: ctx.opportunitySource === "latest" ? null : ctx.opportunity || null,
     contextOpportunity: ctx.opportunity || null,
+    aiOutput: ctx.workflow?.ai_output || "", // {{ai.output}}: the text the last AI step wrote (kept across waits)
+    reachedGoalId, // a goal step the contact was sent to because its event happened while they waited
   };
   const save = (patch) => runRef.update(patch.steps ? { ...patch, steps: trimSteps(patch.steps) } : patch);
   const timeWindow = automation.settings?.time_window;
@@ -1457,8 +1458,52 @@ async function advance({
       logStep(steps, { ...log, status: "waiting", message: `Waiting until ${out.resumeAt} (${node.config.amount} ${node.config.unit} ${out.direction} ${out.label}).` });
       await save({
         status: "waiting", steps, current_node_id: entry.next, resume_at: out.resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps,
-        wait_anchor: anchor, wait_anchor_appointment_id: anchor ? anchor.appointment_id : null,
+        wait_anchor: anchor, wait_anchor_appointment_id: anchor ? anchor.appointment_id : null, ...flow.watchFields(program, entry.next),
       });
+      return "waiting";
+    }
+
+    if (node.kind === engine.STEP_KINDS.WAIT && node.config?.mode === "time_of_day") {
+      // Wait until the next HH:MM (on the chosen weekdays) in the sub-account's time zone.
+      const tz = accountTimeZone(run) || "UTC";
+      let resumeAt;
+      try {
+        resumeAt = new Date(flow.nextTimeOfDay(node.config, tz)).toISOString();
+      } catch (err) {
+        logStep(steps, { ...log, status: "failed", message: err.message });
+        cursor = entry.next;
+        await save({ steps, current_node_id: cursor || null });
+        continue;
+      }
+      logStep(steps, { ...log, status: "waiting", message: `Waiting until ${resumeAt} (${node.config.time} in ${tz}).` });
+      await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
+      return "waiting";
+    }
+
+    if (node.kind === engine.STEP_KINDS.WAIT && node.config?.mode === "event") {
+      // Wait until an event (tag added, email opened / clicked, appointment booked, reply, conditions true) or the timeout.
+      const we = flow.waitEventOf(node);
+      let resumeAt = null;
+      let problem = we ? null : "Wait: choose the event to wait for.";
+      if (!problem) {
+        try { resumeAt = engine.computeResumeAt({ amount: node.config.amount, unit: node.config.unit }); } catch { problem = "Wait: set how long to wait for the event (the timeout)."; }
+      }
+      if (problem) {
+        logStep(steps, { ...log, status: "failed", message: problem });
+        cursor = entry.next;
+        await save({ steps, current_node_id: cursor || null });
+        continue;
+      }
+      const already = eventAlreadyHappened(we, ctx);
+      if (already) {
+        ctx.workflow = { ...(ctx.workflow || {}), last_wait_result: flow.waitResultFor(we) };
+        logStep(steps, { ...log, status: "success", message: `${already} - continuing.` });
+        cursor = entry.next;
+        await save({ steps, current_node_id: cursor || null, last_wait_result: ctx.workflow.last_wait_result });
+        continue;
+      }
+      logStep(steps, { ...log, status: "waiting", message: `Waiting for ${flow.waitEventLabel(we)} until ${resumeAt}.` });
+      await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next, we) });
       return "waiting";
     }
 
@@ -1475,7 +1520,7 @@ async function advance({
         continue;
       }
       logStep(steps, { ...log, status: "waiting", message: forReply ? `Waiting for a reply until ${resumeAt}.` : forLink ? `Waiting for a click on the trigger link until ${resumeAt}.` : `Waiting until ${resumeAt}.` });
-      await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: forReply, wait_for_link: forLink, claimed_at: null, jump_count: jumps });
+      await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: forReply, wait_for_link: forLink, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
       return "waiting";
     }
 
@@ -1505,7 +1550,32 @@ async function advance({
       continue;
     }
 
+    if (node.kind === engine.STEP_KINDS.ACTION && node.type === actions.EXTRA_ACTION_TYPES.DRIP) {
+      // Drip: release contacts N at a time every X, in the order they arrive (actions/flow.js).
+      let slot;
+      try {
+        slot = await flow.takeDripSlot(db, automation.id, node);
+      } catch (err) {
+        slot = { error: `Drip: ${err?.message || "could not take a place in the queue"}.` };
+      }
+      if (slot.error) {
+        logStep(steps, { ...log, status: "failed", message: slot.error });
+      } else if (slot.releaseAt <= Date.now() + 1000) {
+        logStep(steps, { ...log, status: "success", message: `Released at once (batch ${slot.batch}, contact ${slot.position} of ${node.config.batch_size}).` });
+      } else {
+        // + position (ms): the resume worker reads due runs in resume_at order, so a batch is released in arrival order.
+        const resumeAt = new Date(slot.releaseAt + slot.position).toISOString();
+        logStep(steps, { ...log, status: "waiting", message: `Drip: in batch ${slot.batch} (contact ${slot.position} of ${node.config.batch_size}) - continues ${resumeAt}.` });
+        await save({ status: "waiting", steps, current_node_id: entry.next, resume_at: resumeAt, wait_for_reply: false, wait_for_link: null, claimed_at: null, jump_count: jumps, ...flow.watchFields(program, entry.next) });
+        return "waiting";
+      }
+      cursor = entry.next;
+      await save({ steps, current_node_id: cursor || null });
+      continue;
+    }
+
     const oppBefore = run.opportunity?.id || null;
+    const aiBefore = run.aiOutput;
     run.currentNodeId = node.id;
     const attemptsBefore = pendingRetry && pendingRetry.node_id === node.id ? Number(pendingRetry.attempts) || 0 : 0;
     try {
@@ -1530,6 +1600,11 @@ async function advance({
       logStep(steps, { ...log, status: "failed", error: msg, message: attempt > 1 ? `${msg} (gave up after ${attempt} attempts)` : msg, attempts: attempt });
     }
     pendingRetry = null;
+    if (run.aiOutput !== aiBefore) {
+      // An AI step wrote {{ai.output}}: later steps (and the run after a Wait) use it.
+      ctx.workflow = { ...(ctx.workflow || {}), ai_output: run.aiOutput };
+      await runRef.update({ ai_output: run.aiOutput }).catch((err) => console.warn(`[automation] ${runId}: ai_output not saved:`, err?.message));
+    }
     if (run.opportunity !== (ctx.opportunitySource === "latest" ? null : ctx.opportunity || null)) {
       // An opportunity step created / changed / removed the run's opportunity: later steps, If / Else and merge tags
       // use the new version, and a resume after a Wait reloads it (opportunity_id).
@@ -1559,7 +1634,7 @@ async function finish(runRef, automation, steps, status, { lockId = null } = {})
   const finishedAt = new Date().toISOString();
   await runRef.update({
     status, steps: trimSteps(steps), current_node_id: null, resume_at: null, claimed_at: null, wait_for_reply: false, wait_for_link: null,
-    retry: null, retry_mode: null, queued: false, wait_anchor: null, wait_anchor_appointment_id: null, finished_at: finishedAt, expires_at: ttlDate(),
+    retry: null, retry_mode: null, queued: false, wait_anchor: null, wait_anchor_appointment_id: null, ...flow.CLEARED_WATCH, finished_at: finishedAt, expires_at: ttlDate(),
   });
   await bumpStats(automation.id, { run_count: 1, enrolled_active: -1, ...finishCounters(status) }, { last_run_at: finishedAt, last_run_status: status });
   await releaseLock(runRef.id, lockId);
@@ -1724,6 +1799,33 @@ async function manualEnroll(automation, contact, subAccount, { batchId, by = "",
   });
 }
 
+/** Event types that can wake a waiting run: replies, trigger-link clicks, "wait until event" steps, live goals. */
+const WAKE_EVENT_TYPES = new Set([
+  engine.TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED, engine.TRIGGER_TYPES.TRIGGER_LINK_CLICKED, engine.TRIGGER_TYPES.TAG_ADDED,
+  engine.TRIGGER_TYPES.EMAIL_OPENED, engine.TRIGGER_TYPES.EMAIL_CLICKED, engine.TRIGGER_TYPES.APPOINTMENT_CREATED, engine.TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED,
+  engine.TRIGGER_TYPES.CONTACT_UPDATED, engine.TRIGGER_TYPES.OPPORTUNITY_CREATED, engine.TRIGGER_TYPES.OPPORTUNITY_STAGE_CHANGED,
+  engine.TRIGGER_TYPES.OPPORTUNITY_STATUS_CHANGED, engine.TRIGGER_TYPES.OPPORTUNITY_CHANGED, engine.TRIGGER_TYPES.OPPORTUNITY_ASSIGNED,
+  ...(Array.isArray(engine.GOAL_EVENT_TRIGGERS) ? engine.GOAL_EVENT_TRIGGERS : []), // event goals (form submitted, ...)
+]);
+
+/**
+ * The contact's waiting runs: ONE query per contact for all the events of one write (cache: Map shared by
+ * processEvents). Reply / link-click waits, "wait until event" steps and live goals all work from it; every wake-up is
+ * re-checked in a transaction, so a snapshot that went stale meanwhile does no harm.
+ */
+function waitingRunsFor(event, cache = null) {
+  const key = `${event.subAccountId}|${event.contactId}`;
+  if (cache && cache.has(key)) return cache.get(key);
+  const pending = db.collection("AutomationRun")
+    .where("sub_account_id", "==", event.subAccountId)
+    .where("contact_id", "==", event.contactId)
+    .where("status", "==", "waiting")
+    .get()
+    .then((snap) => snap.docs);
+  if (cache) cache.set(key, pending);
+  return pending;
+}
+
 /**
  * A contact replying (SMS / WhatsApp / email):
  *  - wakes runs parked in a "Wait for reply" step (they continue within a minute, with
@@ -1732,24 +1834,19 @@ async function manualEnroll(automation, contact, subAccount, { batchId, by = "",
  *    actually sent the contact a message on that channel, i.e. the contact is answering the workflow.
  * A STOP / opt-out keyword is not a reply (payload.opt_out): it changes neither.
  */
-async function handleReply(event) {
+async function handleReply(event, docs = null) {
   if (event.type !== engine.TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED || !event.contactId) return;
   if (event.payload?.opt_out) return;
-  const waiting = await db
-    .collection("AutomationRun")
-    .where("sub_account_id", "==", event.subAccountId)
-    .where("contact_id", "==", event.contactId)
-    .where("status", "==", "waiting")
-    .get();
-  for (const doc of waiting.docs) {
+  for (const doc of docs || (await waitingRunsFor(event))) {
     const run = doc.data();
     if (run.wait_for_reply) {
       await wakeRun(doc.ref, (cur) => Boolean(cur.wait_for_reply), "Contact replied - continuing.", { wait_for_reply: false, last_wait_result: "replied" });
       continue;
     }
+    if (run.wait_event?.event === "replied") continue; // handled by handleEventWaits
     const automation = await loadDoc("Automation", run.automation_id);
     if (!automation || !automation.settings?.stop_on_response) continue;
-    const sentTypes = event.payload?.channel === "email" ? [engine.ACTION_TYPES.SEND_EMAIL] : [engine.ACTION_TYPES.SEND_SMS];
+    const sentTypes = event.payload?.channel === "email" ? [engine.ACTION_TYPES.SEND_EMAIL] : [engine.ACTION_TYPES.SEND_SMS, actions.EXTRA_ACTION_TYPES.SEND_WHATSAPP];
     const messaged = (run.steps || []).some((s) => sentTypes.includes(s.type) && s.status === "success");
     if (!messaged) continue;
     await stopRun(doc, run, "Contact replied - removed from the workflow (Stop on response).");
@@ -1757,19 +1854,89 @@ async function handleReply(event) {
 }
 
 /** A click on a trigger link wakes runs parked in a "Wait for trigger link click" step for that link. */
-async function handleLinkClick(event) {
+async function handleLinkClick(event, docs = null) {
   if (event.type !== engine.TRIGGER_TYPES.TRIGGER_LINK_CLICKED || !event.contactId) return;
   const linkId = event.payload?.link_id;
   if (!linkId) return;
-  const waiting = await db
-    .collection("AutomationRun")
-    .where("sub_account_id", "==", event.subAccountId)
-    .where("contact_id", "==", event.contactId)
-    .where("status", "==", "waiting")
-    .get();
-  for (const doc of waiting.docs) {
+  for (const doc of docs || (await waitingRunsFor(event))) {
     if (doc.data().wait_for_link !== linkId) continue;
     await wakeRun(doc.ref, (cur) => cur.wait_for_link === linkId, "Contact clicked the link - continuing.", { wait_for_link: null, last_wait_result: "clicked" });
+  }
+}
+
+/** Run-log text when a "wait until event" step ends because the event happened. */
+function eventArrivedMessage(we, event) {
+  switch (we.event) {
+    case "tag_added": return `The tag "${event.payload?.tag || we.tag}" was added - continuing.`;
+    case "email_opened": return "The contact opened the email - continuing.";
+    case "email_clicked": return "The contact clicked a link in the email - continuing.";
+    case "appointment_booked": return "An appointment was booked - continuing.";
+    case "replied": return "Contact replied - continuing.";
+    default: return "The conditions are now true - continuing.";
+  }
+}
+
+/**
+ * Runs that watch this event type (AutomationRun.watch_events, set when the run parked in a Wait):
+ *  - a "wait until event" step whose event happened (conditions re-checked on fresh data) continues now;
+ *  - a run with a Goal step ahead whose goal is now met is woken (goal_wake) and skips ahead to the goal - the resume
+ *    worker checks the goal again and sends the contact back to the wait if it no longer holds.
+ */
+async function handleEventWaits(event, docs) {
+  if (!event.contactId) return;
+  const watching = docs.filter((d) => {
+    const w = d.data().watch_events;
+    return Array.isArray(w) && w.includes(event.type);
+  });
+  if (!watching.length) return;
+  let base = null; // fresh contact (+ the event's opportunity), loaded once and only when conditions are evaluated
+  let subAccount;
+  const liveCtx = async (automationLike, data) => {
+    if (!base) base = buildContext(event);
+    if (subAccount === undefined) subAccount = await loadDoc("SubAccount", event.subAccountId).catch(() => null);
+    const ctx = await withAssignee(await withOpportunity({ ...(await base) }, event.subAccountId, [automationLike]), event.subAccountId, [automationLike]);
+    await withConditionData(ctx, event.subAccountId, [automationLike], subAccount);
+    return { ...ctx, workflow: { last_wait_result: data.last_wait_result || null, ai_output: data.ai_output || "" } };
+  };
+  const automations = new Map();
+  for (const doc of watching) {
+    const data = doc.data();
+    const we = data.wait_event;
+    if (we && flow.waitEventTypes(we).includes(event.type)) {
+      let hit = flow.eventMatchesWait(we, event, { automationId: data.automation_id });
+      if (hit === "check") {
+        const ctx = await liveCtx({ steps: [{ kind: "action", type: "goal_event", config: { conditions: we.conditions } }] }, data);
+        hit = Boolean(ctx.contact) && engine.evaluateConditions(we.conditions, we.match, ctx);
+      }
+      if (hit) {
+        const woke = await wakeRun(doc.ref, (cur) => cur.wait_event?.node_id === we.node_id, eventArrivedMessage(we, event), {
+          ...flow.CLEARED_WATCH, last_wait_result: flow.waitResultFor(we),
+        });
+        if (woke) continue;
+      }
+    }
+    if (!data.goal_watch || data.goal_wake || !data.current_node_id) continue;
+    if (!automations.has(data.automation_id)) automations.set(data.automation_id, await loadDoc("Automation", data.automation_id));
+    const automation = automations.get(data.automation_id);
+    if (!automation || automation.sub_account_id !== data.sub_account_id || automation.status !== "active" || automation.deleted_at) continue;
+    let program;
+    try { program = engine.compileProgram(engine.getSteps(automation)); } catch { continue; }
+    const ahead = engine.goalsAhead(program, data.current_node_id);
+    // Event goals match the event itself; condition goals are checked on fresh data (loaded only when needed).
+    let goalId = ahead.find((id) => flow.goalEventType(program.nodes[id].node.config) && flow.goalReached(program.nodes[id].node, null, event)) || null;
+    if (!goalId && ahead.some((id) => !flow.goalEventType(program.nodes[id].node.config))) {
+      const ctx = await liveCtx(automation, data);
+      if (ctx.contact) goalId = ahead.find((id) => !flow.goalEventType(program.nodes[id].node.config) && engine.goalMet(program.nodes[id].node, ctx)) || null;
+    }
+    if (!goalId) continue;
+    const nowIso = new Date().toISOString();
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref);
+      const cur = snap.exists ? snap.data() : null;
+      if (!cur || cur.status !== "waiting" || cur.goal_wake || !cur.goal_watch) return false;
+      tx.update(doc.ref, { goal_wake: { resume_at: cur.resume_at || null, at: nowIso, goal_node_id: goalId }, resume_at: nowIso });
+      return true;
+    }).catch((err) => console.warn(`[automation] goal wake of ${doc.id} failed:`, err?.message));
   }
 }
 
@@ -1790,14 +1957,21 @@ async function processEvents(events, eventId, { onlyAutomationId = null, deadlin
   const subAccounts = new Map();
   const results = [];
   const enrolled = new Set();
+  const waitCache = new Map();
 
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     const subId = event.subAccountId;
     if (!subId) continue;
 
-    await handleReply(event).catch((err) => console.warn("[automation] reply handling failed:", err?.message));
-    await handleLinkClick(event).catch((err) => console.warn("[automation] link click handling failed:", err?.message));
+    if (event.contactId && WAKE_EVENT_TYPES.has(event.type)) {
+      const docs = await waitingRunsFor(event, waitCache).catch((err) => { console.warn("[automation] waiting runs not loaded:", err?.message); return []; });
+      if (docs.length) {
+        await handleReply(event, docs).catch((err) => console.warn("[automation] reply handling failed:", err?.message));
+        await handleLinkClick(event, docs).catch((err) => console.warn("[automation] link click handling failed:", err?.message));
+        await handleEventWaits(event, docs).catch((err) => console.warn("[automation] event wait handling failed:", err?.message));
+      }
+    }
 
     if (!automationsBySub.has(subId)) {
       const snap = await db
@@ -1820,14 +1994,13 @@ async function processEvents(events, eventId, { onlyAutomationId = null, deadlin
       .filter((a) => a.sub_account_id === subId && (!onlyAutomationId || a.id === onlyAutomationId) && a.id !== madeBy);
     if (!candidates.length) continue;
 
-    const ctx = await withAssignee(await withOpportunity(await buildContext(event), subId, candidates), subId, candidates);
+    if (!subAccounts.has(subId)) subAccounts.set(subId, await loadDoc("SubAccount", subId));
+    const ctx = await withConditionData(await withAssignee(await withOpportunity(await buildContext(event), subId, candidates), subId, candidates), subId, candidates, subAccounts.get(subId));
     // Legacy workflows keep their workflow-level conditions.
     const matching = candidates
       .map((a) => ({ automation: a, trigger: engine.findMatchingTrigger(a, event, ctx) }))
       .filter((m) => m.trigger && engine.evaluateConditions(m.automation.conditions, m.automation.condition_match, ctx));
     if (!matching.length) continue;
-
-    if (!subAccounts.has(subId)) subAccounts.set(subId, await loadDoc("SubAccount", subId));
 
     for (const { automation, trigger } of matching) {
       const key = `${automation.id}|${event.contactId || ""}|${isRecordScoped(event) ? event.recordId : ""}`;
@@ -1899,8 +2072,8 @@ async function resumeOne(doc, nowIso, deadline) {
     const subAccount = await loadDoc("SubAccount", claimed.sub_account_id);
     const contact = claimed.contact_id ? await loadDoc("Contact", claimed.contact_id) : null;
     const record = claimed.record_id && claimed.record_collection ? await loadDoc(claimed.record_collection, claimed.record_id) : null;
-    // A "wait for reply" that is still flagged when it wakes up ran out of time.
-    const waitResult = claimed.wait_for_reply || claimed.wait_for_link ? "timeout" : claimed.last_wait_result || null;
+    // A "wait for reply / click / event" that is still flagged when it wakes up ran out of time.
+    const waitResult = claimed.wait_for_reply || claimed.wait_for_link || claimed.wait_event ? "timeout" : claimed.last_wait_result || null;
     // The run's opportunity (fresh): the one a step created / updated, else the triggering deal.
     const oppId = claimed.opportunity_id || (claimed.record_collection === "Deal" ? claimed.record_id : null);
     let opportunity = oppId ? (record && record.id === oppId && claimed.record_collection === "Deal" ? record : await loadDoc("Deal", oppId)) : null;
@@ -1910,49 +2083,83 @@ async function resumeOne(doc, nowIso, deadline) {
       opportunity,
       opportunitySource: opportunity ? "trigger" : null,
       appointment: claimed.record_collection === "Appointment" ? record : null,
-      workflow: { last_wait_result: waitResult },
+      workflow: { last_wait_result: waitResult, ai_output: claimed.ai_output || "" },
     };
     ctx = await withAssignee(await withOpportunity(ctx, claimed.sub_account_id, [automation]), claimed.sub_account_id, [automation]);
+    await withConditionData(ctx, claimed.sub_account_id, [automation], subAccount);
     if (!ctx.contact && engine.workflowNeedsContact(automation)) {
       await endClaimedRun(doc.ref, claimed, steps, "stopped", "Contact no longer exists.");
       return false;
     }
 
-    // Waiting relative to an appointment: it may have moved or been cancelled since.
-    const anchorCheck = await recheckAppointmentAnchor(claimed);
-    if (anchorCheck.action === "stop") {
-      await endClaimedRun(doc.ref, claimed, steps, "stopped", anchorCheck.message);
-      return false;
-    }
-    if (anchorCheck.action === "repark") {
-      if (anchorCheck.message) logStep(steps, { kind: "info", status: "waiting", message: anchorCheck.message });
-      await doc.ref.update({
-        status: "waiting", steps: trimSteps(steps), resume_at: anchorCheck.resumeAt, claimed_at: null,
-        wait_anchor: { ...claimed.wait_anchor, target: anchorCheck.resumeAt },
-      });
-      return false;
-    }
-    if (anchorCheck.message) logStep(steps, { kind: "info", status: "success", message: anchorCheck.message });
+    let program = null;
+    try { program = engine.compileProgram(engine.getSteps(automation)); } catch { /* advance() reports compile errors */ }
+    const goalAhead = (from) => (program && from ? engine.goalsAhead(program, from).find((id) => id !== from && engine.goalMet(program.nodes[id].node, ctx)) || null : null);
 
-    if (claimed.wait_for_reply || claimed.wait_for_link) {
-      logStep(steps, { kind: "info", status: "success", message: claimed.wait_for_link ? "No click before the timeout - continuing." : "No reply before the timeout - continuing." });
+    // Goal checked live: an event made a goal ahead true while the contact waited (handleEventWaits).
+    let liveGoalId = null;
+    if (claimed.goal_wake) {
+      const ahead = program && claimed.current_node_id ? engine.goalsAhead(program, claimed.current_node_id) : [];
+      // An event goal was reached by the event itself (it can't be re-checked from data); a condition goal must still hold.
+      const woke = claimed.goal_wake.goal_node_id;
+      if (woke && ahead.includes(woke) && flow.goalEventType(program.nodes[woke].node.config)) liveGoalId = woke;
+      else liveGoalId = ahead.find((id) => !flow.goalEventType(program.nodes[id].node.config) && engine.goalMet(program.nodes[id].node, ctx)) || null;
+      if (!liveGoalId) {
+        // The goal no longer holds: back to the wait, until it would have ended anyway.
+        await doc.ref.update({ status: "waiting", resume_at: claimed.goal_wake.resume_at || new Date().toISOString(), claimed_at: null, goal_wake: null });
+        return false;
+      }
     }
-    await doc.ref.update({ wait_for_reply: false, wait_for_link: null, last_wait_result: waitResult, queued: false, wait_anchor: null, wait_anchor_appointment_id: null });
-    // Goal event: a contact who already meets a later goal skips straight to it.
+
+    if (!liveGoalId) {
+      // Waiting relative to an appointment: it may have moved or been cancelled since.
+      const anchorCheck = await recheckAppointmentAnchor(claimed);
+      if (anchorCheck.action === "stop") {
+        await endClaimedRun(doc.ref, claimed, steps, "stopped", anchorCheck.message);
+        return false;
+      }
+      if (anchorCheck.action === "repark") {
+        if (anchorCheck.message) logStep(steps, { kind: "info", status: "waiting", message: anchorCheck.message });
+        await doc.ref.update({
+          status: "waiting", steps: trimSteps(steps), resume_at: anchorCheck.resumeAt, claimed_at: null,
+          wait_anchor: { ...claimed.wait_anchor, target: anchorCheck.resumeAt },
+        });
+        return false;
+      }
+      if (anchorCheck.message) logStep(steps, { kind: "info", status: "success", message: anchorCheck.message });
+    }
+
     let resumeFrom = claimed.current_node_id;
     let retry = claimed.retry && claimed.retry.node_id === resumeFrom ? claimed.retry : null;
     const singleStep = claimed.retry_mode === "single";
-    if (resumeFrom && !singleStep) {
-      try {
-        const program = engine.compileProgram(engine.getSteps(automation));
-        const goalId = engine.goalsAhead(program, resumeFrom).find((id) => id !== resumeFrom && engine.goalMet(program.nodes[id].node, ctx));
-        if (goalId) {
-          logStep(steps, { node_id: goalId, kind: "info", status: "success", message: `Goal already met - skipped ahead to "${stepLabel(program.nodes[goalId].node)}".` });
-          resumeFrom = goalId;
-          retry = null;
-        }
-      } catch { /* advance() reports compile errors */ }
+    let endNow = false;
+    if (liveGoalId) {
+      logStep(steps, { node_id: liveGoalId, kind: "info", status: "success", message: `Goal met while waiting - skipped ahead to "${stepLabel(program.nodes[liveGoalId].node)}".` });
+      resumeFrom = liveGoalId;
+      retry = null;
+    } else {
+      const we = claimed.wait_event || null;
+      // Goal event: a contact who already meets a later goal skips straight to it.
+      const goalId = resumeFrom && !singleStep ? goalAhead(resumeFrom) : null;
+      if (claimed.wait_for_reply || claimed.wait_for_link) {
+        logStep(steps, { kind: "info", status: "success", message: claimed.wait_for_link ? "No click before the timeout - continuing." : "No reply before the timeout - continuing." });
+      } else if (we) {
+        // "Wait until event" timed out: continue, jump to the chosen step, or end (a goal met meanwhile still wins).
+        const target = we.on_timeout === "goto" && program?.nodes[we.timeout_step_id] ? we.timeout_step_id : null;
+        const what = `${flow.timeoutText(we)} before the timeout`;
+        if (goalId) logStep(steps, { kind: "info", status: "success", message: `${what}.` });
+        else if (we.on_timeout === "end") { logStep(steps, { kind: "info", status: "success", message: `${what} - workflow ended.` }); endNow = true; }
+        else if (target) { logStep(steps, { kind: "info", status: "success", message: `${what} - jumping to "${stepLabel(program.nodes[target].node)}".` }); resumeFrom = target; retry = null; }
+        else logStep(steps, { kind: "info", status: "success", message: we.on_timeout === "goto" ? `${what} - the step to jump to no longer exists, continuing.` : `${what} - continuing.` });
+      }
+      if (goalId) {
+        logStep(steps, { node_id: goalId, kind: "info", status: "success", message: `Goal already met - skipped ahead to "${stepLabel(program.nodes[goalId].node)}".` });
+        resumeFrom = goalId;
+        retry = null;
+      }
     }
+    await doc.ref.update({ wait_for_reply: false, wait_for_link: null, last_wait_result: waitResult, queued: false, wait_anchor: null, wait_anchor_appointment_id: null, ...flow.CLEARED_WATCH });
+    if (endNow) resumeFrom = null;
     if (!resumeFrom) {
       await finish(doc.ref, automation, steps, finalStatus(steps), { lockId: claimed.lock_id || null });
     } else {
@@ -1960,7 +2167,7 @@ async function resumeOne(doc, nowIso, deadline) {
         runRef: doc.ref, steps, startId: resumeFrom, automation, ctx, subAccount,
         runId: doc.id, triggerType: claimed.trigger_type, triggerPayload: claimed.trigger_payload,
         recordId: claimed.record_id, recordCollection: claimed.record_collection, jumps: claimed.jump_count || 0,
-        hops: Number(claimed.hops) || 0, deadline, lockId: claimed.lock_id || null, retry, singleStep,
+        hops: Number(claimed.hops) || 0, deadline, lockId: claimed.lock_id || null, retry, singleStep, reachedGoalId: liveGoalId,
       });
     }
     return true;
@@ -2016,6 +2223,7 @@ async function resumeDueRuns({ batchSize = 100, budgetMs = RESUME_BUDGET_MS, con
 async function runTest(automation, contact, subAccount, runId) {
   const program = engine.compileProgram(engine.getSteps(automation));
   const ctx = await withAssignee(await withOpportunity({ contact: { ...contact }, opportunity: null, appointment: null, workflow: {} }, automation.sub_account_id, [automation]), automation.sub_account_id, [automation]);
+  await withConditionData(ctx, automation.sub_account_id, [automation], subAccount);
   const run = { automation, contact: ctx.contact, subAccount, runId, triggerType: "manual_test", triggerPayload: {}, hops: 0, isTest: true, jumps: 0, opportunity: null, contextOpportunity: ctx.opportunity || null };
   const steps = [];
   let cursor = program.startId;
@@ -2028,7 +2236,10 @@ async function runTest(automation, contact, subAccount, runId) {
     const log = { node_id: node.id, kind: node.kind, type: node.type || null, name: stepLabel(node) };
     if (node.kind === engine.STEP_KINDS.WAIT) {
       logStep(steps, { ...log, status: "skipped", message: "Wait skipped in test run." });
-      ctx.workflow = { last_wait_result: node.config?.mode === "reply" || node.config?.mode === "click" ? "timeout" : null };
+      ctx.workflow = { ...(ctx.workflow || {}), last_wait_result: ["reply", "click", "event"].includes(node.config?.mode) ? "timeout" : null };
+      cursor = entry.next;
+    } else if (node.kind === engine.STEP_KINDS.ACTION && node.type === actions.EXTRA_ACTION_TYPES.DRIP) {
+      logStep(steps, { ...log, status: "skipped", message: "Drip skipped in test run (the contact is released at once)." });
       cursor = entry.next;
     } else if (node.kind === engine.STEP_KINDS.GO_TO) {
       if (entry.brokenGoTo || ++jumps > MAX_GO_TO_JUMPS) { logStep(steps, { ...log, status: "failed", message: entry.brokenGoTo ? "Go To target step no longer exists." : "Go To loop limit reached." }); break; }
@@ -2066,28 +2277,31 @@ async function previewAction(node, run, ctx) {
   const fails = (detail) => ({ outcome: "would_fail", detail });
   const same = (detail) => ({ outcome: "no_change", detail });
   if (!c && !engine.CONTACTLESS_ACTIONS.has(node.type)) return fails("This event has no linked contact.");
+  const handler = actions.handlerFor(node.type);
+  if (handler) return handler.preview(cfg, run, H, ctx, node);
   switch (node.type) {
     case T.SEND_EMAIL: {
-      const template = await loadDoc("EmailTemplate", cfg.template_id);
-      if (!template || template.sub_account_id !== run.automation.sub_account_id) return fails("Email template not found in this sub-account (it may have been deleted).");
+      const content = await messaging.resolveEmailContent(cfg, run, H);
+      if (content.error) return fails(content.error);
       if (isDnd(c, "email")) return fails("Contact has Do Not Disturb enabled for email - it would not be sent.");
       const to = String(c.email || "").trim();
       if (!EMAIL_REGEX.test(to)) return fails("Contact has no valid email address.");
       const sender = await resolveWorkflowSender(run, { transport: cfg.transport || null, mailboxProvider: cfg.mailbox_provider || null, needDefaults: true }).catch(() => null);
       if (sender && !sender.mailbox && !sender.defaults?.hasSendGrid) return fails(noSenderMessage(sender));
-      const { subject, body } = await renderWorkflowEmail(run, template);
+      const { subject, body } = content;
       const via = sender?.mailbox ? "from the workflow owner's mailbox" : "through the sub-account's email service";
-      return would(`Would email ${to} "${subject}" ${via}.`, { to, subject, body: body.slice(0, 5000) });
+      const files = content.files?.length ? ` with ${content.files.length} attachment${content.files.length > 1 ? "s" : ""}` : "";
+      return would(`Would email ${to} "${subject}" ${via}${files}.`, { to, subject, body: body.slice(0, 5000) });
     }
     case T.SEND_SMS: {
-      const template = (await loadDoc("Snippet", cfg.template_id)) || (await loadDoc("SmsTemplate", cfg.template_id));
-      if (!template || template.sub_account_id !== run.automation.sub_account_id) return fails("Snippet or SMS template not found in this sub-account (it may have been deleted).");
+      const content = await messaging.resolveTextMessage(cfg, run, H, { channel: "sms" });
+      if (content.error) return fails(content.error);
       if (isDnd(c, "sms")) return fails("Contact has Do Not Disturb enabled for SMS - it would not be sent.");
       const phone = String(c.phone || "").trim();
       if (phone.replace(/\D/g, "").length < 7) return fails("Contact has no valid phone number.");
-      const message = (await renderFor(run, template.body)).trim();
-      if (!message) return fails("The SMS template renders to an empty message.");
-      return would(`Would text ${phone}: "${message.length > 160 ? `${message.slice(0, 157)}...` : message}"`, { to: phone, message });
+      const { message } = content;
+      const media = content.files.length ? ` (+ ${content.files.length} attachment${content.files.length > 1 ? "s" : ""})` : "";
+      return would(`Would text ${phone}: "${message.length > 160 ? `${message.slice(0, 157)}...` : message}"${media}`, { to: phone, message });
     }
     case T.ADD_TAG:
     case T.REMOVE_TAG: {
@@ -2099,46 +2313,19 @@ async function previewAction(node, run, ctx) {
       c.tags = tags;
       return would(add ? `Would add tag "${tag}".` : `Would remove tag "${tag}".`);
     }
-    case T.UPDATE_CONTACT_FIELD: {
-      const field = String(cfg.field || "");
-      const isCustom = CUSTOM_FIELD_PATH.test(field);
-      if (!isCustom && !engine.UPDATABLE_CONTACT_FIELDS.includes(field)) return fails(`Field "${field}" cannot be updated by a workflow.`);
-      const value = cfg.value === undefined || cfg.value === null ? "" : String(cfg.value);
-      if (field === "status" && !["lead", "prospect", "customer", "churned", "unqualified"].includes(value)) return fails(`"${value}" is not a valid contact status.`);
-      if (isCustom) c.custom_fields = { ...(c.custom_fields || {}), [field.split(".")[1]]: value };
-      else c[field] = value;
-      return would(`Would set "${field}" to "${value}".`);
-    }
     case T.FORMATTER: {
       const out = engine.applyFormatter(cfg.operation, await renderFor(run, cfg.input), await renderFor(run, cfg.operand), { decimals: cfg.decimals, replacement: await renderFor(run, cfg.replacement), timeZone: accountTimeZone(run) });
       if (!out.ok) return fails(`Formatter: ${out.error}`);
       const target = formatterTarget(cfg.output_field);
       if (!target) return fails("Formatter: choose where to save the result.");
-      if (target.startsWith("custom_fields.")) c.custom_fields = { ...(c.custom_fields || {}), [target.split(".")[1]]: out.value };
-      else c[target] = out.value;
+      const checked = actions.contact.checkFieldValue(target, out.value);
+      if (checked.error) return fails(`Formatter: ${checked.error}`);
+      actions.contact.setLocal(c, target, checked.value);
       return would(`Would save "${out.value}" to ${target.replace("custom_fields.", "custom field ")}.`);
-    }
-    case T.CREATE_TASK: {
-      const title = (await renderFor(run, cfg.title || "")).trim();
-      return title ? would(`Would create the task "${title}".`) : fails("Task title is empty.");
     }
     case T.ADD_NOTE: {
       const body = (await renderFor(run, cfg.body || "")).trim();
       return body ? would(`Would add a note: "${body.length > 200 ? `${body.slice(0, 197)}...` : body}"`) : fails("Note is empty.");
-    }
-    case T.CUSTOM_WEBHOOK: {
-      let url;
-      try { url = new URL(String(cfg.url || "").trim()); } catch { return fails("Webhook URL is not a valid URL."); }
-      if (url.protocol !== "https:" && url.protocol !== "http:") return fails("Webhook URL must start with http:// or https://.");
-      if (netGuard.isPrivateAddress(url.hostname) && require("node:net").isIP(url.hostname.replace(/^\[|\]$/g, ""))) return fails("Webhook URL points to a private or internal address, which is not allowed.");
-      return would(`Would call ${String(cfg.method || "POST").toUpperCase()} ${url.host} (not called in a dry run).`);
-    }
-    case T.ASSIGN_USER: {
-      const member = await activeTeamMember(cfg.user, run);
-      if (!member) return fails(`"${cfg.user || ""}" is not an active member of this sub-account's team.`);
-      c.assigned_to = member.id;
-      run.assignedAliases = assigneeAliases(member.id, member);
-      return would(`Would assign the contact to ${memberName(member)}.`);
     }
     case T.REMOVE_ASSIGNED_USER:
       if (!c.assigned_to) return same("Contact is not assigned.");
@@ -2152,14 +2339,6 @@ async function previewAction(node, run, ctx) {
       c.dnd_settings = { ...(c.dnd_settings || {}), [channel]: enabled };
       return would(`Would turn DND "${channel}" ${enabled ? "on" : "off"}.`);
     }
-    case T.INTERNAL_NOTIFICATION: {
-      const recipients = (Array.isArray(cfg.recipients) ? cfg.recipients : []).filter(Boolean);
-      if (!recipients.length) return fails("No recipients selected.");
-      const subject = (await renderFor(run, cfg.subject || "")).replace(/[\r\n]+/g, " ").trim();
-      const body = (await renderFor(run, cfg.body || "")).trim();
-      if (!subject || !body) return fails("Notification needs a subject and a message.");
-      return would(`Would notify ${recipients.join(", ")}: "${subject}"`, { subject, body: body.slice(0, 5000) });
-    }
     case T.ADD_TO_WORKFLOW: {
       const target = await loadDoc("Automation", cfg.workflow_id);
       if (!target || target.sub_account_id !== run.automation.sub_account_id) return fails("Target workflow not found in this sub-account.");
@@ -2172,10 +2351,15 @@ async function previewAction(node, run, ctx) {
       if (cfg.if_not_met === "end") return { outcome: "would_end", detail: "Goal not met - the workflow would end here." };
       return would("Goal not met yet - would continue.");
     }
-    case T.UPDATE_APPOINTMENT_STATUS:
-      return APPOINTMENT_STATUSES.includes(String(cfg.status || "")) ? would(`Would set the appointment to "${cfg.status}".`) : fails("Choose an appointment status.");
+    case T.UPDATE_APPOINTMENT_STATUS: {
+      if (!APPOINTMENT_STATUSES.includes(String(cfg.status || ""))) return fails("Choose an appointment status.");
+      const appt = await stepAppointment(cfg, run);
+      if (!appt || appt.sub_account_id !== run.automation.sub_account_id) return fails(cfg.which === "next" ? "This contact has no upcoming appointment to update." : "This contact has no appointment to update.");
+      if (appt.status === cfg.status) return same(`The appointment is already "${cfg.status}".`);
+      return would(`Would set the appointment "${appt.title || appt.id}" to "${cfg.status}".`);
+    }
     default:
-      return engine.VALID_ACTIONS.has(node.type) ? would(`Would run "${stepLabel(node)}".`) : fails(`Unsupported action "${node.type}".`);
+      return engine.VALID_ACTIONS.has(node.type) || actions.EXTRA_ACTIONS.has(node.type) ? would(`Would run "${stepLabel(node)}".`) : fails(`Unsupported action "${node.type}".`);
   }
 }
 
@@ -2188,9 +2372,10 @@ async function previewAction(node, run, ctx) {
 async function previewWorkflow(automation, contact, subAccount) {
   const program = engine.compileProgram(engine.getSteps(automation));
   const ctx = await withAssignee(await withOpportunity({ contact: { ...contact }, opportunity: null, appointment: null, workflow: {} }, automation.sub_account_id, [automation]), automation.sub_account_id, [automation]);
+  await withConditionData(ctx, automation.sub_account_id, [automation], subAccount);
   const run = {
     automation, contact: { ...ctx.contact }, subAccount, runId: "dry_run", triggerType: "manual_test", triggerPayload: {}, hops: 0,
-    isTest: true, dryRun: true, jumps: 0, opportunity: null, contextOpportunity: ctx.opportunity || null,
+    isTest: true, dryRun: true, jumps: 0, opportunity: null, contextOpportunity: ctx.opportunity || null, aiOutput: "",
   };
   const timeWindow = automation.settings?.time_window;
   const plan = [];
@@ -2210,6 +2395,27 @@ async function previewWorkflow(automation, contact, subAccount) {
           const out = await computeEventWait(node.config, run, ctx, now);
           if (out.continueNow) Object.assign(item, { outcome: "continue", detail: out.continueNow });
           else { Object.assign(item, { outcome: "wait", until: out.resumeAt, detail: `Would wait until ${out.resumeAt} (${node.config.amount} ${node.config.unit} ${out.direction} ${out.label}).` }); now = Date.parse(out.resumeAt); }
+        } else if (node.config?.mode === "time_of_day") {
+          const tz = accountTimeZone(run) || "UTC";
+          const until = new Date(flow.nextTimeOfDay(node.config, tz, now)).toISOString();
+          Object.assign(item, { outcome: "wait", until, detail: `Would wait until ${until} (${node.config.time} in ${tz}).` });
+          now = Date.parse(until);
+        } else if (node.config?.mode === "event") {
+          const we = flow.waitEventOf(node);
+          if (!we) throw new Error("Wait: choose the event to wait for.");
+          const until = engine.computeResumeAt({ amount: node.config.amount, unit: node.config.unit }, now);
+          const already = eventAlreadyHappened(we, ctx);
+          if (already) {
+            Object.assign(item, { outcome: "continue", detail: `${already} - would continue at once.` });
+            ctx.workflow = { ...(ctx.workflow || {}), last_wait_result: flow.waitResultFor(we) };
+          } else {
+            const then = we.on_timeout === "end" ? " - then the workflow would end" : we.on_timeout === "goto" && program.nodes[we.timeout_step_id] ? ` - then it would jump to "${stepLabel(program.nodes[we.timeout_step_id].node)}"` : "";
+            Object.assign(item, { outcome: "wait", until, detail: `Would wait for ${flow.waitEventLabel(we)} until ${until} (shown as if it did not happen${then}).` });
+            ctx.workflow = { ...(ctx.workflow || {}), last_wait_result: "timeout" };
+            now = Date.parse(until);
+            if (we.on_timeout === "end") { plan.push(item); break; }
+            if (we.on_timeout === "goto" && program.nodes[we.timeout_step_id]) { plan.push(item); cursor = we.timeout_step_id; continue; }
+          }
         } else {
           const until = engine.computeResumeAt(node.config, now);
           const mode = node.config?.mode;
@@ -2238,6 +2444,19 @@ async function previewWorkflow(automation, contact, subAccount) {
         item.note = `Outside the time window - would wait until ${opens}.`;
         now = Date.parse(opens);
       }
+      if (node.type === actions.EXTRA_ACTION_TYPES.DRIP) {
+        const slot = await flow.takeDripSlot(db, automation.id, node, { now, readOnly: true }).catch((err) => ({ error: err?.message || "Drip is not configured." }));
+        if (slot.error) Object.assign(item, { outcome: "would_fail", detail: slot.error });
+        else if (slot.releaseAt <= now + 1000) Object.assign(item, { outcome: "continue", detail: `Drip: would be released at once (batch ${slot.batch}).` });
+        else {
+          const until = new Date(slot.releaseAt).toISOString();
+          Object.assign(item, { outcome: "wait", until, detail: `Drip: would join batch ${slot.batch} and continue ${until}.` });
+          now = slot.releaseAt;
+        }
+        plan.push(item);
+        cursor = entry.next;
+        continue;
+      }
       const out = await previewAction(node, run, ctx).catch((err) => ({ outcome: "would_fail", detail: err?.message || "Failed" }));
       Object.assign(item, out);
       ctx.contact = { ...run.contact };
@@ -2254,5 +2473,6 @@ module.exports = {
   computeEventWait, parseAnchorDate, runTest, previewWorkflow, stopRun, manualEnroll, enroll, processEvents, resumeDueRuns, advance, finalStatus,
   userCanAccessSubAccount, executeAction, isPrivateAddress, retargetAppointmentWaits, recheckAppointmentAnchor,
   lockIdFor, acquireLock, releaseLock, bumpStats, logStep, trimSteps, ttlDate, finishCounters, isRecordScoped,
-  ACTIVE_STATUSES, RETRY_BACKOFF_MS, MAX_SEND_ATTEMPTS, MAX_STEP_LOG,
+  handleEventWaits, waitingRunsFor, providerError, previewAction, withConditionData,
+  ACTIVE_STATUSES, RETRY_BACKOFF_MS, MAX_SEND_ATTEMPTS, MAX_STEP_LOG, WAKE_EVENT_TYPES,
 };

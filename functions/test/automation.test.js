@@ -116,7 +116,7 @@ test("detectAppointmentEvents detects appointment creation and status changes", 
   );
   assert.strictEqual(completed.length, 1);
   assert.strictEqual(completed[0].type, engine.TRIGGER_TYPES.APPOINTMENT_STATUS_CHANGED);
-  assert.deepStrictEqual(completed[0].payload, { from: "scheduled", status: "completed" });
+  assert.deepStrictEqual(completed[0].payload, { from: "scheduled", status: "completed", calendar_id: "", appointment_type: "", start_time: "" });
 });
 
 test("detectActivityEvents detects inbound SMS and WhatsApp", () => {

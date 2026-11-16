@@ -14,6 +14,11 @@
  *   {{opportunity.name|value|currency|stage|pipeline|status|owner|source|lost_reason|close_date|id}}
  *                                                  the workflow's opportunity (context.opportunity, workflows only)
  *   {{right_now.date|time|year}}                   in the sub-account's time zone
+ *   {{appointment.title|start_time|start_date|only_start_time|end_time|day_of_week|calendar_name|location|meeting_link|status|timezone|id}}
+ *                                                  the workflow's appointment, times in the sub-account's time zone
+ *   {{trigger.<path>}}                             a value of the workflow's trigger data, e.g. {{trigger.answers.budget}}
+ *                                                  (form answers) or {{trigger.body.order_id}} (inbound webhook)
+ *   {{ai.output}}                                  the text the workflow's last AI step wrote
  *
  * A tag that cannot be resolved renders as an empty string - never as "{{...}}" in a sent message. Tags that a
  * later step fills in (PASSTHROUGH_TAGS, e.g. {{unsubscribe_link}} which tracking.instrumentEmail replaces) are kept.
@@ -76,6 +81,16 @@ const MERGE_TAGS = Object.freeze([
   { tag: "right_now.date", label: "Current Date" },
   { tag: "right_now.time", label: "Current Time" },
   { tag: "right_now.year", label: "Current Year" },
+
+  { tag: "appointment.title", label: "Appointment Title" },
+  { tag: "appointment.start_time", label: "Appointment Date & Time" },
+  { tag: "appointment.start_date", label: "Appointment Date" },
+  { tag: "appointment.only_start_time", label: "Appointment Time" },
+  { tag: "appointment.calendar_name", label: "Appointment Calendar" },
+  { tag: "appointment.location", label: "Appointment Location" },
+  { tag: "appointment.meeting_link", label: "Appointment Meeting Link" },
+  { tag: "appointment.status", label: "Appointment Status" },
+  { tag: "ai.output", label: "AI Step Output" },
 ]);
 
 // "-" is allowed so custom field ids / keys like "abc-123" match.
@@ -91,7 +106,7 @@ const STANDARD_CONTACT_KEYS = new Set([
 ]);
 
 // ("timezone" is deliberately not here: Contact docs have a timezone field of their own.)
-const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "triggerLinks", "extra", "opportunity"];
+const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "triggerLinks", "extra", "opportunity", "appointment", "trigger", "ai"];
 
 /** "Favorite Color" -> "favorite_color" (same slug the Custom Fields / Custom Values settings pages show). */
 function slugKey(v) {
@@ -121,7 +136,7 @@ function validTimeZone(tz) {
 }
 
 function normalize(context) {
-  if (!isContext(context)) return { contact: context || {}, user: {}, location: {}, customValues: {}, customFieldKeys: null, triggerLinks: null, extra: {}, timezone: null, opportunity: {} };
+  if (!isContext(context)) return { contact: context || {}, user: {}, location: {}, customValues: {}, customFieldKeys: null, triggerLinks: null, extra: {}, timezone: null, opportunity: {}, appointment: null, trigger: null, ai: null };
   const location = context.location || context.subAccount || {};
   const tz = [context.timezone, location.timezone].find(validTimeZone) || null;
   const extra = {};
@@ -136,7 +151,60 @@ function normalize(context) {
     extra,
     timezone: tz,
     opportunity: context.opportunity && typeof context.opportunity === "object" ? context.opportunity : {},
+    appointment: context.appointment && typeof context.appointment === "object" ? context.appointment : null,
+    trigger: context.trigger && typeof context.trigger === "object" ? context.trigger : null,
+    ai: context.ai && typeof context.ai === "object" ? context.ai : null,
   };
+}
+
+/**
+ * {{appointment.*}}: the appointment doc (runner.js adds `calendar_name`); dates and times in `timeZone` (the
+ * sub-account's), else the appointment's own zone, else UTC. Returns null for an unknown key.
+ */
+function appointmentValue(appt, key, timeZone) {
+  const tz = [timeZone, appt.timezone].find(validTimeZone) || "UTC";
+  const at = (iso, opts) => {
+    const d = new Date(iso || "");
+    if (Number.isNaN(d.getTime())) return "";
+    try { return d.toLocaleString("en-US", { timeZone: tz, ...opts }); } catch { return ""; }
+  };
+  const DATE = { weekday: "short", month: "short", day: "numeric", year: "numeric" };
+  const TIME = { hour: "numeric", minute: "2-digit" };
+  switch (key) {
+    case "id": return toText(appt.id);
+    case "title": case "name": return toText(appt.title);
+    case "start_time": case "start_date_time": case "date_time": return at(appt.start_time, { ...DATE, ...TIME, timeZoneName: "short" });
+    case "start_date": case "only_start_date": case "date": return at(appt.start_time, DATE);
+    case "only_start_time": case "time": return at(appt.start_time, TIME);
+    case "end_time": return at(appt.end_time, { ...DATE, ...TIME, timeZoneName: "short" });
+    case "only_end_time": return at(appt.end_time, TIME);
+    case "day_of_week": return at(appt.start_time, { weekday: "long" });
+    case "month_name": return at(appt.start_time, { month: "long" });
+    case "timezone": return tz;
+    case "calendar": case "calendar_name": return toText(appt.calendar_name || appt.calendar_title);
+    case "location": case "meeting_location": return toText(appt.meeting_url || appt.location);
+    case "meeting_link": case "meeting_url": case "join_link": return toText(appt.meeting_url || appt.meeting_link || (/^https?:\/\//i.test(String(appt.location || "")) ? appt.location : ""));
+    case "status": return toText(appt.status || "scheduled").replace(/_/g, " ");
+    case "notes": case "description": return toText(appt.description);
+    default: return null;
+  }
+}
+
+/**
+ * {{trigger.<path>}}: a value of the trigger data (form answers, webhook body, ...). Each path part is matched exactly,
+ * else case-insensitively; numeric parts index arrays. Objects render empty. Unknown paths render empty (not null),
+ * because a form question that was left blank is simply missing.
+ */
+function triggerValue(trigger, rawPath) {
+  let cur = trigger;
+  for (const part of String(rawPath || "").split(".").filter(Boolean)) {
+    if (cur === null || cur === undefined || typeof cur !== "object") return "";
+    if (Array.isArray(cur)) { cur = /^\d+$/.test(part) ? cur[Number(part)] : undefined; continue; }
+    if (Object.prototype.hasOwnProperty.call(cur, part)) { cur = cur[part]; continue; }
+    const hit = Object.keys(cur).find((k) => k.toLowerCase() === part.toLowerCase());
+    cur = hit === undefined ? undefined : cur[hit];
+  }
+  return toText(cur);
 }
 
 /**
@@ -186,11 +254,14 @@ function mergeValue(context, rawTag) {
   if (!rawTag) return "";
   const raw = String(rawTag).trim();
   const key = raw.toLowerCase();
-  const { contact, user, location, customValues, customFieldKeys, triggerLinks, extra, timezone, opportunity } = normalize(context);
+  const { contact, user, location, customValues, customFieldKeys, triggerLinks, extra, timezone, opportunity, appointment, trigger, ai } = normalize(context);
 
   if (Object.prototype.hasOwnProperty.call(extra, key)) return toText(extra[key]);
 
   if (key.startsWith("opportunity.")) return opportunityValue(opportunity, key.slice("opportunity.".length));
+  if (key.startsWith("appointment.")) return appointment ? appointmentValue(appointment, key.slice("appointment.".length), timezone) : "";
+  if (key.startsWith("trigger.")) return trigger ? triggerValue(trigger, raw.slice("trigger.".length)) : "";
+  if (key === "ai.output") return toText(ai?.output);
 
   // {{trigger_link.<key>}} -> tracked URL for this contact (empty when the link does not exist in this sub-account)
   if (key.startsWith("trigger_link.")) {
@@ -472,8 +543,9 @@ async function resolveAssignedUser(contact, subAccountId, { cache = null, db = n
  *   userCache                  Map shared across recipients for assigned-user lookups
  *   extra                      additional tags, e.g. { "membership.login_link": url }
  *   opportunity                the workflow's opportunity (Deal doc + pipeline_name) for {{opportunity.*}}
+ *   appointment / trigger / ai the workflow's appointment, trigger data and AI output ({{appointment.*}}, {{trigger.*}}, {{ai.output}})
  */
-async function loadMergeContext({ subAccountId = null, subAccount = null, contact = null, user = undefined, fallbackUser = null, texts = null, account = null, userCache = null, extra = null, opportunity = null, db = null } = {}) {
+async function loadMergeContext({ subAccountId = null, subAccount = null, contact = null, user = undefined, fallbackUser = null, texts = null, account = null, userCache = null, extra = null, opportunity = null, appointment = null, trigger = null, ai = null, db = null } = {}) {
   const acc = subAccountId ? await loadAccountMergeData(subAccountId, { subAccount, texts, cache: account, db }) : (account || {});
   let u = user;
   if (u === undefined) {
@@ -490,10 +562,13 @@ async function loadMergeContext({ subAccountId = null, subAccount = null, contac
     triggerLinks: acc.triggerLinks || null,
     extra: extra || {},
     opportunity: opportunity || {},
+    ...(appointment ? { appointment } : {}),
+    ...(trigger ? { trigger } : {}),
+    ...(ai ? { ai } : {}),
   };
 }
 
 module.exports = {
-  triggerLinkUrl, MERGE_TAGS, TAG_PATTERN, PASSTHROUGH_TAGS, renderTemplate, mergeValue, mergeNeeds, slugKey,
+  triggerLinkUrl, MERGE_TAGS, TAG_PATTERN, PASSTHROUGH_TAGS, renderTemplate, mergeValue, mergeNeeds, slugKey, appointmentValue, triggerValue,
   loadAccountMergeData, resolveAssignedUser, loadMergeContext,
 };

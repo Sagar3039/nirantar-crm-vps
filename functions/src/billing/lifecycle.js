@@ -19,7 +19,8 @@ const core = require("./core");
 
 /** Every collection whose documents belong to one sub-account through `sub_account_id`. */
 const TENANT_COLLECTIONS = [
-  "AIAgent", "Activity", "AdCampaign", "Appointment", "Automation", "AutomationRun", "AutomationVersion",
+  "AIAgent", "Activity", "AdCampaign", "Appointment", "Automation", "AutomationLock", "AutomationRun", "AutomationSchedule",
+  "AutomationSecret", "AutomationState", "AutomationVersion",
   "BookingCalendar", "BrandSettings", "BulkAction", "CalendarConnections", "CalendarEquipment", "CalendarGroup",
   "CalendarPreferences", "CalendarRoom", "CalendarSchedule", "CalendarServiceMenu", "CallRecording", "Campaign",
   "CampaignRecipient", "Company", "Contact", "Conversation", "CountdownTimer", "CustomField", "CustomValue", "Deal",

@@ -15,6 +15,13 @@ import { contactDisplayName } from "@/components/pipeline/modal/opportunityForm"
 import { confirmAction } from "@/components/app/confirm";
 import { activeEnrolled, flattenSteps, runSourceKey, runSourceLabel, stepLabel, stepRunCounts, totalEnrolled } from "./workflowModel";
 import { NativeSelect, StatusPill, TextInput, formatDateTime } from "./ui";
+import { STEP_STATUS_FILTERS, runSourceNote, runStateNotes, stepDetailLines, stepStatus, stepStatusFilterLabel } from "./runLabels";
+
+/** Status chip for one step-log entry (retrying, notes, failures fixed by a retry). */
+function StepPill({ step }) {
+  const { label, tone } = stepStatus(step);
+  return <StatusPill status={tone}>{label}</StatusPill>;
+}
 
 const PAGE_SIZE = 100;
 const MAX_ADD = 100;
@@ -382,6 +389,11 @@ export function EnrollmentHistory({ accountId, workflowId, workflow, canEdit = f
 }
 
 function RunPosition({ run, stepNames }) {
+  if (run.status === "waiting" && run.queued) return <>Queued<span className="block text-xs text-ink-3">starts {formatDateTime(run.resume_at)}</span></>;
+  if (run.status === "waiting" && run.retry?.node_id) {
+    const at = stepNames[run.retry.node_id] || waitingStepName(run, stepNames);
+    return <>Retrying{at ? <> <span className="text-ink">{at}</span></> : ""}<span className="block text-xs text-ink-3">next try {formatDateTime(run.resume_at)}</span></>;
+  }
   if (run.status === "waiting") {
     const at = waitingStepName(run, stepNames);
     return <>Waiting{at ? <> at <span className="text-ink">{at}</span></> : ""}<span className="block text-xs text-ink-3">until {formatDateTime(run.resume_at)}</span></>;
@@ -411,7 +423,7 @@ function RunDrawer({ run, accountId, stepNames, canEdit, busy, onClose, onRetry,
           <>
             <div className="border-b border-line px-5 py-4 pr-12">
               <SheetTitle className="text-[15px] font-semibold text-ink">{run.contact_name || "Unknown contact"}</SheetTitle>
-              <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">{runSourceLabel(run)} · enrolled {formatDateTime(run.created_at)}</SheetDescription>
+              <SheetDescription className="mt-0.5 text-[12.5px] text-ink-3">{runSourceLabel(run)}{runSourceNote(run) ? ` (${runSourceNote(run)})` : ""} · enrolled {formatDateTime(run.created_at)}</SheetDescription>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
                 <StatusPill status={run.status} />
                 {run.is_test && <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[11px] text-ink-2">test</span>}
@@ -419,6 +431,7 @@ function RunDrawer({ run, accountId, stepNames, canEdit, busy, onClose, onRetry,
                 {run.finished_at && run.status !== "waiting" && <span>Finished {formatDateTime(run.finished_at)}</span>}
                 {run.goal_reached_at && <span className="text-emerald-300">Goal reached {formatDateTime(run.goal_reached_at)}</span>}
               </div>
+              {runStateNotes(run, formatDateTime).map((line) => <p key={line} className="mt-1.5 text-[12.5px] text-ink-2">{line}</p>)}
               {run.contact_id && (
                 <Link to={`/account/${accountId}/contacts/${run.contact_id}`} className="mt-2 inline-flex items-center gap-1 text-[12.5px] font-medium text-blue-400 hover:text-blue-300">
                   Open contact <ExternalLink aria-hidden="true" className="h-3 w-3" />
@@ -437,11 +450,11 @@ function RunDrawer({ run, accountId, stepNames, canEdit, busy, onClose, onRetry,
                     <li key={`${s.index ?? i}_${s.at || ""}`} className="rounded-lg border border-line p-3">
                       <div className="flex items-start justify-between gap-3">
                         <span className="min-w-0 text-[13.5px] font-medium text-ink">{s.name || stepNames[s.node_id] || STEP_KIND_LABELS[s.kind] || s.type || s.kind || "Step"}</span>
-                        {s.status && <StatusPill status={s.status} />}
+                        {s.status && <StepPill step={s} />}
                       </div>
                       <p className="mt-0.5 text-xs text-ink-3">
                         {formatDateTime(s.at)}
-                        {Number(s.attempts) > 1 ? ` · ${s.attempts} attempts` : ""}
+                        {stepDetailLines(s, formatDateTime).map((line) => ` · ${line}`).join("")}
                         {s.node_id && !stepNames[s.node_id] && s.kind !== "info" ? " · step no longer in the workflow" : ""}
                       </p>
                       {s.message && <p className={cn("mt-1.5 break-words text-[13px]", s.status === "failed" ? "text-red-300" : "text-ink-2")}>{s.message}</p>}
@@ -567,7 +580,7 @@ export function ExecutionLogs({ accountId, workflowId, workflow, canEdit = false
         <TextInput className="!w-64" aria-label="Search contact or message" placeholder="Search contact or message" value={q} onChange={(e) => setQ(e.target.value)} />
         <NativeSelect className="!w-44" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Step status filter">
           <option value="all">All results</option>
-          {["success", "failed", "waiting", "skipped", "stopped"].map((st) => <option key={st} value={st}>{st.replace(/^./, (c) => c.toUpperCase())}</option>)}
+          {STEP_STATUS_FILTERS.map((st) => <option key={st} value={st}>{stepStatusFilterLabel(st)}</option>)}
         </NativeSelect>
         <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={reload}><RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} /> Refresh</Button>
       </div>
@@ -588,8 +601,8 @@ export function ExecutionLogs({ accountId, workflowId, workflow, canEdit = false
                     {run.is_test && <span className="ml-2 rounded bg-surface-3 px-1.5 py-0.5 text-[11px] text-ink-2">test</span>}
                   </td>
                   <td className={td}>{step.name || stepNames[step.node_id] || step.type || step.kind}</td>
-                  <td className={td}><StatusPill status={step.status} /></td>
-                  <td className={`${td} max-w-md break-words text-ink-2`}>{step.message}{Number(step.attempts) > 1 ? <span className="block text-xs text-ink-3">{step.attempts} attempts</span> : null}</td>
+                  <td className={td}><StepPill step={step} /></td>
+                  <td className={`${td} max-w-md break-words text-ink-2`}>{step.message}{stepDetailLines(step, formatDateTime).map((line) => <span key={line} className="block text-xs text-ink-3">{line}</span>)}</td>
                 </tr>
               ))}
             </tbody>

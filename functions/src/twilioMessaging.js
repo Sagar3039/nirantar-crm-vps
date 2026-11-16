@@ -179,7 +179,10 @@ async function deliverSms(accountId, { to, from, message, mediaUrls, fallbackFro
       ...(statusCallback ? { statusCallback } : {}),
     });
   } catch (err) {
-    throw new HttpsError("invalid-argument", twilioErrorMessage(err, formattedTo));
+    // details.status / details.code: the provider's HTTP status and error code, so callers (the workflow runner) can
+    // tell a rate limit / outage (429 / 5xx, worth retrying) from a permanent refusal.
+    const status = Number(err?.status) || null;
+    throw new HttpsError("invalid-argument", twilioErrorMessage(err, formattedTo), { status, code: err?.code ?? null });
   }
 
   await billingHooks.recordSms(accountId, { sid: result.sid, body, isWhatsApp, mediaCount: media.length }); // wallet debit + usage roll-up

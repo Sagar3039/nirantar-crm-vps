@@ -195,6 +195,9 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
     // older "Assign to user" steps saved a name or an email instead of the uid
     staffAlias: Object.fromEntries((lookups.staff || []).flatMap((m) => [m.name, m.label, m.email].filter(Boolean).map((k) => [String(k).trim().toLowerCase(), m.label || m.name || m.email]))),
     timezone: lookups.timezone || "",
+    forms: Object.fromEntries((lookups.forms || []).map((f) => [f.id, f.name])),
+    calendars: Object.fromEntries((lookups.calendars || []).map((c) => [c.id, c.name])),
+    customFields: Object.fromEntries((lookups.customFields || []).map((f) => [f.id, f.name])),
   };
   const ctx = { selected, issueIds, drag, startMove, wasDragged, isValidTarget, panMode, readOnly, counts, onFocusNode, highlightIds: highlightIds || new Set(), lookupNames, onSelect, onAddStep, onDuplicate, onDelete };
 
@@ -209,7 +212,7 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
               tone="trigger"
               icon={def?.icon || "Zap"}
               title={def?.label || t.type}
-              subtitle={describeTrigger(t, { triggerLinks: lookupNames.triggerLinks, pipelines: lookupNames.pipelines, staff: lookupNames.staff })}
+              subtitle={describeTrigger(t, lookupNames)}
               triggerId={t.id}
               kind="trigger"
               selected={selected?.kind === "trigger" && selected.id === t.id}

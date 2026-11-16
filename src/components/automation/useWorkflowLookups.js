@@ -11,7 +11,7 @@ import { db, functions } from "@/lib/firebase";
  * stays an empty list for older callers.)
  */
 export function useWorkflowLookups(accountId) {
-  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], opportunityCustomFields: [], lostReasons: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [], timezone: "" });
+  const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], calendars: [], opportunityCustomFields: [], lostReasons: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [], timezone: "" });
 
   useEffect(() => {
     if (!accountId) return undefined;
@@ -19,7 +19,7 @@ export function useWorkflowLookups(accountId) {
     const scoped = (coll, ...extra) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((err) => { console.warn(`[workflow] could not load ${coll}:`, err?.message); return []; });
 
     (async () => {
-      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, workflows, staffRes, triggerLinks, forms, campaigns, subAccount] = await Promise.all([
+      const [emailTemplates, smsRaw, snippets, pipelines, tags, customFields, workflows, staffRes, triggerLinks, forms, campaigns, subAccount, calendars] = await Promise.all([
         scoped("EmailTemplate"),
         scoped("SmsTemplate"),
         scoped("Snippet"),
@@ -33,6 +33,7 @@ export function useWorkflowLookups(accountId) {
         scoped("Campaign"),
         // Lost reasons for the opportunity steps (a pipeline's own list, else the sub-account's) and the time zone.
         getDoc(doc(db, "SubAccount", accountId)).then((s) => (s.exists() ? s.data() : {})).catch(() => ({})),
+        scoped("BookingCalendar"),
       ]);
       // The Send SMS step accepts SMS templates and text snippets (same rule as the backend).
       const sms = new Map();
@@ -46,7 +47,12 @@ export function useWorkflowLookups(accountId) {
         pipelines: pipelines.map((p) => ({ id: p.id, name: p.name || "Pipeline", stages: (p.stages || []).map((s) => ({ id: s.id, name: s.name })), lost_reasons: Array.isArray(p.lost_reasons) ? p.lost_reasons.filter(Boolean) : [] })),
         lostReasons: Array.isArray(subAccount?.lost_reasons) ? subAccount.lost_reasons.filter(Boolean) : [],
         tags: tags.map((t) => t.name).filter(Boolean),
-        customFields: customFields.filter((f) => (f.object_type || "Contact") === "Contact").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
+        // `type` (text / number / date) lets conditions and date fields pick the right inputs without another read.
+        customFields: customFields.filter((f) => (f.object_type || "Contact") === "Contact").map((f) => {
+          const t = String(f.field_type || f.type || f.data_type || "").toLowerCase();
+          return { id: f.id, name: f.field_name || f.name || f.id, type: t.includes("date") ? "date" : t === "number" || t.includes("monetary") || t.includes("numeric") ? "number" : "text" };
+        }),
+        calendars: calendars.filter((c) => !c.deleted_at).map((c) => ({ id: c.id, name: c.name || c.title || "Calendar" })),
         opportunityCustomFields: customFields.filter((f) => f.object_type === "Opportunity").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
         contacts: [],
         timezone: typeof subAccount?.timezone === "string" ? subAccount.timezone : "",

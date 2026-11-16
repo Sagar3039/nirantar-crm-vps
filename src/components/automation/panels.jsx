@@ -4,10 +4,10 @@ import { toast } from "sonner";
 import { httpsCallable } from "@/lib/callable";
 import { functions } from "@/lib/firebase";
 import {
-  ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS, WAIT_UNITS,
-  buildWebhookUrl, newWebhookSecret, newId, CONTACT_STATUSES, STANDARD_CONTACT_FIELDS, DND_CHANNELS, SETTABLE_APPOINTMENT_STATUSES,
+  ACTION_CATALOG, TRIGGER_CATALOG, TRIGGER_BY_TYPE, STEP_BY_TYPE, UPDATABLE_FIELDS,
+  buildWebhookUrl, newWebhookSecret, newId, STANDARD_CONTACT_FIELDS, DND_CHANNELS, SETTABLE_APPOINTMENT_STATUSES,
   FORMATTER_OPERATIONS, OPPORTUNITY_STATUSES, OPPORTUNITY_CHANGE_FIELDS, CONTACT_OWNER, upgradeOpportunityConfig,
-  countSteps, isValidTimeZone, isoToZonedLocal, resolveStaffMember, zonedLocalToIso,
+  countSteps, isValidTimeZone, GOAL_EVENT_OPTIONS,
 } from "./workflowModel";
 import { Field, NativeSelect, StepIcon, TextArea, TextInput } from "./ui";
 import ConditionsEditor from "./ConditionsEditor";
@@ -15,6 +15,10 @@ import { EXTRA_FIELD_KINDS } from "./catalog/extraTriggerFields";
 import { confirmAction } from "@/components/app/confirm";
 import { Field as KitField, NativeSelect as KitSelect, Segmented, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/AuthContext";
+import WaitFields from "./actionFields/WaitFields";
+import { EmailFields, TextMessageFields } from "./actionFields/MessageComposer";
+import { EXTRA_ACTION_FIELDS } from "./actionFields/ActionExtras";
 
 /**
  * Right-hand side panel of the builder. Below 768px it covers the canvas (full width). readOnly: every control inside
@@ -90,9 +94,16 @@ export function TriggerPicker({ onPick, onClose }) {
 }
 
 export function StepPicker({ onPick, onClose, dragApi }) {
+  const { user } = useAuth();
+  // Agency-only actions (Copy contact to sub-account) are offered to agency owners only (the server checks the owner too).
+  const agencyLevel = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
+  const catalog = useMemo(
+    () => (agencyLevel ? ACTION_CATALOG : ACTION_CATALOG.map((g) => ({ ...g, items: g.items.filter((i) => !i.agencyOnly) })).filter((g) => g.items.length)),
+    [agencyLevel],
+  );
   return (
     <PanelShell title="Add action" subtitle="Click an action to add it, or drag it onto a + on the canvas." onClose={onClose}>
-      <CatalogList catalog={ACTION_CATALOG} onPick={onPick} placeholder="Search actions" dragApi={dragApi} />
+      <CatalogList catalog={catalog} onPick={onPick} placeholder="Search actions" dragApi={dragApi} />
     </PanelShell>
   );
 }
@@ -262,6 +273,7 @@ export function TriggerConfig({ trigger, workflowId, lookups, functionsBaseUrl, 
             customFields={lookups.customFields}
             pipelines={lookups.pipelines}
             staff={lookups.staff}
+            workflows={lookups.workflows}
             addLabel="Add filter"
             onChange={(conditions) => onChange({ ...trigger, conditions })}
             onMatchChange={(m) => onChange({ ...trigger, condition_match: m })}
@@ -367,84 +379,7 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
 
   let body = null;
   if (step.kind === "wait") {
-    const mode = config.mode || "duration";
-    body = (
-      <div className="space-y-4">
-        <Field label="Wait type">
-          <NativeSelect value={mode} onChange={(e) => setConfig(e.target.value === "event_time"
-            ? { mode: "event_time", anchor: config.anchor || "appointment", direction: config.direction || "before", unit: config.unit || "hours", amount: config.amount ?? 1 }
-            : { mode: e.target.value })}>
-            <option value="duration">Wait for a time span</option>
-            <option value="until">Wait until a date and time</option>
-            <option value="event_time">Before / after an appointment or contact date</option>
-            <option value="reply">Wait for the contact to reply</option>
-            <option value="click">Wait for a trigger link click</option>
-          </NativeSelect>
-        </Field>
-        {mode === "event_time" && (
-          <>
-            <Field label="Relative to">
-              <NativeSelect value={config.anchor || "appointment"} onChange={(e) => setConfig({ anchor: e.target.value })}>
-                <option value="appointment">Appointment start time</option>
-                <option value="contact_field">A contact date field</option>
-              </NativeSelect>
-            </Field>
-            {config.anchor === "contact_field" && (
-              <Field label="Date field">
-                <NativeSelect value={config.field || ""} onChange={(e) => setConfig({ field: e.target.value })}>
-                  <option value="">Select a field…</option>
-                  <option value="date_of_birth">Date of birth</option>
-                  {lookups.customFields.map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>Custom: {f.name}</option>)}
-                </NativeSelect>
-              </Field>
-            )}
-            <Field label="When">
-              <div className="flex gap-2">
-                <TextInput type="number" min="0" step="1" className="w-24" aria-label="Amount" value={config.amount ?? ""} onChange={(e) => setConfig({ amount: e.target.value === "" ? "" : Number(e.target.value) })} />
-                <NativeSelect aria-label="Unit" value={config.unit || "hours"} onChange={(e) => setConfig({ unit: e.target.value })}>
-                  {WAIT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-                </NativeSelect>
-                <NativeSelect aria-label="Before or after" value={config.direction || "before"} onChange={(e) => setConfig({ direction: e.target.value })}>
-                  <option value="before">before</option>
-                  <option value="after">after</option>
-                </NativeSelect>
-              </div>
-            </Field>
-          </>
-        )}
-        {mode === "click" && (
-          <Field label="Trigger link">
-            <NativeSelect value={config.link_id || ""} onChange={(e) => setConfig({ link_id: e.target.value })}>
-              <option value="">Select a trigger link…</option>
-              {lookups.triggerLinks.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </NativeSelect>
-          </Field>
-        )}
-        {mode === "until" ? (
-          <Field label="Continue at" hint={`${tz ? `In the sub-account's time zone (${tz})` : "In your browser's time zone"}. A date in the past continues immediately. Up to 365 days ahead.`}>
-            <TextInput type="datetime-local" value={isoToZonedLocal(config.until, tz)} onChange={(e) => setConfig({ until: e.target.value ? zonedLocalToIso(e.target.value, tz) : "" })} />
-          </Field>
-        ) : mode === "event_time" ? null : (
-          <Field label={mode === "reply" || mode === "click" ? "Give up waiting after" : "Wait for"}>
-            <div className="flex gap-2">
-              <TextInput type="number" min="1" step="1" className="w-28" value={config.amount ?? ""} onChange={(e) => setConfig({ amount: e.target.value === "" ? "" : Number(e.target.value) })} />
-              <NativeSelect value={config.unit || "days"} onChange={(e) => setConfig({ unit: e.target.value })}>
-                {WAIT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-              </NativeSelect>
-            </div>
-          </Field>
-        )}
-        <p className="text-xs text-ink-3">
-          {mode === "reply"
-            ? "The contact continues as soon as they send a text, WhatsApp or email reply, or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)” to treat the two cases differently."
-            : mode === "click"
-            ? "The contact continues as soon as they click the trigger link (sent to them personally), or when the time runs out. Follow it with an If / Else on “Result of last Wait (reply / click)”."
-            : mode === "event_time"
-            ? "Uses the appointment that started the workflow (else the contact's next appointment), or the chosen date field. If that time has already passed, or there is no appointment / date, the contact continues immediately. Date-only fields count from midnight in the account's time zone."
-            : "The contact stays in the workflow and continues automatically (checked every minute). Up to 365 days."}
-        </p>
-      </div>
-    );
+    body = <WaitFields step={step} config={config} setConfig={setConfig} lookups={lookups} allSteps={allSteps} tz={tz} />;
   } else if (step.kind === "go_to") {
     const options = allSteps.filter((x) => x.id !== step.id);
     body = (
@@ -488,42 +423,12 @@ export function StepConfig({ step, lookups, workflowId, allSteps = [], onChange,
 
 function ActionFields({ step, config, setConfig, lookups, workflowId }) {
   switch (step.type) {
-    case "send_sms": {
-      const picked = lookups.smsTemplates.find((t) => t.id === config.template_id);
-      return (
-        <div className="space-y-3">
-          <Field label="Message" hint={lookups.smsTemplates.length ? "Merge tags like {{first_name}} are filled in per contact." : "No SMS snippets yet. Create one under Conversations → Snippets or Marketing → Templates."}>
-            <NativeSelect value={config.template_id || ""} onChange={(e) => setConfig({ template_id: e.target.value })}>
-              <option value="">Select a message…</option>
-              {lookups.smsTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </NativeSelect>
-          </Field>
-          {picked && <p className="whitespace-pre-wrap rounded-md bg-surface-2 p-3 text-xs text-ink-2">{picked.body || "(empty message)"}</p>}
-          <p className="text-xs text-ink-3">Skipped for contacts with SMS Do Not Disturb turned on.</p>
-        </div>
-      );
-    }
-    case "send_email": {
-      const picked = lookups.emailTemplates.find((t) => t.id === config.template_id);
-      return (
-        <div className="space-y-3">
-          <Field label="Email template" hint={lookups.emailTemplates.length ? "Sent from the workflow owner's connected Gmail / Outlook mailbox; without one, through the sub-account's (or agency's) email service." : "No email templates yet. Create one under Marketing → Templates."}>
-            <NativeSelect value={config.template_id || ""} onChange={(e) => setConfig({ template_id: e.target.value })}>
-              <option value="">Select a template…</option>
-              {lookups.emailTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </NativeSelect>
-          </Field>
-          {picked?.subject && <p className="rounded-md bg-surface-2 p-3 text-xs text-ink-2">Subject: {picked.subject}</p>}
-          <Field label="From name (optional)" hint="Blank: the sub-account's sender name from Email Settings, else the agency default.">
-            <TextInput maxLength={100} placeholder="e.g. Acme Support" value={config.from_name || ""} onChange={(e) => setConfig({ from_name: e.target.value })} />
-          </Field>
-          <Field label="From email (optional)" hint="Used when the email goes through the sub-account's email service (no connected mailbox). Must be on the verified sending domain.">
-            <TextInput type="email" spellCheck={false} maxLength={200} placeholder="e.g. hello@yourdomain.com" value={config.from_email || ""} onChange={(e) => setConfig({ from_email: e.target.value.trim() })} />
-          </Field>
-          <p className="text-xs text-ink-3">Skipped for contacts with email Do Not Disturb turned on.</p>
-        </div>
-      );
-    }
+    case "send_sms":
+      return <TextMessageFields config={config} setConfig={setConfig} lookups={lookups} channel="sms" />;
+    case "send_whatsapp":
+      return <TextMessageFields config={config} setConfig={setConfig} lookups={lookups} channel="whatsapp" />;
+    case "send_email":
+      return <EmailFields config={config} setConfig={setConfig} lookups={lookups} />;
     case "add_tag":
     case "remove_tag":
       return (
@@ -532,60 +437,12 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
           <datalist id="wf-step-tags">{lookups.tags.map((t) => <option key={t} value={t} />)}</datalist>
         </Field>
       );
-    case "update_contact_field": {
-      const isCustom = String(config.field || "").startsWith("custom_fields.");
-      return (
-        <div className="space-y-4">
-          <Field label="Field">
-            <NativeSelect value={config.field || ""} onChange={(e) => setConfig({ field: e.target.value, value: "" })}>
-              <option value="">Select a field…</option>
-              {UPDATABLE_FIELDS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-              {lookups.customFields.map((f) => <option key={f.id} value={`custom_fields.${f.id}`}>Custom: {f.name}</option>)}
-            </NativeSelect>
-          </Field>
-          <Field label="New value">
-            {config.field === "status" ? (
-              <NativeSelect value={config.value || ""} onChange={(e) => setConfig({ value: e.target.value })}>
-                <option value="">Select…</option>
-                {CONTACT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-              </NativeSelect>
-            ) : (
-              <TextInput value={config.value || ""} placeholder={isCustom ? "Value" : "New value"} onChange={(e) => setConfig({ value: e.target.value })} />
-            )}
-          </Field>
-        </div>
-      );
-    }
-    case "create_task":
-      return (
-        <div className="space-y-4">
-          <Field label="Title" hint="Merge tags such as {{first_name}} work here."><TextInput value={config.title || ""} placeholder="Call {{first_name}}" onChange={(e) => setConfig({ title: e.target.value })} /></Field>
-          <Field label="Description"><TextArea value={config.description || ""} onChange={(e) => setConfig({ description: e.target.value })} /></Field>
-          <Field label="Due in (days)" hint="Leave 0 for no due date.">
-            <TextInput type="number" min="0" className="w-28" value={config.due_in_days ?? 0} onChange={(e) => setConfig({ due_in_days: Number(e.target.value) })} />
-          </Field>
-        </div>
-      );
     case "add_note":
       return (
         <Field label="Note" hint="Appears on the contact's timeline as an internal note. Merge tags like {{first_name}} work.">
           <TextArea value={config.body || ""} onChange={(e) => setConfig({ body: e.target.value })} />
         </Field>
       );
-    case "assign_user": {
-      // Saved as the member's uid. Steps saved before stored the name (or email): shown as that member, upgraded on change.
-      const member = resolveStaffMember(config.user, lookups.staff);
-      const value = member?.id || config.user || "";
-      return (
-        <Field label="Team member" hint={lookups.staff.length ? "The contact's “Assigned to” becomes this team member." : "No team members found for this sub-account."}>
-          <NativeSelect value={value} onChange={(e) => setConfig({ user: e.target.value })}>
-            <option value="">Select a team member…</option>
-            {config.user && !member && <option value={config.user}>{config.user} (no longer on the team)</option>}
-            {lookups.staff.map((m) => <option key={m.id} value={m.id}>{m.label || m.name}{m.email && m.email !== (m.label || m.name) ? ` (${m.email})` : ""}</option>)}
-          </NativeSelect>
-        </Field>
-      );
-    }
     case "remove_assigned_user":
       return <p className="text-sm text-ink-2">Clears the “Assigned to” field on the contact. Nothing to configure.</p>;
     case "set_dnd":
@@ -604,29 +461,6 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
           </Field>
         </div>
       );
-    case "internal_notification": {
-      const recipients = config.recipients || [];
-      const toggle = (email) => setConfig({ recipients: recipients.includes(email) ? recipients.filter((e) => e !== email) : [...recipients, email] });
-      return (
-        <div className="space-y-4">
-          <Field label="Send to" hint="Only members of this sub-account can be notified. Sent from the workflow owner's connected mailbox.">
-            <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-line p-2">
-              {lookups.staff.length === 0 && <p className="px-1 py-2 text-sm text-ink-3">No team members found.</p>}
-              {lookups.staff.map((m) => (
-                <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-surface-2">
-                  <input type="checkbox" checked={recipients.includes(m.email)} onChange={() => toggle(m.email)} /> {m.name} <span className="text-xs text-ink-3">{m.email}</span>
-                </label>
-              ))}
-              {recipients.filter((e) => !lookups.staff.some((m) => m.email === e)).map((e) => (
-                <label key={e} className="flex items-center gap-2 px-1 py-1 text-sm text-amber-300"><input type="checkbox" checked onChange={() => toggle(e)} /> {e} (not on this team)</label>
-              ))}
-            </div>
-          </Field>
-          <Field label="Subject"><TextInput value={config.subject || ""} placeholder="New lead: {{first_name}} {{last_name}}" onChange={(e) => setConfig({ subject: e.target.value })} /></Field>
-          <Field label="Message" hint="Merge tags: {{first_name}}, {{last_name}}, {{email}}, {{phone}}, {{company}}"><TextArea value={config.body || ""} onChange={(e) => setConfig({ body: e.target.value })} /></Field>
-        </div>
-      );
-    }
     case "create_update_opportunity":
       return <OpportunityUpsertFields config={config} setConfig={setConfig} lookups={lookups} />;
     case "remove_opportunity":
@@ -676,7 +510,13 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
               {SETTABLE_APPOINTMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
             </NativeSelect>
           </Field>
-          <p className="text-xs text-ink-3">Updates the appointment that triggered the workflow; otherwise the contact's most recent appointment.</p>
+          <Field label="Which appointment">
+            <NativeSelect value={config.which === "next" ? "next" : "auto"} onChange={(e) => setConfig({ which: e.target.value })}>
+              <option value="auto">The one that started the workflow (else the contact's latest)</option>
+              <option value="next">The contact's next upcoming appointment</option>
+            </NativeSelect>
+          </Field>
+          <p className="text-xs text-ink-3">Changing the status fires other workflows' “Appointment status changed” triggers (not this workflow's).</p>
         </div>
       );
     case "add_to_workflow":
@@ -695,8 +535,6 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
         </div>
       );
     }
-    case "custom_webhook":
-      return <WebhookFields config={config} setConfig={setConfig} />;
     case "send_review_request":
       return (
         <div className="space-y-3">
@@ -712,10 +550,28 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
       );
     case "formatter":
       return <FormatterFields config={config} setConfig={setConfig} lookups={lookups} />;
-    case "goal_event":
+    case "goal_event": {
+      const goalType = config.goal_type || "conditions";
+      const goalDef = GOAL_EVENT_OPTIONS.find((g) => g.value === goalType);
       return (
         <div className="space-y-4">
-          <p className="text-xs text-ink-3">The goal is reached when the contact matches these conditions. Contacts waiting earlier in this workflow who already match skip ahead to this step when their wait ends.</p>
+          <Field label="The goal is reached when">
+            <NativeSelect value={goalType} onChange={(e) => setConfig({ goal_type: e.target.value })}>
+              {GOAL_EVENT_OPTIONS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+            </NativeSelect>
+          </Field>
+          {goalType !== "conditions" ? (
+            <>
+              {(goalDef?.filters || []).map((f) => (
+                <Field key={f.key} label={f.label}>
+                  <TriggerField def={f} value={config[f.key]} config={config} lookups={lookups} onChange={(v, extra) => setConfig({ [f.key]: v, ...(extra || {}) })} />
+                </Field>
+              ))}
+              <p className="text-xs text-ink-3">Contacts waiting earlier in this workflow jump to this step the moment it happens. A contact who gets here without it follows the setting below.</p>
+            </>
+          ) : (
+          <>
+          <p className="text-xs text-ink-3">The goal is reached when the contact matches these conditions. Contacts waiting earlier in this workflow skip ahead to this step as soon as they match.</p>
           <ConditionsEditor
             scope="ifelse"
             conditions={config.conditions || []}
@@ -724,9 +580,12 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
             customFields={lookups.customFields}
             pipelines={lookups.pipelines}
             staff={lookups.staff}
+            workflows={lookups.workflows}
             onChange={(conditions) => setConfig({ conditions })}
             onMatchChange={(match) => setConfig({ match })}
           />
+          </>
+          )}
           <Field label="If the goal is not met when the contact gets here">
             <NativeSelect value={config.if_not_met || "continue"} onChange={(e) => setConfig({ if_not_met: e.target.value })}>
               <option value="continue">Continue to the next step</option>
@@ -735,6 +594,7 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
           </Field>
         </div>
       );
+    }
     case "add_to_campaign": {
       const campaign = (lookups.campaigns || []).find((c) => c.id === config.campaign_id);
       const sent = campaign && (campaign.status === "completed" || campaign.status === "active");
@@ -761,8 +621,11 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
         </div>
       );
     }
-    default:
+    default: {
+      const Extra = EXTRA_ACTION_FIELDS[step.type];
+      if (Extra) return <Extra step={step} config={config} setConfig={setConfig} lookups={lookups} workflowId={workflowId} />;
       return <p className="text-sm text-red-400">Unknown step type “{step.type}”.</p>;
+    }
   }
 }
 
@@ -887,36 +750,6 @@ function OpportunityUpsertFields({ config, setConfig, lookups }) {
   );
 }
 
-function WebhookFields({ config, setConfig }) {
-  const headers = config.headers || [];
-  return (
-    <div className="space-y-4">
-      <div className="flex gap-2">
-        <Field label="Method" className="w-28">
-          <NativeSelect value={config.method || "POST"} onChange={(e) => setConfig({ method: e.target.value })}>
-            {["POST", "PUT", "PATCH", "GET"].map((m) => <option key={m}>{m}</option>)}
-          </NativeSelect>
-        </Field>
-        <Field label="URL" className="flex-1">
-          <TextInput placeholder="https://example.com/hook" value={config.url || ""} onChange={(e) => setConfig({ url: e.target.value })} />
-        </Field>
-      </div>
-      <div>
-        <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Headers</span>
-        {headers.map((h, i) => (
-          <div key={i} className="mb-2 flex gap-2">
-            <TextInput placeholder="Name" value={h.key || ""} onChange={(e) => setConfig({ headers: headers.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)) })} />
-            <TextInput placeholder="Value" value={h.value || ""} onChange={(e) => setConfig({ headers: headers.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
-            <button type="button" aria-label="Remove header" onClick={() => setConfig({ headers: headers.filter((_, j) => j !== i) })} className="shrink-0 rounded-md p-2 text-ink-3 hover:bg-red-500/10 hover:text-red-400"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
-          </div>
-        ))}
-        <button type="button" onClick={() => setConfig({ headers: [...headers, { key: "", value: "" }] })} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300"><Plus aria-hidden="true" className="h-4 w-4" /> Add header</button>
-      </div>
-      <p className="text-xs text-ink-3">The request body is JSON with the workflow, the contact (name, email, phone, company, status, tags) and the trigger. Public http(s) addresses only; the call times out after 10 seconds.</p>
-    </div>
-  );
-}
-
 function FormatterFields({ config, setConfig, lookups }) {
   const op = FORMATTER_OPERATIONS.find((o) => o.value === config.operation) || FORMATTER_OPERATIONS[0];
   const groups = Array.from(new Set(FORMATTER_OPERATIONS.map((o) => o.group)));
@@ -1032,6 +865,7 @@ function IfElseConfig({ step: rawStep, lookups, onChange }) {
             customFields={lookups.customFields}
             pipelines={lookups.pipelines}
             staff={lookups.staff}
+            workflows={lookups.workflows}
             onChange={(conditions) => setBranch(b.id, { conditions })}
             onMatchChange={(match) => setBranch(b.id, { match })}
           />

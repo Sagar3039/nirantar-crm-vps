@@ -2,7 +2,7 @@
  * Shared Merge Tags and Renderer for Email & SMS Templates.
  * Client-side mirror of functions/src/lib/templateRender.js (same tags, same semantics):
  *   contact (standard + custom fields by id or key), {{custom_values.*}}, {{location.*}}, {{user.*}},
- *   {{trigger_link.*}}, {{right_now.*}}.
+ *   {{trigger_link.*}}, {{right_now.*}}, and the workflow-only {{opportunity.*}}, {{appointment.*}}, {{trigger.*}}, {{ai.output}}.
  * Unknown tags render empty, like the server. Known tags whose data this browser does not have (custom values,
  * trigger links, the sub-account's address, ...) are KEPT, so the server fills them in when the message is sent.
  */
@@ -59,6 +59,28 @@ export const MERGE_TAGS = [
   { tag: "opportunity.owner", label: "Opportunity Owner" },
   { tag: "opportunity.source", label: "Opportunity Source" },
   { tag: "opportunity.lost_reason", label: "Opportunity Lost Reason" },
+  // Workflows only: the appointment that started the workflow (else the contact's next one), in the account's time zone.
+  { tag: "appointment.title", label: "Appointment Title" },
+  { tag: "appointment.start_time", label: "Appointment Date & Time" },
+  { tag: "appointment.start_date", label: "Appointment Date" },
+  { tag: "appointment.only_start_time", label: "Appointment Time" },
+  { tag: "appointment.calendar_name", label: "Appointment Calendar" },
+  { tag: "appointment.location", label: "Appointment Location" },
+  { tag: "appointment.meeting_link", label: "Appointment Meeting Link" },
+  { tag: "appointment.status", label: "Appointment Status" },
+  // Workflows only: the text the last AI step wrote.
+  { tag: "ai.output", label: "AI Step Output" },
+];
+
+/**
+ * Workflow trigger data ({{trigger.<path>}}): values of the event that started the workflow. Shown as examples in the
+ * workflow builder's tag picker (the path depends on the form / webhook).
+ */
+export const TRIGGER_DATA_TAGS = [
+  { tag: "trigger.answers.<question key>", label: "Form answer (Form submitted trigger)" },
+  { tag: "trigger.body.<key>", label: "Posted value (Inbound webhook trigger)" },
+  { tag: "trigger.tag", label: "Tag that was added (Tag added trigger)" },
+  { tag: "trigger.channel", label: "Reply channel (Customer replied trigger)" },
 ];
 
 // "-" is allowed so custom field ids / keys like "abc-123" match (same as the server).
@@ -71,7 +93,7 @@ const STANDARD_CONTACT_KEYS = new Set([
   "name", "full_name", "first_name", "last_name", "email", "phone", "company", "company_name", "job_title",
   "address", "city", "state", "postal_code", "country", "id",
 ]);
-const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "extra", "opportunity"];
+const CONTEXT_KEYS = ["contact", "user", "location", "subAccount", "customValues", "custom_values", "customFieldKeys", "extra", "opportunity", "appointment", "trigger", "ai"];
 
 /** Marker: a known tag whose data this browser does not have - kept for the server. */
 const KEEP = Symbol("keep");
@@ -89,7 +111,7 @@ function toText(v) {
 
 function normalize(context) {
   const isCtx = context && typeof context === "object" && CONTEXT_KEYS.some((k) => context[k] !== undefined);
-  if (!isCtx) return { contact: context || {}, user: null, location: null, customValues: null, customFieldKeys: null, extra: {}, opportunity: null };
+  if (!isCtx) return { contact: context || {}, user: null, location: null, customValues: null, customFieldKeys: null, extra: {}, opportunity: null, appointment: null, trigger: null, ai: null };
   const extra = {};
   for (const [k, v] of Object.entries(context.extra || {})) extra[String(k).toLowerCase()] = v;
   return {
@@ -100,7 +122,23 @@ function normalize(context) {
     customFieldKeys: context.customFieldKeys || null,
     extra,
     opportunity: context.opportunity && typeof context.opportunity === "object" ? context.opportunity : null,
+    appointment: context.appointment && typeof context.appointment === "object" ? context.appointment : null,
+    trigger: context.trigger && typeof context.trigger === "object" ? context.trigger : null,
+    ai: context.ai && typeof context.ai === "object" ? context.ai : null,
   };
+}
+
+/** {{trigger.<path>}} in a preview that has the trigger data (exact key, else case-insensitive; numeric parts index arrays). */
+function triggerPath(trigger, path) {
+  let cur = trigger;
+  for (const part of String(path || "").split(".").filter(Boolean)) {
+    if (cur === null || cur === undefined || typeof cur !== "object") return "";
+    if (Array.isArray(cur)) { cur = /^\d+$/.test(part) ? cur[Number(part)] : undefined; continue; }
+    if (Object.prototype.hasOwnProperty.call(cur, part)) { cur = cur[part]; continue; }
+    const hit = Object.keys(cur).find((k) => k.toLowerCase() === part.toLowerCase());
+    cur = hit === undefined ? undefined : cur[hit];
+  }
+  return toText(cur);
 }
 
 /** The value when this browser has it, else KEEP (the server resolves it, or renders it empty). */
@@ -123,10 +161,23 @@ function fullAddress(loc) {
 function resolve(context, tag) {
   const raw = String(tag || "").trim();
   const key = raw.toLowerCase();
-  const { contact, user, location, customValues, customFieldKeys, extra, opportunity } = normalize(context);
+  const { contact, user, location, customValues, customFieldKeys, extra, opportunity, appointment, trigger, ai } = normalize(context);
   const c = contact || {};
 
   if (Object.prototype.hasOwnProperty.call(extra, key)) return toText(extra[key]);
+  // Workflow-only data: filled in on the server when the workflow sends (kept in previews that don't have it).
+  if (key.startsWith("appointment.")) {
+    if (!appointment) return KEEP;
+    const sub = key.slice("appointment.".length);
+    if (sub === "title") return have(appointment.title);
+    if (sub === "status") return have(String(appointment.status || "").replace(/_/g, " "));
+    if (sub === "calendar_name" || sub === "calendar") return have(appointment.calendar_name || appointment.calendar_title);
+    if (sub === "location") return have(appointment.meeting_url || appointment.location);
+    if (sub === "meeting_link") return have(appointment.meeting_url || appointment.meeting_link);
+    return KEEP; // dates / times: formatted on the server in the sub-account's time zone
+  }
+  if (key.startsWith("trigger.")) return trigger ? triggerPath(trigger, raw.slice("trigger.".length)) : KEEP;
+  if (key === "ai.output") return ai && ai.output ? toText(ai.output) : KEEP;
   // Same names as the server (functions/src/lib/templateRender.js). Without an opportunity here the server fills it in.
   if (key.startsWith("opportunity.")) {
     if (!opportunity) return KEEP;

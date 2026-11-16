@@ -47,7 +47,7 @@ function reviewWidgetUrl(accountId, token) {
     : `https://${region}-${projectId}.cloudfunctions.net`;
   return `${base}/reviewWidget/${encodeURIComponent(accountId)}/${encodeURIComponent(token)}.js`;
 }
-const emptyReview = { platform: "google", rating: 5, review_text: "", reviewer_name: "", status: "pending", review_date: new Date().toISOString().slice(0, 10), reply: "" };
+const emptyReview = { platform: "google", rating: 5, review_text: "", reviewer_name: "", reviewer_email: "", status: "pending", review_date: new Date().toISOString().slice(0, 10), reply: "" };
 
 const fmtDate = (v) => {
   const t = Date.parse(v || "");
@@ -132,6 +132,8 @@ export default function AccountReputation() {
     const replyChanged = (form.reply || "").trim() !== (editing?.reply || "");
     const payload = {
       platform: form.platform, rating, review_text: form.review_text.trim(), reviewer_name: form.reviewer_name.trim(),
+      // Lets "Review received" workflows find the contact (matched by email).
+      reviewer_email: String(form.reviewer_email || "").trim().toLowerCase() || null,
       status: form.status, review_date: form.review_date || now.slice(0, 10), reply: (form.reply || "").trim(),
       ...(replyChanged && form.reply.trim() ? { replied_at: now } : {}), updated_at: now, source: editing?.source || "manual",
     };
@@ -382,6 +384,9 @@ export default function AccountReputation() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Reviewer Name" required>
             <Input type="text" autoComplete="off" value={form.reviewer_name} onChange={(e) => setForm({ ...form, reviewer_name: e.target.value })} placeholder="Jane Doe" />
+          </Field>
+          <Field label="Reviewer Email" hint="Optional. Links the review to the contact so review workflows can run.">
+            <Input type="email" autoComplete="off" value={form.reviewer_email || ""} onChange={(e) => setForm({ ...form, reviewer_email: e.target.value })} placeholder="jane@example.com" />
           </Field>
           <Field label="Platform">
             <NativeSelect value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })}>

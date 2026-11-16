@@ -413,7 +413,22 @@ function base64Buffer(buf) {
  * RFC 5322 message. Without attachments: multipart/alternative (text + html). With attachments
  * ([{ filename, content_type, data: Buffer }]): multipart/mixed wrapping the alternative part and each file.
  */
-function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, html, attachments }) {
+/** Extra headers (e.g. List-Unsubscribe) as MIME header lines: safe names only, no CR / LF in values, no core headers. */
+const RESERVED_MIME_HEADER = /^(from|to|cc|bcc|subject|reply-to|sender|date|message-id|mime-version|content-.*|return-path|received|dkim-signature)$/i;
+function extraHeaderLines(headers) {
+  if (!headers || typeof headers !== "object") return [];
+  const lines = [];
+  for (const [k, v] of Object.entries(headers).slice(0, 20)) {
+    const key = String(k || "").trim();
+    if (!/^[A-Za-z0-9-]{1,76}$/.test(key) || RESERVED_MIME_HEADER.test(key)) continue;
+    const value = stripCrlf(String(v ?? "")).trim().slice(0, 2000);
+    if (value) lines.push(`${key}: ${value}`);
+  }
+  return lines;
+}
+
+function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, html, attachments, headers }) {
+  const extra = extraHeaderLines(headers);
   if (Array.isArray(attachments) && attachments.length) {
     const mixed = `nirantar_mixed_${crypto.randomBytes(12).toString("hex")}`;
     const alt = `nirantar_${crypto.randomBytes(12).toString("hex")}`;
@@ -423,6 +438,7 @@ function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, htm
       ...(replyTo ? [`Reply-To: ${stripCrlf(replyTo)}`] : []),
       `Subject: ${encodeHeaderValue(subject)}`,
       `Date: ${new Date().toUTCString()}`,
+      ...extra,
       "MIME-Version: 1.0",
       `Content-Type: multipart/mixed; boundary="${mixed}"`,
       "",
@@ -462,6 +478,7 @@ function buildMimeMessage({ fromEmail, fromName, to, replyTo, subject, text, htm
     ...(replyTo ? [`Reply-To: ${stripCrlf(replyTo)}`] : []),
     `Subject: ${encodeHeaderValue(subject)}`,
     `Date: ${new Date().toUTCString()}`,
+    ...extra,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
@@ -521,6 +538,11 @@ async function sendViaGraph(conn, accessToken, msg) {
       body: { contentType: "HTML", content: msg.html },
       toRecipients: msg.to.map((address) => ({ emailAddress: { address } })),
       ...(msg.replyTo ? { replyTo: [{ emailAddress: { address: msg.replyTo } }] } : {}),
+      // Microsoft Graph only accepts custom "x-" headers (List-Unsubscribe is not one of them).
+      ...(() => {
+        const xs = extraHeaderLines(msg.headers).map((l) => l.split(/:\s(.*)/s)).filter(([name]) => /^x-/i.test(name)).slice(0, 5);
+        return xs.length ? { internetMessageHeaders: xs.map(([name, value]) => ({ name, value })) } : {};
+      })(),
       ...(msg.attachments?.length
         ? {
             attachments: msg.attachments.map((a) => ({
@@ -575,12 +597,15 @@ async function resolveSendingMailbox(uid, requestedProvider) {
   return all.find((c) => c.is_default) || all[0];
 }
 
-/** Sends an email through the user's synchronized mailbox. From = the mailbox address. */
-async function sendFromMailbox(conn, { to, subject, text, html, replyTo, fromName, attachments }) {
+/**
+ * Sends an email through the user's synchronized mailbox. From = the mailbox address. `headers`: extra headers such
+ * as List-Unsubscribe (Gmail: all safe ones; Outlook / Graph: only x- headers).
+ */
+async function sendFromMailbox(conn, { to, subject, text, html, replyTo, fromName, attachments, headers }) {
   const recipients = Array.isArray(to) ? to : [to];
   const finalHtml = html || textToHtml(text);
   const finalText = text || htmlToText(html);
-  const msg = { to: recipients, subject: String(subject).trim(), text: finalText, html: finalHtml, replyTo, fromName, attachments: attachments || [] };
+  const msg = { to: recipients, subject: String(subject).trim(), text: finalText, html: finalHtml, replyTo, fromName, attachments: attachments || [], headers: headers || null };
 
   const accessToken = await getValidAccessToken(conn);
   const result = conn.provider === "google" ? await sendViaGmail(conn, accessToken, msg) : await sendViaGraph(conn, accessToken, msg);

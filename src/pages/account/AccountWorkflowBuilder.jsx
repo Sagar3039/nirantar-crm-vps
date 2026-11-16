@@ -19,6 +19,7 @@ import { Field, StatusPill, TextArea, TextInput, NativeSelect } from "@/componen
 import { useWorkflowLookups } from "@/components/automation/useWorkflowLookups";
 import { validationContext } from "@/components/automation/validationContext";
 import { isCanvasKeyTarget } from "@/components/automation/useCanvasViewport";
+import { dryRunOutcome } from "@/components/automation/runLabels";
 import {
   STEP_BY_TYPE, TRIGGER_BY_TYPE, applyDraft, cloneStep, countSteps, createStep, createTrigger, findStep, flattenSteps, hasSavedDraft, insertStep,
   isPublished, keepWebhookSecrets, locateStep, moveStep, newId, removeStep, resolveStaffMember, sameContent, statusLabel, stepLabel,
@@ -871,7 +872,7 @@ export default function AccountWorkflowBuilder() {
       {/* body */}
       <div className="relative flex min-h-0 flex-1">
         {tab === "builder" && <LeftRail active={rail} onSelect={(id) => { if (id === "shortcuts") setShortcutsOpen(true); else { setSelected(null); setPicker(null); setRail(id); } }} issueCount={issues.length} />}
-        <main className={cn("relative min-w-0 flex-1", tab === "builder" ? "overflow-hidden" : "overflow-auto")}>
+        <div className={cn("relative min-w-0 flex-1", tab === "builder" ? "overflow-hidden" : "overflow-auto")}>
           {tab === "builder" && (
             <>
               {unpublishedChanges && (
@@ -928,7 +929,7 @@ export default function AccountWorkflowBuilder() {
           )}
           {tab === "enrollment" && <EnrollmentHistory accountId={accountId} workflowId={workflow.id} workflow={workflow} canEdit={canEdit} published={published} />}
           {tab === "logs" && <ExecutionLogs accountId={accountId} workflowId={workflow.id} workflow={workflow} canEdit={canEdit} />}
-        </main>
+        </div>
         {tab === "builder" && panel}
       </div>
 
@@ -1104,12 +1105,10 @@ function ToggleRow({ title, desc, checked, onChange, disabled = false }) {
 }
 
 /** Outcome of a dry-run step -> the pill tone it gets. */
+/** Dry-run outcome -> the icon's status (runLabels.DRY_RUN_OUTCOMES: would_run, would_fail, no_change, wait, ...). */
 function outcomeStatus(outcome) {
-  const o = String(outcome || "").toLowerCase();
-  if (/fail|error|invalid|missing/.test(o)) return "failed";
-  if (/skip|stop|end|blocked|not_met|dnd/.test(o)) return "skipped";
-  if (/wait/.test(o)) return "waiting";
-  return "success";
+  const tone = dryRunOutcome(outcome).tone;
+  return tone === "stopped" ? "skipped" : tone;
 }
 
 /**
@@ -1150,7 +1149,7 @@ function TestDialog({ accountId, workflow, testsLive, onClose, onDone }) {
   };
 
   const items = !result ? [] : Array.isArray(result.plan)
-    ? result.plan.map((p, i) => ({ key: `${p.stepId || "p"}_${i}`, name: stepNames[p.stepId] || STEP_BY_TYPE[p.type]?.label || p.type || "Step", status: outcomeStatus(p.outcome), outcome: p.outcome ? String(p.outcome).replace(/_/g, " ") : "", detail: p.detail || "" }))
+    ? result.plan.map((p, i) => ({ key: `${p.stepId || "p"}_${i}`, name: stepNames[p.stepId] || STEP_BY_TYPE[p.type]?.label || p.type || "Step", status: outcomeStatus(p.outcome), outcome: p.outcome ? dryRunOutcome(p.outcome).label : "", detail: p.detail || "" }))
     : (result.steps || []).map((s, i) => ({ key: `${s.index ?? i}`, name: s.name || stepNames[s.node_id] || s.type || "Step", status: s.status, outcome: "", detail: s.message || "" }));
 
   return (

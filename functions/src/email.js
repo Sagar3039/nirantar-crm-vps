@@ -58,10 +58,27 @@ async function resolveDefaultSender(subAccountId, { subAccount = null } = {}) {
 }
 
 /**
- * Internal email sender used by Cloud Functions (e.g. team member invites,
- * system notifications).
+ * Extra message headers a caller may add (e.g. List-Unsubscribe from workflow emails): names of letters, digits and
+ * dashes, no From / To / Subject-style headers, values without CR / LF.
  */
-async function sendEmailInternal({ to, subject, text, html, subAccountId, from, replyTo, senderName: customSenderName, attachments }) {
+const RESERVED_HEADER = /^(from|to|cc|bcc|subject|reply-to|sender|date|message-id|mime-version|content-.*|return-path|received|dkim-signature)$/i;
+function cleanMailHeaders(headers) {
+  const out = {};
+  if (!headers || typeof headers !== "object") return out;
+  for (const [k, v] of Object.entries(headers).slice(0, 20)) {
+    const key = String(k || "").trim();
+    if (!/^[A-Za-z0-9-]{1,76}$/.test(key) || RESERVED_HEADER.test(key)) continue;
+    const value = String(v ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 2000);
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Internal email sender used by Cloud Functions (e.g. team member invites,
+ * system notifications). `headers`: extra message headers (see cleanMailHeaders), e.g. List-Unsubscribe.
+ */
+async function sendEmailInternal({ to, subject, text, html, subAccountId, from, replyTo, senderName: customSenderName, attachments, headers }) {
   const recipientList = Array.isArray(to) ? to : [to];
   const invalidRecipients = recipientList.filter((addr) => !isValidEmail(addr));
   if (invalidRecipients.length > 0) {
@@ -107,6 +124,7 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
 
   sgMail.setApiKey(apiKey);
   if (subAccountId) await require("./billing/hooks").checkCanSend(subAccountId);
+  const extraHeaders = cleanMailHeaders(headers);
 
   try {
     const [response] = await sgMail.send({
@@ -116,6 +134,7 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
       html: emailHtml,
       text: text || undefined,
       ...(replyTo ? { replyTo } : {}),
+      ...(Object.keys(extraHeaders).length ? { headers: extraHeaders } : {}),
       ...(Array.isArray(attachments) && attachments.length
         ? {
             attachments: attachments.map((a) => ({

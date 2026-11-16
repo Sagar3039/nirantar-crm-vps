@@ -1,11 +1,13 @@
 /**
  * Growth workflow triggers - Firestore watchers that feed more real CRM writes into the engine.
  *
- *   FormSubmission    created          -> form_submitted          (sites agent's submitForm endpoint)
+ *   FormSubmission    created          -> form_submitted (+ survey_submitted for multi-step forms)
  *   CampaignRecipient opened/clicked/bounced flips -> email_opened / email_clicked / email_bounced
  *                                         (tracking.js pixel + click redirect, sendgridEvents webhook)
- *   PayTransaction    status succeeded -> payment_received
- *   PayInvoice        status paid      -> invoice_paid
+ *   PayTransaction    status succeeded -> payment_received (+ order_submitted for payment links / checkout)
+ *                     refunded_cents up -> payment_refunded
+ *   PayInvoice        status sent      -> invoice_sent;  status paid -> invoice_paid
+ * (invoice_overdue, subscriptions and memberships: see ./sweeps.js and ./emit.js)
  *
  * Calls (call_missed / call_completed) and inbound email ("Customer replied") come from Activity and are
  * detected by the existing automationOnActivityWrite watcher (engine.detectActivityEvents).

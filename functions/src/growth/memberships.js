@@ -270,6 +270,11 @@ async function grantAccess({ subAccount, offer, email: rawEmail, name = "", sour
     welcome = await sendWelcomeEmail({ subAccount, offer, email, name: cleanName || memberDoc?.name || "", contactId: memberDoc?.contact_id || null });
     await accessRef.update({ welcome_email: welcome }).catch(() => null);
   }
+  // Workflow trigger "Membership access granted" (queued runs; never throws).
+  if (newGrant) {
+    const memberDoc = await loadDoc("Member", memberId).catch(() => null);
+    await require("../automation/emit").emitMembership("granted", { subAccountId: subAccount.id, member: { id: memberId, email, contact_id: memberDoc?.contact_id || null }, offer, source });
+  }
   return { memberId, created, welcome_email: welcome };
 }
 
@@ -280,11 +285,14 @@ async function revokeAccess({ accountId, memberId, offerId = null }) {
   const now = new Date().toISOString();
   const grants = await db.collection("MemberAccess").where("sub_account_id", "==", accountId).where("member_id", "==", memberId).get();
   let revoked = 0;
+  const emit = require("../automation/emit");
   for (const d of grants.docs) {
     if (offerId && d.data().offer_id !== offerId) continue;
     if (d.data().revoked_at) continue;
     await d.ref.update({ revoked_at: now });
     revoked++;
+    // Workflow trigger "Membership access revoked" (queued runs; never throws).
+    await emit.emitMembership("revoked", { subAccountId: accountId, member, offer: { id: d.data().offer_id, name: d.data().offer_name || "" } });
   }
   if (!offerId) {
     await db.collection("Member").doc(memberId).update({ status: "revoked", updated_at: now });
