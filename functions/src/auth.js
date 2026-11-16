@@ -853,7 +853,10 @@ function sanitizeStaffProfile(profile) {
     if (key === "avatar_url" || key === "photo_url") {
       const s = String(v || "");
       if (!s) { out[key] = ""; continue; }
-      const ok = (/^data:image\/(png|jpe?g|webp);base64,/i.test(s) || /^https:\/\//i.test(s)) && s.length <= MAX_AVATAR_CHARS;
+      // New photos are Storage URLs (https; the local emulator serves http://127.0.0.1). Base64 is still accepted
+      // from older clients until they reload.
+      const isUrl = /^https:\/\//i.test(s) || (process.env.FUNCTIONS_EMULATOR === "true" && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(s));
+      const ok = (/^data:image\/(png|jpe?g|webp);base64,/i.test(s) || isUrl) && s.length <= MAX_AVATAR_CHARS;
       if (!ok) throw new HttpsError("invalid-argument", "The profile photo is too large or not an image. Pick a smaller JPG or PNG.");
       out[key] = s;
     } else if (key === "restrict_assigned_data") {
