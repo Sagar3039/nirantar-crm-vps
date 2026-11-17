@@ -743,6 +743,21 @@
       "fieldPath": "expires_at",
       "ttl": true,
       "indexes": []
+    },
+    {
+      "collectionGroup": "Document",
+      "fieldPath": "blocks",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "Document",
+      "fieldPath": "field_values",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "DocumentTemplate",
+      "fieldPath": "blocks",
+      "indexes": []
     }
   ]
 }

@@ -39,9 +39,12 @@ const AccountCalendars = lazyWithRetry(() => import('./pages/account/AccountCale
 const AccountContacts = lazyWithRetry(() => import('./pages/account/AccountContacts'));
 const Opportunities = lazyWithRetry(() => import('./pages/account/Opportunities'));
 const AccountPayments = lazyWithRetry(() => import('./pages/account/AccountPayments'));
+const AccountDocuments = lazyWithRetry(() => import('./pages/account/AccountDocuments'));
+const DocumentEditorPage = lazyWithRetry(() => import('./components/documents/manage/DocumentEditorPage'));
 const PublicPay = lazyWithRetry(() => import('./pages/PublicPay'));
 const PublicBooking = lazyWithRetry(() => import('./pages/PublicBooking'));
 const AppointmentManage = lazyWithRetry(() => import('./pages/public/AppointmentManage'));
+const SignDocument = lazyWithRetry(() => import('./pages/public/SignDocument'));
 const PublicForm = lazyWithRetry(() => import('./pages/public/sites/PublicForm'));
 const PublicSitePage = lazyWithRetry(() => import('./pages/public/sites/PublicSitePage'));
 const MemberPortal = lazyWithRetry(() => import('./pages/portal/MemberPortal'));
@@ -183,6 +186,7 @@ const AuthenticatedApp = () => {
       <Route path="/join/:token" element={<AcceptInvitation />} />
       <Route path="/invite/:token" element={<AcceptInvitation />} />
       <Route path="/pay/:type/:token" element={<PublicPay />} />
+      <Route path="/sign/:token" element={<SignDocument />} />
       <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
       <Route path="/book/:slug" element={<PublicBooking />} />
       <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />
@@ -250,6 +254,10 @@ const AuthenticatedApp = () => {
         <Route path="contacts/import" element={<ContactsImportPage />} />
         <Route path="opportunities" element={<Opportunities />} />
         <Route path="payments" element={<AccountPayments />} />
+        <Route path="documents" element={<AccountDocuments />} />
+        <Route path="documents/templates" element={<AccountDocuments />} />
+        <Route path="documents/templates/:templateId" element={<DocumentEditorPage />} />
+        <Route path="documents/:documentId" element={<DocumentEditorPage />} />
         <Route path="ai-agents" element={<AccountAIAgents />} />
         <Route path="marketing" element={<AccountMarketing />} />
         <Route path="automation" element={<AccountAutomation />} />

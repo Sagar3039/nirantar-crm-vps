@@ -1,0 +1,122 @@
+/**
+ * Rich text block (react-quill): bold, italic, underline, numbered / bulleted lists, links, alignment, plus a merge-tag
+ * picker that inserts {{contact.first_name}} etc. at the cursor. The formatting toolbar sits in the dark settings bar
+ * under the block while it is selected.
+ *
+ * Stored html is plain Quill 1 html: <p>, <strong>, <em>, <u>, <a href>, <ol>/<ul><li>, and alignment as an inline
+ * style (style="text-align: center"), so the renderer, PDF export and emails need no Quill CSS.
+ */
+import { useEffect, useId, useMemo, useRef } from "react";
+import ReactQuill from "react-quill";
+import "react-quill/dist/quill.snow.css";
+import "../documentEditor.css";
+import { cn } from "@/lib/utils";
+import MergeTagPicker from "../MergeTagPicker";
+
+// Alignment as inline styles instead of Quill's .ql-align-* classes (registered once, app-wide; only this editor uses Quill).
+const Quill = ReactQuill.Quill;
+if (Quill && !Quill.__docAlignStyle) {
+  Quill.register(Quill.import("attributors/style/align"), true);
+  Quill.__docAlignStyle = true;
+}
+
+const FORMATS = ["bold", "italic", "underline", "list", "link", "align"];
+
+export default function TextBlock({ block, selected, readOnly, onChange }) {
+  const quillRef = useRef(null);
+  const rangeRef = useRef(null);
+  // Quill re-writes some stored html when it loads it ("<p></p>" -> "<p><br></p>"). Show its version for that stored
+  // value without saving a change, so the editor is not reset on every render.
+  const normalized = useRef({ from: null, to: null });
+  const toolbarId = `doc-tb-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const html = block.html || "";
+  const shown = normalized.current.from === html ? normalized.current.to : html;
+
+  const modules = useMemo(() => (readOnly
+    ? { toolbar: false }
+    : {
+        toolbar: { container: `#${toolbarId}` },
+        clipboard: { matchVisual: false },
+        history: { delay: 800, maxStack: 200, userOnly: true },
+        // Tab moves focus on to the next control instead of typing a tab character (keyboard users can leave the editor).
+        keyboard: { bindings: { tab: false, indent: false, outdent: false, "remove tab": false } },
+      }), [readOnly, toolbarId]);
+
+  // Label Quill's own elements for screen readers.
+  useEffect(() => {
+    const q = quillRef.current?.getEditor?.();
+    if (!q) return;
+    q.root.setAttribute("aria-label", "Text");
+    q.root.setAttribute("aria-multiline", "true");
+    q.root.setAttribute("role", "textbox");
+    const box = q.theme?.tooltip?.textbox;
+    if (box) {
+      box.setAttribute("aria-label", "Link address");
+      box.setAttribute("data-link", "https://example.com");
+    }
+  }, [readOnly]);
+
+  const insertTag = (tag) => {
+    const q = quillRef.current?.getEditor?.();
+    if (!q) return;
+    const text = `{{${tag}}}`;
+    const range = rangeRef.current || { index: Math.max(0, q.getLength() - 1), length: 0 };
+    if (range.length) q.deleteText(range.index, range.length, "user");
+    q.insertText(range.index, text, "user");
+    q.setSelection(range.index + text.length, 0, "user");
+  };
+
+  return (
+    <>
+      <div data-block-content className="doc-richtext">
+        <ReactQuill
+          ref={quillRef}
+          theme="snow"
+          value={shown}
+          readOnly={readOnly}
+          modules={modules}
+          formats={FORMATS}
+          placeholder={readOnly ? "" : "Write something, or insert a merge tag like {{contact.first_name}}"}
+          onChange={(next, _delta, source) => {
+            if (source === "user") onChange({ html: next }, { typing: true });
+            else normalized.current = { from: html, to: next };
+          }}
+          onChangeSelection={(range) => { if (range) rangeRef.current = range; }}
+        />
+      </div>
+      {readOnly ? null : (
+        // Quill binds to this toolbar once, so it stays mounted and is only hidden while the block is not selected.
+        // ("ql-toolbar ql-snow" are repeated here because Quill adds them and React would otherwise drop them.)
+        <div
+          id={toolbarId}
+          role="toolbar"
+          aria-label="Text formatting"
+          className={cn("doc-qtoolbar ql-toolbar ql-snow", !selected && "doc-qtoolbar--hidden")}
+        >
+          <span className="ql-formats">
+            <button type="button" className="ql-bold" aria-label="Bold" />
+            <button type="button" className="ql-italic" aria-label="Italic" />
+            <button type="button" className="ql-underline" aria-label="Underline" />
+          </span>
+          <span className="ql-formats">
+            <button type="button" className="ql-list" value="ordered" aria-label="Numbered list" />
+            <button type="button" className="ql-list" value="bullet" aria-label="Bulleted list" />
+          </span>
+          <span className="ql-formats">
+            <button type="button" className="ql-align" value="" aria-label="Align left" />
+            <button type="button" className="ql-align" value="center" aria-label="Align center" />
+            <button type="button" className="ql-align" value="right" aria-label="Align right" />
+            <button type="button" className="ql-align" value="justify" aria-label="Justify" />
+          </span>
+          <span className="ql-formats">
+            <button type="button" className="ql-link" aria-label="Add or edit a link" />
+            <button type="button" className="ql-clean" aria-label="Clear formatting" />
+          </span>
+          <span className="ql-formats">
+            <MergeTagPicker onPick={insertTag} />
+          </span>
+        </div>
+      )}
+    </>
+  );
+}

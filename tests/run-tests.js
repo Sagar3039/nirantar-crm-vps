@@ -29,6 +29,9 @@ const rulesFile = path.join(__dirname, 'firestore-rules-static.test.js');
 const waveFiles = [
   'crm-model.test.js',
   'opportunity-import.test.js',
+  'document-editor.test.js',
+  'documents-manage.test.js',
+  'document-render.test.js',
   'chat-widget.test.js',
   'opportunity-form.test.js',
   'forecast-math.test.js',

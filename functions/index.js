@@ -196,7 +196,7 @@ module.exports = {
 };
 
 // ---- Build-wave modules: each file owns its own exports (no edits to this file needed). ----
-for (const name of ["crm", "conversations", "calendars", "payments", "growth", "sites", "agency"]) {
+for (const name of ["crm", "conversations", "calendars", "payments", "growth", "sites", "agency", "documents"]) {
   const mod = require(`./src/wave/${name}`);
   for (const [k, v] of Object.entries(mod)) {
     if (!v || !v.__endpoint) continue; // helpers shared between modules are not Cloud Functions

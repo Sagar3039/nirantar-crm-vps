@@ -18,6 +18,7 @@ const tasks = require("./tasks");
 const webhooks = require("./webhooks");
 const ai = require("./ai");
 const commerce = require("./commerce");
+const documents = require("./documents");
 
 const T = types.EXTRA_ACTION_TYPES;
 
@@ -39,10 +40,11 @@ const HANDLERS = Object.freeze({
   [T.SEND_OTP]: { run: commerce.runOtp, preview: commerce.previewOtp },
   [T.MEMBERSHIP_ACCESS]: { run: commerce.runMembership, preview: commerce.previewMembership },
   [T.SEND_INVOICE]: { run: commerce.runInvoice, preview: commerce.previewInvoice },
+  [T.SEND_DOCUMENT]: { run: documents.runSendDocument, preview: documents.previewSendDocument },
   // Drip is handled by runner.advance (it parks the run); this only covers a direct call (manual retry).
   [T.DRIP]: { run: () => "Released from the drip.", preview: () => ({ outcome: "would_run", detail: "Drip step." }) },
 });
 
 const handlerFor = (type) => (Object.prototype.hasOwnProperty.call(HANDLERS, type) ? HANDLERS[type] : null);
 
-module.exports = { ...types, HANDLERS, handlerFor, flow, messaging, contact, tasks, webhooks, ai, commerce };
+module.exports = { ...types, HANDLERS, handlerFor, flow, messaging, contact, tasks, webhooks, ai, commerce, documents };

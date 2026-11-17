@@ -29,6 +29,8 @@ import { confirmAction, promptText } from "@/components/app/confirm";
 import { listAssignees, listContactPayments } from "@/lib/crmApi";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import ContactOpportunities from "@/components/pipeline/modal/ContactOpportunities";
+import ContactContracts from "@/components/documents/manage/ContactContracts";
+import { isSignDocument } from "@/components/documents/manage/manageModel";
 
 
 const _getDocs = async (coll, filters) => {
@@ -358,7 +360,8 @@ export default function ContactDetail() {
       // 8. Load documents
       try {
         const docList = await _getDocs("Document", { contact_id: contactId, sub_account_id: accountId });
-        setDocuments(docList || []);
+        // E-signature documents share the collection; they are listed under "Contracts" (ContactContracts).
+        setDocuments((docList || []).filter((d) => !isSignDocument(d)));
       } catch (dErr) {
         setDocuments([]);
       }
@@ -2190,7 +2193,8 @@ export default function ContactDetail() {
             {/* 6. DOCUMENTS */}
             {rightPanel === "Documents" && (
               <div className="space-y-3.5">
-                <div className="flex items-center justify-between">
+                <ContactContracts accountId={accountId} contactId={contactId} contact={mergedContact} />
+                <div className="flex items-center justify-between border-t border-line pt-3.5">
                   <span className="text-[13px] font-semibold text-ink">
                     Documents & Files ({documents.length})
                   </span>

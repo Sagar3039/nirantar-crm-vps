@@ -2,15 +2,17 @@
  * Settings panels of the GoHighLevel-parity actions (and the richer versions of Update contact field, Create task,
  * Assign to user, Internal notification and Webhook). The backend for each lives in functions/src/automation/actions/.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { Segmented } from "@/components/app/kit";
 import {
   CONTACT_OWNER, CONTACT_STATUSES, DRIP_UNITS, TASK_TYPES, UPDATABLE_FIELDS, WEBHOOK_METHODS, jsonTemplateValid, resolveStaffMember,
 } from "../workflowModel";
 import { Field, NativeSelect, TextInput } from "../ui";
-import { Check, Group, KeyValueRows, Note, TaggedInput, TaggedTextArea, TriggerTagsHint, useExtraLookups } from "./shared";
+import { Check, Group, KeyValueRows, Note, TaggedInput, TaggedTextArea, TriggerTagsHint, useAccountId, useExtraLookups } from "./shared";
 
 const TIME_ZONES = (() => {
   try { return typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []; } catch { return []; }
@@ -467,6 +469,81 @@ function InvoiceFields({ config, setConfig, lookups }) {
   );
 }
 
+// ---- Documents & contracts ---------------------------------------------------------------
+
+const templateCache = new Map();
+
+/** The sub-account's document templates (not deleted), loaded once per session: { templates, loading }. */
+function useDocumentTemplates() {
+  const accountId = useAccountId();
+  const [state, setState] = useState({ templates: [], loading: Boolean(accountId) });
+  useEffect(() => {
+    if (!accountId) { setState({ templates: [], loading: false }); return undefined; }
+    let alive = true;
+    if (!templateCache.has(accountId)) {
+      templateCache.set(accountId, getDocs(query(collection(db, "DocumentTemplate"), where("sub_account_id", "==", accountId)))
+        .then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => !t.deleted_at)
+          .map((t) => ({ id: t.id, name: t.name || "Untitled template", kind: t.kind || "" }))
+          .sort((a, b) => a.name.localeCompare(b.name)))
+        .catch((err) => { templateCache.delete(accountId); console.warn("[workflow] document templates not loaded:", err?.message); return []; }));
+    }
+    templateCache.get(accountId).then((templates) => { if (alive) setState({ templates, loading: false }); });
+    return () => { alive = false; };
+  }, [accountId]);
+  return state;
+}
+
+function TemplateOptions({ value, templates, loading, emptyLabel }) {
+  return (
+    <>
+      <option value="">{loading ? "Loading…" : emptyLabel}</option>
+      {value && !loading && !templates.some((t) => t.id === value) && <option value={value}>Deleted template</option>}
+      {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+    </>
+  );
+}
+
+/**
+ * Trigger filter "Template" of the Documents & Contracts triggers (field kind "document_template"). Register it in
+ * catalog/extraTriggerFields.jsx EXTRA_FIELD_KINDS: `document_template: DocumentTemplateField`.
+ */
+export function DocumentTemplateField({ def, value, onChange }) {
+  const { templates, loading } = useDocumentTemplates();
+  return (
+    <>
+      <NativeSelect aria-label={def?.label || "Template"} value={value || ""} onChange={(e) => onChange(e.target.value)}>
+        <TemplateOptions value={value} templates={templates} loading={loading} emptyLabel="Any template" />
+      </NativeSelect>
+      {!loading && !templates.length && <span className="mt-1 block text-xs text-ink-3">No templates yet - create one under Documents → Templates.</span>}
+    </>
+  );
+}
+
+const DOCUMENT_CHANNELS = [{ key: "email", label: "Email" }, { key: "sms", label: "SMS" }, { key: "both", label: "Both" }];
+
+function SendDocumentFields({ config, setConfig, lookups }) {
+  const { templates, loading } = useDocumentTemplates();
+  return (
+    <div className="space-y-4">
+      <Field label="Template" hint={!loading && !templates.length ? "No templates yet - create one under Documents → Templates." : "Merge tags in the template are filled in for each contact."}>
+        <NativeSelect value={config.template_id || ""} onChange={(e) => setConfig({ template_id: e.target.value })}>
+          <TemplateOptions value={config.template_id} templates={templates} loading={loading} emptyLabel="Select a template…" />
+        </NativeSelect>
+      </Field>
+      <Group label="Send the signing link by">
+        <Segmented aria-label="Send the signing link by" items={DOCUMENT_CHANNELS} value={config.channel || "email"} onChange={(k) => setConfig({ channel: k })} />
+      </Group>
+      <Field label="Signs for your company (optional)" hint="Fills the template's “Company” role. Leave empty when only the contact signs.">
+        <StaffPicker value={config.company_signer} onChange={(v) => setConfig({ company_signer: v })} lookups={lookups} emptyLabel="Nobody - only the contact signs" />
+      </Field>
+      <Field label="Expires after (days)" hint="0 = never expires.">
+        <TextInput type="number" min="0" max="365" className="w-28" value={config.expires_days ?? 30} onChange={(e) => setConfig({ expires_days: e.target.value === "" ? "" : Number(e.target.value) })} />
+      </Field>
+      <Note>The contact fills the template's “Client” role. Signing order, reminders and payment after signing come from the template. One document per contact each time this step runs; “Document signed” and “Document completed” triggers fire as they sign.</Note>
+    </div>
+  );
+}
+
 // ---- Drip, end, copy contact, custom value -----------------------------------------------
 
 function DripFields({ config, setConfig }) {
@@ -547,6 +624,7 @@ export const EXTRA_ACTION_FIELDS = {
   send_otp: OtpFields,
   membership_access: MembershipFields,
   send_invoice: InvoiceFields,
+  send_document: SendDocumentFields,
   drip: DripFields,
   copy_contact: CopyContactFields,
   update_custom_value: CustomValueFields,

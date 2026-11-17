@@ -14,6 +14,7 @@ const EXTRA_ACTION_TYPES = Object.freeze({
   SEND_OTP: "send_otp",
   MEMBERSHIP_ACCESS: "membership_access",
   SEND_INVOICE: "send_invoice",
+  SEND_DOCUMENT: "send_document",
   DRIP: "drip",
 });
 

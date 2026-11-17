@@ -243,6 +243,13 @@ const automationBirthdays = onSchedule(
     // Invoice overdue + task reminder back-fill (sweeps.js; never throws).
     const daily = await require("./sweeps").runDailySweeps({ deadline });
     if (Object.values(daily).some((r) => r && (r.fired || r.set))) console.log("[automation] daily sweeps:", daily);
+    // Documents & Contracts: expiry, automatic reminders, invoices still to create (functions/src/documents/sweep.js).
+    try {
+      const docs = await require("../documents/service").getService().sweep({ deadline });
+      if (docs.expired || docs.reminded || docs.invoices || docs.errors.length) console.log("[documents] daily sweep:", docs);
+    } catch (err) {
+      console.error("[documents] daily sweep failed:", err);
+    }
   }
 );
 

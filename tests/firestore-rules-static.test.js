@@ -247,3 +247,40 @@ describe('firestore.rules - opportunities', () => {
     assert.match(fnBody('canManageView'), /shared.*canFullyWriteTenantDoc\(data\)/);
   });
 });
+
+describe('firestore.rules - Documents & Contracts', () => {
+  const op = (c, o) => allows(blocks[c] || '').find((a) => a.ops.includes(o))?.cond || '';
+  it('contact files (no `blocks`) keep the Contacts permissions exactly', () => {
+    assert.match(op('Document', 'read'), /^canReadTenantDoc\(resource\.data\)$/);
+    assert.match(op('Document', 'create'), /: canWriteTenantDoc\(request\.resource\.data, 'contacts', 'create'\)$/);
+    assert.match(op('Document', 'update'), /: canUpdateTenantDoc\(resource\.data, request\.resource\.data, 'contacts'\)\)$/);
+    assert.match(op('Document', 'delete'), /: canWriteTenantDoc\(resource\.data, 'contacts', 'delete'\)$/);
+    assert.match(fnBody('isSignDocument'), /'blocks' in data/);
+  });
+  it('e-signature documents: created / edited only as drafts with the Payments permission, kind never switched', () => {
+    assert.match(op('Document', 'create'), /^isSignDocument\(request\.resource\.data\)\s*\?\s*signDraftOk\(request\.resource\.data\) && [^:]*canWriteTenantDoc\(request\.resource\.data, 'payments', 'record_payments'\)\s*:/);
+    const upd = op('Document', 'update');
+    assert.match(upd, /^isSignDocument\(resource\.data\) == isSignDocument\(request\.resource\.data\)/);
+    assert.match(upd, /resource\.data\.get\('status', ''\) == 'draft' && signDraftOk\(request\.resource\.data\)/);
+    assert.match(upd, /preservesTenantScope\(resource\.data, request\.resource\.data\)/);
+    assert.match(upd, /canWriteTenantDoc\(resource\.data, 'payments', 'record_payments'\)/);
+  });
+  it('server-only signing fields can never be written from the browser', () => {
+    const body = fnBody('signDraftOk');
+    assert.match(body, /next\.get\('status', ''\) == 'draft'/);
+    for (const f of ['field_values', 'final_hash', 'sent_at', 'completed_at']) assert.ok(body.includes(`next.get('${f}'`), f);
+    const keys = fnBody('signServerKeys');
+    for (const f of ['token_hashes', 'signing_origin', 'payment_pending', 'automation_key', 'automation_id']) assert.ok(keys.includes(`'${f}'`), f);
+    assert.match(op('Document', 'create'), /!request\.resource\.data\.keys\(\)\.hasAny\(signServerKeys\(\)\)/);
+    assert.match(op('Document', 'update'), /!request\.resource\.data\.diff\(resource\.data\)\.affectedKeys\(\)\.hasAny\(signServerKeys\(\)\)/);
+  });
+  it('only drafts and voided e-signature documents can be deleted, with the Payments delete permission', () => {
+    assert.match(op('Document', 'delete'), /^isSignDocument\(resource\.data\)\s*\?\s*resource\.data\.get\('status', ''\) in \['draft', 'voided'\] && canWriteTenantDoc\(resource\.data, 'payments', 'delete'\)/);
+  });
+  it('templates: team read, Payments permission to write; the audit trail is server-written', () => {
+    assert.equal(op('DocumentTemplate', 'read'), 'canReadTenantDoc(resource.data)');
+    for (const o of ['create', 'update', 'delete']) assert.match(op('DocumentTemplate', o), /canWriteTenantDoc\((request\.)?resource\.data, 'payments', 'record_payments'\)/, o);
+    assert.equal(op('DocumentEvent', 'read'), 'canReadTenantDoc(resource.data)');
+    assert.equal(op('DocumentEvent', 'write'), 'false');
+  });
+});

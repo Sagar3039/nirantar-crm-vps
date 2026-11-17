@@ -16,6 +16,22 @@ const amountFields = [
   { key: "max_amount", kind: "number", label: "Maximum amount (optional)", placeholder: "No maximum" },
 ];
 const RATINGS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} star${n > 1 ? "s" : ""}` }));
+/**
+ * Documents & Contracts trigger filters. "document_template" is rendered by DocumentTemplateField
+ * (actionFields/ActionExtras.jsx) once registered in catalog/extraTriggerFields.jsx EXTRA_FIELD_KINDS; until then the
+ * builder shows a plain text box for the template id.
+ */
+export const DOCUMENT_KIND_OPTIONS = [
+  { value: "", label: "Any type" },
+  { value: "contract", label: "Contract" },
+  { value: "proposal", label: "Proposal" },
+  { value: "agreement", label: "Agreement" },
+  { value: "other", label: "Other" },
+];
+const DOCUMENT_FILTERS = [
+  { key: "template_id", kind: "document_template", label: "Template (leave empty for any)" },
+  { key: "kind", kind: "select", label: "Document type", options: DOCUMENT_KIND_OPTIONS },
+];
 
 export const SCHEDULE_FREQUENCY_OPTIONS = [
   { value: "daily", label: "Every day" },
@@ -149,6 +165,18 @@ export const EXTRA_TRIGGER_GROUPS = [
           { key: "platform", kind: "select", label: "Platform", options: [any, { value: "google", label: "Google" }, { value: "facebook", label: "Facebook" }, { value: "yelp", label: "Yelp" }, { value: "other", label: "Other" }] },
         ],
       },
+    ],
+  },
+  {
+    group: "Documents & Contracts",
+    // functions/src/documents -> emit.emitEvents - config.template_id / kind (engine.triggerMatches). The contact is
+    // the recipient's contact for viewed / signed / declined (else the document's contact).
+    items: [
+      { type: "document_sent", label: "Document sent", icon: "FileText", desc: "Runs when a document or contract is sent to the contact for signature (also by a workflow).", fields: DOCUMENT_FILTERS },
+      { type: "document_viewed", label: "Document viewed", icon: "MailOpen", desc: "Runs the first time a recipient opens their signing link.", fields: DOCUMENT_FILTERS },
+      { type: "document_signed", label: "Document signed", icon: "PenLine", desc: "Runs each time a recipient signs - for a document with several signers, once per signer.", fields: DOCUMENT_FILTERS },
+      { type: "document_completed", label: "Document completed", icon: "CheckCircle2", desc: "Runs when everyone has signed and the document is complete.", fields: DOCUMENT_FILTERS },
+      { type: "document_declined", label: "Document declined", icon: "OctagonX", desc: "Runs when a recipient declines to sign. The reason is in {{trigger.decline_reason}}.", fields: DOCUMENT_FILTERS },
     ],
   },
   {

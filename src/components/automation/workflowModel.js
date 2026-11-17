@@ -568,6 +568,12 @@ export const ACTION_CATALOG = [
     ],
   },
   {
+    group: "Documents & contracts",
+    items: [
+      { kind: "action", type: "send_document", label: "Send document / contract", icon: "FileText", desc: "Create a document from one of your templates for the contact and send it for e-signature by email or SMS." },
+    ],
+  },
+  {
     group: "Flow control",
     items: [
       { kind: "wait", type: "wait", label: "Wait", icon: "Clock", desc: "Pause for a time, until a date or a time of day, or until something happens (tag added, email opened, reply...)." },
@@ -675,6 +681,7 @@ export function createStep(type) {
   if (type === "send_otp") Object.assign(config, { save_to: "", length: 6, channel: "sms", message: "Your verification code is {{otp.code}}", subject: "Your verification code" });
   if (type === "membership_access") Object.assign(config, { action: "grant", offer_id: "", send_welcome: true });
   if (type === "send_invoice") Object.assign(config, { title: "", items: [{ name: "", qty: 1, price: "" }], due_days: 7, channels: { email: true, sms: false } });
+  if (type === "send_document") Object.assign(config, { template_id: "", channel: "email", company_signer: "", expires_days: 30 });
   if (type === "drip") Object.assign(config, { batch_size: 10, interval_amount: 1, interval_unit: "hours" });
   // v: 2 = the GoHighLevel behaviour (see runner.actionUpsertOpportunity); steps saved without it keep the old one.
   if (type === "create_update_opportunity") Object.assign(config, { v: 2, pipeline_id: "", stage_id: "", stage: "", title: "", value: "", status: "", lost_reason: "", source: "", owner: "", allow_backward: true, allow_duplicate: false });
@@ -1258,6 +1265,13 @@ export function validateWorkflow(workflow, ctx = {}) {
         else if (items.reduce((n, i) => n + Number(i.price) * (Number(i.qty) || 1), 0) < 0.5) issues.push({ scope: "step", id: s.id, message: "Send invoice: the total must be at least 0.50." });
         break;
       }
+      case "send_document": {
+        if (!c.template_id) issues.push({ scope: "step", id: s.id, message: "Send document: choose a template." });
+        if (c.channel && !["email", "sms", "both"].includes(c.channel)) issues.push({ scope: "step", id: s.id, message: "Send document: choose email, SMS or both." });
+        const days = c.expires_days === "" || c.expires_days === undefined ? 0 : Number(c.expires_days);
+        if (!Number.isInteger(days) || days < 0 || days > 365) issues.push({ scope: "step", id: s.id, message: "Send document: expiry must be a whole number of days from 0 to 365." });
+        break;
+      }
       case "send_review_request":
         if (!["sms", "email"].includes(c.channel)) issues.push({ scope: "step", id: s.id, message: "Send review request: choose SMS or email." });
         break;
@@ -1561,6 +1575,12 @@ export function describeStep(step, lookups = {}) {
       const total = items.reduce((n, i) => n + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
       const how = [c.channels?.email ? "email" : "", c.channels?.sms ? "SMS" : ""].filter(Boolean).join(" + ") || "not sent";
       return items.length ? `${total.toFixed(2)} · ${items.length} item${items.length > 1 ? "s" : ""} · ${how}` : "Add the items";
+    }
+    case "send_document": {
+      if (!c.template_id) return "Choose a template";
+      const how = c.channel === "both" ? "email + SMS" : c.channel === "sms" ? "SMS" : "email";
+      const days = Number(c.expires_days) || 0;
+      return `${lookups.documentTemplates?.[c.template_id] || "Document template"} · ${how}${c.company_signer ? " · countersigned" : ""}${days ? ` · expires in ${days}d` : ""}`;
     }
     case "send_review_request": return `By ${c.channel === "email" ? "email" : "SMS"}`;
     case "formatter": {

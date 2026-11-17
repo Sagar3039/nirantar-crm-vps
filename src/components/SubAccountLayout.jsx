@@ -17,7 +17,7 @@ import {
   HardDrive, Store, CreditCard, ChevronDown,
   Phone, Mail, MessageCircle, Hash, Lock, Tag,
   ClipboardList, Palette, Activity, Link2, History, Target, Headphones,
-  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon
+  LogOut, CornerUpLeft, Shield, X, Mic, ExternalLink, Scale, Link as LinkIcon, FileSignature
 } from "lucide-react";
 import {
   useAgencyShell, subAccountMenuLinks, activeAnnouncements, useDismissedAnnouncements,
@@ -82,12 +82,15 @@ const _getDoc = async (coll, id) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
+/** Plan module per page path. Documents & Contracts is part of Payments (same plan module and permission). */
+const PATH_PLAN_MODULE = SUB_PATH_MODULE; // Documents & Contracts is gated with Payments (planAccess.js)
+
 /** Renders the sub-account page, or a wall when its module is not in the plan / the subscription is inactive. */
 function GatedSubOutlet() {
   const { pathname } = useLocation();
   const ent = useEntitlements();
   const segment = pathname.split("/")[3] || "";
-  const planModule = SUB_PATH_MODULE[segment];
+  const planModule = PATH_PLAN_MODULE[segment];
   const saasClient = ent.source === "saas";
   const { accountId } = useParams();
   if (!ent.ready) return null;
@@ -112,6 +115,7 @@ const mainNavItems = [
   { label: "Contacts", icon: Users, path: "contacts" },
   { label: "Opportunities", icon: GitBranch, path: "opportunities" },
   { label: "Payments", icon: ShoppingCart, path: "payments" },
+  { label: "Documents & Contracts", icon: FileSignature, path: "documents" },
   { divider: true },
   { label: "AI Agents", icon: Bot, path: "ai-agents" },
   { label: "Marketing", icon: Megaphone, path: "marketing" },
@@ -304,6 +308,7 @@ export default function SubAccountLayout() {
     contacts: "contacts",
     opportunities: "opportunities",
     payments: "payments",
+    documents: "payments",
     "phone-system": "phone",
     "ai-agents": "ai_agents",
     marketing: "marketing",
@@ -317,7 +322,7 @@ export default function SubAccountLayout() {
 
   const filteredMainNavItems = mainNavItems.filter((item) => {
     if (item.divider) return true;
-    const planModule = SUB_PATH_MODULE[item.path];
+    const planModule = PATH_PLAN_MODULE[item.path];
     if (planModule && !(ent.ready && ent.hasModule(planModule))) return false; // not in the plan
     // Call Recordings: admins, or staff an admin granted "Access Call Recordings"
     if (item.path === "recordings") return canAccessRecordings(scopedUser);

@@ -2,6 +2,7 @@ import { useId } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { NativeSelect, TextInput } from "../ui";
+import { DocumentTemplateField } from "../actionFields/ActionExtras";
 import { MAX_SCHEDULE_CONTACTS, SCHEDULE_AUDIENCES, SCHEDULE_FREQUENCY_OPTIONS, WEEKDAY_OPTIONS } from "./extraTriggers";
 import { useFormQuestions, useScopedList } from "./useScopedLookups";
 
@@ -270,6 +271,7 @@ function WebhookMappingField({ value, onChange, config, lookups }) {
 }
 
 export const EXTRA_FIELD_KINDS = {
+  document_template: DocumentTemplateField,
   time: TimeField,
   keywords: KeywordsField,
   toggle: ToggleField,

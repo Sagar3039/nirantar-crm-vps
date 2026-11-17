@@ -48,6 +48,7 @@ const PublicBooking = lazy(() => import('@/pages/PublicBooking'));
 const AppointmentManage = lazy(() => import('@/pages/public/AppointmentManage'));
 const PublicForm = lazy(() => import('@/pages/public/sites/PublicForm'));
 const PublicSitePage = lazy(() => import('@/pages/public/sites/PublicSitePage'));
+const SignDocument = lazy(() => import('@/pages/public/SignDocument'));
 const MemberPortal = lazy(() => import('@/pages/portal/MemberPortal'));
 
 const startsOnLanding = isMarketingPath(path) && !onUnknownHost;
@@ -89,6 +90,7 @@ function LightRoutes({ onLeave }) {
         <Routes>
           {MARKETING_PATHS.map((p) => <Route key={p} path={p} element={<MarketingPage key={p} path={p} />} />)}
           <Route path="/pay/:type/:token" element={<PublicPay />} />
+          <Route path="/sign/:token" element={<SignDocument />} />
           <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
           <Route path="/book/:slug" element={<PublicBooking />} />
           <Route path="/booking/:accountId/:slug" element={<PublicBooking />} />

@@ -72,6 +72,12 @@ const TRIGGER_TYPES = Object.freeze({
   MEMBERSHIP_GRANTED: "membership_access_granted",
   MEMBERSHIP_REVOKED: "membership_access_revoked",
   REVIEW_RECEIVED: "review_received",
+  // Documents & Contracts (functions/src/documents reports them through ./emit.js)
+  DOCUMENT_SENT: "document_sent",
+  DOCUMENT_VIEWED: "document_viewed",
+  DOCUMENT_SIGNED: "document_signed",
+  DOCUMENT_COMPLETED: "document_completed",
+  DOCUMENT_DECLINED: "document_declined",
 });
 const VALID_TRIGGERS = new Set(Object.values(TRIGGER_TYPES));
 
@@ -978,6 +984,12 @@ function triggerMatches(trigger, event, ctx = null) {
     case TRIGGER_TYPES.MEMBERSHIP_GRANTED:
     case TRIGGER_TYPES.MEMBERSHIP_REVOKED:
       return optionalMatch(cfg.offer_id, p.offer_id);
+    case TRIGGER_TYPES.DOCUMENT_SENT:
+    case TRIGGER_TYPES.DOCUMENT_VIEWED:
+    case TRIGGER_TYPES.DOCUMENT_SIGNED:
+    case TRIGGER_TYPES.DOCUMENT_COMPLETED:
+    case TRIGGER_TYPES.DOCUMENT_DECLINED:
+      return optionalMatch(cfg.template_id, p.template_id) && optionalMatch(cfg.kind, p.kind);
     case TRIGGER_TYPES.REVIEW_RECEIVED: {
       const rating = Number(p.rating) || 0;
       const min = Number(cfg.min_rating);

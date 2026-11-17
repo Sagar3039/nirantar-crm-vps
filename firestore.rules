@@ -576,11 +576,63 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
     }
 
+    // ---- Document: two kinds in one collection ------------------------------------------------------------------
+    //  * contact files (Contact detail > Documents: title, url, ... and NO `blocks`): the Contacts permissions, as before;
+    //  * e-signature documents (Documents & Contracts, functions/src/documents - they have `blocks`): created and edited
+    //    in the browser only as drafts, with My Staff > Payments "Record manual payments and invoices"; sending, signing,
+    //    voiding and every signing field below are server-only (Admin SDK). Removing a draft or a voided document needs
+    //    the Payments delete permission. A write can never add or remove `blocks` (switch a document's kind).
+    //    Recipients' token_hash / status live inside the recipients list (rules can't check list items): the server
+    //    rebuilds every recipient at send, so nothing a draft holds there is ever trusted.
+    function isSignDocument(data) {
+      return 'blocks' in data;
+    }
+
+    function signDraftOk(next) {
+      return next.get('status', '') == 'draft'
+        && next.get('field_values', {}) == {}
+        && next.get('final_hash', null) == null
+        && next.get('sent_at', null) == null
+        && next.get('completed_at', null) == null;
+    }
+
+    // Set only by Cloud Functions (signing-link lookup, link origin, payment retry, the workflow that made the draft).
+    function signServerKeys() {
+      return ['token_hashes', 'signing_origin', 'payment_pending', 'automation_key', 'automation_id'];
+    }
+
     match /Document/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'contacts', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'contacts');
-      allow delete: if canWriteTenantDoc(resource.data, 'contacts', 'delete');
+      allow create: if isSignDocument(request.resource.data)
+        ? signDraftOk(request.resource.data) && !request.resource.data.keys().hasAny(signServerKeys())
+          && canWriteTenantDoc(request.resource.data, 'payments', 'record_payments')
+        : canWriteTenantDoc(request.resource.data, 'contacts', 'create');
+      allow update: if isSignDocument(resource.data) == isSignDocument(request.resource.data)
+        && (isSignDocument(resource.data)
+          ? resource.data.get('status', '') == 'draft' && signDraftOk(request.resource.data)
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(signServerKeys())
+            && preservesTenantScope(resource.data, request.resource.data)
+            && canWriteTenantDoc(resource.data, 'payments', 'record_payments')
+          : canUpdateTenantDoc(resource.data, request.resource.data, 'contacts'));
+      allow delete: if isSignDocument(resource.data)
+        ? resource.data.get('status', '') in ['draft', 'voided'] && canWriteTenantDoc(resource.data, 'payments', 'delete')
+        : canWriteTenantDoc(resource.data, 'contacts', 'delete');
+    }
+
+    // Document templates: the team reads them; staff with Payments "Record manual payments and invoices" write them
+    // (deleting is a soft delete - deleted_at - in the app).
+    match /DocumentTemplate/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'payments', 'record_payments');
+      allow update: if preservesTenantScope(resource.data, request.resource.data)
+        && canWriteTenantDoc(resource.data, 'payments', 'record_payments');
+      allow delete: if canWriteTenantDoc(resource.data, 'payments', 'record_payments');
+    }
+
+    // The documents' audit trail (sent / viewed / signed / ... with IP and browser): written only by Cloud Functions.
+    match /DocumentEvent/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow write: if false;
     }
 
     match /CustomField/{docId} {

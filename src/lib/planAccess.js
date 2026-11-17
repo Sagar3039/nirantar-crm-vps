@@ -25,7 +25,7 @@ export const SETTINGS_TAB_FEATURE = {
 /** Sub-account sidebar path -> module key. Not listed (launchpad, dashboard, settings) = always on. */
 export const SUB_PATH_MODULE = {
   conversations: "conversations", recordings: "recordings", calendars: "calendars", contacts: "contacts",
-  opportunities: "opportunities", payments: "payments", "ai-agents": "ai_agents", marketing: "marketing",
+  opportunities: "opportunities", payments: "payments", documents: "payments", "ai-agents": "ai_agents", marketing: "marketing",
   automation: "automation", sites: "sites", memberships: "memberships", "media-storage": "media_storage",
   reputation: "reputation", reporting: "reporting", "app-marketplace": "app_marketplace", "phone-system": "phone_system",
 };

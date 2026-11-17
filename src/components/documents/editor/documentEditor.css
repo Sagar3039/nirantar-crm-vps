@@ -1,0 +1,43 @@
+/*
+ * Document editor: Quill on the white paper sheet, its formatting toolbar in the dark app chrome.
+ * Selectors carry .doc-paper / .doc-qtoolbar so they beat quill.snow.css without !important.
+ */
+
+/* ---- text on the paper ---- */
+.doc-paper .ql-container.ql-snow { border: 0; font-family: inherit; font-size: 15px; }
+.doc-paper .ql-editor { padding: 0; min-height: 1.65em; line-height: 1.65; color: #27272a; overflow-y: visible; }
+.doc-paper .ql-editor:focus-visible { outline: none; }
+.doc-paper .ql-editor.ql-blank::before { left: 0; right: 0; font-style: normal; color: #a1a1aa; }
+.doc-paper .ql-editor a { color: #2563eb; text-decoration: underline; }
+.doc-paper .ql-editor ol, .doc-paper .ql-editor ul { padding-left: 1.25em; }
+.doc-paper .ql-snow .ql-tooltip { z-index: 30; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); color: #3f3f46; }
+.doc-paper .ql-snow .ql-tooltip input[type="text"] { color: #18181b; background: #fff; border-radius: 4px; }
+
+/* ---- formatting toolbar (dark chrome under the selected text block) ---- */
+.doc-qtoolbar.ql-toolbar.ql-snow {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px;
+  margin-top: 12px; padding: 4px 6px;
+  border: 1px solid hsl(var(--line)); border-radius: 10px;
+  background: hsl(var(--surface-2)); font-family: inherit;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.doc-qtoolbar.doc-qtoolbar--hidden.ql-toolbar.ql-snow { display: none; }
+.doc-qtoolbar.ql-toolbar.ql-snow .ql-formats { display: inline-flex; align-items: center; margin-right: 4px; padding-right: 4px; border-right: 1px solid hsl(var(--line)); }
+.doc-qtoolbar.ql-toolbar.ql-snow .ql-formats:last-child { border-right: 0; margin-right: 0; padding-right: 0; }
+.doc-qtoolbar.ql-toolbar.ql-snow button { float: none; width: 30px; height: 28px; padding: 5px 6px; border-radius: 6px; }
+.doc-qtoolbar.ql-toolbar.ql-snow button:hover,
+.doc-qtoolbar.ql-toolbar.ql-snow button:focus-visible { background: hsl(var(--surface-4)); }
+.doc-qtoolbar.ql-toolbar.ql-snow button:focus-visible { outline: 2px solid hsl(var(--primary) / 0.7); outline-offset: 1px; }
+.doc-qtoolbar.ql-toolbar.ql-snow button .ql-stroke { stroke: hsl(var(--ink-2)); }
+.doc-qtoolbar.ql-toolbar.ql-snow button .ql-fill { fill: hsl(var(--ink-2)); }
+.doc-qtoolbar.ql-toolbar.ql-snow button:hover .ql-stroke,
+.doc-qtoolbar.ql-toolbar.ql-snow button:focus-visible .ql-stroke,
+.doc-qtoolbar.ql-toolbar.ql-snow button.ql-active .ql-stroke { stroke: #60a5fa; }
+.doc-qtoolbar.ql-toolbar.ql-snow button:hover .ql-fill,
+.doc-qtoolbar.ql-toolbar.ql-snow button:focus-visible .ql-fill,
+.doc-qtoolbar.ql-toolbar.ql-snow button.ql-active .ql-fill { fill: #60a5fa; }
+.doc-qtoolbar.ql-toolbar.ql-snow button.ql-active { background: hsl(var(--primary) / 0.15); }
+/* the merge-tag button is ours, not a Quill icon button */
+.doc-qtoolbar.ql-toolbar.ql-snow button.doc-mergetag-btn { width: auto; height: 28px; display: inline-flex; padding: 0 8px; color: hsl(var(--ink-2)); }
+.doc-qtoolbar.ql-toolbar.ql-snow button.doc-mergetag-btn:hover { color: hsl(var(--ink)); }
+.doc-qtoolbar.ql-toolbar.ql-snow button.doc-mergetag-btn svg { float: none; width: 14px; height: 14px; }

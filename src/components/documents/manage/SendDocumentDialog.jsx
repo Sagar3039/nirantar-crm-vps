@@ -1,0 +1,404 @@
+/**
+ * Send dialog: a recipient per role (a contact, or a team member e.g. for the Company role), how each is reached
+ * (email / SMS / both), signing order (everyone at once, or one after another in a drag-and-drop order), an optional
+ * message, expiry, automatic reminders and payment after signing. The choices are written to the draft, then
+ * documentSend({ accountId, documentId, origin }) sends it.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { GripVertical, ArrowUp, ArrowDown, Trash2, Plus, X, AlertTriangle, Users, User, CreditCard, BellRing, CalendarClock } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+import { listAssignees } from "@/lib/crmApi";
+import { FormDialog, Field, NativeSelect, Segmented } from "@/components/app/kit";
+import ContactPicker from "@/components/pipeline/modal/ContactPicker";
+import { fieldsForRole } from "../documentModel";
+import {
+  initialSendForm, sendPatch, sendFormIssues, pricingSummary, moveItem, blankRow, contactLabel, formatMoney, dayKey,
+} from "./manageModel";
+import { updateDocument, sendDocument, errorMessage, useContactsById, rememberContactName } from "./documentsData";
+import { RoleDot } from "./ui";
+
+const CHANNELS = [
+  { value: "email", label: "Email" },
+  { value: "sms", label: "Text message" },
+  { value: "both", label: "Email and text" },
+];
+
+function useTeam(accountId, enabled) {
+  const [team, setTeam] = useState({ list: [], loading: false, loaded: false });
+  useEffect(() => {
+    if (!enabled || team.loaded || team.loading || !accountId) return;
+    setTeam((t) => ({ ...t, loading: true }));
+    listAssignees(accountId)
+      .then((list) => setTeam({ list: list || [], loading: false, loaded: true }))
+      .catch(() => setTeam({ list: [], loading: false, loaded: true }));
+  }, [accountId, enabled, team.loaded, team.loading]);
+  return team;
+}
+
+export default function SendDocumentDialog({ open, onOpenChange, accountId, doc, info, onSent }) {
+  const currency = info?.currency || "USD";
+  const contacts = useContactsById(accountId, open && doc?.contact_id ? [doc.contact_id] : []);
+  const contact = doc?.contact_id ? contacts[doc.contact_id] || null : null;
+  const team = useTeam(accountId, open);
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(null); // "save" | "send"
+  const [showIssues, setShowIssues] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const [armed, setArmed] = useState(null);
+  const [drag, setDrag] = useState({ from: -1, over: -1 });
+  const issuesRef = useRef(null);
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const setRow = (i, patch) => setForm((f) => ({ ...f, recipients: f.recipients.map((r, k) => (k === i ? { ...r, ...patch } : r)) }));
+
+  const roles = useMemo(() => doc?.roles || [], [doc?.roles]);
+  const roleById = useMemo(() => Object.fromEntries(roles.map((r) => [r.id, r])), [roles]);
+  const pay = useMemo(() => pricingSummary(doc?.blocks, doc?.payment?.currency || currency), [doc?.blocks, doc?.payment?.currency, currency]);
+
+  useEffect(() => {
+    if (!open || !doc) return;
+    setForm(initialSendForm(doc, { contact, currency }));
+    setShowIssues(false);
+    setBusy(null);
+    setAnnounce("");
+  }, [open, doc?.id]);
+
+  // The linked contact loads after the dialog opens: fill an empty Client row with it.
+  useEffect(() => {
+    if (!contact || !form) return;
+    const i = form.recipients.findIndex((r) => r.role_id === "client" && r.source === "contact" && !r.contact_id && !r.name && !r.email);
+    if (i < 0) return;
+    setRow(i, { contact_id: contact.id, name: contactLabel(contact), email: contact.email || "", phone: contact.phone || "" });
+  }, [contact, form]);
+
+  const issues = useMemo(() => (form && doc ? sendFormIssues(doc, form, { currency }) : []), [form, doc, currency]);
+
+  if (!doc) return null;
+  const sequential = form?.signing_order === "sequential";
+  const unusedRoles = roles.filter((r) => !form?.recipients.some((x) => x.role_id === r.id));
+
+  const move = (from, to) => {
+    if (!form || to < 0 || to >= form.recipients.length) return;
+    const moved = form.recipients[from];
+    set({ recipients: moveItem(form.recipients, from, to) });
+    setAnnounce(`${moved.name || roleById[moved.role_id]?.label || "Recipient"} moved to position ${to + 1} of ${form.recipients.length}.`);
+  };
+
+  const persist = async () => {
+    const patch = sendPatch(doc, form, { currency });
+    await updateDocument(doc.id, patch);
+    return patch;
+  };
+
+  const saveForLater = async () => {
+    setBusy("save");
+    try {
+      await persist();
+      toast.success("Recipients and settings saved");
+      onOpenChange?.(false);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not save. Please try again."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const send = async () => {
+    if (issues.length) {
+      setShowIssues(true);
+      requestAnimationFrame(() => issuesRef.current?.focus());
+      return;
+    }
+    setBusy("send");
+    try {
+      const patch = await persist();
+      const res = await sendDocument({ accountId, documentId: doc.id });
+      const n = Number(res?.sent) || patch.recipients.filter((r) => fieldsForRole(doc.blocks, r.role_id).length).length || patch.recipients.length;
+      toast.success(patch.signing_order === "sequential" ? "Document sent. The first signer has been notified." : `Document sent to ${n} recipient${n === 1 ? "" : "s"}.`);
+      onSent?.(res);
+      onOpenChange?.(false);
+    } catch (err) {
+      console.error("Send failed:", err);
+      toast.error(errorMessage(err, "Could not send the document. Your recipients are saved, so you can try again."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const tomorrow = dayKey(Date.now() + 86400000);
+
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={(v) => { if (!busy) onOpenChange?.(v); }}
+      size="xl"
+      title={`Send "${doc.name || "Untitled document"}"`}
+      description="Choose who signs, how they get it, and what happens next."
+      onSubmit={send}
+      submitting={busy === "send"}
+      submitDisabled={Boolean(busy)}
+      submitText="Send document"
+      footerStart={<Button type="button" variant="ghost" onClick={saveForLater} disabled={Boolean(busy) || !form}>{busy === "save" ? "Saving…" : "Save for later"}</Button>}
+    >
+      {!form ? null : (
+        <div className="space-y-6">
+          <p className="sr-only" aria-live="polite">{announce}</p>
+
+          {/* recipients */}
+          <section aria-labelledby="send-recipients" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 id="send-recipients" className="text-[13.5px] font-semibold text-ink">Recipients</h3>
+                <p className="text-[12.5px] text-ink-3">One person per role. Roles with fields to fill must sign.</p>
+              </div>
+              <Segmented
+                aria-label="Signing order"
+                value={form.signing_order}
+                onChange={(v) => set({ signing_order: v })}
+                items={[{ key: "parallel", label: "Everyone at once" }, { key: "sequential", label: "One after another" }]}
+              />
+            </div>
+            {sequential && <p className="text-[12.5px] text-ink-3">Drag the cards (or use the arrows) to set the order. Each person gets the document when the one before has signed.</p>}
+
+            <ol className="space-y-2.5">
+              {form.recipients.map((r, i) => {
+                const role = roleById[r.role_id];
+                const signs = fieldsForRole(doc.blocks, r.role_id).length > 0;
+                return (
+                  <li
+                    key={r.id}
+                    draggable={sequential && armed === r.id}
+                    onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.id); setDrag({ from: i, over: i }); }}
+                    onDragOver={(e) => { if (drag.from < 0) return; e.preventDefault(); if (drag.over !== i) setDrag((d) => ({ ...d, over: i })); }}
+                    onDrop={(e) => { e.preventDefault(); if (drag.from >= 0) move(drag.from, i); setDrag({ from: -1, over: -1 }); setArmed(null); }}
+                    onDragEnd={() => { setDrag({ from: -1, over: -1 }); setArmed(null); }}
+                    className={cn(
+                      "rounded-xl border bg-surface-1 p-3 transition-colors",
+                      drag.from >= 0 && drag.over === i && drag.from !== i ? "border-primary" : "border-line",
+                      drag.from === i && "opacity-60"
+                    )}
+                  >
+                    <div className="mb-3 flex items-center gap-2">
+                      {sequential && (
+                        <button
+                          type="button"
+                          aria-label={`Drag to reorder ${r.name || role?.label || "recipient"}`}
+                          onMouseDown={() => setArmed(r.id)}
+                          onMouseUp={() => setArmed(null)}
+                          onTouchStart={() => setArmed(r.id)}
+                          className="grid h-7 w-6 cursor-grab place-items-center rounded text-ink-4 hover:bg-surface-3 hover:text-ink-2 active:cursor-grabbing"
+                        >
+                          <GripVertical aria-hidden="true" className="h-4 w-4" />
+                        </button>
+                      )}
+                      {sequential && (
+                        <span className="grid h-5 w-5 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold tabular-nums text-ink-2">
+                          <span aria-hidden="true">{i + 1}</span><span className="sr-only">{`Signs ${ordinal(i + 1)}:`}</span>
+                        </span>
+                      )}
+                      <RoleDot color={role?.color} />
+                      <span className="text-[13px] font-medium text-ink">{role?.label || r.role_id}</span>
+                      <span className="text-[12px] text-ink-3">{signs ? "Signs" : "Gets a copy"}</span>
+                      <div className="ml-auto flex items-center gap-0.5">
+                        {sequential && (
+                          <>
+                            <IconBtn label={`Move ${r.name || role?.label || "recipient"} up`} disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
+                            <IconBtn label={`Move ${r.name || role?.label || "recipient"} down`} disabled={i === form.recipients.length - 1} onClick={() => move(i, i + 1)}><ArrowDown aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
+                          </>
+                        )}
+                        {!signs && (
+                          <IconBtn label={`Remove ${r.name || role?.label || "recipient"}`} onClick={() => set({ recipients: form.recipients.filter((_, k) => k !== i) })}><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></IconBtn>
+                        )}
+                      </div>
+                    </div>
+                    <RecipientFields
+                      row={r}
+                      index={i}
+                      accountId={accountId}
+                      team={team}
+                      onChange={(patch) => setRow(i, patch)}
+                    />
+                  </li>
+                );
+              })}
+            </ol>
+            {unusedRoles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {unusedRoles.map((role) => (
+                  <Button key={role.id} type="button" variant="outline" size="sm" onClick={() => set({ recipients: [...form.recipients, blankRow(role.id)] })}>
+                    <Plus aria-hidden="true" /> Add {role.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* message */}
+          <Field label="Message to recipients" hint="Optional. Shown in the email and above the document.">
+            <Textarea rows={3} maxLength={2000} value={form.message} onChange={(e) => set({ message: e.target.value })} placeholder={`Hi, please review and sign "${doc.name || "the document"}". Let me know if you have any questions.`} />
+          </Field>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {/* expiry */}
+            <div className="space-y-2 rounded-xl border border-line p-3">
+              <div className="flex items-center gap-2 text-[13px] font-medium text-ink"><CalendarClock aria-hidden="true" className="h-4 w-4 text-ink-3" /> Expiry</div>
+              <Field label="Expires on" hint={form.expires_on ? "After this day the link stops working." : "No expiry. The link works until it is signed or voided."}>
+                <div className="flex items-center gap-2">
+                  <Input type="date" min={tomorrow} value={form.expires_on} onChange={(e) => set({ expires_on: e.target.value })} className="max-w-[200px]" />
+                  {form.expires_on && <Button type="button" variant="ghost" size="sm" onClick={() => set({ expires_on: "" })}><X aria-hidden="true" /> Clear</Button>}
+                </div>
+              </Field>
+            </div>
+
+            {/* reminders */}
+            <div className="space-y-2 rounded-xl border border-line p-3">
+              <label className="flex items-center justify-between gap-3 text-[13px] font-medium text-ink">
+                <span className="flex items-center gap-2"><BellRing aria-hidden="true" className="h-4 w-4 text-ink-3" /> Automatic reminders</span>
+                <Switch checked={form.reminders.enabled} onCheckedChange={(v) => set({ reminders: { ...form.reminders, enabled: v } })} aria-label="Send automatic reminders" />
+              </label>
+              {form.reminders.enabled ? (
+                <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
+                  <span>Every</span>
+                  <Input type="number" inputMode="numeric" min={1} max={30} aria-label="Days between reminders" className="h-8 w-16" value={form.reminders.every_days} onChange={(e) => set({ reminders: { ...form.reminders, every_days: e.target.value === "" ? "" : Number(e.target.value) } })} />
+                  <span>days, up to</span>
+                  <Input type="number" inputMode="numeric" min={1} max={10} aria-label="Most reminders to send" className="h-8 w-16" value={form.reminders.max} onChange={(e) => set({ reminders: { ...form.reminders, max: e.target.value === "" ? "" : Number(e.target.value) } })} />
+                  <span>times</span>
+                </div>
+              ) : (
+                <p className="text-[12.5px] text-ink-3">Off. You can still send a reminder yourself at any time.</p>
+              )}
+            </div>
+          </div>
+
+          {/* payment */}
+          <div className="space-y-2 rounded-xl border border-line p-3">
+            <label className="flex items-center justify-between gap-3 text-[13px] font-medium text-ink">
+              <span className="flex items-center gap-2"><CreditCard aria-hidden="true" className="h-4 w-4 text-ink-3" /> Collect payment after signing</span>
+              <Switch
+                checked={form.payment_enabled}
+                disabled={!pay.hasPricing || pay.total <= 0}
+                onCheckedChange={(v) => set({ payment_enabled: v })}
+                aria-label="Collect payment after signing"
+              />
+            </label>
+            {!pay.hasPricing ? (
+              <p className="text-[12.5px] text-ink-3">Add a pricing table to the document to collect payment when it is signed.</p>
+            ) : pay.total <= 0 ? (
+              <p className="text-[12.5px] text-ink-3">The pricing table total is zero, so there is nothing to collect.</p>
+            ) : (
+              <p className="text-[12.5px] text-ink-3">
+                {form.payment_enabled
+                  ? <>After the last signature, an invoice for <span className="font-medium text-ink">{formatMoney(pay.total, pay.currency)}</span> is created and the signer goes straight to the payment page.</>
+                  : <>The pricing total is <span className="font-medium text-ink-2">{formatMoney(pay.total, pay.currency)}</span>. Turn this on to take payment right after signing.</>}
+              </p>
+            )}
+          </div>
+
+          {showIssues && issues.length > 0 && (
+            <div ref={issuesRef} tabIndex={-1} role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[12.5px] text-amber-200 focus:outline-none">
+              <p className="mb-1 flex items-center gap-1.5 font-medium"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" /> Fix {issues.length === 1 ? "this" : "these"} before sending</p>
+              <ul className="list-disc space-y-0.5 pl-5">{issues.map((m) => <li key={m}>{m}</li>)}</ul>
+            </div>
+          )}
+        </div>
+      )}
+    </FormDialog>
+  );
+}
+
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
+function IconBtn({ label, children, ...props }) {
+  return (
+    <button type="button" aria-label={label} title={label} className="grid h-7 w-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent" {...props}>
+      {children}
+    </button>
+  );
+}
+
+/** Who the recipient is (contact search or team member) and how to reach them. */
+function RecipientFields({ row, index, accountId, team, onChange }) {
+  const [term, setTerm] = useState("");
+  const [searching, setSearching] = useState(!row.contact_id && !row.name && row.source === "contact");
+  const base = `rcp-${index}`;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented
+          aria-label="Recipient type"
+          value={row.source}
+          onChange={(v) => { if (v !== row.source) { onChange({ source: v, contact_id: null, user_id: null, name: "", email: "", phone: "" }); setSearching(v === "contact"); } }}
+          items={[{ key: "contact", label: "Contact" }, { key: "team", label: "Team member" }]}
+        />
+        {row.source === "contact" && !searching && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setSearching(true)}><User aria-hidden="true" /> {row.contact_id ? "Change contact" : "Find a contact"}</Button>
+        )}
+      </div>
+
+      {row.source === "contact" && searching && (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <label htmlFor={`${base}-search`} className="sr-only">Search contacts</label>
+            <ContactPicker
+              id={`${base}-search`}
+              accountId={accountId}
+              term={term}
+              onTermChange={setTerm}
+              onPick={(c) => {
+                rememberContactName(accountId, c);
+                onChange({ contact_id: c.id, name: contactLabel(c), email: c.email || "", phone: c.phone || "" });
+                setTerm("");
+                setSearching(false);
+              }}
+            />
+          </div>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setSearching(false)}>Type details</Button>
+        </div>
+      )}
+
+      {row.source === "team" && (
+        <Field label="Team member" hint={team.loading ? "Loading your team…" : team.list.length ? undefined : "No team members found. Type the details below."}>
+          <NativeSelect
+            value={row.user_id || ""}
+            disabled={team.loading || !team.list.length}
+            onChange={(e) => {
+              const m = team.list.find((x) => x.id === e.target.value);
+              onChange(m ? { user_id: m.id, name: m.name || "", email: m.email || "" } : { user_id: null });
+            }}
+          >
+            <option value="">Choose a team member…</option>
+            {team.list.map((m) => <option key={m.id} value={m.id}>{m.name}{m.email ? ` (${m.email})` : ""}</option>)}
+          </NativeSelect>
+        </Field>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label="Name" required>
+          <Input autoComplete="off" value={row.name} onChange={(e) => onChange({ name: e.target.value })} />
+        </Field>
+        <Field label="Email" required={row.channel !== "sms"}>
+          <Input type="email" inputMode="email" autoComplete="off" spellCheck={false} value={row.email} onChange={(e) => onChange({ email: e.target.value })} />
+        </Field>
+        <Field label="Phone" required={row.channel !== "email"}>
+          <Input type="tel" inputMode="tel" autoComplete="off" value={row.phone} onChange={(e) => onChange({ phone: e.target.value })} />
+        </Field>
+        <Field label="Send by">
+          <NativeSelect value={row.channel} onChange={(e) => onChange({ channel: e.target.value })}>
+            {CHANNELS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </NativeSelect>
+        </Field>
+      </div>
+      {row.source === "team" && !row.user_id && team.list.length > 0 ? (
+        <p className="flex items-center gap-1.5 text-[12px] text-ink-3"><Users aria-hidden="true" className="h-3.5 w-3.5" /> Pick a team member above, or type someone's details.</p>
+      ) : null}
+    </div>
+  );
+}
