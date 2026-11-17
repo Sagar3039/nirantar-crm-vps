@@ -37,12 +37,15 @@ const waveFiles = [
   'opportunity-form.test.js',
   'forecast-math.test.js',
   'notifications-search.test.js',
+  'notifications-center.test.js',
   'conversation-state.test.js',
   'conversations-channels.test.js',
   'sites-model.test.js',
   'growth-reporting.test.js',
   'growth-email-blocks.test.js',
   'growth-automation-builder.test.js',
+  'access-requests.test.js',
+  'version-history.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

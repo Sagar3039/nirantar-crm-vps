@@ -18,11 +18,18 @@ import { httpsCallable } from "@/lib/callable";
 
 const isAdminRole = (user) => Boolean(user?.isPlatformAdmin || user?.isAgencyOwner || user?.isSubAccountAdmin);
 
-/** Listen / download / see the Recordings page. */
+/**
+ * Listen / download / see the Recordings page. Pass the user from getScopedUser(user, accountId): the sub-account's
+ * calling.recordings wins and, when it isn't set there, the account-wide value applies - the same per-permission
+ * fallback as staffModulePermission in firestore.rules and canAccessRecordings in functions/src/lib/callRecording.js.
+ */
 export function canAccessRecordings(user) {
   if (!user) return false;
   if (isAdminRole(user)) return true;
-  return user.isStaff === true && user.permissions?.calling?.recordings === true;
+  if (user.isStaff !== true) return false;
+  const scopedValue = user.permissions?.calling?.recordings;
+  const value = typeof scopedValue === "boolean" ? scopedValue : user.globalPermissions?.calling?.recordings;
+  return value === true;
 }
 
 /** Delete recordings and change recording settings. */

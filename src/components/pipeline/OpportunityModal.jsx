@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Field, NativeSelect, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
 import { listAssignees } from "@/lib/crmApi";
@@ -619,9 +621,12 @@ export default function OpportunityModal({
               </fieldset>
 
               {readOnly && (
-                <p role="note" className="mt-5 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-3">
-                  You can view this opportunity but your role can't change it.
-                </p>
+                <div role="note" className="mt-5 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-3">
+                  <span className="min-w-0 flex-1">You can view this opportunity but your role can't change it.</span>
+                  <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="opportunities:edit_deals" label="Edit opportunities">
+                    Request edit access
+                  </RequestAccessButton>
+                </div>
               )}
 
               {/* Everything below is read-only without edit rights. */}
@@ -887,6 +892,11 @@ export default function OpportunityModal({
                   <Trash2 aria-hidden="true" />
                   Delete
                 </Button>
+              )}
+              {tab === "details" && isEditing && onDelete && !canDelete && (
+                <LockedButton variant="ghost" size="sm" icon={Trash2} label="Delete opportunities" requestKey="opportunities:delete_deals" accountId={accountId}>
+                  Delete
+                </LockedButton>
               )}
               {tab === "details" && onApplyCardConfig && !readOnly && (
                 <Button type="button" variant="ghost" size="sm" onClick={() => setShowCardDrawer(true)}>

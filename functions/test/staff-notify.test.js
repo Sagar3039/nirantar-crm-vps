@@ -120,11 +120,12 @@ test("opportunities: owner_id comes first, re-assignment notifies the new owner,
 test("website chat / Facebook / Instagram replies notify the assignee like texts (bell + opt-in SMS)", async () => {
   seed({ sms: true });
   store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
-  const reply = (id, type, description) => ({ type: "inbound_message_received", subAccountId: "s1", contactId: "c1", record: { id, type, description } });
+  // A different hour each (one bell entry per contact per hour - see staffNotify.dedupePrefix).
+  const reply = (id, type, description, hour) => ({ type: "inbound_message_received", subAccountId: "s1", contactId: "c1", record: { id, type, description, created_date: `2026-11-18T${hour}:15:00.000Z` } });
   const r = await notifyStaff([
-    reply("m1", "live_chat", "Is anyone there?"),
-    reply("m2", "facebook", "Saw your ad"),
-    reply("m3", "instagram", "Price?"),
+    reply("m1", "live_chat", "Is anyone there?", "09"),
+    reply("m2", "facebook", "Saw your ad", "10"),
+    reply("m3", "instagram", "Price?", "11"),
   ]);
   assert.deepStrictEqual(r, ["sms", "sms", "sms"]);
   assert.deepStrictEqual(sent.sms.map((m) => m.message.split(":")[0]), ["Ann replied in website chat", "Ann replied on Facebook", "Ann replied on Instagram"]);

@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Copy,
   Loader2,
+  Lock,
 } from "lucide-react";
 import PhoneInput from "@/components/ui/phone-input";
 import {
@@ -30,11 +31,13 @@ import {
 } from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
 import { db, functions } from "@/lib/firebase";
-import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
+import { MODULE_PERMISSIONS_CONFIG, isSubAccountAdminRole } from "@/lib/permissions";
 import { getEmailStatus } from "@/lib/emailService";
 import { useAuth } from "@/lib/AuthContext";
 import { isRestrictedUser } from "@/lib/pipelineOps";
 import { loadAccountDeals } from "@/components/pipeline/forecast/dealReads";
+import { listAssignees } from "@/lib/crmApi";
+import LockedButton from "@/components/access/LockedButton";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -59,6 +62,35 @@ function permissionsForRole(role) {
 
 /** Count matching docs without downloading them (0 if the query is not allowed). */
 const countOf = (q) => getCountFromServer(q).then((s) => s.data().count).catch(() => 0);
+
+/**
+ * Effective admin of this sub-account (mirrors the server's requireSubAccountAdmin, which guards
+ * inviteSubAccountStaff / assignSubAccountStaff): platform admin, a scoped admin/owner role (or, with no
+ * scoped role, a global one), the sub-account's owner, or the owner of the agency it belongs to.
+ */
+function isAccountAdmin(user, accountId, acc) {
+  if (!user) return false;
+  if (user.isPlatformAdmin) return true;
+  const scopedRole = user.subaccount_access?.[accountId]?.role;
+  if (scopedRole ? isSubAccountAdminRole(scopedRole) : user.isSubAccountAdmin) return true;
+  if (acc?.owner_uid && acc.owner_uid === user.uid) return true;
+  return Boolean(user.isAgencyOwner && acc?.agency_id && acc.agency_id === user.agency_id);
+}
+
+/** Agency-wide roles (and their legacy spellings, see guard.js): they can open every sub-account without an invite. */
+const AGENCY_WIDE_ROLES = new Set(["platform_admin", "platformAdmin", "agency_owner", "agency_admin", "admin", "owner"]);
+
+/** Read-only member of this sub-account (the rules refuse their writes, e.g. new tasks). */
+function isAccountViewer(user, accountId) {
+  const scopedRole = user?.subaccount_access?.[accountId]?.role;
+  return scopedRole ? scopedRole === "viewer" : Boolean(user?.isViewer);
+}
+
+/** Other people's Users docs are readable only by platform admins and the agency's own owner (firestore.rules). */
+function canListAgencyTeam(user, acc) {
+  if (user?.isPlatformAdmin) return true;
+  return Boolean(user?.isAgencyOwner && acc?.agency_id && acc.agency_id === user.agency_id);
+}
 
 const getChecklistTemplate = (accId) => [
   {
@@ -260,24 +292,20 @@ export default function Launchpad() {
       setTasksDueCount(numTasks);
       setAutomationsCount(numAutos);
 
-      // 7. Staff: people assigned to this sub-account other than its owner.
-      let numStaff = 0;
-      try {
-        const usersSnap = await getDocs(
-          query(
-            collection(db, "Users"),
-            where("assigned_subaccounts", "array-contains", accountId)
-          )
-        );
-        numStaff = (usersSnap.docs || []).filter((d) => d.id !== accData?.owner_uid).length;
-      } catch (uErr) {
-        console.warn("Could not count staff:", uErr.message);
-      }
+      // 7. Staff: people invited to this sub-account - not the person looking at the page, not its owner and not
+      // agency-wide roles (agency owners / platform admins can open every sub-account anyway), so "Invite your team"
+      // isn't ticked before anyone was invited. crmListAssignees works for any member; the Users collection does not.
+      const team = await listAssignees(accountId).catch(() => []);
+      const numStaff = (Array.isArray(team) ? team : []).filter(
+        (m) => m?.id && m.id !== user?.uid && m.id !== accData?.owner_uid && !AGENCY_WIDE_ROLES.has(m.role)
+      ).length;
       setStaffCount(numStaff);
 
-      // Fetch Agency Team Members for Assignment Modal
+      // Agency team for "Existing Member" in the Assign Staff dialog (agency owners / platform admins only)
       const targetAgencyId = accData?.agency_id || user?.agency_id;
-      if (targetAgencyId) {
+      if (!canListAgencyTeam(user, accData)) {
+        setAgencyTeamMembers([]);
+      } else if (targetAgencyId) {
         try {
           const agencyUsersSnap = await getDocs(
             query(collection(db, "Users"), where("agency_id", "==", targetAgencyId))
@@ -523,10 +551,16 @@ export default function Launchpad() {
     toast.success(`${fieldName} copied to clipboard!`);
   };
 
+  // Who may do what here: inviting / assigning staff is admin-only on the server, and viewers can't
+  // create tasks (Activity writes). Those actions stay visible but locked, with a way to ask for access.
+  const accountAdmin = isAccountAdmin(user, accountId, account);
+  const accountViewer = !accountAdmin && isAccountViewer(user, accountId);
+  const agencyTeamVisible = canListAgencyTeam(user, account);
+
   const handleActionClick = (step) => {
     if (step.actionType === "route") {
       navigate(step.route);
-    } else if (step.actionType === "invite_modal") {
+    } else if (step.actionType === "invite_modal" && accountAdmin) {
       setShowInviteModal(true);
     }
   };
@@ -572,10 +606,24 @@ export default function Launchpad() {
               <RefreshCw aria-hidden="true" className={cn(refreshing && "animate-spin")} />
               {refreshing ? "Checking…" : "Check Again"}
             </Button>
-            <Button size="sm" onClick={() => setShowTaskModal(true)}>
-              <Plus aria-hidden="true" />
-              New Task
-            </Button>
+            {accountViewer ? (
+              <LockedButton
+                size="sm"
+                variant="default"
+                icon={Plus}
+                label="Create tasks"
+                requestKey="contacts:edit_contacts"
+                accountId={accountId}
+                reason="Viewers can look but not change anything."
+              >
+                New Task
+              </LockedButton>
+            ) : (
+              <Button size="sm" onClick={() => setShowTaskModal(true)}>
+                <Plus aria-hidden="true" />
+                New Task
+              </Button>
+            )}
           </>
         }
       />
@@ -703,17 +751,30 @@ export default function Launchpad() {
                     </div>
                   </div>
                   <div className="shrink-0 pl-[34px] sm:pl-0">
-                    <Button
-                      size="sm"
-                      variant={isNext ? "default" : step.done ? "ghost" : "outline"}
-                      onClick={() => {
-                        if (step.actionType === "invite_modal") setCreatedMemberResult(null);
-                        handleActionClick(step);
-                      }}
-                    >
-                      {step.actionText}
-                      <ArrowRight aria-hidden="true" />
-                    </Button>
+                    {step.actionType === "invite_modal" && !accountAdmin ? (
+                      <LockedButton
+                        size="sm"
+                        variant={isNext ? "default" : step.done ? "ghost" : "outline"}
+                        label="Invite team members"
+                        requestKey="settings:my-staff"
+                        accountId={accountId}
+                        help="Only account admins can invite and manage staff."
+                      >
+                        {step.actionText}
+                      </LockedButton>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant={isNext ? "default" : step.done ? "ghost" : "outline"}
+                        onClick={() => {
+                          if (step.actionType === "invite_modal") setCreatedMemberResult(null);
+                          handleActionClick(step);
+                        }}
+                      >
+                        {step.actionText}
+                        <ArrowRight aria-hidden="true" />
+                      </Button>
+                    )}
                   </div>
                 </li>
               );
@@ -859,7 +920,7 @@ export default function Launchpad() {
                 className="w-full [&>button]:flex-1"
                 items={[
                   { key: "invite", label: "Invite New" },
-                  { key: "assign", label: `Existing Member (${agencyTeamMembers.length})` },
+                  { key: "assign", label: agencyTeamVisible ? `Existing Member (${agencyTeamMembers.length})` : "Existing Member" },
                 ]}
                 value={staffModalMode}
                 onChange={setStaffModalMode}
@@ -922,7 +983,15 @@ export default function Launchpad() {
                 </form>
               ) : (
                 <form onSubmit={handleAssignExistingStaff} className="space-y-4">
-                  {agencyTeamMembers.length === 0 ? (
+                  {!agencyTeamVisible ? (
+                    <EmptyState
+                      compact
+                      className="rounded-lg border border-line"
+                      icon={Lock}
+                      title="Only the agency owner can see the agency's team"
+                      body="Ask the agency owner to assign an existing teammate here, or switch to Invite New."
+                    />
+                  ) : agencyTeamMembers.length === 0 ? (
                     <EmptyState
                       compact
                       className="rounded-lg border border-line"

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CornerDownRight, Plus, Pencil, Trash2 } from "lucide-react";
+import { CornerDownRight, Plus, Pencil, Trash2, Eye } from "lucide-react";
 import { collection, query, where, getDocs, doc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
@@ -7,8 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Toolbar, SearchInput, Pagination } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { errorText } from "./api";
+
+const REQUEST_KEY = "settings:domains";
+const VIEWER_REASON = "Viewers can look but not change anything.";
 
 const EMPTY = { domain: "", path: "/", target_url: "", code: 301, active: true };
 
@@ -42,6 +47,8 @@ function validate(form) {
  * URL redirects for this sub-account's sites and funnels, stored as UrlRedirect docs
  * ({ sub_account_id, agency_id, domain, path, target_url, code, active }). sitesPublic /page (functions/src/sites/api.js
  * findRedirect) answers a custom-domain request for that path with the redirect and PublicSitePage follows it.
+ * Without `canEdit` (viewers) the list is read-only: "Add Redirect" stays visible but locked and a note offers
+ * "Request edit access"; the per-row edit / delete buttons are left out.
  */
 export default function UrlRedirects({ accountId, agencyId, canEdit }) {
   const [rows, setRows] = useState([]);
@@ -130,14 +137,26 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
   };
 
   const open = (r) => { setErrors({}); setDialog(r ? { ...EMPTY, ...r, domain: r.domain || "" } : { ...EMPTY }); };
+  const lockProps = { accountId, requestKey: REQUEST_KEY, reason: VIEWER_REASON };
 
   return (
     <>
+      {!canEdit && (
+        <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
+          <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+          <span className="min-w-0 flex-1">View only. You can see the redirects, but not add, change or delete them.</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit URL redirects">
+            Request edit access
+          </RequestAccessButton>
+        </div>
+      )}
       <Section
         flush
         title="URL Redirects"
         description="Send visitors from an old or short path on your connected custom domains to another address."
-        actions={canEdit && <Button size="sm" onClick={() => open(null)}><Plus aria-hidden="true" />Add Redirect</Button>}
+        actions={canEdit
+          ? <Button size="sm" onClick={() => open(null)}><Plus aria-hidden="true" />Add Redirect</Button>
+          : <LockedButton variant="default" size="sm" icon={Plus} label="Edit URL redirects" {...lockProps}>Add Redirect</LockedButton>}
       >
         {rows.length > 0 && (
           <Toolbar className="border-b border-line px-5 py-3">
@@ -151,7 +170,9 @@ export default function UrlRedirects({ accountId, agencyId, canEdit }) {
             icon={CornerDownRight}
             title={rows.length ? "No redirects match your search" : "No redirects yet"}
             body={rows.length ? "Try a different domain, path or address." : "Add a redirect to keep old links working after you move or rename a page."}
-            action={!rows.length && canEdit && <Button size="sm" onClick={() => open(null)}>Add Redirect</Button>}
+            action={!rows.length && (canEdit
+              ? <Button size="sm" onClick={() => open(null)}>Add Redirect</Button>
+              : <LockedButton variant="default" size="sm" label="Edit URL redirects" {...lockProps}>Add Redirect</LockedButton>)}
           />
         ) : (
           <>

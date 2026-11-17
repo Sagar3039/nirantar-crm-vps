@@ -11,6 +11,8 @@ import { useAuth } from "@/lib/AuthContext";
 import { canPerform, getScopedUser, hasSubPermission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Page, PageHeader, PageTabs, Segmented, Section, EmptyState, Toolbar, SearchInput, NativeSelect, Pagination, StatusPill as Pill } from "@/components/app/kit";
@@ -56,6 +58,8 @@ export default function AccountAutomation() {
   const canPublish = canEdit && hasSubPermission(scopedUser, "automation", "publish_workflows");
   const canCopyAcross = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
   const readOnly = !canCreate && !canEdit && !canDelete;
+  // Locked actions stay visible with a lock (and a way to ask for them) instead of disappearing.
+  const lockReason = scopedUser?.isViewer ? "Viewers can look but not change anything." : undefined;
   const uid = auth.currentUser?.uid || null;
 
   const section = params.get("view") === "overview" ? "overview" : "workflows";
@@ -434,7 +438,7 @@ export default function AccountAutomation() {
       <PageHeader
         title="Workflows"
         description="Workflows react to triggers and run steps for your contacts."
-        actions={section === "workflows" && !readOnly && (
+        actions={section === "workflows" && (
           <>
             {canEdit && listTab === "all" && (
               <Button variant="outline" size="sm" disabled={busy} onClick={() => setFolderDialog({ mode: "create" })}>
@@ -455,6 +459,11 @@ export default function AccountAutomation() {
                   <DropdownMenuItem onSelect={() => setImportOpen(true)}><Upload aria-hidden="true" className="h-4 w-4" /> Import From File</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            )}
+            {!canCreate && (
+              <LockedButton variant="default" size="sm" icon={Plus} label="Create workflows" requestKey="automation:edit_workflows" accountId={accountId} reason={lockReason}>
+                Create Workflow
+              </LockedButton>
             )}
           </>
         )}
@@ -482,7 +491,13 @@ export default function AccountAutomation() {
       ) : (
         <Section flush className="overflow-visible">
           {readOnly && (
-            <p className="flex items-center gap-2 border-b border-line px-5 py-2.5 text-[12.5px] text-ink-3"><Eye aria-hidden="true" className="h-3.5 w-3.5" />You have view-only access to workflows.</p>
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-2 text-[12.5px] text-ink-3">
+              <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>You have view-only access to workflows. An admin can let you create, edit and publish them.</span>
+              <RequestAccessButton variant="outline" size="sm" className="ml-auto h-7 px-2" accountId={accountId} requestKey="automation:edit_workflows" label="Edit workflows">
+                Request edit access
+              </RequestAccessButton>
+            </div>
           )}
           <Toolbar className="border-b border-line px-4 py-3">
             <Segmented
@@ -542,16 +557,19 @@ export default function AccountAutomation() {
             <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface-2 px-5 py-2 text-[13px] text-ink-2" role="region" aria-label="Bulk actions">
               <span className="mr-2 font-medium tabular-nums text-ink">{selectedIds.size} selected</span>
               {listTab === "deleted" ? (
-                canEdit && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doRestore(selected)}><RotateCcw aria-hidden="true" className="!size-3.5" /> Restore</Button>
+                canEdit ? <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doRestore(selected)}><RotateCcw aria-hidden="true" className="!size-3.5" /> Restore</Button>
+                  : <LockedButton variant="ghost" size="sm" className="h-7 px-2" icon={RotateCcw} label="Restore workflows" requestKey="automation:edit_workflows" accountId={accountId} reason={lockReason}>Restore</LockedButton>
               ) : (
                 <>
-                  {canPublish && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy || !ctx} title={!ctx ? "Checking the workflows…" : undefined} onClick={() => doPublish(selected)}><Play aria-hidden="true" className="!size-3.5" /> Publish</Button>}
+                  {canPublish ? <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy || !ctx} title={!ctx ? "Checking the workflows…" : undefined} onClick={() => doPublish(selected)}><Play aria-hidden="true" className="!size-3.5" /> Publish</Button>
+                    : <LockedButton variant="ghost" size="sm" className="h-7 px-2" icon={Play} label="Publish workflows" requestKey="automation:publish_workflows" accountId={accountId} reason={lockReason}>Publish</LockedButton>}
                   {canEdit && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doUnpublish(selected)}><Square aria-hidden="true" className="!size-3.5" /> Unpublish</Button>}
                   {canCreate && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doDuplicate(selected)}><Copy aria-hidden="true" className="!size-3.5" /> Duplicate</Button>}
                   {canEdit && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => setMoveDialog({ workflowIds: [...selectedIds] })}><FolderInput aria-hidden="true" className="!size-3.5" /> Move</Button>}
                   <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => doExport(selected)}><Download aria-hidden="true" className="!size-3.5" /> Export</Button>
                   {canCopyAcross && <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} onClick={() => setCopyItems(selected)}><Share2 aria-hidden="true" className="!size-3.5" /> Copy to Sub-accounts</Button>}
-                  {canDelete && <Button variant="ghost" size="sm" className="h-7 px-2 text-red-300 hover:bg-red-500/10 hover:text-red-200" disabled={busy} onClick={() => doDelete(selected)}><Trash2 aria-hidden="true" className="!size-3.5" /> Delete</Button>}
+                  {canDelete ? <Button variant="ghost" size="sm" className="h-7 px-2 text-red-300 hover:bg-red-500/10 hover:text-red-200" disabled={busy} onClick={() => doDelete(selected)}><Trash2 aria-hidden="true" className="!size-3.5" /> Delete</Button>
+                    : <LockedButton variant="ghost" size="sm" className="h-7 px-2" icon={Trash2} label="Delete workflows" requestKey="automation:delete_workflows" accountId={accountId} reason={lockReason}>Delete</LockedButton>}
                 </>
               )}
               <Button variant="ghost" size="sm" className="ml-auto h-7 px-2" onClick={() => setSelectedIds(new Set())}>Clear Selection</Button>
@@ -593,13 +611,15 @@ export default function AccountAutomation() {
               icon={needle ? Search : listTab === "deleted" ? Trash2 : listTab === "review" ? AlertTriangle : currentFolder ? Folder : Zap}
               title={needle ? `No workflows match “${needle}”` : listTab === "deleted" ? "Nothing deleted" : listTab === "review" ? "Nothing needs review" : statusFilter !== "all" || advActive ? "No workflows match these filters" : currentFolder ? "This folder is empty" : "No workflows yet"}
               body={needle ? "Try another name, trigger or folder - or clear the filters." : listTab === "deleted" ? "Deleted workflows appear here and can be restored." : listTab === "review" ? "Every workflow has its choices filled in." : statusFilter !== "all" || advActive ? "Clear the filters to see everything." : currentFolder ? (canEdit ? "Drag workflows here, or use Move to Folder." : "Workflows moved here show up in this list.") : canCreate ? "Start from a ready-made recipe, import a file, or build one from scratch." : "Workflows created in this sub-account will show here."}
-              action={!needle && listTab === "all" && statusFilter === "all" && !advActive && canCreate && (
+              action={!needle && listTab === "all" && statusFilter === "all" && !advActive && (canCreate ? (
                 <>
                   <Button size="sm" disabled={busy} onClick={() => setRecipesOpen(true)}><BookOpen aria-hidden="true" className="!size-3.5" /> Browse Recipes</Button>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setImportOpen(true)}><Upload aria-hidden="true" className="!size-3.5" /> Import</Button>
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => createWorkflow(null)}>Start From Scratch</Button>
                 </>
-              )}
+              ) : (
+                <LockedButton size="sm" icon={Plus} label="Create workflows" requestKey="automation:edit_workflows" accountId={accountId} reason={lockReason}>Create Workflow</LockedButton>
+              ))}
             />
           ) : (
             <div className="overflow-x-auto">
@@ -702,15 +722,15 @@ export default function AccountAutomation() {
                           <RowMenu
                             label={`Actions for ${w.name || "workflow"}`}
                             items={deleted ? [
-                              { label: "Restore", icon: RotateCcw, onSelect: () => doRestore([w]), disabled: !canEdit },
-                              { label: "Delete Permanently", icon: Trash2, onSelect: () => doHardDelete(w), danger: true, disabled: !canDelete },
+                              { label: "Restore", icon: RotateCcw, onSelect: () => doRestore([w]), locked: !canEdit && "Edit workflows" },
+                              { label: "Delete Permanently", icon: Trash2, onSelect: () => doHardDelete(w), danger: true, locked: !canDelete && "Delete workflows" },
                             ] : [
                               { label: readOnly ? "Open" : "Edit", icon: readOnly ? Eye : Pencil, onSelect: () => openWorkflow(w) },
                               isPublished(w)
                                 ? (changes
-                                  ? { label: "Publish Changes…", icon: Play, onSelect: () => openWorkflow(w), disabled: !canPublish, hidden: readOnly }
+                                  ? { label: "Publish Changes…", icon: Play, onSelect: () => openWorkflow(w), locked: !canPublish && "Publish workflows" }
                                   : { label: "Unpublish", icon: Square, onSelect: () => doUnpublish([w]), disabled: !canEdit, hidden: readOnly })
-                                : { label: "Publish", icon: Play, onSelect: () => doPublish([w]), disabled: !canPublish || !ctx, hidden: readOnly },
+                                : { label: "Publish", icon: Play, onSelect: () => doPublish([w]), disabled: !ctx, locked: !canPublish && "Publish workflows" },
                               ...(isPublished(w) && changes ? [{ label: "Unpublish", icon: Square, onSelect: () => doUnpublish([w]), disabled: !canEdit, hidden: readOnly }] : []),
                               { label: "Execution Logs", icon: List, onSelect: () => openWorkflow(w, "logs") },
                               { separator: true },
@@ -718,8 +738,8 @@ export default function AccountAutomation() {
                               { label: "Move to Folder", icon: FolderInput, onSelect: () => setMoveDialog({ workflowIds: [w.id] }), disabled: !canEdit, hidden: readOnly },
                               { label: "Export to File", icon: Download, onSelect: () => doExport([w]) },
                               { label: "Copy to Sub-accounts…", icon: Share2, onSelect: () => setCopyItems([w]), hidden: !canCopyAcross },
-                              { separator: true, hidden: !canDelete },
-                              { label: "Delete", icon: Trash2, onSelect: () => doDelete([w]), danger: true, disabled: !canDelete, hidden: !canDelete },
+                              { separator: true },
+                              { label: "Delete", icon: Trash2, onSelect: () => doDelete([w]), danger: true, locked: !canDelete && "Delete workflows" },
                             ]}
                           />
                         </td>

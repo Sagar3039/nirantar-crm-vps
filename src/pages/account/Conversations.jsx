@@ -344,6 +344,9 @@ function loadContextPanelVisible() {
   } catch { return true; }
 }
 
+/** Contacts reloads for an Activity whose contact isn't loaded yet: the first after 1.5s, one retry 5s after that. */
+const CONTACT_RELOAD_DELAYS_MS = [1500, 5000];
+
 /* ═══════════════════════════════════════════════════
    MAIN COMPONENT
    ═══════════════════════════════════════════════════ */
@@ -367,7 +370,6 @@ export default function Conversations() {
   }, [phoneNumbers, defaultNumber, selectedNumber]);
 
   const [contacts, setContacts] = useState([]);
-  const [staffList, setStaffList] = useState([]);
   // The sub-account's team (crmListAssignees): who can own a conversation / contact.
   const [assignees, setAssignees] = useState([]);
   const [snippetsList, setSnippetsList] = useState([]);
@@ -697,52 +699,60 @@ export default function Conversations() {
 
   /* ── Load contacts, staff, snippets ──────────── */
 
-  const loadContactsAndStaff = useCallback(async () => {
+  // Contact ids the last contacts load returned (null until the first load for this account finishes),
+  // how many reloads already ran for each unknown contact id (an Activity pointing at a deleted contact must not
+  // reload forever), the contact ids the latest Activity snapshot mentions, and the timer of the scheduled reload.
+  const knownContactIdsRef = useRef(null);
+  const contactReloadAttemptsRef = useRef(new Map());
+  const activityContactIdsRef = useRef(new Set());
+  const contactReloadTimerRef = useRef(null);
+  // The sub-account on screen now: a contacts load that finishes after a switch must not overwrite the new list.
+  const currentAccountIdRef = useRef(accountId);
+  currentAccountIdRef.current = accountId;
+
+  const loadContactsAndSnippets = useCallback(async () => {
+    const forAccount = accountId;
     try {
-      const [cList, uSnap1, snipList] = await Promise.all([
-        _getDocs("Contact", { sub_account_id: accountId }),
-        getDocs(collection(db, "Users")).catch(() => ({ docs: [] })),
-        _getDocs("Snippet", { sub_account_id: accountId }).catch(() => [])
+      const [cList, snipList] = await Promise.all([
+        _getDocs("Contact", { sub_account_id: forAccount }),
+        _getDocs("Snippet", { sub_account_id: forAccount }).catch(() => [])
       ]);
+      if (currentAccountIdRef.current !== forAccount) return;
+      knownContactIdsRef.current = new Set((cList || []).map((c) => c.id));
       setContacts(cList || []);
-
-      const rawUsers = [
-        ...(uSnap1.docs || []).map((d) => ({ id: d.id, uid: d.id, ...d.data() })),
-      ];
-
-      const u = auth.currentUser;
-      if (u && !rawUsers.some(x => x.id === u.uid || x.email === u.email)) {
-        rawUsers.push({
-          id: u.uid,
-          uid: u.uid,
-          email: u.email,
-          name: u.displayName || u.email?.split("@")[0] || "Myself",
-          full_name: u.displayName || u.email?.split("@")[0] || "Myself",
-          display_name: u.displayName || u.email?.split("@")[0] || "Myself",
-          role: "Admin"
-        });
-      }
-
-      const seen = new Set();
-      const dedupedUsers = [];
-      rawUsers.forEach(userItem => {
-        const key = userItem.email || userItem.id;
-        if (!key || seen.has(key)) return;
-        seen.add(key);
-        const computedName = userItem.full_name || userItem.display_name || userItem.name || (userItem.first_name ? `${userItem.first_name} ${userItem.last_name || ""}`.trim() : userItem.email);
-        dedupedUsers.push({
-          ...userItem,
-          name: computedName,
-          full_name: computedName,
-        });
-      });
-
-      setStaffList(dedupedUsers);
       setSnippetsList(snipList || []);
     } catch (err) {
-      console.warn("Failed to load contacts or staff:", err);
+      if (currentAccountIdRef.current !== forAccount) return;
+      console.warn("Failed to load contacts:", err);
+      if (!knownContactIdsRef.current) knownContactIdsRef.current = new Set();
     }
   }, [accountId]);
+
+  // An Activity points at a contact we have not loaded (created elsewhere, or deleted): reload the contacts, at most
+  // CONTACT_RELOAD_DELAYS_MS.length times per unknown id (1.5s, then 5s later in case the Contact write lagged),
+  // instead of on every Activity snapshot. An id only counts as tried once its reload has finished.
+  const reloadForUnknownContacts = useCallback(() => {
+    const check = () => {
+      const known = knownContactIdsRef.current;
+      // The first load is still running, or a reload is already on its way: both check again when they finish.
+      if (!known || contactReloadTimerRef.current) return;
+      const attempts = contactReloadAttemptsRef.current;
+      const batch = [...activityContactIdsRef.current].filter(
+        (id) => !known.has(id) && (attempts.get(id) || 0) < CONTACT_RELOAD_DELAYS_MS.length
+      );
+      if (batch.length === 0) return;
+      const delay = Math.min(...batch.map((id) => CONTACT_RELOAD_DELAYS_MS[attempts.get(id) || 0]));
+      const handle = setTimeout(async () => {
+        await loadContactsAndSnippets();
+        if (contactReloadTimerRef.current !== handle) return; // account switched / page left meanwhile
+        contactReloadTimerRef.current = null;
+        batch.forEach((id) => attempts.set(id, (attempts.get(id) || 0) + 1));
+        check(); // still unknown -> one more, later try
+      }, delay);
+      contactReloadTimerRef.current = handle;
+    };
+    check();
+  }, [loadContactsAndSnippets]);
 
   useEffect(() => {
     let cancelled = false;
@@ -753,6 +763,18 @@ export default function Conversations() {
       .catch(() => {});
     return () => { cancelled = true; };
   }, [accountId]);
+
+  // Sender names in the thread: the account team plus the signed-in user. (The Users collection is
+  // not readable here: rules allow only your own profile, and for platform admins it is every user.)
+  const staffList = useMemo(() => {
+    const list = assignees.map((m) => ({ ...m, uid: m.id, full_name: m.name, display_name: m.name }));
+    const u = auth.currentUser;
+    if (u && !list.some((x) => x.id === u.uid || (u.email && x.email === u.email))) {
+      const myName = u.displayName || u.email?.split("@")[0] || "Myself";
+      list.push({ id: u.uid, uid: u.uid, email: u.email, name: myName, full_name: myName, display_name: myName });
+    }
+    return list;
+  }, [assignees]);
 
   // Members used to pick and resolve owners: the account team first, then any other known users
   // (so legacy email / name owners still resolve), deduplicated by uid / email.
@@ -780,7 +802,12 @@ export default function Conversations() {
   /* ── Real-time messages via onSnapshot ───────── */
 
   useEffect(() => {
-    loadContactsAndStaff();
+    let cancelled = false;
+    knownContactIdsRef.current = null;
+    contactReloadAttemptsRef.current = new Map();
+    activityContactIdsRef.current = new Set();
+    contactReloadTimerRef.current = null;
+    loadContactsAndSnippets().then(() => { if (!cancelled) reloadForUnknownContacts(); });
 
     // Real-time listener for Activity collection (texts, WhatsApp, email, calls, notes, website chat, Facebook, Instagram)
     const validTypes = INBOX_MESSAGE_TYPES;
@@ -825,18 +852,20 @@ export default function Conversations() {
         return merged;
       });
 
-      // Reload contacts if new contact_ids appear
-      setContacts((currentContacts) => {
-        const missing = allDocs.some((a) => a.contact_id && !currentContacts.some((c) => c.id === a.contact_id));
-        if (missing) loadContactsAndStaff();
-        return currentContacts;
-      });
+      // Reload contacts if new contact_ids appear (once per id, debounced; never from inside a state updater)
+      activityContactIdsRef.current = new Set(allDocs.map((a) => a.contact_id).filter(Boolean));
+      reloadForUnknownContacts();
     }, (err) => {
       console.error("Activity listener error:", err);
     });
 
-    return () => unsubscribe();
-  }, [accountId, loadContactsAndStaff]);
+    return () => {
+      cancelled = true;
+      clearTimeout(contactReloadTimerRef.current);
+      contactReloadTimerRef.current = null; // a reload already running sees this and stops
+      unsubscribe();
+    };
+  }, [accountId, loadContactsAndSnippets, reloadForUnknownContacts]);
 
   // Real-time listener for Snippets in this sub-account
   useEffect(() => {
@@ -1835,7 +1864,7 @@ export default function Conversations() {
                   setCurrentView("Conversations");
                 }}
                 onContactUpdated={handleContactUpdated}
-                onRefresh={loadContactsAndStaff}
+                onRefresh={loadContactsAndSnippets}
               />
             </div>
           ) : currentView === "Manual Actions" ? (

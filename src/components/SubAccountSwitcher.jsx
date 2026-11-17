@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, Building2, Check, Search, CornerUpLeft, Home, X, Plus, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 
 const _getDocs = async (coll, filters) => {
@@ -112,8 +112,11 @@ export default function SubAccountSwitcher({ collapsed }) {
           }
           // 4. Fetch subaccounts by owner_email. (The security rules grant access by owner_email, never by the
           // sub-account's own business `email`, so a query on that field is always refused - it is not made.)
-          if (user?.email) {
-            const cleanUserEmail = user.email.toLowerCase().trim();
+          // The rule also needs a verified email ON THE TOKEN (hasVerifiedEmail()); phone-OTP sign-ins use a custom
+          // token without one and would be refused on every mount, so only ask when the token can pass.
+          const tokenEmail = auth.currentUser?.emailVerified ? auth.currentUser.email : null;
+          if (tokenEmail) {
+            const cleanUserEmail = tokenEmail.toLowerCase().trim();
             try {
               const emailSnap = await getDocs(query(collection(db, "SubAccount"), where("owner_email", "==", cleanUserEmail)));
               emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));

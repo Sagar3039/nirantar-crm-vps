@@ -13,6 +13,9 @@ import {
   ArrowLeft, Eye, Send, Loader2, MoreHorizontal, Copy, FilePlus2, Download, Trash2, Info, PanelRight, LayoutTemplate, Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import AccessWall from "@/components/access/AccessWall";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { cn } from "@/lib/utils";
 import { EmptyState, NativeSelect } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
@@ -32,6 +35,8 @@ import SendDocumentDialog from "./SendDocumentDialog";
 import DocumentDetailDrawer from "./DocumentDetailDrawer";
 import NewDocumentDialog from "./NewDocumentDialog";
 
+// Anyone who can see documents can edit them unless they are a viewer.
+const LOCK_REASON = "Viewers can look but not change anything.";
 const AUTOSAVE_MS = 800;
 const RETRY_MS = 5000;
 /** Firestore rejects `undefined`; the JSON round trip drops it (blocks are plain JSON anyway). */
@@ -190,7 +195,16 @@ function DocumentEditorPage() {
   };
 
   if (!canSee) {
-    return <Shell><EmptyState icon={Lock} title="You don't have access to Documents & Contracts" body="Documents are part of Payments. Ask a sub-account admin to give you access." /></Shell>;
+    return (
+      <AccessWall
+        label="Documents & Contracts"
+        requestKey="payments"
+        accountId={accountId}
+        icon={isTemplate ? LayoutTemplate : Info}
+        reason="Documents & Contracts are part of the Payments permission, which your role doesn't include."
+        help="An account admin can turn on Payments for you in Settings > My Staff."
+      />
+    );
   }
   if (loadState === "loading" || (remote && !value)) {
     return <Shell><div role="status" aria-label="Loading" className="flex items-center gap-2 text-[13px] text-ink-3"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Loading…</div></Shell>;
@@ -214,8 +228,8 @@ function DocumentEditorPage() {
 
   const moreItems = isTemplate
     ? [
-        canEdit && !deletedTemplate && {
-          label: "Delete template", icon: Trash2, danger: true,
+        !deletedTemplate && {
+          label: "Delete template", icon: Trash2, danger: true, locked: !canEdit && "Delete templates",
           onSelect: async () => {
             if (!(await confirmAction({ title: `Delete "${remote.name || "Untitled template"}"?`, description: "Documents already made from it are not affected.", confirmText: "Delete Template" }))) return;
             try { await softDeleteTemplate(remote.id); toast.success("Template deleted"); navigate(backTo); } catch { toast.error("Could not delete the template."); }
@@ -226,9 +240,9 @@ function DocumentEditorPage() {
         canCreate && { label: "Duplicate", icon: Copy, onSelect: async () => { if (editable) await flushSave(); const nid = await duplicateAction({ doc: current, uid }); if (nid) navigate(`/account/${accountId}/documents/${nid}`); } },
         canEdit && { label: "Save as template", icon: FilePlus2, onSelect: async () => { if (editable) await flushSave(); await saveAsTemplateAction({ doc: current, uid }); } },
         { label: "Download PDF", icon: Download, onSelect: () => downloadAction({ accountId, doc: current }) },
-        canEdit && canDeleteDocument(remote) && { separator: true },
-        canEdit && canDeleteDocument(remote) && {
-          label: "Delete", icon: Trash2, danger: true,
+        canDeleteDocument(remote) && { separator: true },
+        canDeleteDocument(remote) && {
+          label: "Delete", icon: Trash2, danger: true, locked: !canEdit && "Delete documents",
           onSelect: async () => { clearTimeout(timer.current); editSeq.current = savedSeq.current; if (await deleteAction({ doc: remote })) navigate(backTo); },
         },
       ];
@@ -275,12 +289,16 @@ function DocumentEditorPage() {
           {!isTemplate && sentDoc && (
             <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setDetailsOpen(true)}><PanelRight aria-hidden="true" /> <span className="max-sm:sr-only">Details</span></Button>
           )}
-          {!isTemplate && !sentDoc && canEdit && (
+          {!isTemplate && !sentDoc && (canEdit ? (
             <Button type="button" size="sm" className="h-8" onClick={openSend} disabled={saveState === "saving"}><Send aria-hidden="true" /> Send</Button>
-          )}
-          {isTemplate && canCreate && !deletedTemplate && (
+          ) : (
+            <LockedButton variant="default" size="sm" className="h-8" icon={Send} label="Send documents" requestKey="payments" accountId={accountId} reason={LOCK_REASON}>Send</LockedButton>
+          ))}
+          {isTemplate && !deletedTemplate && (canCreate ? (
             <Button type="button" size="sm" className="h-8" onClick={async () => { if (editable) await flushSave(); setUseOpen(true); }}>Use template</Button>
-          )}
+          ) : (
+            <LockedButton variant="default" size="sm" className="h-8" label="Create documents" requestKey="payments" accountId={accountId} reason={LOCK_REASON}>Use template</LockedButton>
+          ))}
           {menu.length > 0 && (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
@@ -290,8 +308,15 @@ function DocumentEditorPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
                 {menu.map((m, i) => (m.separator ? <DropdownMenuSeparator key={`s${i}`} /> : (
-                  <DropdownMenuItem key={m.label} onSelect={() => m.onSelect()} className={cn("text-[13px]", m.danger && "text-red-300 focus:text-red-200")}>
+                  <DropdownMenuItem
+                    key={m.label}
+                    disabled={Boolean(m.locked)}
+                    title={m.locked ? `Locked - ask an admin for '${m.locked}'` : undefined}
+                    onSelect={() => m.onSelect()}
+                    className={cn("text-[13px]", m.danger && "text-red-300 focus:text-red-200", m.locked && "cursor-not-allowed data-[disabled]:pointer-events-auto")}
+                  >
                     <m.icon aria-hidden="true" className="h-4 w-4 opacity-80" /> {m.label}
+                    {m.locked && <><Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span></>}
                   </DropdownMenuItem>
                 )))}
               </DropdownMenuContent>
@@ -307,8 +332,13 @@ function DocumentEditorPage() {
             ? <span className="min-w-0 flex-1">Sent{toMillis(remote.sent_at) ? ` on ${fmtDate(remote.sent_at)}` : ""}, so it can't be changed. To make changes, void it and send an updated copy.</span>
             : deletedTemplate
               ? <span className="min-w-0 flex-1">This template was deleted. You can still look at it.</span>
-              : <span className="min-w-0 flex-1">View only. Ask a sub-account admin for Payments access to make changes.</span>}
+              : <span className="min-w-0 flex-1">View only. {LOCK_REASON} An admin can give you edit access.</span>}
           {sentDoc && <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setDetailsOpen(true)}>Details and activity</Button>}
+          {!sentDoc && !deletedTemplate && !canEdit && (
+            <RequestAccessButton variant="outline" size="sm" className="h-7 px-2" accountId={accountId} requestKey="payments" label="Edit documents">
+              Request edit access
+            </RequestAccessButton>
+          )}
         </div>
       )}
 

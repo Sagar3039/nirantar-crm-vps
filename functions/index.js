@@ -39,6 +39,7 @@ const billingApi = require("./src/billing/api");
 const snapshots = require("./src/snapshots");
 const calendarSync = require("./src/calendarSync");
 const calendarBooking = require("./src/calendarBooking");
+const accessRequests = require("./src/access/requestAccess");
 
 module.exports = {
   // OTP Authentication (Twilio Verify)
@@ -70,6 +71,9 @@ module.exports = {
   repairTenantData: authUsers.repairTenantData,
   addTeamMember: authUsers.addTeamMember,
   subAccountOnWrite: subAccountTriggers.subAccountOnWrite,
+  // "Ask for access" on locked screens (src/lib/accessRequests.js): AccessRequest docs + bell notifications.
+  requestAccess: accessRequests.requestAccess,
+  resolveAccessRequest: accessRequests.resolveAccessRequest,
 
   // Agencies (Platform Admin manages agencies; Agency Owner manages their own)
   listAgencies: agencies.listAgencies,

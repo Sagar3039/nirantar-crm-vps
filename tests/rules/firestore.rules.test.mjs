@@ -31,6 +31,9 @@ const USERS = {
   staffDel: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], permissions: { contacts: { delete: true } } }),
   staffNoCreate: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], permissions: { contacts: { create: false } } }),
   staffRec: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], permissions: { calling: { recordings: true } } }),
+  // "Access Call Recordings" as My Staff writes it: per sub-account (and switched off there despite a global grant).
+  staffRecScoped: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], subaccount_access: { S1: { role: 'staff', permissions: { calling: { recordings: true } } } } }),
+  staffRecScopedOff: user({ role: 'staff', agency_id: 'A', assigned_subaccounts: ['S1'], permissions: { calling: { recordings: true } }, subaccount_access: { S1: { role: 'staff', permissions: { calling: { recordings: false } } } } }),
   viewerS1: user({ role: 'viewer', agency_id: 'A', assigned_subaccounts: ['S1'] }),
   disabled: { role: 'staff', status: 'disabled', agency_id: 'A', assigned_subaccounts: ['S1'] },
   claimant: user({ role: 'viewer' }), // active, assigned to nothing: only an email on a sub-account could give access
@@ -68,6 +71,9 @@ async function seed() {
     await put('Activity', 'a2', { sub_account_id: 'S2', agency_id: 'A', type: 'sms', direction: 'inbound', read: false });
     await put('CampaignRecipient', 'r1', { sub_account_id: 'S1', agency_id: 'A' });
     await put('CallRecording', 'rec1', { sub_account_id: 'S1', agency_id: 'A' });
+    await put('Notification', 'nMine', { user_id: 'staffS1', sub_account_id: 'S1', type: 'new_lead', title: 'x', read: false });
+    await put('Notification', 'nAdmin', { user_id: 'adminS1', sub_account_id: 'S1', type: 'new_lead', title: 'x', read: false });
+    await put('AccessRequest', 'ar1', { requester_uid: 'staffS1', recipients: ['adminS1'], sub_account_id: 'S1', agency_id: 'A', kind: 'role', key: 'payments', status: 'pending' });
     await put('BulkAction', 'bRun', { sub_account_id: 'S1', agency_id: 'A', status: 'running' });
     await put('BulkAction', 'bDone', { sub_account_id: 'S1', agency_id: 'A', status: 'completed' });
     await put('BrandSettings', 'S2', { sub_account_id: 'S2', agency_id: 'A', brandVoice: 'original' });
@@ -296,6 +302,45 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('viewerS1'), 'CallRecording', 'rec1').get());
       await assertFails(ref(as('pa'), 'CallRecording', 'rec1').update({ x: 1 }));
       await assertFails(ref(as('pa'), 'CallRecording', 'rec1').delete());
+    });
+    it('call recordings: the per-sub-account grant (what My Staff writes) wins over the account-wide one', async () => {
+      await assertSucceeds(ref(as('staffRecScoped'), 'CallRecording', 'rec1').get());
+      await assertFails(ref(as('staffRecScopedOff'), 'CallRecording', 'rec1').get());
+    });
+  });
+
+  describe('bell notifications and access requests', () => {
+    it('a person reads, marks read and clears only their own notifications; nobody creates them', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'Notification', 'nMine').get());
+      await assertFails(ref(as('staffS1'), 'Notification', 'nAdmin').get());
+      await assertSucceeds(ref(as('staffS1'), 'Notification', 'nMine').update({ read: true, read_at: 'now' }));
+      await assertFails(ref(as('staffS1'), 'Notification', 'nMine').update({ title: 'changed' }));
+      await assertFails(ref(as('staffS1'), 'Notification', 'nAdmin').delete());
+      await assertSucceeds(ref(as('staffS1'), 'Notification', 'nMine').delete());
+      // Already gone (cleared in another tab): deleting it again is fine, so a batch clear never fails on it.
+      await assertSucceeds(ref(as('staffS1'), 'Notification', 'nMine').delete());
+      await assertSucceeds(ref(as('staffS1'), 'Notification', 'neverExisted').delete());
+      const mine = as('staffS1');
+      const batch = mine.batch();
+      batch.delete(ref(mine, 'Notification', 'nMine'));
+      batch.delete(ref(mine, 'Notification', 'nAdmin')); // someone else's: the whole batch is refused
+      await assertFails(batch.commit());
+      await assertFails(anon().collection('Notification').doc('neverExisted').delete());
+      await assertFails(ref(as('staffS1'), 'Notification', 'nNew').set({ user_id: 'staffS1', title: 'fake' }));
+      await assertSucceeds(as('staffS1').collection('Notification').where('user_id', '==', 'staffS1').get());
+    });
+    it('access requests: readable by their recipients, the requester and platform admins; written only by the server', async () => {
+      await assertSucceeds(ref(as('adminS1'), 'AccessRequest', 'ar1').get());
+      await assertSucceeds(ref(as('staffS1'), 'AccessRequest', 'ar1').get());
+      await assertSucceeds(ref(as('pa'), 'AccessRequest', 'ar1').get());
+      await assertFails(ref(as('ownerA'), 'AccessRequest', 'ar1').get());
+      await assertFails(ref(as('viewerS1'), 'AccessRequest', 'ar1').get());
+      await assertSucceeds(as('adminS1').collection('AccessRequest').where('recipients', 'array-contains', 'adminS1').where('status', '==', 'pending').get());
+      await assertSucceeds(as('staffS1').collection('AccessRequest').where('requester_uid', '==', 'staffS1').get());
+      await assertFails(as('viewerS1').collection('AccessRequest').where('status', '==', 'pending').get());
+      await assertFails(ref(as('adminS1'), 'AccessRequest', 'ar1').update({ status: 'granted' }));
+      await assertFails(ref(as('staffS1'), 'AccessRequest', 'ar2').set({ requester_uid: 'staffS1', recipients: ['staffS1'], status: 'pending' }));
+      await assertFails(ref(as('pa'), 'AccessRequest', 'ar1').delete());
     });
   });
 

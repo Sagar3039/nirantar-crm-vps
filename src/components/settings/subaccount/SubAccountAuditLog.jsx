@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollText, Loader2 } from "lucide-react";
+import { ScrollText, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, EmptyState, StatusPill, Toolbar, SearchInput, NativeSelect } from "@/components/app/kit";
-import { listSubAccountAuditLogs, errorText } from "./api";
+import { listSubAccountAuditLogs, errorText, isPermissionDenied } from "./api";
 
 const CATEGORIES = [
   { value: "", label: "All Events" },
@@ -19,6 +19,8 @@ const TONE = { team: "neutral", security: "amber", settings: "blue", billing: "b
 /**
  * Security-relevant events for one sub-account (AuditLog docs written by Cloud Functions).
  * Cursor pagination: "Load More" appends the next page.
+ * Only account admins may read the log (listAuditLogs + the AuditLog rule); Settings normally locks the tab for
+ * everyone else, and if a non-admin still gets here the refusal is shown as a plain note, not an error.
  */
 export default function SubAccountAuditLog({ accountId }) {
   const [category, setCategory] = useState("");
@@ -29,6 +31,7 @@ export default function SubAccountAuditLog({ accountId }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [denied, setDenied] = useState(false);
 
   // Debounce the search box so typing does not fire one request per key.
   useEffect(() => {
@@ -39,6 +42,7 @@ export default function SubAccountAuditLog({ accountId }) {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setDenied(false);
     try {
       const res = await listSubAccountAuditLogs({ accountId, category, search: query });
       setItems(res?.items || []);
@@ -46,7 +50,8 @@ export default function SubAccountAuditLog({ accountId }) {
     } catch (err) {
       setItems([]);
       setCursor(null);
-      setError(errorText(err, "Could not load audit logs."));
+      if (isPermissionDenied(err)) setDenied(true);
+      else setError(errorText(err, "Could not load audit logs."));
     } finally {
       setLoading(false);
     }
@@ -62,7 +67,8 @@ export default function SubAccountAuditLog({ accountId }) {
       setItems((prev) => [...prev, ...(res?.items || [])]);
       setCursor(res?.nextCursor || null);
     } catch (err) {
-      setError(errorText(err, "Could not load more events."));
+      if (isPermissionDenied(err)) setDenied(true);
+      else setError(errorText(err, "Could not load more events."));
     } finally {
       setLoadingMore(false);
     }
@@ -70,7 +76,7 @@ export default function SubAccountAuditLog({ accountId }) {
 
   return (
     <Section flush title="Security Events" description="Team, role, settings and API changes recorded by the server. These cannot be edited.">
-      <Toolbar className="border-b border-line px-5 py-3">
+      {!denied && <Toolbar className="border-b border-line px-5 py-3">
         <SearchInput size="sm" value={search} onChange={setSearch} placeholder="Search by event or person" className="w-full sm:w-64" />
         <label className="flex items-center gap-2 text-[12.5px] text-ink-3">
           <span className="sr-only">Event type</span>
@@ -78,9 +84,15 @@ export default function SubAccountAuditLog({ accountId }) {
             {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </NativeSelect>
         </label>
-      </Toolbar>
+      </Toolbar>}
       {loading ? (
         <p className="px-5 py-6 text-[13px] text-ink-3">Loading…</p>
+      ) : denied ? (
+        <EmptyState
+          icon={Lock}
+          title="Only account admins can see security events"
+          body="Ask an admin of this account if you need something looked up."
+        />
       ) : error ? (
         <div className="flex items-center justify-between gap-4 px-5 py-5">
           <p role="alert" className="text-[13px] text-red-300">{error}</p>

@@ -10,6 +10,7 @@ import {
   MessageSquare, CreditCard, ExternalLink, PenLine, FileText, Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "@/components/app/kit";
@@ -27,6 +28,8 @@ const EVENT_ICON = {
   created: FileText, sent: Send, viewed: Eye, signed: PenLine, declined: XCircle, completed: CheckCircle2, voided: Ban,
   expired: Clock, reminder: BellRing, resent: Send, downloaded: Download, paid: CreditCard,
 };
+// Documents are read-only only for viewers (anyone else who can see them can edit them).
+const LOCK_REASON = "Viewers can look but not change anything.";
 const TONE_TEXT = { neutral: "text-ink-3", blue: "text-blue-300", green: "text-emerald-300", amber: "text-amber-300", red: "text-red-300" };
 
 export default function DocumentDetailDrawer({
@@ -55,9 +58,9 @@ export default function DocumentDetailDrawer({
     { label: "Copy signing link", icon: Link2, hidden: !waiting || !canEdit, onSelect: () => run("link", () => copyLinkAction({ accountId, doc }).then((r) => { if (r === "pick") { toast.info("Several people can sign now. Use Copy link next to the person."); document.getElementById("doc-recipients")?.focus(); } })) },
     { label: "Duplicate", icon: Copy, hidden: !canEdit, onSelect: () => run("dup", async () => { const id = await duplicateAction({ doc, uid }); if (id) onCreated?.(id); }) },
     { label: "Save as template", icon: FilePlus2, hidden: !canEdit, onSelect: () => run("tpl", () => saveAsTemplateAction({ doc, uid })) },
-    { separator: true, hidden: !canEdit || (!canVoidDocument(doc) && !canDeleteDocument(doc)) },
-    { label: "Void", icon: Ban, danger: true, hidden: !canEdit || !canVoidDocument(doc), onSelect: () => run("void", () => voidAction({ accountId, doc })) },
-    { label: "Delete", icon: Trash2, danger: true, hidden: !canEdit || !canDeleteDocument(doc), onSelect: () => run("del", async () => { if (await deleteAction({ doc })) onOpenChange?.(false); }) },
+    { separator: true, hidden: !canVoidDocument(doc) && !canDeleteDocument(doc) },
+    { label: "Void", icon: Ban, danger: true, hidden: !canVoidDocument(doc), locked: !canEdit && "Void documents", onSelect: () => run("void", () => voidAction({ accountId, doc })) },
+    { label: "Delete", icon: Trash2, danger: true, hidden: !canDeleteDocument(doc), locked: !canEdit && "Delete documents", onSelect: () => run("del", async () => { if (await deleteAction({ doc })) onOpenChange?.(false); }) },
   ];
 
   return (
@@ -75,14 +78,18 @@ export default function DocumentDetailDrawer({
               {[contactName && `For ${contactName}`, value.hasPricing && formatMoney(value.total, value.currency), toMillis(doc.sent_at) ? `Sent ${fmtDate(doc.sent_at)}` : `Created ${fmtDate(doc.created_at)}`].filter(Boolean).join(" · ")}
             </SheetDescription>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              {isDraft(doc) && canEdit && (
+              {isDraft(doc) && (canEdit ? (
                 <Button size="sm" onClick={() => onSend?.(doc)}><Send aria-hidden="true" /> Send</Button>
-              )}
-              {waiting && canEdit && (
+              ) : (
+                <LockedButton variant="default" size="sm" icon={Send} label="Send documents" requestKey="payments" accountId={accountId} reason={LOCK_REASON}>Send</LockedButton>
+              ))}
+              {waiting && (canEdit ? (
                 <Button size="sm" variant="outline" disabled={busy === "remind"} onClick={() => run("remind", () => remindAction({ accountId, doc }))}>
                   <BellRing aria-hidden="true" /> Remind
                 </Button>
-              )}
+              ) : (
+                <LockedButton size="sm" icon={BellRing} label="Send reminders" requestKey="payments" accountId={accountId} reason={LOCK_REASON}>Remind</LockedButton>
+              ))}
               <Button size="sm" variant="outline" onClick={() => setPreview(true)}>
                 <Eye aria-hidden="true" /> {status === "completed" ? "Signed copy" : "View"}
               </Button>

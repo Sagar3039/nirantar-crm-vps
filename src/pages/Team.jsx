@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
 import {
   Users, UserCheck, Eye, Search, Check, Shield, Building2,
@@ -23,6 +24,7 @@ import { functions, db } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
+import AccessRequestsPanel from "@/components/access/AccessRequestsPanel";
 
 // Keyboard activation for non-button clickable containers (Enter / Space).
 const onKeyActivate = (handler) => (e) => {
@@ -216,6 +218,7 @@ const ROLE_GUIDE = [
 
 export default function Team({ inSettings = false }) {
   const { user, activeAgencyId, setActiveAgencyId } = useAuth();
+  const navigate = useNavigate();
   const [members, setMembers] = useState([]);
   const [subAccounts, setSubAccounts] = useState([]);
   const [agencies, setAgencies] = useState([]);
@@ -468,6 +471,23 @@ export default function Team({ inSettings = false }) {
     setMemberPermissions(merged);
   };
 
+  // Access requests: a sub-account ask is changed in that sub-account's My Staff (opened on the person); an
+  // agency-level ask in this page's Feature Permissions for the person.
+  const openStaffForRequest = (req) => {
+    if (req.sub_account_id) {
+      navigate(`/account/${encodeURIComponent(req.sub_account_id)}/settings-account?tab=my-staff&request=${encodeURIComponent(req.id)}&open=staff`);
+      return true;
+    }
+    const member = members.find((m) => m.id === req.requester_uid);
+    if (!member) {
+      toast.info(loading ? "The team list is still loading. Try again in a moment." : `${req.requester_name || req.requester_email || "This person"} isn't on your team list.`);
+      return false;
+    }
+    setActiveTab("roster");
+    openPermissionsModal(member);
+    return true;
+  };
+
   const handleToggleMemberPerm = (categoryId, permKey) => {
     setMemberPermissions((prev) => ({
       ...prev,
@@ -713,6 +733,15 @@ export default function Team({ inSettings = false }) {
       >
         <PageTabs items={viewTabs} value={activeTab} onChange={setActiveTab} />
       </PageHeader>
+
+      {/* Pending access / upgrade asks sent to me, across the agency (renders nothing when there are none). */}
+      <AccessRequestsPanel
+        onOpenStaff={openStaffForRequest}
+        staffReady={!loading}
+        onResolved={(req, { granted }) => {
+          if (granted && !req.sub_account_id) load();
+        }}
+      />
 
       <StatGrid>
         <StatCard label="Members" value={agencyMembers.length} hint={`${adminCount} admin${adminCount === 1 ? "" : "s"}`} icon={Users} />

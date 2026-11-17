@@ -16,10 +16,13 @@ const scoped = async (coll, accountId, extra) => {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 };
 
-const paymentsBlocked = (user, accountId) =>
-  user?.role === "viewer"
-  || user?.subaccount_access?.[accountId]?.role === "viewer"
-  || (user?.role === "staff" && user?.permissions?.payments?.enabled === false);
+const paymentsBlocked = (user, accountId) => {
+  // This sub-account's role/permissions win over the account-wide ones (same as the server's check).
+  const scoped = user?.subaccount_access?.[accountId];
+  const role = scoped?.role || user?.role;
+  const pay = ((scoped && scoped.permissions) || user?.permissions || {}).payments;
+  return role === "viewer" || (role === "staff" && (pay === false || pay?.enabled === false));
+};
 
 const nameMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r.name || r.title || "Untitled"]));
 

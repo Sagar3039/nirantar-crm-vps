@@ -1,5 +1,5 @@
 /** Small pieces of the Workflows list: sortable headers, keyboard-accessible row menus, loading skeleton. */
-import { ChevronDown, ChevronUp, MoreVertical } from "lucide-react";
+import { ChevronDown, ChevronUp, Lock, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -22,7 +22,9 @@ export function SortTh({ label, k, sort, onSort, className, align, title }) {
 /**
  * Row "…" menu. Radix menu: opens with Enter / Space / ArrowDown, arrow keys move, Esc closes and returns focus, and
  * it renders in a portal so the scrolling table never clips it.
- * items: [{ label, icon?, onSelect, disabled?, danger?, hidden?, separator? }]
+ * items: [{ label, icon?, onSelect, disabled?, danger?, hidden?, separator?, locked? }]
+ *   locked - what the person's role lacks ("Publish workflows"): the item stays visible, disabled, with a lock and a
+ *            "Locked - ask an admin for ..." tooltip, so people know the action exists and how to get it.
  */
 export function RowMenu({ label, items }) {
   const visible = items.filter((i) => i && !i.hidden);
@@ -38,12 +40,14 @@ export function RowMenu({ label, items }) {
         {visible.map((item, i) => (item.separator ? <DropdownMenuSeparator key={`sep-${i}`} /> : (
           <DropdownMenuItem
             key={item.label}
-            disabled={item.disabled}
+            disabled={item.disabled || Boolean(item.locked)}
             onSelect={() => item.onSelect?.()}
-            className={cn("text-[13px]", item.danger && "text-red-300 focus:text-red-200")}
+            title={item.locked ? `Locked - ask an admin for '${item.locked}'` : undefined}
+            className={cn("text-[13px]", item.danger && "text-red-300 focus:text-red-200", item.locked && "cursor-not-allowed data-[disabled]:pointer-events-auto")}
           >
             {item.icon ? <item.icon aria-hidden="true" className="h-4 w-4 opacity-80" /> : null}
             {item.label}
+            {item.locked ? <><Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span></> : null}
           </DropdownMenuItem>
         )))}
       </DropdownMenuContent>

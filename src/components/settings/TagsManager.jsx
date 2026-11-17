@@ -12,7 +12,7 @@ import {
   updateDoc, getDoc, writeBatch
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { captureSnapshot } from "@/utils/versionHistory";
+import { captureSnapshot, isPermissionDenied } from "@/utils/versionHistory";
 import {
   Dialog,
   DialogContent,
@@ -291,7 +291,9 @@ export default function TagsManager({ accountId }) {
               tags: actualTags.map(t => t.name)
             });
           } catch (syncErr) {
-            console.warn("Could not sync cleaned tags to SubAccount:", syncErr);
+            // Viewers can't write the SubAccount: expected on every visit, so not worth a warning.
+            if (isPermissionDenied(syncErr)) console.debug("Tags sync skipped: read-only access to this sub-account");
+            else console.warn("Could not sync cleaned tags to SubAccount:", syncErr);
           }
         }
 
@@ -318,6 +320,8 @@ export default function TagsManager({ accountId }) {
   const saveToSubAccount = async (newTags, newCategories = categories) => {
     try {
       const tagNames = newTags.map(t => t.name);
+      // For staff this records nothing (only account admins may create snapshots) and stays quiet; the catch only
+      // makes sure a snapshot problem can never block the tag save below.
       await captureSnapshot({
         subAccountId: accountId,
         scope: "settings",

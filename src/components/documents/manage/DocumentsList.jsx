@@ -8,6 +8,8 @@ import {
   FileSignature, Plus, Pencil, Eye, Send, BellRing, Link2, Download, Copy, FilePlus2, Ban, Trash2, SlidersHorizontal, X, AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { PageTabs, Toolbar, SearchInput, NativeSelect, EmptyState, Pagination } from "@/components/app/kit";
@@ -56,7 +58,7 @@ export default function DocumentsList({
     return [
       { label: isDraft(d) && canEdit ? "Edit" : "Open", icon: isDraft(d) && canEdit ? Pencil : Eye, onSelect: () => onOpen(d) },
       { label: "Details and activity", icon: Eye, hidden: isDraft(d), onSelect: () => onDetails(d) },
-      { label: "Send", icon: Send, hidden: !isDraft(d) || !canEdit, onSelect: () => onSend(d) },
+      { label: "Send", icon: Send, hidden: !isDraft(d), locked: !canEdit && "Send documents", onSelect: () => onSend(d) },
       { label: "Resend reminder", icon: BellRing, hidden: !waiting || !canEdit, onSelect: () => remindAction({ accountId, doc: d }) },
       {
         label: "Copy signing link", icon: Link2, hidden: !waiting || !canEdit,
@@ -68,9 +70,9 @@ export default function DocumentsList({
       { label: "Download PDF", icon: Download, onSelect: () => downloadAction({ accountId, doc: d }) },
       { label: "Duplicate", icon: Copy, hidden: !canCreate, onSelect: async () => { const id = await duplicateAction({ doc: d, uid }); if (id) onCreated?.(id); } },
       { label: "Save as template", icon: FilePlus2, hidden: !canEdit, onSelect: () => saveAsTemplateAction({ doc: d, uid }) },
-      { separator: true, hidden: !canEdit || (!canVoidDocument(d) && !canDeleteDocument(d)) },
-      { label: "Void", icon: Ban, danger: true, hidden: !canEdit || !canVoidDocument(d), onSelect: () => voidAction({ accountId, doc: d }) },
-      { label: "Delete", icon: Trash2, danger: true, hidden: !canEdit || !canDeleteDocument(d), onSelect: () => deleteAction({ doc: d }) },
+      { separator: true, hidden: !canVoidDocument(d) && !canDeleteDocument(d) },
+      { label: "Void", icon: Ban, danger: true, hidden: !canVoidDocument(d), locked: !canEdit && "Void documents", onSelect: () => voidAction({ accountId, doc: d }) },
+      { label: "Delete", icon: Trash2, danger: true, hidden: !canDeleteDocument(d), locked: !canEdit && "Delete documents", onSelect: () => deleteAction({ doc: d }) },
     ];
   };
 
@@ -85,7 +87,9 @@ export default function DocumentsList({
         icon={AlertTriangle}
         title={error === "denied" ? "You don't have access to documents here" : "Documents couldn't be loaded"}
         body={error === "denied" ? "Ask a sub-account admin to give you access to Payments." : "Check your connection and try again."}
-        action={error === "denied" ? null : <Button variant="outline" onClick={onRetry}>Try again</Button>}
+        action={error === "denied"
+          ? <RequestAccessButton accountId={accountId} requestKey="payments" label="Documents & Contracts" />
+          : <Button variant="outline" onClick={onRetry}>Try again</Button>}
       />
     );
   } else if (!docs.length) {
@@ -94,7 +98,9 @@ export default function DocumentsList({
         icon={FileSignature}
         title="No documents yet"
         body="Create a proposal or contract, send it for e-signature, and follow every view and signature here."
-        action={canCreate ? <Button onClick={onNew}><Plus aria-hidden="true" /> New document</Button> : null}
+        action={canCreate
+          ? <Button onClick={onNew}><Plus aria-hidden="true" /> New document</Button>
+          : <LockedButton variant="default" icon={Plus} label="Create documents" requestKey="payments" accountId={accountId} reason="Viewers can look but not change anything.">New document</LockedButton>}
       />
     );
   } else if (!rows.length) {

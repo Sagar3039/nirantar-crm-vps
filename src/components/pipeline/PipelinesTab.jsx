@@ -9,9 +9,11 @@ import {
   Star,
   MoreHorizontal,
   ChevronRight,
-  Loader2
+  Loader2,
+  Lock
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,7 +34,8 @@ import { stagesForEditing } from "./manage/stageModel";
  * Props from the board: pipelines, deals (all loaded opportunities of the sub-account), activePipelineId,
  * onSelectPipeline(id), onEditPipeline(p), onCreatePipeline(), onDuplicatePipeline(p), onDeletePipeline(id),
  * onSetDefaultPipeline(id). Optional: accountId (else pipeline.sub_account_id), currency (else the deals' own / USD),
- * canManage / canCreate / canDelete (default true: hide Edit + Set default / Create + Duplicate / Delete),
+ * canManage / canCreate / canDelete (default true; when false, Create Pipeline and Delete stay visible with a lock that
+ * explains why and lets the person ask an admin - lockReason replaces the default "Your role doesn't include" text),
  * confirmsDelete (onDeletePipeline already asks where the opportunities go and confirms: call it directly).
  */
 export default function PipelinesTab({
@@ -50,6 +53,7 @@ export default function PipelinesTab({
   canManage = true,
   canCreate = true,
   canDelete = true,
+  lockReason,
   confirmsDelete = false
 }) {
   const { requestDelete, checkingId, dialog } = usePipelineDelete({
@@ -94,6 +98,18 @@ export default function PipelinesTab({
             <Plus aria-hidden="true" />
             Create Pipeline
           </Button>
+        ) : !canCreate ? (
+          <LockedButton
+            variant="default"
+            size="sm"
+            icon={Plus}
+            label="Create pipelines"
+            requestKey={canManage ? "opportunities:create_deals" : "opportunities:edit_deals"}
+            accountId={accountId}
+            reason={lockReason}
+          >
+            Create Pipeline
+          </LockedButton>
         ) : null
       }
     >
@@ -205,6 +221,20 @@ export default function PipelinesTab({
                                 <Copy aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                                 Duplicate Pipeline
                               </DropdownMenuItem>
+                            )}
+                            {!canDelete && pipelines.length > 1 && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  disabled
+                                  title="Locked - ask an admin for 'Delete pipelines'"
+                                  className="cursor-not-allowed gap-2 data-[disabled]:pointer-events-auto"
+                                >
+                                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                                  Delete Pipeline…
+                                  <Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span>
+                                </DropdownMenuItem>
+                              </>
                             )}
                             {canDelete && pipelines.length > 1 && onDeletePipeline && (
                               <>

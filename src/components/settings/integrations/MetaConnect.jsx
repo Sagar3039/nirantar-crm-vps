@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, Facebook, Instagram, Loader2, RefreshCw, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import LockedButton from "@/components/access/LockedButton";
 import { functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
 
@@ -134,8 +135,10 @@ function ConnectionRow({ conn, kind, meta }) {
 
 /**
  * Card for "facebook" (Messenger) or "instagram" (DMs). Same look as the other integration cards.
+ * Without `meta.canManage` (not an admin) the connect button stays visible but locked, so people can ask for access.
  */
 export function MetaConnectCard({ kind, item, meta }) {
+  const { accountId } = useParams();
   const Icon = kind === "instagram" ? Instagram : Facebook;
   const items = kind === "instagram" ? meta.connections.filter((c) => c.ig_account_id) : meta.connections;
   const hasPages = meta.connections.length > 0;
@@ -176,14 +179,27 @@ export function MetaConnectCard({ kind, item, meta }) {
       </div>
       <p className="text-[13px] text-ink-3 leading-relaxed mb-3">{item.description}</p>
       <div className="flex-1 mb-4">{body}</div>
-      {!meta.loading && !meta.error && meta.appConfigured && meta.canManage && (
+      {!meta.loading && !meta.error && meta.appConfigured && (meta.canManage ? (
         <Button type="button" size="sm" variant={hasPages ? "outline" : "default"} className="w-full" disabled={meta.connecting} onClick={meta.connect}>
           {meta.connecting ? <Loader2 aria-hidden="true" className="animate-spin" /> : hasPages ? <RefreshCw aria-hidden="true" /> : <Icon aria-hidden="true" />}
           {hasPages ? "Reconnect or add Pages" : "Connect Facebook & Instagram"}
         </Button>
-      )}
+      ) : (
+        <LockedButton
+          size="sm"
+          variant={hasPages ? "outline" : "default"}
+          className="w-full"
+          icon={hasPages ? RefreshCw : Icon}
+          label="Connect Facebook & Instagram"
+          requestKey="settings:integrations"
+          accountId={accountId || null}
+          help="Only account admins can change this."
+        >
+          {hasPages ? "Reconnect or add Pages" : "Connect Facebook & Instagram"}
+        </LockedButton>
+      ))}
       {!meta.loading && hasPages && !meta.canManage && (
-        <p className="text-[12px] text-ink-4">Only sub-account admins can change this connection.</p>
+        <p className="mt-2 text-[12px] text-ink-4">Only sub-account admins can change this connection.</p>
       )}
     </div>
   );

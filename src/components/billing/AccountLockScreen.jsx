@@ -7,12 +7,14 @@ import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { agencyTarget, bill, subTarget, catalog as fetchCatalog } from "@/lib/billingApi";
 import { CardDialog, fmtDate } from "./shared";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 
 /**
  * What a locked-out user sees (GoHighLevel behaviour):
  *  - agency owner of a locked agency: why it is locked, when data gets deleted, and how to reactivate
  *  - SaaS client whose payment failed / who cancelled: admins pay right here, users contact the agency
- *  - user of a paused sub-account, or of a locked agency: "contact your agency" with its phone + email
+ *  - user of a paused sub-account, or of a locked agency: a one-click "Tell my agency" request plus the agency's
+ *    phone + email
  *  - suspended accounts: contact support
  */
 const COPY = {
@@ -28,6 +30,23 @@ const COPY = {
   subaccount_deleted: { icon: AlertTriangle, title: "This account is being deleted", body: "Your agency has scheduled this account for deletion. Please contact your agency if this is a mistake." },
   saas_payment_failed: { icon: CreditCard, title: "Payment failed", body: "Your subscription payment failed, so this account is paused. Update your card to restore access instantly." },
   saas_canceled: { icon: AlertTriangle, title: "Subscription cancelled", body: "Your subscription has ended, so this account is paused." },
+};
+
+/**
+ * For people who cannot fix the lock themselves: one click tells whoever can (kind "plan" goes to the agency owner,
+ * see src/lib/accessRequests.js). Suspensions are handled by support, so they get no request.
+ */
+const AGENCY_ASK = { key: "billing:reactivate", label: "Reactivate the subscription", cta: "Tell my agency" };
+const ASK = {
+  agency_inactive: AGENCY_ASK,
+  trial_expired: { ...AGENCY_ASK, cta: "Tell the agency owner" },
+  payment_failed: { ...AGENCY_ASK, cta: "Tell the agency owner" },
+  canceled: { ...AGENCY_ASK, cta: "Tell the agency owner" },
+  paused: { ...AGENCY_ASK, cta: "Tell the agency owner" },
+  saas_payment_failed: { ...AGENCY_ASK, label: "Update the card and reactivate" },
+  saas_canceled: AGENCY_ASK,
+  subaccount_paused: { key: "billing:resume_account", label: "Resume this account", cta: "Ask to resume" },
+  subaccount_deleted: { key: "billing:keep_account", label: "Keep this account", cta: "Ask to keep it" },
 };
 
 export default function AccountLockScreen({ accountId = null }) {
@@ -46,6 +65,8 @@ export default function AccountLockScreen({ accountId = null }) {
   const saasCanFix = reason.startsWith("saas_") && accountId && ent.canManageBilling;
   const contact = ent.agencyContact;
   const showContact = !ownerCanFix && !saasCanFix && !["suspended", "platform_suspended"].includes(reason);
+  const ask = showContact && !(user?.isAgencyOwner || user?.isPlatformAdmin) ? ASK[reason] || null : null;
+  const subBilling = accountId ? `/account/${accountId}/settings-account?tab=billing` : null;
 
   const run = async (fn, ok) => {
     setBusy(true);
@@ -74,7 +95,9 @@ export default function AccountLockScreen({ accountId = null }) {
       ? <Button onClick={() => navigate("/settings?tab=billing")}>{reason === "payment_failed" ? "Update Card and Pay" : "Reactivate Account"}</Button>
       : saasCanFix
         ? <Button disabled={busy} onClick={openCard}>{reason === "saas_canceled" ? "Reactivate Subscription" : "Update Card and Pay"}</Button>
-        : null;
+        : ask
+          ? <RequestAccessButton accountId={accountId} kind="plan" requestKey={ask.key} label={ask.label}>{ask.cta}</RequestAccessButton>
+          : null;
 
   return (
     <div className="flex min-h-[70vh] items-center justify-center px-5 py-10">
@@ -93,8 +116,10 @@ export default function AccountLockScreen({ accountId = null }) {
 
         <div className="mt-6 flex flex-col items-center gap-2">
           {primary && <div className="flex w-full justify-center [&>button]:w-full [&>button]:max-w-[280px]">{primary}</div>}
+          {ask && <p className="text-[12px] leading-5 text-ink-4">Sends {contact?.name || "your agency"} a notification in the app. You&rsquo;ll get back in as soon as they fix it.</p>}
           <div className="flex flex-wrap items-center justify-center gap-1">
             {ownerCanFix && reason === "paused" && <Button variant="ghost" size="sm" onClick={() => navigate("/settings?tab=billing")}>Open Billing</Button>}
+            {saasCanFix && subBilling && <Button variant="ghost" size="sm" onClick={() => navigate(subBilling)}>Open Billing</Button>}
             <Button variant={primary ? "ghost" : "outline"} size="sm" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-3.5 h-3.5" /> Log Out</Button>
           </div>
         </div>

@@ -4,9 +4,10 @@ import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { toast } from "sonner";
 import {
   Plus, Trash2, Pencil, Copy, Send, Ban, Loader2, FileText, Package, Link2, Repeat, Receipt, ExternalLink, Download, Banknote, Undo2,
-  AlertTriangle, FileSignature, Tag, CheckCircle2, ArrowRightLeft, Pause, Play, X,
+  AlertTriangle, FileSignature, Tag, CheckCircle2, ArrowRightLeft, Pause, Play, X, Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -698,7 +699,9 @@ function CouponsTab({ accountId, isAdmin }) {
   const t0 = today();
   return (
     <Panel flush title="Coupons" desc="Discount codes for payment links (customers type them at checkout), invoices and estimates."
-      actions={isAdmin && <Button size="sm" onClick={() => setEdit({ code: "", name: "", type: "percent", value: "", expires_on: "", max_uses: "", is_active: true })}><Plus aria-hidden="true" /> New Coupon</Button>}>
+      actions={isAdmin
+        ? <Button size="sm" onClick={() => setEdit({ code: "", name: "", type: "percent", value: "", expires_on: "", max_uses: "", is_active: true })}><Plus aria-hidden="true" /> New Coupon</Button>
+        : <AdminOnlyNote accountId={accountId} label="Manage coupons" text="Only admins of this account can create or change coupons." />}>
       {data.items.length === 0 ? <div className="border-t border-line"><EmptyState icon={Tag} title="No coupons yet" body="Create a percent or fixed-amount code with an optional expiry date and usage limit." /></div> : (
         <div className="overflow-x-auto"><table className="w-full">
           <thead><tr><Th>Code</Th><Th>Discount</Th><Th>Used</Th><Th>Expires</Th><Th>Status</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
@@ -742,6 +745,19 @@ function CouponsTab({ accountId, isAdmin }) {
 }
 
 /* ================================================================ settings */
+/** Admin-only part of Payments: say so (instead of silently hiding the controls) and let the person ask an admin. */
+function AdminOnlyNote({ accountId, text, label, className }) {
+  return (
+    <div role="note" className={cn("flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3", className)}>
+      <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">{text}</span>
+      <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="payments:admin" label={label}>
+        Ask an admin
+      </RequestAccessButton>
+    </div>
+  );
+}
+
 function SettingsTab({ accountId, status, onChanged }) {
   const s = status.settings;
   const [form, setForm] = useState(() => ({
@@ -763,6 +779,14 @@ function SettingsTab({ accountId, status, onChanged }) {
 
   return (
     <div className="grid max-w-3xl gap-6">
+      {!isAdmin && (
+        <AdminOnlyNote
+          accountId={accountId}
+          label="Payment settings"
+          text="View only. Only admins of this account can change payment settings - ask one to make the change for you, or to make you an admin."
+          className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+        />
+      )}
       <SubAccountStripeConnect accountId={accountId} connection={status.connection} stripe={status.stripe} isAdmin={isAdmin} onChanged={onChanged} />
 
       <Panel title="Business Details" desc="Shown on invoices, estimates, emails and the payment page." actions={saveBtn("biz", () => save("biz", { business: form.business }, "Business details saved"))}>

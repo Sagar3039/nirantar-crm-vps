@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   Mic, Voicemail, PhoneIncoming, PhoneOutgoing, Search, Trash2, Settings2, Loader2,
-  ChevronDown, ChevronUp, ShieldAlert, X, User, Clock, ListMusic,
+  ChevronDown, ChevronUp, X, User, Clock, ListMusic,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser } from "@/lib/permissions";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import AccessWall from "@/components/access/AccessWall";
 import { Input } from "@/components/ui/input";
 import { Page, PageHeader, PageTabs, Section, Segmented, StatCard, StatGrid, EmptyState, Toolbar } from "@/components/app/kit";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
@@ -53,8 +55,10 @@ const TRIGGER_LABEL = { manual: "Recorded by agent", auto: "Auto-recorded", voic
 export default function AccountRecordings() {
   const { accountId } = useParams();
   const { user } = useAuth();
-  const allowed = canAccessRecordings(user);
-  const isAdmin = canManageRecordings(user);
+  // Same scoped role / permissions the sidebar uses (subaccount_access[accountId] wins over the global profile).
+  const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
+  const allowed = canAccessRecordings(scopedUser);
+  const isAdmin = canManageRecordings(scopedUser);
 
   const [tab, setTab] = useState("recordings");
   const [recordings, setRecordings] = useState(null); // null = loading
@@ -171,16 +175,14 @@ export default function AccountRecordings() {
 
   if (!allowed) {
     return (
-      <Page width="narrow">
-        <PageHeader title="Call Recordings" />
-        <Section>
-          <EmptyState
-            icon={ShieldAlert}
-            title="You don't have access to call recordings"
-            body="Ask an admin to give you the “Access Call Recordings” permission in Team settings."
-          />
-        </Section>
-      </Page>
+      <AccessWall
+        label="Call Recordings"
+        requestKey="recordings"
+        accountId={accountId}
+        icon={ListMusic}
+        reason="Listening to call recordings isn’t part of your role."
+        help="An account admin can grant 'Access Call Recordings' in Settings > My Staff."
+      />
     );
   }
 

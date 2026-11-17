@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
-import { Target, Plus, Trash2, Loader2, RefreshCw } from "lucide-react";
+import { Target, Plus, Trash2, Loader2, RefreshCw, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Section, EmptyState, Field, NativeSelect, FormDialog } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { loadSubAccount, saveSubAccountFields, recomputeContactScores, errorText } from "./api";
+
+const REQUEST_KEY = "settings:manage-scoring";
+const ADMIN_ONLY_HELP = "Only account admins can change this.";
 
 /** Rule types understood by the agencyContactScore trigger (functions/src/wave/agency.js). */
 const TYPES = [
@@ -36,6 +41,7 @@ const newRule = () => ({ id: `r_${Date.now().toString(36)}`, type: "has_tag", ta
  * Contact scoring: SubAccount.scoring_rules = [{ id, type, tag?, field?, value?, points }].
  * A Firestore trigger adds up the points of every matching rule into Contact.score on each contact write;
  * "Recompute Scores" re-scores existing contacts after the rules change.
+ * Admins only (`canEdit`): everyone else sees the rules read-only, with "Add Rule" locked and a "Request edit access" note.
  */
 export default function ScoringRules({ accountId, canEdit }) {
   const [rules, setRules] = useState([]);
@@ -104,14 +110,24 @@ export default function ScoringRules({ accountId, canEdit }) {
   if (loading) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
 
   const maxScore = rules.reduce((s, r) => s + Math.max(0, Number(r.points) || 0), 0);
+  const lockProps = { accountId, requestKey: REQUEST_KEY, help: ADMIN_ONLY_HELP };
 
   return (
     <>
+      {!canEdit && (
+        <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
+          <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+          <span className="min-w-0 flex-1">View only. Only account admins can add or change scoring rules.</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit scoring rules">
+            Request edit access
+          </RequestAccessButton>
+        </div>
+      )}
       <Section
         flush
         title="Contact Score Rules"
         description={rules.length ? `A contact that matches every positive rule scores ${maxScore}. Scores update whenever a contact is saved.` : "Give points to contacts that match a rule. The total is the contact's score."}
-        actions={canEdit && (
+        actions={canEdit ? (
           <div className="flex gap-2">
             {rules.length > 0 && (
               <Button variant="outline" size="sm" onClick={recompute} disabled={recomputing}>
@@ -121,6 +137,8 @@ export default function ScoringRules({ accountId, canEdit }) {
             )}
             <Button size="sm" onClick={() => { setErrors({}); setDialog(newRule()); }}><Plus aria-hidden="true" />Add Rule</Button>
           </div>
+        ) : (
+          <LockedButton variant="default" size="sm" icon={Plus} label="Edit scoring rules" {...lockProps}>Add Rule</LockedButton>
         )}
       >
         {rules.length === 0 ? (
@@ -128,7 +146,9 @@ export default function ScoringRules({ accountId, canEdit }) {
             icon={Target}
             title="No scoring rules yet"
             body="Add a rule such as “Has tag hot-lead: +20” to rank your contacts by how likely they are to buy."
-            action={canEdit && <Button size="sm" onClick={() => { setErrors({}); setDialog(newRule()); }}>Add Rule</Button>}
+            action={canEdit
+              ? <Button size="sm" onClick={() => { setErrors({}); setDialog(newRule()); }}>Add Rule</Button>
+              : <LockedButton variant="default" size="sm" label="Edit scoring rules" {...lockProps}>Add Rule</LockedButton>}
           />
         ) : (
           <ul className="divide-y divide-line">

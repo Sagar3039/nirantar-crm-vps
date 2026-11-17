@@ -158,7 +158,7 @@ const recordingAudio = onRequest({ cors: true, timeoutSeconds: 120, memory: "512
     const fakeRequest = { auth: { uid: decoded.uid } };
     const caller = await guard.requireActiveUser(fakeRequest);
     await guard.requireAccountAccess(fakeRequest, recording.sub_account_id);
-    if (!rec.canAccessRecordings(caller.profile)) {
+    if (!rec.canAccessRecordings(caller.profile, recording.sub_account_id)) {
       throw new HttpsError("permission-denied", "You do not have permission to access call recordings.");
     }
 

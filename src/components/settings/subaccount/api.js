@@ -49,14 +49,20 @@ export function formatBytes(bytes) {
   return `${v.toFixed(v >= 10 ? 0 : 1)} ${units[i]}`;
 }
 
-/** Turns a Firebase callable error into a sentence the user can act on. */
+/** True for a Firestore or callable "permission-denied" error. */
+export const isPermissionDenied = (err) => err?.code === "permission-denied" || err?.code === "functions/permission-denied";
+
+/**
+ * Turns a Firebase callable error into a sentence the user can act on. Callers use it for loads and saves alike,
+ * so the permission wording stays neutral (not "change this").
+ */
 export function errorText(err, fallback = "Something went wrong. Try again.") {
   if (!err) return fallback;
   if (err.code === "functions/not-found" || /not[- ]found/i.test(err.code || "")) {
     return "This feature is not deployed yet. Ask your agency admin to deploy the latest Cloud Functions.";
   }
-  if (err.code === "permission-denied" || err.code === "functions/permission-denied") {
-    return "You do not have permission to change this. Ask a sub-account admin.";
+  if (isPermissionDenied(err)) {
+    return "You don't have permission to do this. Ask an admin of this account.";
   }
   return err.message || fallback;
 }

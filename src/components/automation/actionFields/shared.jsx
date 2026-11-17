@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { Plus, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
@@ -74,23 +74,53 @@ export function customValueKey(v) {
 }
 
 /**
- * Sub-account custom values, membership offers and (agency owners) the agency's other sub-accounts - loaded the first
- * time a panel asks for them, then cached for the session. `which`: any of "customValues", "offers", "subAccounts".
+ * Can this person list the agency's sub-accounts? The SubAccount rules let only platform admins and agency owners
+ * (own agency) query by agency_id; for anyone else the query is refused, so it is never sent.
+ */
+export function canListAgencySubAccounts(user) {
+  return Boolean(user?.isPlatformAdmin || (user?.isAgencyOwner && user?.agency_id));
+}
+
+/**
+ * The agency's sub-accounts for the "Copy contact" target list. Agency owners: their own agency. Platform admins: the
+ * agency of the sub-account the builder is open on (the action only copies within that agency), read from the
+ * SubAccount doc, falling back to the agency they are "viewing as".
+ */
+async function loadAgencySubAccounts({ platformAdmin, agencyId: ownAgencyId, activeAgencyId }, accountId) {
+  let agencyId = platformAdmin ? null : ownAgencyId;
+  if (platformAdmin) {
+    const snap = await getDoc(doc(db, "SubAccount", accountId));
+    agencyId = (snap.exists() && snap.data()?.agency_id) || activeAgencyId || null;
+  }
+  if (!agencyId) return [];
+  const s = await getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId)));
+  return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+/**
+ * Sub-account custom values, membership offers and (agency owners / platform admins) the agency's other sub-accounts -
+ * loaded the first time a panel asks for them, then cached for the session. `which`: any of "customValues", "offers",
+ * "subAccounts". `subAccountsAllowed` is false when the person may not list them (the list then stays empty and no
+ * query is sent - the rules would refuse it).
  */
 export function useExtraLookups(which = []) {
   const accountId = useAccountId();
   const { user } = useAuth();
+  const subAccountsAllowed = canListAgencySubAccounts(user);
+  const platformAdmin = Boolean(user?.isPlatformAdmin);
   const agencyId = user?.agency_id || null;
+  const activeAgencyId = user?.activeAgencyId || null;
   const key = which.join(",");
   const [state, setState] = useState({ loading: true, customValues: [], offers: [], subAccounts: [] });
   useEffect(() => {
     if (!accountId) return undefined;
     let alive = true;
     const want = new Set(key.split(",").filter(Boolean));
+    const subsKey = platformAdmin ? `subs:pa:${accountId}:${activeAgencyId || ""}` : `subs:${agencyId}`;
     Promise.all([
       want.has("customValues") ? loadOnce(`cv:${accountId}`, () => scoped("CustomValue", accountId)) : [],
       want.has("offers") ? loadOnce(`offer:${accountId}`, () => scoped("Offer", accountId)) : [],
-      want.has("subAccounts") && agencyId ? loadOnce(`subs:${agencyId}`, () => getDocs(query(collection(db, "SubAccount"), where("agency_id", "==", agencyId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))) : [],
+      want.has("subAccounts") && subAccountsAllowed ? loadOnce(subsKey, () => loadAgencySubAccounts({ platformAdmin, agencyId, activeAgencyId }, accountId)) : [],
     ]).then(([customValues, offers, subAccounts]) => {
       if (!alive) return;
       setState({
@@ -101,8 +131,8 @@ export function useExtraLookups(which = []) {
       });
     });
     return () => { alive = false; };
-  }, [accountId, agencyId, key]);
-  return state;
+  }, [accountId, subAccountsAllowed, platformAdmin, agencyId, activeAgencyId, key]);
+  return { ...state, subAccountsAllowed };
 }
 
 /** Forget cached lookups (e.g. after creating a custom value elsewhere). */

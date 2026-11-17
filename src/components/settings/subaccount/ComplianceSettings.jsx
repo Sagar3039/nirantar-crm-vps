@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
-import { Loader2, ExternalLink } from "lucide-react";
+import { Loader2, ExternalLink, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Section, Field, NativeSelect, StatusPill } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { useAuth } from "@/lib/AuthContext";
 import { toast } from "sonner";
 import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
+
+const REQUEST_KEY = "settings:compliance";
+const ADMIN_ONLY_HELP = "Only account admins can change this.";
 
 const BUSINESS_TYPES = ["Sole Proprietor", "Partnership", "Limited Liability Company", "Corporation", "Non-profit", "Government", "Other"];
 const TAX_ID_TYPES = ["USA: Employer Identification Number (EIN)", "Canada: Business Number (BN)", "India: GSTIN", "UK: Company Number", "Other"];
@@ -35,6 +40,7 @@ const REQUIRED = [
  * your agency needs to file the brand and campaign registration in the Twilio Console (Trust Hub).
  * Nothing here is sent to carriers, so we never show an "approved" state: only Draft or Submitted
  * (the agency marks it submitted after filing in Twilio).
+ * Admins only (`canEdit`): everyone else sees the fields disabled, "Save Details" locked and a "Request edit access" note.
  */
 export default function ComplianceSettings({ accountId, canEdit }) {
   const { user } = useAuth();
@@ -115,6 +121,15 @@ export default function ComplianceSettings({ accountId, canEdit }) {
 
   return (
     <form onSubmit={saveDraft} className="space-y-6">
+      {!canEdit && (
+        <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
+          <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+          <span className="min-w-0 flex-1">View only. Only account admins can change the registration details.</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit compliance details">
+            Request edit access
+          </RequestAccessButton>
+        </div>
+      )}
       <Section
         title="Registration Status"
         actions={<StatusPill tone={submitted ? "blue" : "neutral"}>{submitted ? "Submitted to Twilio" : "Draft"}</StatusPill>}
@@ -230,7 +245,7 @@ export default function ComplianceSettings({ accountId, canEdit }) {
         </div>
       </Section>
 
-      {canEdit && (
+      {canEdit ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {submitted ? (
             <Button type="button" variant="ghost" size="sm" onClick={reopen} disabled={saving}>Move Back to Draft</Button>
@@ -241,6 +256,13 @@ export default function ComplianceSettings({ accountId, canEdit }) {
             {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
             {saving ? "Saving…" : "Save Details"}
           </Button>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          {/* LockedButton is type="button": clicking it explains the lock, it never submits the form. */}
+          <LockedButton variant="default" size="sm" label="Edit compliance details" accountId={accountId} requestKey={REQUEST_KEY} help={ADMIN_ONLY_HELP}>
+            Save Details
+          </LockedButton>
         </div>
       )}
     </form>

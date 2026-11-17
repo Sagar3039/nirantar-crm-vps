@@ -66,11 +66,12 @@ describe('Notification storage', () => {
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8').replace(/\/\/.*$/gm, '');
   const block = rules.match(/match \/Notification\/\{docId\} \{[\s\S]*?\n {4}\}/)?.[0] || '';
 
-  it('rules: own docs only, browser may flip read/read_at only, server-only create/delete', () => {
+  it('rules: own docs only, browser may flip read/read_at only or delete its own, server-only create', () => {
     assert.ok(block, 'Notification rules block missing');
     assert.match(block, /allow read: if isSignedIn\(\) && resource\.data\.user_id == request\.auth\.uid;/);
     assert.match(block, /allow update:[\s\S]*resource\.data\.user_id == request\.auth\.uid[\s\S]*affectedKeys\(\)\.hasOnly\(\['read', 'read_at'\]\)/);
-    assert.match(block, /allow create, delete: if false;/);
+    assert.match(block, /allow delete: if isSignedIn\(\) && \(resource == null \|\| resource\.data\.user_id == request\.auth\.uid\);/);
+    assert.match(block, /allow create: if false;/);
     assert.ok(!/get\(|exists\(/.test(block), 'keep the bell rules free of document reads');
   });
 

@@ -2569,6 +2569,9 @@ module.exports = {
   availabilityToSchedule,
   requestPasswordReset,
   normalizeStaffPermissions,
+  describePermissionChanges, // access/requestAccess.js audits granted access requests the same way
+  PERMISSION_ACTION_MAP, // ...and reads which checkbox drives which rule key
+  EXTRA_ACTION_MAP,
   assignSubAccountOwner,
   provisionSubAccountOwnerInternal,
   updateSubAccountStaff,

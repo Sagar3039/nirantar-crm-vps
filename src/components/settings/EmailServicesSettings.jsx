@@ -2,15 +2,21 @@ import { useState, useEffect } from "react";
 import { getEmailStatus, saveEmailSettings, sendEmail, validateSendGridKey } from "@/lib/emailService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Mail, CheckCircle2, XCircle, Loader2, Send, PlugZap } from "lucide-react";
+import { Mail, CheckCircle2, XCircle, Loader2, Send, PlugZap, Lock } from "lucide-react";
 import { PageHeader, Section, StatusPill } from "@/components/app/kit";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 
 const DEFAULT_SUB_ACCOUNT_ID = "agency_default";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOUNT_ID }) {
+/**
+ * canEdit - false for anyone who isn't an admin of this sub-account: saveEmailSettings is admin-only on the server.
+ * They still see the setup (and can test the saved key); the fields and Save are disabled.
+ */
+export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOUNT_ID, canEdit = true }) {
   const activeSubAccountId = subAccountId || DEFAULT_SUB_ACCOUNT_ID;
+  const isSubAccount = activeSubAccountId !== DEFAULT_SUB_ACCOUNT_ID;
   // api_key is intentionally never populated from the server - only whether
   // one is configured (status.connected). Leaving it blank on save keeps
   // whatever key is already stored.
@@ -38,6 +44,7 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
+    if (!canEdit) return;
     if (!status.connected && !(form.api_key || "").trim()) {
       toast.error("Enter your SendGrid API key.");
       return;
@@ -115,6 +122,21 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
         description="Send system and transactional emails through your own Twilio SendGrid account."
       />
 
+      {!canEdit && (
+        <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-surface-1 px-3.5 py-2.5">
+          <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+          <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-ink-2">Only account admins can change these settings.</p>
+          <RequestAccessButton
+            accountId={isSubAccount ? activeSubAccountId : null}
+            kind="role"
+            requestKey="settings:email-services"
+            label="Email Services settings"
+            variant="outline"
+            size="sm"
+          />
+        </div>
+      )}
+
       <p className="flex items-start gap-2.5 rounded-lg border border-line bg-surface-1 px-3.5 py-3 text-[12.5px] leading-5 text-ink-3">
         <Mail aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ink-4" />
         <span>
@@ -140,9 +162,11 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
                 autoComplete="off"
                 value={form.api_key}
                 onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))}
-                placeholder={status.connected ? (status.inherited ? "Using the agency's key. Leave blank to keep using it." : "Saved. Leave blank to keep it.") : "SG.…"}
+                placeholder={!canEdit
+                  ? (status.connected ? (status.inherited ? "Using the agency's key." : "A key is saved.") : "No key saved yet.")
+                  : status.connected ? (status.inherited ? "Using the agency's key. Leave blank to keep using it." : "Saved. Leave blank to keep it.") : "SG.…"}
                 className="font-mono text-[12.5px]"
-                disabled={loading}
+                disabled={loading || !canEdit}
                 aria-describedby="sg-api-key-hint"
               />
               <p id="sg-api-key-hint" className="mt-1.5 text-[12px] text-ink-3">
@@ -168,7 +192,7 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
                   value={form.sender_name}
                   onChange={(e) => setForm((f) => ({ ...f, sender_name: e.target.value }))}
                   placeholder="Nirantar CRM"
-                  disabled={loading}
+                  disabled={loading || !canEdit}
                 />
               </div>
 
@@ -185,7 +209,7 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
                   className={fromEmailInvalid ? "border-red-500/60" : undefined}
                   aria-invalid={fromEmailInvalid ? true : undefined}
                   aria-describedby="sg-from-email-hint"
-                  disabled={loading}
+                  disabled={loading || !canEdit}
                 />
                 {fromEmailInvalid ? (
                   <p id="sg-from-email-hint" className="mt-1.5 text-[12px] text-red-300">Enter a full email address, like you@yourdomain.com.</p>
@@ -212,7 +236,7 @@ export default function EmailServicesSettings({ subAccountId = DEFAULT_SUB_ACCOU
             <Button
               type="submit"
               size="sm"
-              disabled={saving || loading || fromEmailInvalid || (!status.connected && !(form.api_key || "").trim())}
+              disabled={!canEdit || saving || loading || fromEmailInvalid || (!status.connected && !(form.api_key || "").trim())}
             >
               {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
               {saving ? "Saving…" : "Save Settings"}

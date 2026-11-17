@@ -2,8 +2,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import ImportWizard from "@/components/contacts/ImportWizard";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser, hasSubPermission } from "@/lib/permissions";
-import { Page, Section, EmptyState } from "@/components/app/kit";
-import { Shield } from "lucide-react";
+import AccessWall from "@/components/access/AccessWall";
+import { Upload } from "lucide-react";
 
 export default function ContactsImportPage() {
   const { accountId } = useParams();
@@ -43,13 +43,19 @@ export default function ContactsImportPage() {
 
   // My Staff > Contacts > "Import contacts from CSV" (the database rules refuse imported contacts without it).
   const { user } = useAuth();
-  if (accountId && !hasSubPermission(getScopedUser(user, accountId), "contacts", "import_contacts")) {
+  const scoped = getScopedUser(user, accountId);
+  if (accountId && !hasSubPermission(scoped, "contacts", "import_contacts")) {
     return (
-      <Page width="narrow">
-        <Section>
-          <EmptyState icon={Shield} title="You can't import contacts" body="Importing from CSV is switched off for your role in this sub-account. Ask an admin to change it." />
-        </Section>
-      </Page>
+      <AccessWall
+        label="Import contacts"
+        requestKey="contacts:import_contacts"
+        accountId={accountId}
+        icon={Upload}
+        reason={scoped?.isViewer
+          ? "Viewers can look but not change anything, so importing contacts from a CSV is locked for you."
+          : "Importing contacts from a CSV is switched off for your role in this sub-account."}
+        backTo={`/account/${accountId}/contacts`}
+      />
     );
   }
 

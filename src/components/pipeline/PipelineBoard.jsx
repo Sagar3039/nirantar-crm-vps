@@ -20,9 +20,11 @@ import {
   SquareCheck,
   Pencil,
   Layers,
-  Eye
+  Eye,
+  Lock
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -147,6 +149,9 @@ export default function PipelineBoard({
   const canManagePipelines = canEdit;
   const canCreatePipeline = canEdit && canCreate;
   const canDeletePipeline = canEdit && canDelete;
+  // Locked actions stay visible with a lock and a way to ask for them, instead of disappearing.
+  const lockReason = scopedUser?.isViewer ? "Viewers can look but not change anything." : undefined;
+  const pipelineLockKey = canEdit ? "opportunities:create_deals" : "opportunities:edit_deals";
 
   // Card layout (Customize Card): per person and sub-account, saved on their profile (card/useCardConfig).
   const { cardConfig, saveCardConfig: handleSaveCardConfig } = useCardConfig(accountId, uid);
@@ -942,6 +947,11 @@ export default function PipelineBoard({
                 </Button>
               </>
             )}
+            {!canCreate && activePipeline && (
+              <LockedButton variant="default" size="sm" icon={Plus} label="Create opportunities" requestKey="opportunities:create_deals" accountId={accountId} reason={lockReason}>
+                Add Opportunity
+              </LockedButton>
+            )}
           </>
         ) : accountPicker
       }
@@ -996,7 +1006,11 @@ export default function PipelineBoard({
                     Try Again
                   </Button>
                 </>
-              ) : null
+              ) : (
+                <LockedButton variant="default" size="sm" icon={Plus} label="Create pipelines" requestKey={pipelineLockKey} accountId={accountId} reason={lockReason}>
+                  Create Pipeline
+                </LockedButton>
+              )
             }
           />
         </Section>
@@ -1042,7 +1056,11 @@ export default function PipelineBoard({
                 <Pencil aria-hidden="true" />
                 Edit Pipeline
               </Button>
-            ) : null}
+            ) : (
+              <LockedButton size="sm" icon={Pencil} label="Edit pipelines" requestKey="opportunities:edit_deals" accountId={accountId} reason={lockReason}>
+                Edit Pipeline
+              </LockedButton>
+            )}
           />
         </Section>
       );
@@ -1056,6 +1074,8 @@ export default function PipelineBoard({
             onImport={() => setShowImportModal(true)}
             canAdd={canCreate}
             canImport={canCreate}
+            accountId={accountId}
+            lockReason={lockReason}
           />
           <div className="mx-auto -mt-4 mb-2 flex max-w-xl flex-wrap items-center justify-center gap-1.5 text-[12px] text-ink-3">
             <span className="mr-1 text-ink-4">Stages</span>
@@ -1294,10 +1314,16 @@ export default function PipelineBoard({
                     <FileSpreadsheet aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                     <span>{narrowed ? `Export ${plural(sorted.length)} (filtered)` : "Export to CSV"}</span>
                   </DropdownMenuItem>
-                  {canCreate && (
+                  {canCreate ? (
                     <DropdownMenuItem onClick={() => setShowImportModal(true)} className="gap-2">
                       <Upload aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
                       <span>Import Opportunities</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem disabled title="Locked - ask an admin for 'Create opportunities'" className="cursor-not-allowed gap-2 data-[disabled]:pointer-events-auto">
+                      <Upload aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" />
+                      <span>Import Opportunities</span>
+                      <Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem onClick={() => setShowManageFields(true)} className="gap-2">
@@ -1349,6 +1375,7 @@ export default function PipelineBoard({
           canManage={canManagePipelines}
           canCreate={canCreatePipeline}
           canDelete={canDeletePipeline}
+          lockReason={lockReason}
           activePipelineId={activePipeline?.id || null}
           onSelectPipeline={(id) => {
             setActivePipelineId(id);
@@ -1389,6 +1416,7 @@ export default function PipelineBoard({
           otherPipelines={pipelines.filter((p) => p.id !== activePipeline?.id && p.stages?.length)}
           assignees={assignees}
           canDelete={canDelete}
+          lockReason={lockReason}
           contactCount={selectedContactIds.length}
           missingContactCount={selectedDeals.filter((d) => !d.contact_id).length}
           onClear={clearSelection}

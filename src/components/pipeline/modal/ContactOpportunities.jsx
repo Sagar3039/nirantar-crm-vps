@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { collection, addDoc, doc, updateDoc, setDoc, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import { EmptyState, StatusPill } from "@/components/app/kit";
 import { cleanData } from "@/lib/firestoreCrud";
 import { dealFromLegacy } from "@/lib/crmModel";
@@ -36,6 +37,7 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
   const canCreate = canPerform(scopedUser, "opportunities", "create");
   const canEdit = canPerform(scopedUser, "opportunities", "edit");
   const canDelete = canPerform(scopedUser, "opportunities", "delete");
+  const lockReason = scopedUser?.isViewer ? "Viewers can look but not change anything." : undefined;
   const agencyId = subAccount?.agency_id || contact?.agency_id || null;
   const accountCurrency = currencyFor(subAccount);
 
@@ -162,11 +164,15 @@ export default function ContactOpportunities({ accountId, contact, subAccount = 
           <Link to={`/account/${accountId}/opportunities`} className="rounded px-1 text-[12px] font-medium text-blue-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
             View Pipeline
           </Link>
-          {canCreate && (
+          {canCreate ? (
             <Button type="button" size="sm" variant="outline" onClick={openNew} disabled={!deals}>
               <Plus aria-hidden="true" />
               Add Opportunity
             </Button>
+          ) : access.ready && (
+            <LockedButton size="sm" icon={Plus} label="Create opportunities" requestKey="opportunities:create_deals" accountId={accountId} reason={lockReason}>
+              Add Opportunity
+            </LockedButton>
           )}
         </div>
       </div>

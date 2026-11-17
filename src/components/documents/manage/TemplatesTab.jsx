@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { LayoutTemplate, Plus, Pencil, Eye, Copy, Trash2, AlertTriangle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import { Toolbar, SearchInput, EmptyState } from "@/components/app/kit";
 import { RowMenu } from "@/components/automation/list/ListUi";
 import { confirmAction } from "@/components/app/confirm";
@@ -94,7 +95,9 @@ export default function TemplatesTab({
             <Button onClick={newTemplate} disabled={busy}><Plus aria-hidden="true" /> New template</Button>
             <Button variant="outline" onClick={addStarters} disabled={busy}><Sparkles aria-hidden="true" /> Add starter templates</Button>
           </>
-        ) : null}
+        ) : (
+          <LockedButton variant="default" icon={Plus} label="Create templates" requestKey="payments" accountId={accountId} reason="Viewers can look but not change anything.">New template</LockedButton>
+        )}
       />
     );
   } else if (!rows.length) {
@@ -123,8 +126,8 @@ export default function TemplatesTab({
                       { label: canEdit ? "Edit" : "Open", icon: canEdit ? Pencil : Eye, onSelect: () => onEdit(t) },
                       { label: "Preview", icon: Eye, onSelect: () => setPreview(t) },
                       { label: "Duplicate", icon: Copy, hidden: !canEdit, onSelect: () => duplicate(t) },
-                      { separator: true, hidden: !canEdit },
-                      { label: "Delete", icon: Trash2, danger: true, hidden: !canEdit, onSelect: () => remove(t) },
+                      { separator: true },
+                      { label: "Delete", icon: Trash2, danger: true, locked: !canEdit && "Delete templates", onSelect: () => remove(t) },
                     ]}
                   />
                 </div>
@@ -148,6 +151,9 @@ export default function TemplatesTab({
         <p className="text-[12.5px] tabular-nums text-ink-3" aria-live="polite">{loading ? "" : `${rows.length} template${rows.length === 1 ? "" : "s"}`}</p>
         {canEdit && live.length > 0 && (
           <Button size="sm" variant="outline" className="ml-auto h-8" onClick={newTemplate} disabled={busy}><Plus aria-hidden="true" /> New template</Button>
+        )}
+        {!canEdit && live.length > 0 && (
+          <LockedButton size="sm" className="ml-auto h-8" icon={Plus} label="Create templates" requestKey="payments" accountId={accountId} reason="Viewers can look but not change anything.">New template</LockedButton>
         )}
       </Toolbar>
       {body}

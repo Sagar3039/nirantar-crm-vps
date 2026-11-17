@@ -1,10 +1,11 @@
 import { Plus, Upload, KanbanSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import { EmptyState } from "@/components/app/kit";
 
 /**
- * Empty pipeline: icon, what is missing, what to do next. Buttons the person may not use are left out
- * (canAdd / canImport), and the copy then says who can add deals.
+ * Empty pipeline: icon, what is missing, what to do next. When the person may not add deals (canAdd false), the
+ * Add button stays visible with a lock that explains why and lets them ask an admin (accountId / lockReason).
  */
 export default function EmptyOpportunitiesState({
   onAddOpportunity,
@@ -12,7 +13,9 @@ export default function EmptyOpportunitiesState({
   pipelineName,
   compact = false,
   canAdd = true,
-  canImport = true
+  canImport = true,
+  accountId = null,
+  lockReason
 }) {
   const prefix = pipelineName ? `${pipelineName} is empty. ` : "";
   const body = canAdd || canImport
@@ -40,7 +43,11 @@ export default function EmptyOpportunitiesState({
               </Button>
             )}
           </>
-        ) : null
+        ) : (
+          <LockedButton size="sm" icon={Plus} label="Create opportunities" requestKey="opportunities:create_deals" accountId={accountId} reason={lockReason}>
+            Add Opportunity
+          </LockedButton>
+        )
       }
     />
   );

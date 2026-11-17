@@ -357,7 +357,9 @@ service cloud.firestore {
 
     // Call recordings & voicemails. Written ONLY by Cloud Functions (Twilio
     // webhooks / in-call control). Readable by admins, or by staff an admin has
-    // granted "Access Call Recordings" (permissions.calling.recordings).
+    // granted "Access Call Recordings": calling.recordings in that sub-account's
+    // permissions (subaccount_access[acc].permissions, what My Staff writes), else
+    // the account-wide permissions (staffModulePermission: scoped first, then global).
     // Deleting goes through the deleteCallRecording callable so Twilio's copy
     // of the audio is removed too.
     match /CallRecording/{docId} {
@@ -367,7 +369,7 @@ service cloud.firestore {
           || isAgencyOwner()
           || isSubAccountAdminForDoc(resource.data)
           || (roleFor(docSubAccount(resource.data)) == 'staff'
-              && callerProfile().get('permissions', {}).get('calling', {}).get('recordings', false) == true)
+              && staffModulePermission(docSubAccount(resource.data), 'calling', 'recordings') == true)
         );
       allow write: if false;
     }
@@ -1121,14 +1123,29 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // In-app bell (functions/src/automation/staffNotify.js creates them). A user reads only their own and may only
-    // flip read / read_at. No get()/exists(): a few expressions per doc, so the bell's query stays cheap.
+    // In-app bell (functions/src/lib/notify.js creates them). A user reads only their own, may only flip
+    // read / read_at, and may delete (clear) their own. No get()/exists(): a few expressions per doc, so the bell's
+    // query stays cheap.
     match /Notification/{docId} {
       allow read: if isSignedIn() && resource.data.user_id == request.auth.uid;
       allow update: if isSignedIn() && resource.data.user_id == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'read_at'])
         && request.resource.data.read is bool;
-      allow create, delete: if false;
+      // A doc that is already gone may be "deleted" too, so a batch that clears several entries doesn't fail on one.
+      allow delete: if isSignedIn() && (resource == null || resource.data.user_id == request.auth.uid);
+      allow create: if false;
+    }
+
+    // "Ask for access" requests (functions/src/access/requestAccess.js writes them; resolved through the
+    // resolveAccessRequest callable). Readable by the people it was sent to, the person who asked, and platform admins.
+    match /AccessRequest/{docId} {
+      // Plain field reads (no .get(default)) so list queries - where('recipients', 'array-contains', uid) or
+      // where('requester_uid', '==', uid) - can be proven against the rule.
+      allow read: if isSignedIn()
+        && (request.auth.uid in resource.data.recipients
+          || resource.data.requester_uid == request.auth.uid
+          || isPlatformAdmin());
+      allow write: if false;
     }
 
     // Fallback deny all

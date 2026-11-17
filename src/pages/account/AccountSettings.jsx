@@ -1,5 +1,11 @@
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams, useOutletContext } from "react-router-dom";
 import SubAccountBilling from "@/components/billing/SubAccountBilling";
+import UpgradeWall from "@/components/billing/UpgradeWall";
+import AccessWall from "@/components/access/AccessWall";
+import { settingsRoleLock } from "@/components/access/SubAccountLocks";
+import { useEntitlements } from "@/lib/EntitlementsContext";
+import { SUB_SETTINGS_MODULE } from "@/lib/planAccess";
+import { getScopedUser } from "@/lib/permissions";
 import { useEffect, useState } from "react";
 import SubAccountPhoneSystem from "@/components/settings/SubAccountPhoneSystem";
 import CustomFieldsManager from "@/components/settings/CustomFieldsManager";
@@ -32,7 +38,7 @@ import { db, auth } from "@/lib/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
-import { Eye, EyeOff, ShieldCheck, AlertCircle, Shield, History } from "lucide-react";
+import { Eye, EyeOff, ShieldCheck, AlertCircle, History } from "lucide-react";
 
 
 
@@ -51,8 +57,8 @@ const _getDoc = async (coll, id) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
-function BusinessProfile({ accountId }) {
-  return <BasicDetailsTab accountId={accountId} />;
+function BusinessProfile({ accountId, canEdit }) {
+  return <BasicDetailsTab accountId={accountId} canEdit={canEdit} />;
 }
 
 function MyStaff({ accountId }) {
@@ -63,15 +69,39 @@ function TagsSection({ accountId }) {
   return <TagsManager accountId={accountId} />;
 }
 
+/** created_date as epoch ms (ISO string, Firestore Timestamp or number), or null when missing / unreadable. */
+const activityTime = (v) => {
+  if (!v) return null;
+  const ms = typeof v.toMillis === "function" ? v.toMillis()
+    : typeof v.seconds === "number" ? v.seconds * 1000
+    : new Date(v).getTime();
+  return Number.isFinite(ms) ? ms : null;
+};
+
 function AuditLogs({ accountId }) {
   const [logs, setLogs] = useState([]);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    _getDocs("Activity", { sub_account_id: accountId }).then(res => {
-      if (res) {
-        setLogs(res.sort((a, b) => new Date(b.created_date) - new Date(a.created_date)).slice(0, 50));
-      }
-    });
+    let cancelled = false;
+    setLogs([]);
+    setLoadError(false);
+    _getDocs("Activity", { sub_account_id: accountId })
+      .then(res => {
+        if (cancelled) return;
+        const rows = (res || []).map(r => ({ ...r, _at: activityTime(r.created_date) }));
+        setLogs(rows.sort((a, b) => (b._at ?? 0) - (a._at ?? 0)).slice(0, 50));
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setLogs([]);
+        // Not allowed to read activity here: show the plain empty state rather than an error.
+        if (err?.code !== "permission-denied") {
+          console.warn("[audit-logs] recent activity failed:", err?.code || err?.message);
+          setLoadError(true);
+        }
+      });
+    return () => { cancelled = true; };
   }, [accountId]);
 
   return (
@@ -80,19 +110,30 @@ function AuditLogs({ accountId }) {
       <SubAccountAuditLog accountId={accountId} />
       <Section flush title="Recent Activity" description="The last 50 contact, deal and message events.">
         {logs.length === 0 ? (
-          <EmptyState icon={History} title="No activity yet" body="Changes to contacts, deals and settings will be listed here as they happen." />
+          loadError
+            ? <EmptyState icon={History} title="Couldn't load recent activity" body="Something went wrong while loading. Refresh the page to try again." />
+            : <EmptyState icon={History} title="No activity yet" body="Changes to contacts, deals and settings will be listed here as they happen." />
         ) : (
           <ul className="max-h-[640px] overflow-y-auto divide-y divide-line">
-            {logs.map(log => (
-              <li key={log.id} className="flex items-start justify-between gap-4 px-5 py-3">
-                <div className="min-w-0">
-                  <p className="text-[13.5px] font-medium text-ink truncate">{log.title || "Activity"}</p>
-                  <p className="mt-0.5 text-[12px] text-ink-3 truncate">{log.type} · {log.contact_name || log.owner_email}</p>
-                  {log.description && <p className="mt-1 text-[12.5px] text-ink-2">{log.description}</p>}
-                </div>
-                <time className="shrink-0 text-[12px] text-ink-3 tabular-nums">{new Date(log.created_date).toLocaleString()}</time>
-              </li>
-            ))}
+            {logs.map(log => {
+              const meta = [log.type, log.contact_name || log.owner_email].filter(Boolean).join(" · ");
+              return (
+                <li key={log.id} className="flex items-start justify-between gap-4 px-5 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-medium text-ink truncate">{log.title || "Activity"}</p>
+                    {meta && <p className="mt-0.5 text-[12px] text-ink-3 truncate">{meta}</p>}
+                    {log.description && <p className="mt-1 text-[12.5px] text-ink-2">{log.description}</p>}
+                  </div>
+                  {log._at ? (
+                    <time dateTime={new Date(log._at).toISOString()} className="shrink-0 text-[12px] text-ink-3 tabular-nums">
+                      {new Date(log._at).toLocaleString()}
+                    </time>
+                  ) : (
+                    <span className="shrink-0 text-[12px] text-ink-4"><span aria-hidden="true">—</span><span className="sr-only">No date</span></span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </Section>
@@ -100,19 +141,7 @@ function AuditLogs({ accountId }) {
   );
 }
 
-function AccessDeniedSection({ message }) {
-  return (
-    <Section>
-      <EmptyState
-        icon={Shield}
-        title="You do not have access to this page"
-        body={`${message} Ask an administrator of this sub-account to change your role.`}
-      />
-    </Section>
-  );
-}
-
-function ProfilePasswordSection({ user, accountId }) {
+function ProfilePasswordSection({ user, isAdmin, isViewer }) {
   const { clearMustChangePassword, refreshUserProfile } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -121,13 +150,6 @@ function ProfilePasswordSection({ user, accountId }) {
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [account, setAccount] = useState(null);
-
-  useEffect(() => {
-    if (accountId) {
-      _getDoc("SubAccount", accountId).then(setAccount).catch(() => {});
-    }
-  }, [accountId]);
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
@@ -179,26 +201,11 @@ function ProfilePasswordSection({ user, accountId }) {
     }
   };
 
-  const isOwner =
-    account &&
-    (account.owner_uid === user?.uid ||
-      (account.owner_email && user?.email && account.owner_email.toLowerCase() === user.email.toLowerCase()) ||
-      (account.email && user?.email && account.email.toLowerCase() === user.email.toLowerCase()));
-
-  const isSubAdmin =
-    Boolean(isOwner) ||
-    user?.subaccount_access?.[accountId]?.role === "sub_account_admin" ||
-    user?.subaccount_access?.[accountId]?.role === "sub_account_owner" ||
-    user?.role === "sub_account_admin" ||
-    user?.role === "sub_account_owner";
-
-  const isAgencyOwner = user?.role === "agency_owner" || user?.isAgencyOwner;
-
+  // The role in THIS sub-account, as the layout (and the server) decide it: scoped role first, owner by owner_uid only.
   const roleLabel =
-    user?.role === "platform_admin" ? "Platform Admin" :
-    isAgencyOwner ? (isSubAdmin ? "Account Admin" : "Staff Member") :
-    isSubAdmin ? "Account Admin" :
-    user?.role === "viewer" ? "Viewer" : "Staff Member";
+    user?.isPlatformAdmin || user?.role === "platform_admin" ? "Platform Admin" :
+    isAdmin ? "Account Admin" :
+    isViewer ? "Viewer" : "Staff Member";
 
   return (
     <>
@@ -334,16 +341,19 @@ function ProfilePasswordSection({ user, accountId }) {
 
 const WIDE_TABS = new Set(["business-profile", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone", "brand-boards", "domains", "chat-widget"]);
 
+// Open tabs whose content changes with isAdmin (admin-only controls / notes, role label). Admin-only tabs are covered
+// by their LOCK_PENDING lock instead.
+const ADMIN_DEPENDENT_TABS = new Set(["my-profile", "calendars", "email-services", "phone", "whatsapp", "chat-widget", "version-history"]);
+
 export default function AccountSettings() {
   const { accountId } = useParams();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "business-profile";
-
-  const isPlatformAdmin = user?.isPlatformAdmin === true;
-  const isAgencyOwner = user?.isAgencyOwner === true || user?.role === "agency_owner";
-  const isSubAccountAdmin = user?.isSubAccountAdmin === true || user?.role === "sub_account_admin" || user?.role === "sub_account_owner" || user?.isSubAccountOwner === true;
-  const isViewer = user?.isViewer === true || user?.role === "viewer";
+  const ent = useEntitlements();
+  // SubAccountLayout hands down the same locks its Settings menu shows (see access/SubAccountLocks.js), so a locked
+  // menu item and its page always agree. All hooks stay above the early return below.
+  const access = useOutletContext()?.subAccountAccess;
   const [account, setAccount] = useState(null);
 
   useEffect(() => {
@@ -352,150 +362,128 @@ export default function AccountSettings() {
     }
   }, [accountId]);
 
-  const isOwner =
-    account &&
-    (account.owner_uid === user?.uid ||
-      (account.owner_email && user?.email && account.owner_email.toLowerCase() === user.email.toLowerCase()) ||
-      (account.email && user?.email && account.email.toLowerCase() === user.email.toLowerCase()));
+  // Only rendered inside SubAccountLayout; the fallback just keeps the page safe if it is ever mounted elsewhere.
+  const fallbackScoped = access ? null : getScopedUser(user, accountId);
+  const isAdmin = access ? access.isAdmin : Boolean(user?.isPlatformAdmin || fallbackScoped?.isSubAccountAdmin);
+  const isViewer = access ? access.isViewer : Boolean(fallbackScoped?.isViewer);
+  const canManageBilling = access ? access.canManageBilling : Boolean(user?.isPlatformAdmin || user?.isAgencyOwner);
+  // Account-member edits (business profile, pipelines, redirects, chat widget): anyone but a Viewer of THIS account.
+  // Admins here (owner_uid owner, own agency's owner, platform admin) can always edit, matching the rules.
+  const canEditHere = isAdmin || !isViewer;
+  // The layout is still loading the account doc that makes owners and agency owners admins here: render those tabs
+  // once it is known instead of flashing "Only account admins…" at them.
+  const waitingForAdmin = Boolean(access?.pending) && !isAdmin && ADMIN_DEPENDENT_TABS.has(tab);
 
-  const effectiveIsSubAccountAdmin =
-    Boolean(isOwner) ||
-    user?.subaccount_access?.[accountId]?.role === "sub_account_admin" ||
-    user?.subaccount_access?.[accountId]?.role === "sub_account_owner" ||
-    (!isAgencyOwner && isSubAccountAdmin);
+  // Plan first (the tab's module is not in the plan -> upgrade), then role (ask an admin).
+  const planModule = SUB_SETTINGS_MODULE[tab];
+  const lock = planModule && ent.ready && !ent.hasModule(planModule)
+    ? { type: "plan", module: planModule }
+    : access
+      ? access.settingsLockFor(tab)
+      : settingsRoleLock(tab, { isAdmin, canManageBilling, scopedUser: fallbackScoped, pending: false });
 
-  // In a sub-account, sub-account admin has the most power; agency owner is a normal user
-  const canManageStaff = isPlatformAdmin || effectiveIsSubAccountAdmin;
-  const canManageBilling = isPlatformAdmin || isAgencyOwner;
-  const canManageAdvancedSettings = isPlatformAdmin || effectiveIsSubAccountAdmin;
+  if (lock?.type === "plan") return <UpgradeWall kind="module" featureKey={lock.module} saasClient={ent.source === "saas"} />;
 
   return (
-    <Page width={WIDE_TABS.has(tab) ? "wide" : "narrow"}>
-      {tab === "business-profile" && <BusinessProfile accountId={accountId} />}
-      {tab === "my-profile" && <ProfilePasswordSection user={user} accountId={accountId} />}
-      {tab === "billing" && (
-        canManageBilling ? (
-          <SubAccountBilling accountId={accountId} canManage={canManageBilling} />
-        ) : (
-          <AccessDeniedSection message="Billing settings are restricted to Agency Owners." />
-        )
-      )}
-      {tab === "my-staff" && (
-        canManageStaff ? (
-          <MyStaff accountId={accountId} />
-        ) : (
-          <AccessDeniedSection message="Staff management is restricted to Sub-Account Administrators." />
-        )
-      )}
-      {tab === "opportunities-pipelines" && (
+    <Page width={WIDE_TABS.has(tab) && !lock ? "wide" : "narrow"}>
+      {lock?.type === "role" ? (
+        <AccessWall
+          embedded
+          label={lock.label}
+          requestKey={lock.requestKey}
+          kind={lock.kind}
+          accountId={accountId}
+          reason={lock.reason}
+          help={lock.help}
+          backTo={`/account/${accountId}/settings-account?tab=business-profile`}
+        />
+      ) : lock || waitingForAdmin ? null /* pending: still finding out whether this person is an admin here */ : (
         <>
-          <PageHeader title="Opportunities & Pipelines" description="Pipelines, their stages, and the reasons your team can give when a deal is lost." />
-          <PipelinesSettings accountId={accountId} canEdit={!isViewer} />
-        </>
-      )}
-      {tab === "calendars" && <CalendarSettingsTab accountId={accountId} />}
-      {tab === "email-services" && <EmailServicesSettings subAccountId={accountId} />}
-      {tab === "email-sync" && (
-        <>
-          <PageHeader title="Email Synchronization" description="Connect a mailbox so emails you send from Nirantar come from your own address." />
-          <EmailSynchronizationSection currentUserEmail={user?.email} />
-        </>
-      )}
-      {tab === "phone" && (
-        <>
-          <PageHeader title="Phone System" description="Manage the Twilio phone numbers this sub-account calls and texts from." />
-          <SubAccountPhoneSystem />
-        </>
-      )}
-      {tab === "whatsapp" && (
-        <>
-          <PageHeader title="WhatsApp" description="Send and receive WhatsApp messages through this sub-account's Twilio account." />
-          <WhatsAppSettings accountId={accountId} canEdit={canManageAdvancedSettings} />
-        </>
-      )}
-      {tab === "compliance" && (
-        canManageAdvancedSettings ? (
-          <>
-            <PageHeader title="Compliance" description="Business and A2P 10DLC details needed to register this sub-account's SMS with US carriers." />
-            <ComplianceSettings accountId={accountId} canEdit={canManageAdvancedSettings} />
-          </>
-        ) : (
-          <AccessDeniedSection message="Compliance details are restricted to sub-account administrators." />
-        )
-      )}
-      {tab === "media-usage" && (
-        <>
-          <PageHeader title="Media Storage Usage" description="How much file storage this sub-account uses." />
-          <MediaStorageUsage accountId={accountId} />
-        </>
-      )}
-      {tab === "custom-fields" && <CustomFieldsManager />}
-      {tab === "custom-values" && (
-        <CustomValuesManager />
-      )}
-      {tab === "import-data" && (
-        canManageAdvancedSettings ? (
-          <ImportDataSection accountId={accountId} />
-        ) : (
-          <AccessDeniedSection message="Data import is restricted to authorized staff." />
-        )
-      )}
-      {tab === "manage-scoring" && (
-        canManageAdvancedSettings ? (
-          <>
-            <PageHeader title="Manage Scoring" description="Score contacts automatically so your team can focus on the warmest leads." />
-            <ScoringRules accountId={accountId} canEdit={canManageAdvancedSettings} />
-          </>
-        ) : (
-          <AccessDeniedSection message="Lead scoring management is restricted to administrative staff." />
-        )
-      )}
-      {tab === "domains" && (
-        <>
-          <PageHeader title="Domains & URL Redirects" description="Redirect old or short links on your site domains." />
-          <UrlRedirects accountId={accountId} agencyId={account?.agency_id} canEdit={!isViewer} />
-        </>
-      )}
-      {tab === "conversation-providers" && (
-        canManageAdvancedSettings ? (
-          <>
-            <PageHeader title="Conversation Providers" description="Connected messaging services and how this sub-account's messages are sent." />
-            <ConversationProviders accountId={accountId} canEdit={canManageAdvancedSettings} />
-          </>
-        ) : (
-          <AccessDeniedSection message="Conversation providers are restricted to sub-account administrators." />
-        )
-      )}
-      {tab === "integrations" && (
-        canManageAdvancedSettings ? (
-          <IntegrationsView />
-        ) : (
-          <AccessDeniedSection message="Integrations configuration is restricted to edit-enabled staff." />
-        )
-      )}
-      {tab === "tags" && <TagsSection accountId={accountId} />}
-      {tab === "chat-widget" && (
-        <>
-          <PageHeader title="Chat Widget" description="Add a chat bubble to your website. Visitors' messages arrive in Conversations and you reply from there." />
-          <ChatWidgetSettings accountId={accountId} agencyId={account?.agency_id} canEdit={!isViewer} canDelete={canManageAdvancedSettings} />
-        </>
-      )}
-      {tab === "external-tracking" && (
-        canManageAdvancedSettings ? (
-          <>
-            <PageHeader title="External Tracking" description="Analytics and ad pixels for this sub-account's public pages." />
-            <ExternalTracking accountId={accountId} canEdit={canManageAdvancedSettings} />
-          </>
-        ) : (
-          <AccessDeniedSection message="Tracking code is restricted to sub-account administrators." />
-        )
-      )}
-      {tab === "audit-logs" && <AuditLogs accountId={accountId} />}
-      {tab === "version-history" && <VersionHistory />}
-      {tab === "brand-boards" && (
-        <>
-          <PageHeader title="Brand Boards" description="Brand colours, fonts and logo used across this sub-account's templates and pages." />
-          <BrandBoardsView accountId={accountId} />
+          {tab === "business-profile" && <BusinessProfile accountId={accountId} canEdit={canEditHere} />}
+          {tab === "my-profile" && <ProfilePasswordSection user={user} isAdmin={isAdmin} isViewer={isViewer} />}
+          {tab === "billing" && <SubAccountBilling accountId={accountId} canManage={canManageBilling} />}
+          {tab === "my-staff" && <MyStaff accountId={accountId} />}
+          {tab === "opportunities-pipelines" && (
+            <>
+              <PageHeader title="Opportunities & Pipelines" description="Pipelines, their stages, and the reasons your team can give when a deal is lost." />
+              <PipelinesSettings accountId={accountId} canEdit={canEditHere} />
+            </>
+          )}
+          {tab === "calendars" && <CalendarSettingsTab accountId={accountId} isAdmin={isAdmin} />}
+          {tab === "email-services" && <EmailServicesSettings subAccountId={accountId} canEdit={isAdmin} />}
+          {tab === "email-sync" && (
+            <>
+              <PageHeader title="Email Synchronization" description="Connect a mailbox so emails you send from Nirantar come from your own address." />
+              <EmailSynchronizationSection currentUserEmail={user?.email} />
+            </>
+          )}
+          {tab === "phone" && (
+            <>
+              <PageHeader title="Phone System" description="Manage the Twilio phone numbers this sub-account calls and texts from." />
+              <SubAccountPhoneSystem canEdit={isAdmin} />
+            </>
+          )}
+          {tab === "whatsapp" && (
+            <>
+              <PageHeader title="WhatsApp" description="Send and receive WhatsApp messages through this sub-account's Twilio account." />
+              <WhatsAppSettings accountId={accountId} canEdit={isAdmin} />
+            </>
+          )}
+          {tab === "compliance" && (
+            <>
+              <PageHeader title="Compliance" description="Business and A2P 10DLC details needed to register this sub-account's SMS with US carriers." />
+              <ComplianceSettings accountId={accountId} canEdit={isAdmin} />
+            </>
+          )}
+          {tab === "media-usage" && (
+            <>
+              <PageHeader title="Media Storage Usage" description="How much file storage this sub-account uses." />
+              <MediaStorageUsage accountId={accountId} />
+            </>
+          )}
+          {tab === "custom-fields" && <CustomFieldsManager />}
+          {tab === "custom-values" && <CustomValuesManager />}
+          {tab === "import-data" && <ImportDataSection accountId={accountId} />}
+          {tab === "manage-scoring" && (
+            <>
+              <PageHeader title="Manage Scoring" description="Score contacts automatically so your team can focus on the warmest leads." />
+              <ScoringRules accountId={accountId} canEdit={isAdmin} />
+            </>
+          )}
+          {tab === "domains" && (
+            <>
+              <PageHeader title="Domains & URL Redirects" description="Redirect old or short links on your site domains." />
+              <UrlRedirects accountId={accountId} agencyId={account?.agency_id} canEdit={canEditHere} />
+            </>
+          )}
+          {tab === "conversation-providers" && (
+            <>
+              <PageHeader title="Conversation Providers" description="Connected messaging services and how this sub-account's messages are sent." />
+              <ConversationProviders accountId={accountId} canEdit={isAdmin} />
+            </>
+          )}
+          {tab === "integrations" && <IntegrationsView />}
+          {tab === "tags" && <TagsSection accountId={accountId} />}
+          {tab === "chat-widget" && (
+            <>
+              <PageHeader title="Chat Widget" description="Add a chat bubble to your website. Visitors' messages arrive in Conversations and you reply from there." />
+              <ChatWidgetSettings accountId={accountId} agencyId={account?.agency_id} canEdit={canEditHere} canDelete={isAdmin} />
+            </>
+          )}
+          {tab === "external-tracking" && (
+            <>
+              <PageHeader title="External Tracking" description="Analytics and ad pixels for this sub-account's public pages." />
+              <ExternalTracking accountId={accountId} canEdit={isAdmin} />
+            </>
+          )}
+          {tab === "audit-logs" && <AuditLogs accountId={accountId} />}
+          {tab === "version-history" && <VersionHistory />}
+          {tab === "brand-boards" && (
+            <>
+              <PageHeader title="Brand Boards" description="Brand colours, fonts and logo used across this sub-account's templates and pages." />
+              <BrandBoardsView accountId={accountId} />
+            </>
+          )}
         </>
       )}
     </Page>

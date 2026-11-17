@@ -7,9 +7,12 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Plus, Lock, Eye } from "lucide-react";
+import { Plus, Eye, FileSignature } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Page, PageHeader, PageTabs, EmptyState } from "@/components/app/kit";
+import { Page, PageHeader, PageTabs } from "@/components/app/kit";
+import AccessWall from "@/components/access/AccessWall";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { useAuth } from "@/lib/AuthContext";
 import { auth } from "@/lib/firebase";
 import { canPerform, getScopedUser, isModuleEnabled } from "@/lib/permissions";
@@ -74,12 +77,14 @@ export default function AccountDocuments() {
 
   if (!canSee) {
     return (
-      <Page>
-        <PageHeader title="Documents & Contracts" />
-        <div className="panel">
-          <EmptyState icon={Lock} title="You don't have access to Documents & Contracts" body="Documents are part of Payments. Ask a sub-account admin to give you access." />
-        </div>
-      </Page>
+      <AccessWall
+        label="Documents & Contracts"
+        requestKey="payments"
+        accountId={accountId}
+        icon={FileSignature}
+        reason="Documents & Contracts are part of the Payments permission, which your role doesn't include."
+        help="An account admin can turn on Payments for you in Settings > My Staff."
+      />
     );
   }
 
@@ -88,7 +93,9 @@ export default function AccountDocuments() {
       <PageHeader
         title="Documents & Contracts"
         description="Proposals, contracts and agreements your contacts review and sign online."
-        actions={canCreate ? <Button onClick={() => setNewDoc({ templateId: null })}><Plus aria-hidden="true" /> New document</Button> : null}
+        actions={canCreate
+          ? <Button onClick={() => setNewDoc({ templateId: null })}><Plus aria-hidden="true" /> New document</Button>
+          : <LockedButton variant="default" icon={Plus} label="Create documents" requestKey="payments" accountId={accountId} reason="Viewers can look but not change anything.">New document</LockedButton>}
       >
         <PageTabs
           items={[
@@ -103,7 +110,10 @@ export default function AccountDocuments() {
       {!canEdit && (
         <p role="note" className="-mt-2 flex items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
           <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-          View only. You can open and download documents, but not create, edit or send them.
+          <span className="min-w-0 flex-1">View only. You can open and download documents, but not create, edit or send them.</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="payments" label="Edit documents">
+            Request edit access
+          </RequestAccessButton>
         </p>
       )}
 

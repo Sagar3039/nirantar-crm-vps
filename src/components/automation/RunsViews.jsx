@@ -8,6 +8,7 @@ import { db, functions } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { enrollContactsInWorkflow } from "@/lib/workflowEnrollApi";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import ContactPicker from "@/components/pipeline/modal/ContactPicker";
@@ -337,10 +338,14 @@ export function EnrollmentHistory({ accountId, workflowId, workflow, canEdit = f
         <label className="flex items-center gap-1.5 text-xs text-ink-3">To <TextInput type="date" className="!w-36" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} aria-label="Enrolled until" /></label>
         <div className="ml-auto flex gap-2">
           <Button type="button" variant="outline" size="sm" onClick={refresh}><RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} /> Refresh</Button>
-          {canEdit && (
+          {canEdit ? (
             <Button type="button" size="sm" disabled={!published} title={published ? undefined : "Publish the workflow first"} onClick={() => setAdding(true)}>
               <UserPlus aria-hidden="true" /> Add contacts
             </Button>
+          ) : (
+            <LockedButton variant="default" size="sm" icon={UserPlus} label="Add contacts to workflows" requestKey="automation:edit_workflows" accountId={accountId}>
+              Add contacts
+            </LockedButton>
           )}
         </div>
       </div>

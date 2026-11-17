@@ -71,6 +71,7 @@ const AddOns = lazyWithRetry(() => import('./pages/AddOns'));
 const AffiliatePortal = lazyWithRetry(() => import('./pages/AffiliatePortal'));
 const TemplateLibrary = lazyWithRetry(() => import('./pages/TemplateLibrary'));
 const Ideas = lazyWithRetry(() => import('./pages/Ideas'));
+const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const MarketingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
 const Login = lazyWithRetry(() => import('./pages/Login'));
 const AcceptInvitation = lazyWithRetry(() => import('./pages/AcceptInvitation'));
@@ -235,6 +236,7 @@ const AuthenticatedApp = () => {
           <Route path="/affiliate" element={<AffiliatePortal />} />
           <Route path="/templates" element={<TemplateLibrary />} />
           <Route path="/ideas" element={<Ideas />} />
+          <Route path="/notifications" element={<Notifications />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/custom/:linkId" element={<CustomLinkFrame />} />
           {/* Removed placeholder pages: old bookmarks land on the dashboard. */}
@@ -273,6 +275,7 @@ const AuthenticatedApp = () => {
         <Route path="media-storage" element={<AccountMediaStorage />} />
         <Route path="app-marketplace" element={<AccountAppMarketplace />} />
         <Route path="mobile-app" element={<AccountMobileApp />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="custom/:linkId" element={<CustomLinkFrame />} />
       </Route>
       {/* Exact GoHighLevel URL format support */}

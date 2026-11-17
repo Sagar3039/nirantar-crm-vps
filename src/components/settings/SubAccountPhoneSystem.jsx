@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { Section, EmptyState, StatusPill } from "@/components/app/kit";
-import { Phone, Plus, Trash2, Loader2, Star, RefreshCw } from "lucide-react";
+import { Phone, Plus, Trash2, Loader2, Star, RefreshCw, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import {
   getTwilioStatus,
@@ -38,7 +39,29 @@ function Capability({ ok, title, okText, missingText }) {
   );
 }
 
-export default function SubAccountPhoneSystem() {
+/** Shown to non-admins: the page stays readable, the controls are disabled, and they can ask for access. */
+function AdminOnlyNote({ accountId }) {
+  return (
+    <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-surface-1 px-3.5 py-2.5">
+      <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+      <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-ink-2">Only account admins can change these settings.</p>
+      <RequestAccessButton
+        accountId={accountId}
+        kind="role"
+        requestKey="settings:phone"
+        label="Phone System settings"
+        variant="outline"
+        size="sm"
+      />
+    </div>
+  );
+}
+
+/**
+ * canEdit - false for anyone who isn't an admin of this sub-account: assigning numbers, the default number and the
+ * default country code are admin-only on the server (requireTwilioAdmin). Everything stays visible, read-only.
+ */
+export default function SubAccountPhoneSystem({ canEdit = true }) {
   const { accountId } = useParams();
   const [status, setStatus] = useState(null);
   const [allNumbers, setAllNumbers] = useState([]);
@@ -71,6 +94,7 @@ export default function SubAccountPhoneSystem() {
   }, [status?.connected]);  
 
   const assign = async (num) => {
+    if (!canEdit) return;
     setWorking(num.phone_number);
     try {
       await assignTwilioNumber(accountId, num.phone_number);
@@ -83,6 +107,7 @@ export default function SubAccountPhoneSystem() {
   };
 
   const unassign = async (phoneNumber) => {
+    if (!canEdit) return;
     setWorking(phoneNumber);
     try {
       await unassignTwilioNumber(accountId, phoneNumber);
@@ -95,6 +120,7 @@ export default function SubAccountPhoneSystem() {
   };
 
   const setDefault = async (num) => {
+    if (!canEdit) return;
     setWorking(num);
     try {
       await setDefaultTwilioNumber(accountId, num);
@@ -107,6 +133,7 @@ export default function SubAccountPhoneSystem() {
   };
 
   const changeCountryCode = async (code) => {
+    if (!canEdit) return;
     setWorking("country");
     try {
       await setDefaultCountryCode(accountId, code);
@@ -145,6 +172,7 @@ export default function SubAccountPhoneSystem() {
 
   return (
     <div className="flex flex-col gap-6">
+      {!canEdit && <AdminOnlyNote accountId={accountId} />}
       <Section
         title="Twilio Account"
         description={<span className="font-mono">{status.account_sid_masked}</span>}
@@ -179,7 +207,7 @@ export default function SubAccountPhoneSystem() {
             id="phone-default-country"
             value={status.default_country_code}
             onChange={(e) => changeCountryCode(e.target.value)}
-            disabled={working === "country"}
+            disabled={!canEdit || working === "country"}
             className="h-9 border border-line-2 rounded-lg px-3 text-[13px] text-ink bg-surface-3 min-w-[200px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-60"
           >
             {COUNTRY_OPTIONS.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
@@ -190,7 +218,12 @@ export default function SubAccountPhoneSystem() {
       <Section flush title="Assigned Numbers" description={`${assignedNumbers.length} ${assignedNumbers.length === 1 ? "number" : "numbers"} this sub-account calls and texts from.`}>
         {assignedNumbers.length === 0 ? (
           <div className="border-t border-line">
-            <EmptyState compact icon={Phone} title="No numbers assigned" body="Add a number from the available list below." />
+            <EmptyState
+              compact
+              icon={Phone}
+              title="No numbers assigned"
+              body={canEdit ? "Add a number from the available list below." : "An account admin can add one from the available list below."}
+            />
           </div>
         ) : (
           <ul className="border-t border-line divide-y divide-line">
@@ -208,7 +241,7 @@ export default function SubAccountPhoneSystem() {
                     {isDefault && <StatusPill tone="blue" dot={false}>Default</StatusPill>}
                   </div>
                   {!isDefault && (
-                    <Button variant="ghost" size="sm" onClick={() => setDefault(num)} disabled={working === num}>
+                    <Button variant="ghost" size="sm" onClick={() => setDefault(num)} disabled={!canEdit || working === num}>
                       {working === num ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Star aria-hidden="true" className="w-3.5 h-3.5" />}
                       Set Default
                     </Button>
@@ -217,7 +250,7 @@ export default function SubAccountPhoneSystem() {
                     variant="ghost"
                     size="sm"
                     onClick={() => unassign(num)}
-                    disabled={!!working}
+                    disabled={!canEdit || !!working}
                     className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
                   >
                     {working === num ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />}
@@ -247,7 +280,7 @@ export default function SubAccountPhoneSystem() {
                   {isAssigned ? (
                     <StatusPill tone="green">Assigned</StatusPill>
                   ) : (
-                    <Button variant="outline" size="sm" onClick={() => assign(n)} disabled={!!working}>
+                    <Button variant="outline" size="sm" onClick={() => assign(n)} disabled={!canEdit || !!working}>
                       {working === phoneNumber ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Plus aria-hidden="true" className="w-3.5 h-3.5" />}
                       Add Number
                     </Button>

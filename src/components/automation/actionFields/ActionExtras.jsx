@@ -5,9 +5,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { useAuth } from "@/lib/AuthContext";
 import { Segmented } from "@/components/app/kit";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import {
   CONTACT_OWNER, CONTACT_STATUSES, DRIP_UNITS, TASK_TYPES, UPDATABLE_FIELDS, WEBHOOK_METHODS, jsonTemplateValid, resolveStaffMember,
 } from "../workflowModel";
@@ -565,17 +567,53 @@ function DripFields({ config, setConfig }) {
   );
 }
 
+/**
+ * The saved target's name for people who can't list the agency's sub-accounts: only read when the target is one of
+ * their own assigned sub-accounts (any other SubAccount read is refused by the rules), else null (the id is shown).
+ */
+function useSavedTargetName(targetId, enabled) {
+  const { user } = useAuth();
+  const readable = Boolean(enabled && targetId && (user?.assigned_subaccounts || []).includes(targetId));
+  const [names, setNames] = useState({});
+  useEffect(() => {
+    if (!readable || names[targetId] !== undefined) return undefined;
+    let alive = true;
+    getDoc(doc(db, "SubAccount", targetId))
+      .then((s) => { if (alive) setNames((m) => ({ ...m, [targetId]: s.exists() ? s.data()?.name || s.data()?.business_name || null : null })); })
+      .catch(() => { if (alive) setNames((m) => ({ ...m, [targetId]: null })); });
+    return () => { alive = false; };
+  }, [readable, targetId, names]);
+  return readable ? names[targetId] || null : null;
+}
+
 function CopyContactFields({ config, setConfig }) {
-  const { subAccounts, loading } = useExtraLookups(["subAccounts"]);
+  const accountId = useAccountId();
+  const { subAccounts, loading, subAccountsAllowed } = useExtraLookups(["subAccounts"]);
+  const savedTarget = config.sub_account_id || "";
+  const savedTargetName = useSavedTargetName(savedTarget, !subAccountsAllowed);
   return (
     <div className="space-y-4">
-      <Field label="Copy to sub-account" hint={!loading && !subAccounts.length ? "No other sub-accounts in your agency." : undefined}>
-        <NativeSelect value={config.sub_account_id || ""} onChange={(e) => setConfig({ sub_account_id: e.target.value })}>
-          <option value="">Select a sub-account…</option>
-          {config.sub_account_id && !loading && !subAccounts.some((s) => s.id === config.sub_account_id) && <option value={config.sub_account_id}>Sub-account you can't see</option>}
-          {subAccounts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </NativeSelect>
-      </Field>
+      {subAccountsAllowed ? (
+        <Field label="Copy to sub-account" hint={!loading && !subAccounts.length ? "No other sub-accounts in your agency." : undefined}>
+          <NativeSelect value={savedTarget} onChange={(e) => setConfig({ sub_account_id: e.target.value })}>
+            <option value="">Select a sub-account…</option>
+            {savedTarget && !loading && !subAccounts.some((s) => s.id === savedTarget) && <option value={savedTarget}>Sub-account you can't see</option>}
+            {subAccounts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </NativeSelect>
+        </Field>
+      ) : (
+        <Group label="Copy to sub-account">
+          {savedTarget && (
+            <p className="mb-2 truncate rounded-lg border border-line-2 bg-surface-2 px-3 py-2 text-[13.5px] text-ink-2" title={savedTarget}>
+              {savedTargetName || savedTarget}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
+            <p className="text-xs leading-relaxed text-ink-3">Only the agency owner can pick the target sub-account for this step.</p>
+            <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId || null} kind="role" requestKey="automation:copy_contact_target" label="Copy contact to another sub-account" note="A workflow's “Copy contact to sub-account” step needs its target sub-account picked. Only the agency owner can choose it (open the workflow and pick it in that step)." />
+          </div>
+        </Group>
+      )}
       <Field label="If the contact is already there (same email or phone)">
         <NativeSelect value={config.if_exists === "skip" ? "skip" : "update"} onChange={(e) => setConfig({ if_exists: e.target.value })}>
           <option value="update">Fill in their empty fields and add the tags</option>

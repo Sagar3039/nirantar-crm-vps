@@ -18,7 +18,8 @@ import {
   Plus,
   Clock,
   CheckCircle2,
-  Send
+  Send,
+  Mic
 } from "lucide-react";
 import { httpsCallable } from "@/lib/callable";
 import { sendPasswordResetEmail } from "firebase/auth";
@@ -43,6 +44,8 @@ import { MODULE_PERMISSIONS_CONFIG } from "@/lib/permissions";
 import { confirmAction } from "@/components/app/confirm";
 import { uploadFile, resizeImageToBlob } from "@/lib/storageUpload";
 import { COUNTRIES } from "@/utils/countries";
+import AccessRequestsPanel from "@/components/access/AccessRequestsPanel";
+import { staffFocusTarget } from "@/components/access/accessRequestUtils";
 
 const AVATAR_COLORS = [
   "bg-surface-4", "bg-surface-4", "bg-surface-4", "bg-surface-4"
@@ -451,6 +454,8 @@ export default function SubAccountStaffManager({ accountId }) {
         fullPerms[m.id][sp.id] = existingPerms[m.id]?.[sp.id] !== false;
       });
     });
+    // Calling (incl. "Access Call Recordings") isn't a module above: carry it over, or saving would drop it.
+    if (existingPerms.calling && typeof existingPerms.calling === "object") fullPerms.calling = { ...existingPerms.calling };
 
     const isAdm = member.role === "sub_account_admin" || member.role === "sub_account_owner" || member.role === "agency_owner" || member.role === "platform_admin";
 
@@ -840,6 +845,43 @@ export default function SubAccountStaffManager({ accountId }) {
     }, 60);
   };
 
+  // ---- Access requests ("Request access" from a locked screen) ----
+  // "Open staff settings": that person's editor, Roles & Permissions, scrolled to the permission they asked for
+  // (or to the role picker for admin-only things).
+  const openStaffForRequest = (req) => {
+    const member = staff.find((m) => m.id === req.requester_uid);
+    const who = req.requester_name || req.requester_email || "This person";
+    if (!member) {
+      toast.info(loading ? "Your staff list is still loading. Try again in a moment." : `${who} isn't on this sub-account's staff list any more.`);
+      return false;
+    }
+    if (member.role === "agency_owner" && !callerCanManageAgencyOwners) {
+      toast.info("Agency owners are managed from the agency Team page.");
+      return false;
+    }
+    if (viewMode !== "editor" || editingUserId !== member.id) handleOpenEditUser(member);
+    const target = staffFocusTarget(req.key, MODULE_PERMISSIONS_CONFIG);
+    setPermissionsSearch("");
+    setEditorSubTab("roles_permissions");
+    if (target) setSelectedModuleInPermissions(target);
+    setTimeout(() => {
+      document.getElementById(target ? `module-permission-${target}` : "staff-role-field")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return true;
+  };
+
+  // A one-click grant changed this person's permissions on the server: reload so the editor doesn't save stale ones.
+  const handleRequestResolved = (_req, { granted }) => {
+    if (granted) loadData();
+  };
+
+  const setRecordingsAccess = (on) => {
+    setUserForm((p) => ({
+      ...p,
+      permissions: { ...p.permissions, calling: { ...(p.permissions?.calling || {}), recordings: on } },
+    }));
+  };
+
   return (
     <TooltipProvider delayDuration={150}>
       <div className="flex flex-col gap-6">
@@ -875,6 +917,14 @@ export default function SubAccountStaffManager({ accountId }) {
                 ]}
               />
             </PageHeader>
+
+            {/* Pending "Request access" asks from this account's staff (renders nothing when there are none). */}
+            <AccessRequestsPanel
+              accountId={accountId}
+              onOpenStaff={openStaffForRequest}
+              staffReady={!loading}
+              onResolved={handleRequestResolved}
+            />
 
             {topTab === "staff" && (
               <Toolbar>
@@ -1272,6 +1322,17 @@ export default function SubAccountStaffManager({ accountId }) {
               );
             })()}
 
+            {/* This person's pending access requests, so the admin can mark them done after switching it on. */}
+            {editingUserId && (
+              <AccessRequestsPanel
+                accountId={accountId}
+                requesterUid={editingUserId}
+                compact
+                onOpenStaff={openStaffForRequest}
+                staffActionLabel="Show setting"
+              />
+            )}
+
             {/* 2-Column Editor Layout (Vertical Menu + Content Card) */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start pt-1">
 
@@ -1333,6 +1394,19 @@ export default function SubAccountStaffManager({ accountId }) {
                               </button>
                             );
                           })}
+                          <button
+                            type="button"
+                            onClick={() => handleScrollToModule("calling")}
+                            className={cn(
+                              "w-full text-left px-2 py-1.5 rounded-md text-[11px] transition-colors flex items-center gap-1.5 truncate cursor-pointer",
+                              selectedModuleInPermissions === "calling"
+                                ? "bg-blue-500/10 text-blue-300 font-semibold"
+                                : "text-ink-3 hover:text-ink hover:bg-surface-2"
+                            )}
+                          >
+                            <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", userForm.role === "sub_account_admin" || userForm.permissions?.calling?.recordings === true ? "bg-blue-600" : "bg-line-2")} />
+                            <span className="truncate">Call Recordings</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1527,11 +1601,12 @@ export default function SubAccountStaffManager({ accountId }) {
                     </div>
 
                     {/* User Role Dropdown (Admin vs User) */}
-                    <div>
-                      <label className="text-xs font-semibold text-ink-2 block mb-1">
+                    <div id="staff-role-field" className="scroll-mt-24">
+                      <label htmlFor="staff-role-select" className="text-xs font-semibold text-ink-2 block mb-1">
                         User Role
                       </label>
                       <select
+                        id="staff-role-select"
                         value={userForm.role}
                         onChange={(e) => {
                           const r = e.target.value;
@@ -1576,6 +1651,37 @@ export default function SubAccountStaffManager({ accountId }) {
                       />
                     </div>
 
+                    {/* "Access Call Recordings" (permissions.calling.recordings): not a module above, so it gets its own switch. */}
+                    <div
+                      id="module-permission-calling"
+                      className={cn(
+                        "flex items-start justify-between gap-4 rounded-xl border p-4 transition scroll-mt-24",
+                        selectedModuleInPermissions === "calling"
+                          ? "border-blue-500 ring-2 ring-blue-500/20 bg-blue-500/5"
+                          : "border-line bg-surface-1"
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <label htmlFor="perm-call-recordings" className="text-xs font-semibold text-ink flex items-center gap-1.5 cursor-pointer">
+                          <Mic aria-hidden="true" className="w-4 h-4 text-blue-400" /> Access Call Recordings
+                        </label>
+                        <p id="perm-call-recordings-hint" className="mt-1 text-[12px] text-ink-3">
+                          {userForm.role === "sub_account_admin"
+                            ? "Admins can always listen to and download call recordings."
+                            : userForm.role === "viewer"
+                              ? "Viewers can't open call recordings. Make them a User to turn this on."
+                              : "Lets them open Call Recordings to listen to and download recordings and voicemails. Only admins can delete them."}
+                        </p>
+                      </div>
+                      <Switch
+                        id="perm-call-recordings"
+                        aria-describedby="perm-call-recordings-hint"
+                        disabled={userForm.role !== "staff"}
+                        checked={userForm.role === "sub_account_admin" || (userForm.role === "staff" && userForm.permissions?.calling?.recordings === true)}
+                        onCheckedChange={setRecordingsAccess}
+                      />
+                    </div>
+
                     {userForm.role === "staff" && (
                       <div>
                         <p className="text-xs font-semibold text-ink-2 mb-1.5">Quick presets</p>
@@ -1592,7 +1698,11 @@ export default function SubAccountStaffManager({ accountId }) {
                               variant="outline"
                               size="sm"
                               onClick={() => {
-                                setUserForm(p => ({ ...p, permissions: buildPresetPermissions(preset.id) }));
+                                // Presets cover the modules; the Call Recordings switch above is kept as it is.
+                                setUserForm(p => ({
+                                  ...p,
+                                  permissions: { ...buildPresetPermissions(preset.id), ...(p.permissions?.calling ? { calling: p.permissions.calling } : {}) },
+                                }));
                                 toast.success(`${preset.label} permissions applied`);
                               }}
                             >
@@ -1634,6 +1744,18 @@ export default function SubAccountStaffManager({ accountId }) {
                             {mod.name}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => handleScrollToModule("calling")}
+                          className={cn(
+                            "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer border flex-shrink-0",
+                            selectedModuleInPermissions === "calling"
+                              ? "bg-primary text-white border-primary shadow-2xs font-semibold"
+                              : "bg-surface-2 text-ink-2 border-line hover:bg-surface-3 hover:text-ink"
+                          )}
+                        >
+                          Call Recordings
+                        </button>
                       </div>
                     </div>
 

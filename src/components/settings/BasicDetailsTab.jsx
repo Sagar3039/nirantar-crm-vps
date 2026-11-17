@@ -2,8 +2,9 @@ import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  Info, Copy, Plus, ArrowRight, Loader2, Check
+  Info, Copy, Plus, ArrowRight, Loader2, Check, Lock
 } from "lucide-react";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { COUNTRIES, TIMEZONES, getDialCodeForCountry, normalizeTimezone } from "@/utils/countries";
 import { Switch } from "@/components/ui/switch";
 import PhoneInput from "@/components/ui/phone-input";
@@ -175,10 +176,27 @@ const defaultForm = {
   }
 };
 
-export default function BasicDetailsTab({ accountId, showHeader = true }) {
+/**
+ * canEdit - false for a Viewer of this sub-account: the SubAccount update rule and the branding upload rule both
+ * refuse viewers. Staff (non-viewer members) may save every field on this page, so they keep full edit rights.
+ * Read-only keeps everything visible; each card's controls sit in a disabled <fieldset>.
+ */
+export default function BasicDetailsTab({ accountId, showHeader = true, canEdit = true }) {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
   const [logoUploading, setLogoUploading] = useState(false);
+  const readOnly = !canEdit;
+  const fieldsetCls = (space) => `m-0 min-w-0 border-0 p-0 ${space}${readOnly ? " [&_*]:!cursor-default" : ""}`;
+  // Auto-save state per sub-account and settings group (general / deduplication): the value the server last confirmed
+  // (and which save confirmed it), so a failed auto-save can put the switches back, plus the saves still on their way.
+  // Keyed by account and replaced on every account load, so a save that finishes after a switch changes nothing.
+  const confirmedRef = useRef({});
+  const currentAccountRef = useRef(accountId);
+  currentAccountRef.current = accountId;
+  const groupState = (acc, field) => {
+    const byAccount = (confirmedRef.current[acc] ||= {});
+    return (byAccount[field] ||= { confirmed: undefined, confirmedSeq: 0, seq: 0, inFlight: new Set() });
+  };
 
   const [form, setForm] = useState(defaultForm);
   const [loading, setLoading] = useState(true);
@@ -192,26 +210,28 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
 
   useEffect(() => {
     let mounted = true;
+    confirmedRef.current = { [accountId]: {} }; // results of saves made for another account (or an earlier visit) are dropped
     (async () => {
       try {
         if (!accountId) return;
         const snap = await getDoc(doc(db, "SubAccount", accountId));
         if (snap.exists() && mounted) {
           const data = snap.data();
+          // Defaults (not the previous account's values) fill whatever this account hasn't saved yet.
+          const general_settings = { ...defaultForm.general_settings, ...(data.general_settings || {}) };
+          const deduplication_settings = { ...defaultForm.deduplication_settings, ...(data.deduplication_settings || {}) };
+          for (const [field, value] of [["general_settings", general_settings], ["deduplication_settings", deduplication_settings]]) {
+            const g = groupState(accountId, field);
+            if (g.confirmedSeq === 0) g.confirmed = value; // an auto-save already confirmed is newer than this read
+          }
           setForm(prev => ({
             ...prev,
             ...data,
             name: data.name || data.friendly_business_name || prev.name,
             // Older docs saved the non-IANA "America/New_York_EDT".
             timezone: normalizeTimezone(data.timezone, prev.timezone),
-            general_settings: {
-              ...prev.general_settings,
-              ...(data.general_settings || {})
-            },
-            deduplication_settings: {
-              ...prev.deduplication_settings,
-              ...(data.deduplication_settings || {})
-            },
+            general_settings,
+            deduplication_settings,
             regions_of_operations: Array.isArray(data.regions_of_operations)
               ? data.regions_of_operations
               : prev.regions_of_operations
@@ -290,37 +310,52 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
     setForm(prev => ({ ...prev, regions_of_operations: updated }));
   };
 
-  const handleGeneralSettingToggle = async (key, val) => {
-    const updated = {
-      ...form.general_settings,
-      [key]: val
-    };
-    setForm(prev => ({ ...prev, general_settings: updated }));
+  // Switches save the moment they change (optimistic). Once the last save of a group has settled, the group shows
+  // what the server last confirmed: a failed save goes back to the newest value that did save - which can be an older
+  // save that succeeded after a newer one failed. While other saves of the group are on their way they decide.
+  // Returns true (saved), false (failed) or null (read-only, nothing sent, or the account changed meanwhile).
+  const autoSaveGroup = async (field, updated) => {
+    if (readOnly) return null;
+    const forAccount = accountId;
+    const g = groupState(forAccount, field);
+    const seq = ++g.seq;
+    g.inFlight.add(seq);
+    setForm(prev => ({ ...prev, [field]: updated }));
+    let ok = false;
     try {
-      await updateDoc(doc(db, "SubAccount", accountId), { general_settings: updated });
+      await updateDoc(doc(db, "SubAccount", forAccount), { [field]: updated });
+      ok = true;
     } catch (err) {
-      console.error("Failed to update general settings:", err);
-      toast.error("Failed to update setting");
+      console.error(`Failed to save ${field}:`, err);
     }
+    g.inFlight.delete(seq);
+    // Another sub-account is on screen now (or this one was reloaded): the result belongs to the old form.
+    if (currentAccountRef.current !== forAccount || confirmedRef.current[forAccount]?.[field] !== g) return null;
+    if (ok && seq > g.confirmedSeq) {
+      g.confirmed = updated;
+      g.confirmedSeq = seq;
+    }
+    if (g.inFlight.size === 0) {
+      const shown = g.confirmed || defaultForm[field];
+      setForm(prev => ({ ...prev, [field]: shown }));
+    }
+    return ok;
+  };
+
+  const handleGeneralSettingToggle = async (key, val) => {
+    const ok = await autoSaveGroup("general_settings", { ...form.general_settings, [key]: val });
+    if (ok === false) toast.error("Couldn't save that setting, so it was switched back. Try again.");
   };
 
   const handleDeduplicationChange = async (key, val) => {
-    const updated = {
-      ...form.deduplication_settings,
-      [key]: val
-    };
-    setForm(prev => ({ ...prev, deduplication_settings: updated }));
-    try {
-      await updateDoc(doc(db, "SubAccount", accountId), { deduplication_settings: updated });
-      toast.success("Contact deduplication preferences saved");
-    } catch (err) {
-      console.error("Failed to update deduplication settings:", err);
-      toast.error("Failed to save deduplication preferences");
-    }
+    const ok = await autoSaveGroup("deduplication_settings", { ...form.deduplication_settings, [key]: val });
+    if (ok) toast.success("Contact deduplication preferences saved");
+    else if (ok === false) toast.error("Couldn't save deduplication preferences, so they were put back. Try again.");
   };
 
   // Card 1: General Information Save
   const handleUpdateGeneral = async () => {
+    if (readOnly) return;
     setSavingGeneral(true);
     try {
       const payload = {
@@ -347,6 +382,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
 
   // Card 2: Business Information Save
   const handleUpdateBusinessInfo = async () => {
+    if (readOnly) return;
     setSavingBusinessInfo(true);
     try {
       const payload = {
@@ -369,6 +405,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
 
   // Card 3: Business Physical Address Save
   const handleUpdateAddress = async () => {
+    if (readOnly) return;
     setSavingAddress(true);
     try {
       const payload = {
@@ -393,6 +430,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
 
   // Card 4: Authorized Representative Save
   const handleUpdateRepresentative = async () => {
+    if (readOnly) return;
     setSavingRep(true);
     try {
       const payload = {
@@ -417,14 +455,13 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
       ...form.general_settings,
       unsubscribe_text: customUnsubscribeText.trim() || defaultForm.general_settings.unsubscribe_text
     };
-    setForm(prev => ({ ...prev, general_settings: updated }));
     setEditingUnsubscribe(false);
-    try {
-      await updateDoc(doc(db, "SubAccount", accountId), { general_settings: updated });
+    const ok = await autoSaveGroup("general_settings", updated);
+    if (ok) {
       toast.success("Unsubscribe disclaimer updated");
-    } catch (err) {
-      console.error("Failed to save unsubscribe text:", err);
-      toast.error("Failed to save unsubscribe text");
+    } else if (ok === false) {
+      setEditingUnsubscribe(true); // the typed text is still in the box
+      toast.error("Couldn't save the unsubscribe text. Try again.");
     }
   };
 
@@ -444,6 +481,23 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
             title="Business Profile"
             description="Your business name, address, legal details and contact preferences. Each section saves on its own."
           />
+        )}
+
+        {readOnly && (
+          <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-surface-1 px-3.5 py-2.5">
+            <Lock aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-4" />
+            <p className="min-w-0 flex-1 text-[12.5px] leading-5 text-ink-2">
+              Viewers can see the business profile but can&rsquo;t change it. An account admin can make changes, or give you a role that can.
+            </p>
+            <RequestAccessButton
+              accountId={accountId}
+              kind="role"
+              requestKey="settings:business-profile"
+              label="Business Profile settings"
+              variant="outline"
+              size="sm"
+            />
+          </div>
         )}
 
         {/* 2-Column Responsive Layout Matching GHL Screenshot */}
@@ -483,233 +537,237 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                 </div>
               </div>
 
-              {/* Business Logo Area */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 pt-1">
-                <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-40 h-24 rounded-xl border border-dashed border-line-2 hover:border-ink-4 bg-surface-2 flex items-center justify-center cursor-pointer overflow-hidden transition-colors flex-shrink-0 group relative"
-                  title="Click to upload logo"
-                >
-                  {form.logo_url ? (
-                    <img
-                      src={form.logo_url}
-                      alt="Business Logo"
-                      className="w-full h-full object-contain p-2"
+              <fieldset disabled={readOnly} aria-label="General Information" className={fieldsetCls("space-y-5")}>
+                {/* Business Logo Area */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 pt-1">
+                  <div role="button" tabIndex={readOnly ? -1 : 0} aria-disabled={readOnly || undefined} aria-label={readOnly ? "Business logo" : "Upload business logo"}
+                    onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+                    onClick={() => { if (!readOnly) fileInputRef.current?.click(); }}
+                    className="w-40 h-24 rounded-xl border border-dashed border-line-2 hover:border-ink-4 bg-surface-2 flex items-center justify-center cursor-pointer overflow-hidden transition-colors flex-shrink-0 group relative"
+                    title={readOnly ? undefined : "Click to upload logo"}
+                  >
+                    {form.logo_url ? (
+                      <img
+                        src={form.logo_url}
+                        alt="Business Logo"
+                        className="w-full h-full object-contain p-2"
+                      />
+                    ) : (
+                      <Plus aria-hidden="true" className="w-6 h-6 text-ink-4 group-hover:text-ink-2 transition-colors" />
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div>
+                      <h3 className="text-[13px] font-medium text-ink">Business Logo</h3>
+                      <p className="text-[12px] text-ink-3 mt-0.5">
+                        The proposed size is 350px * 180px. No bigger than 2.5 MB
+                      </p>
+                    </div>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={handleLogoUpload}
+                      className="hidden"
                     />
-                  ) : (
-                    <Plus aria-hidden="true" className="w-6 h-6 text-ink-4 group-hover:text-ink-2 transition-colors" />
-                  )}
-                </div>
 
-                <div className="space-y-2">
-                  <div>
-                    <h3 className="text-[13px] font-medium text-ink">Business Logo</h3>
-                    <p className="text-[12px] text-ink-3 mt-0.5">
-                      The proposed size is 350px * 180px. No bigger than 2.5 MB
-                    </p>
-                  </div>
-
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    onChange={handleLogoUpload}
-                    className="hidden"
-                  />
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={logoUploading}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer disabled:opacity-60"
-                    >
-                      {logoUploading ? "Uploading..." : "Upload"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={removeLogo}
-                      disabled={!form.logo_url}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-red-300 cursor-pointer disabled:opacity-40 disabled:hover:text-ink-2"
-                    >
-                      Remove
-                    </button>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={logoUploading}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer disabled:opacity-60"
+                      >
+                        {logoUploading ? "Uploading..." : "Upload"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={removeLogo}
+                        disabled={!form.logo_url}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-red-300 cursor-pointer disabled:opacity-40 disabled:hover:text-ink-2"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Friendly Business Name */}
-              <div>
-                <label htmlFor="bd-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Friendly Business Name
-                </label>
-                <input id="bd-name"
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => handleChange("name", e.target.value)}
-                  placeholder="e.g. F2 Franchising"
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                />
-              </div>
-
-              {/* Legal Business Name */}
-              <div>
-                <label htmlFor="bd-legal-business-name" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
-                  <span>Legal Business Name</span>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
-                      Enter the registered legal name of the entity
-                    </TooltipContent>
-                  </Tooltip>
-                </label>
-                <input id="bd-legal-business-name"
-                  type="text"
-                  value={form.legal_business_name}
-                  onChange={(e) => handleChange("legal_business_name", e.target.value)}
-                  placeholder="Legal Business Name"
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                />
-                <p className="text-[12px] text-ink-3 mt-1">
-                  Enter the exact legal business name, as registered with the EIN
-                </p>
-              </div>
-
-              {/* Business Email & Business Phone */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Friendly Business Name */}
                 <div>
-                  <label htmlFor="bd-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                    Business Email
+                  <label htmlFor="bd-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Friendly Business Name
                   </label>
-                  <input id="bd-email" autoComplete="email" spellCheck={false}
-                    type="email"
-                    value={form.email}
-                    onChange={(e) => handleChange("email", e.target.value)}
-                    placeholder="contact@example.com"
-                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  />
-                </div>
-                <div>
-                  <label className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                    Business Phone
-                  </label>
-                  <PhoneInput
-                    value={form.phone}
-                    onChange={(e) => handleChange("phone", e.target.value)}
-                    placeholder="Business Phone"
-                    size="sm"
-                  />
-                </div>
-              </div>
-
-              {/* Branded Domain */}
-              <div>
-                <label htmlFor="bd-branded-domain" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
-                  <span>Branded Domain</span>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
-                      Custom white-label domain for tracking links and portals
-                    </TooltipContent>
-                  </Tooltip>
-                </label>
-                <div className="flex gap-2">
-                  <input id="bd-branded-domain"
+                  <input id="bd-name"
                     type="text"
-                    value={form.branded_domain}
-                    onChange={(e) => handleChange("branded_domain", e.target.value)}
-                    placeholder="Branded Domain"
-                    className="flex-1 min-w-0 h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  />
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const domain = await promptText({ title: "Add Branded Domain", label: "Domain", description: "The address your clients will use, for example portal.mybrand.com.", placeholder: "portal.mybrand.com", defaultValue: form.branded_domain || "", confirmText: "Add Domain" });
-                      if (domain) {
-                        handleChange("branded_domain", domain);
-                        toast.success(`Domain set to ${domain}. Save to apply it.`);
-                      }
-                    }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Domain
-                  </button>
-                </div>
-              </div>
-
-              {/* Business Website */}
-              <div>
-                <label htmlFor="bd-website" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Business Website
-                </label>
-                <input id="bd-website"
-                  type="text"
-                  value={form.website}
-                  onChange={(e) => handleChange("website", e.target.value)}
-                  placeholder="https://f-2i.com/"
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                />
-              </div>
-
-              {/* Business Niche & Business Currency */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="bd-business-niche" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                    Business Niche
-                  </label>
-                  <select id="bd-business-niche"
-                    value={form.business_niche}
-                    onChange={(e) => handleChange("business_niche", e.target.value)}
+                    value={form.name}
+                    onChange={(e) => handleChange("name", e.target.value)}
+                    placeholder="e.g. F2 Franchising"
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  >
-                    <option value="">Choose one..</option>
-                    {NICHES.map(n => (
-                      <option key={n} value={n}>{n}</option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
+                {/* Legal Business Name */}
                 <div>
-                  <label htmlFor="bd-business-currency" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
-                    <span>Business Currency</span>
+                  <label htmlFor="bd-legal-business-name" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
+                    <span>Legal Business Name</span>
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
                       </TooltipTrigger>
                       <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
-                        Primary currency used for invoicing and pipelines
+                        Enter the registered legal name of the entity
                       </TooltipContent>
                     </Tooltip>
                   </label>
-                  <select id="bd-business-currency"
-                    value={form.business_currency}
-                    onChange={(e) => handleChange("business_currency", e.target.value)}
+                  <input id="bd-legal-business-name"
+                    type="text"
+                    value={form.legal_business_name}
+                    onChange={(e) => handleChange("legal_business_name", e.target.value)}
+                    placeholder="Legal Business Name"
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  >
-                    <option value="">Choose one..</option>
-                    {CURRENCIES.map(c => (
-                      <option key={c.code} value={c.code}>{c.label}</option>
-                    ))}
-                  </select>
+                  />
+                  <p className="text-[12px] text-ink-3 mt-1">
+                    Enter the exact legal business name, as registered with the EIN
+                  </p>
                 </div>
-              </div>
 
-              {/* Card Footer Button */}
-              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
-                <button
-                  type="button"
-                  onClick={handleUpdateGeneral}
-                  disabled={savingGeneral}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingGeneral && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                  Update Information
-                </button>
-              </div>
+                {/* Business Email & Business Phone */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="bd-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                      Business Email
+                    </label>
+                    <input id="bd-email" autoComplete="email" spellCheck={false}
+                      type="email"
+                      value={form.email}
+                      onChange={(e) => handleChange("email", e.target.value)}
+                      placeholder="contact@example.com"
+                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                      Business Phone
+                    </label>
+                    <PhoneInput
+                      value={form.phone}
+                      onChange={(e) => handleChange("phone", e.target.value)}
+                      placeholder="Business Phone"
+                      size="sm"
+                      disabled={readOnly}
+                    />
+                  </div>
+                </div>
+
+                {/* Branded Domain */}
+                <div>
+                  <label htmlFor="bd-branded-domain" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
+                    <span>Branded Domain</span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
+                      </TooltipTrigger>
+                      <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
+                        Custom white-label domain for tracking links and portals
+                      </TooltipContent>
+                    </Tooltip>
+                  </label>
+                  <div className="flex gap-2">
+                    <input id="bd-branded-domain"
+                      type="text"
+                      value={form.branded_domain}
+                      onChange={(e) => handleChange("branded_domain", e.target.value)}
+                      placeholder="Branded Domain"
+                      className="flex-1 min-w-0 h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const domain = await promptText({ title: "Add Branded Domain", label: "Domain", description: "The address your clients will use, for example portal.mybrand.com.", placeholder: "portal.mybrand.com", defaultValue: form.branded_domain || "", confirmText: "Add Domain" });
+                        if (domain) {
+                          handleChange("branded_domain", domain);
+                          toast.success(`Domain set to ${domain}. Save to apply it.`);
+                        }
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-2 bg-surface-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Domain
+                    </button>
+                  </div>
+                </div>
+
+                {/* Business Website */}
+                <div>
+                  <label htmlFor="bd-website" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Business Website
+                  </label>
+                  <input id="bd-website"
+                    type="text"
+                    value={form.website}
+                    onChange={(e) => handleChange("website", e.target.value)}
+                    placeholder="https://f-2i.com/"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  />
+                </div>
+
+                {/* Business Niche & Business Currency */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="bd-business-niche" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                      Business Niche
+                    </label>
+                    <select id="bd-business-niche"
+                      value={form.business_niche}
+                      onChange={(e) => handleChange("business_niche", e.target.value)}
+                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    >
+                      <option value="">Choose one..</option>
+                      {NICHES.map(n => (
+                        <option key={n} value={n}>{n}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="bd-business-currency" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
+                      <span>Business Currency</span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
+                        </TooltipTrigger>
+                        <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
+                          Primary currency used for invoicing and pipelines
+                        </TooltipContent>
+                      </Tooltip>
+                    </label>
+                    <select id="bd-business-currency"
+                      value={form.business_currency}
+                      onChange={(e) => handleChange("business_currency", e.target.value)}
+                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    >
+                      <option value="">Choose one..</option>
+                      {CURRENCIES.map(c => (
+                        <option key={c.code} value={c.code}>{c.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Card Footer Button */}
+                <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
+                  <button
+                    type="button"
+                    onClick={handleUpdateGeneral}
+                    disabled={savingGeneral}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingGeneral && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
+                    Update Information
+                  </button>
+                </div>
+              </fieldset>
             </div>
 
             {/* CARD 2: Business Information */}
@@ -717,122 +775,123 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
               <h2 className="text-[14px] font-semibold text-ink">
                 Business Information
               </h2>
-
-              {/* Business Type */}
-              <div>
-                <label htmlFor="bd-business-type" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Business Type
-                </label>
-                <select id="bd-business-type"
-                  value={form.business_type}
-                  onChange={(e) => handleChange("business_type", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  <option value="">Pick Business Type</option>
-                  {BUSINESS_TYPES.map(t => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Business Industry */}
-              <div>
-                <label htmlFor="bd-business-industry" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Business Industry
-                </label>
-                <select id="bd-business-industry"
-                  value={form.business_industry}
-                  onChange={(e) => handleChange("business_industry", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  <option value="">Pick Business Industry</option>
-                  {BUSINESS_INDUSTRIES.map(ind => (
-                    <option key={ind} value={ind}>{ind}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Business Registration ID Type */}
-              <div>
-                <label htmlFor="bd-registration-id-type" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Business Registration ID Type
-                </label>
-                <select id="bd-registration-id-type"
-                  value={form.registration_id_type}
-                  onChange={(e) => handleChange("registration_id_type", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  <option value="">Pick Business Registration ID Type</option>
-                  {REGISTRATION_ID_TYPES.map(rt => (
-                    <option key={rt} value={rt}>{rt}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Business Registration Number */}
-              <div>
-                <label htmlFor="bd-registration-number" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Business Registration Number
-                </label>
-                <input id="bd-registration-number"
-                  type="text"
-                  disabled={form.is_not_registered}
-                  value={form.registration_number}
-                  onChange={(e) => handleChange("registration_number", e.target.value)}
-                  placeholder="Business Registration Number"
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:bg-surface-2 disabled:text-ink-3"
-                />
-              </div>
-
-              {/* My business is Not registered checkbox */}
-              <div className="flex items-center gap-2 pt-0.5">
-                <input
-                  type="checkbox"
-                  id="not-registered-check"
-                  checked={form.is_not_registered}
-                  onChange={(e) => handleChange("is_not_registered", e.target.checked)}
-                  className="w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
-                />
-                <label htmlFor="not-registered-check" className="text-xs text-ink-2 cursor-pointer select-none">
-                  My business is Not registered
-                </label>
-              </div>
-
-              {/* Business Regions of Operations */}
-              <div className="space-y-2 pt-2">
-                <label className="block text-[12.5px] font-medium text-ink-2">
-                  Business Regions of Operations
-                </label>
-                <div className="space-y-1.5">
-                  {REGIONS.map(reg => {
-                    const isChecked = (form.regions_of_operations || []).includes(reg);
-                    return (
-                      <label key={reg} className="flex items-center gap-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => handleRegionToggle(reg)}
-                          className="w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
-                        />
-                        <span className="text-xs text-ink-2">{reg}</span>
-                      </label>
-                    );
-                  })}
+              <fieldset disabled={readOnly} aria-label="Business Information" className={fieldsetCls("space-y-4")}>
+                {/* Business Type */}
+                <div>
+                  <label htmlFor="bd-business-type" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Business Type
+                  </label>
+                  <select id="bd-business-type"
+                    value={form.business_type}
+                    onChange={(e) => handleChange("business_type", e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    <option value="">Pick Business Type</option>
+                    {BUSINESS_TYPES.map(t => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
                 </div>
-              </div>
 
-              {/* Card Footer Button */}
-              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
-                <button
-                  type="button"
-                  onClick={handleUpdateBusinessInfo}
-                  disabled={savingBusinessInfo}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingBusinessInfo && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                  Update Information
-                </button>
-              </div>
+                {/* Business Industry */}
+                <div>
+                  <label htmlFor="bd-business-industry" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Business Industry
+                  </label>
+                  <select id="bd-business-industry"
+                    value={form.business_industry}
+                    onChange={(e) => handleChange("business_industry", e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    <option value="">Pick Business Industry</option>
+                    {BUSINESS_INDUSTRIES.map(ind => (
+                      <option key={ind} value={ind}>{ind}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Business Registration ID Type */}
+                <div>
+                  <label htmlFor="bd-registration-id-type" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Business Registration ID Type
+                  </label>
+                  <select id="bd-registration-id-type"
+                    value={form.registration_id_type}
+                    onChange={(e) => handleChange("registration_id_type", e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    <option value="">Pick Business Registration ID Type</option>
+                    {REGISTRATION_ID_TYPES.map(rt => (
+                      <option key={rt} value={rt}>{rt}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Business Registration Number */}
+                <div>
+                  <label htmlFor="bd-registration-number" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Business Registration Number
+                  </label>
+                  <input id="bd-registration-number"
+                    type="text"
+                    disabled={form.is_not_registered}
+                    value={form.registration_number}
+                    onChange={(e) => handleChange("registration_number", e.target.value)}
+                    placeholder="Business Registration Number"
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:bg-surface-2 disabled:text-ink-3"
+                  />
+                </div>
+
+                {/* My business is Not registered checkbox */}
+                <div className="flex items-center gap-2 pt-0.5">
+                  <input
+                    type="checkbox"
+                    id="not-registered-check"
+                    checked={form.is_not_registered}
+                    onChange={(e) => handleChange("is_not_registered", e.target.checked)}
+                    className="w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
+                  />
+                  <label htmlFor="not-registered-check" className="text-xs text-ink-2 cursor-pointer select-none">
+                    My business is Not registered
+                  </label>
+                </div>
+
+                {/* Business Regions of Operations */}
+                <div className="space-y-2 pt-2">
+                  <label className="block text-[12.5px] font-medium text-ink-2">
+                    Business Regions of Operations
+                  </label>
+                  <div className="space-y-1.5">
+                    {REGIONS.map(reg => {
+                      const isChecked = (form.regions_of_operations || []).includes(reg);
+                      return (
+                        <label key={reg} className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleRegionToggle(reg)}
+                            className="w-4 h-4 rounded border-line-2 accent-primary cursor-pointer"
+                          />
+                          <span className="text-xs text-ink-2">{reg}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Card Footer Button */}
+                <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
+                  <button
+                    type="button"
+                    onClick={handleUpdateBusinessInfo}
+                    disabled={savingBusinessInfo}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingBusinessInfo && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
+                    Update Information
+                  </button>
+                </div>
+              </fieldset>
             </div>
 
           </div>
@@ -855,125 +914,127 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                   </TooltipContent>
                 </Tooltip>
               </div>
+              <fieldset disabled={readOnly} aria-label="Business Physical Address" className={fieldsetCls("space-y-4")}>
 
-              {/* Street Address */}
-              <div>
-                <label htmlFor="bd-address" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
-                  <span>Street Address</span>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
-                      Physical street name, suite or building number
-                    </TooltipContent>
-                  </Tooltip>
-                </label>
-                <input id="bd-address"
-                  type="text"
-                  value={form.address}
-                  onChange={(e) => handleChange("address", e.target.value)}
-                  placeholder="339 Woodlawn Avenue"
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                />
-              </div>
-
-              {/* City & Postal/Zip Code */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Street Address */}
                 <div>
-                  <label htmlFor="bd-city" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                    City
+                  <label htmlFor="bd-address" className="mb-1.5 flex items-center gap-1 text-[12.5px] font-medium text-ink-2">
+                    <span>Street Address</span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Info aria-hidden="true" className="w-3.5 h-3.5 text-ink-4 hover:text-ink-2 cursor-help" />
+                      </TooltipTrigger>
+                      <TooltipContent className="bg-surface-4 text-ink border border-line-2 text-[12px] rounded-lg">
+                        Physical street name, suite or building number
+                      </TooltipContent>
+                    </Tooltip>
                   </label>
-                  <input id="bd-city"
+                  <input id="bd-address"
                     type="text"
-                    value={form.city}
-                    onChange={(e) => handleChange("city", e.target.value)}
-                    placeholder="St. Paul"
+                    value={form.address}
+                    onChange={(e) => handleChange("address", e.target.value)}
+                    placeholder="339 Woodlawn Avenue"
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
-                <div>
-                  <label htmlFor="bd-postal-code" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                    Postal/Zip Code
-                  </label>
-                  <input id="bd-postal-code"
-                    type="text"
-                    value={form.postal_code}
-                    onChange={(e) => handleChange("postal_code", e.target.value)}
-                    placeholder="55105"
-                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                  />
+
+                {/* City & Postal/Zip Code */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="bd-city" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                      City
+                    </label>
+                    <input id="bd-city"
+                      type="text"
+                      value={form.city}
+                      onChange={(e) => handleChange("city", e.target.value)}
+                      placeholder="St. Paul"
+                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bd-postal-code" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                      Postal/Zip Code
+                    </label>
+                    <input id="bd-postal-code"
+                      type="text"
+                      value={form.postal_code}
+                      onChange={(e) => handleChange("postal_code", e.target.value)}
+                      placeholder="55105"
+                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              {/* State / Prov / Region */}
-              <div>
-                <label htmlFor="bd-state" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  State / Prov / Region
-                </label>
-                <select id="bd-state"
-                  value={form.state}
-                  onChange={(e) => handleChange("state", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  <option value="">Choose state…</option>
-                  {US_STATES.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                  {form.state && !US_STATES.includes(form.state) && (
-                    <option value={form.state}>{form.state}</option>
-                  )}
-                </select>
-              </div>
+                {/* State / Prov / Region */}
+                <div>
+                  <label htmlFor="bd-state" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    State / Prov / Region
+                  </label>
+                  <select id="bd-state"
+                    value={form.state}
+                    onChange={(e) => handleChange("state", e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    <option value="">Choose state…</option>
+                    {US_STATES.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                    {form.state && !US_STATES.includes(form.state) && (
+                      <option value={form.state}>{form.state}</option>
+                    )}
+                  </select>
+                </div>
 
-              {/* Country */}
-              <div>
-                <label htmlFor="bd-country" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Country
-                </label>
-                <select id="bd-country"
-                  value={form.country}
-                  onChange={(e) => handleCountryChange(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  {COUNTRIES.map(c => (
-                    <option key={c.code} value={c.name}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
+                {/* Country */}
+                <div>
+                  <label htmlFor="bd-country" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Country
+                  </label>
+                  <select id="bd-country"
+                    value={form.country}
+                    onChange={(e) => handleCountryChange(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    {COUNTRIES.map(c => (
+                      <option key={c.code} value={c.name}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
 
-              {/* Time Zone * */}
-              <div>
-                <label htmlFor="bd-timezone" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Time Zone <span className="text-red-500">*</span>
-                </label>
-                <select id="bd-timezone"
-                  value={form.timezone}
-                  onChange={(e) => handleChange("timezone", e.target.value)}
-                  required
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  {TIMEZONES.map(tz => (
-                    <option key={tz.value} value={tz.value}>{tz.label}</option>
-                  ))}
-                  {form.timezone && !TIMEZONES.some(tz => tz.value === form.timezone) && (
-                    <option value={form.timezone}>{form.timezone}</option>
-                  )}
-                </select>
-              </div>
+                {/* Time Zone * */}
+                <div>
+                  <label htmlFor="bd-timezone" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Time Zone <span className="text-red-500">*</span>
+                  </label>
+                  <select id="bd-timezone"
+                    value={form.timezone}
+                    onChange={(e) => handleChange("timezone", e.target.value)}
+                    required
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    {TIMEZONES.map(tz => (
+                      <option key={tz.value} value={tz.value}>{tz.label}</option>
+                    ))}
+                    {form.timezone && !TIMEZONES.some(tz => tz.value === form.timezone) && (
+                      <option value={form.timezone}>{form.timezone}</option>
+                    )}
+                  </select>
+                </div>
 
-              {/* Card Footer Button */}
-              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
-                <button
-                  type="button"
-                  onClick={handleUpdateAddress}
-                  disabled={savingAddress}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingAddress && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                  Update
-                </button>
-              </div>
+                {/* Card Footer Button */}
+                <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
+                  <button
+                    type="button"
+                    onClick={handleUpdateAddress}
+                    disabled={savingAddress}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingAddress && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
+                    Update
+                  </button>
+                </div>
+              </fieldset>
             </div>
 
             {/* CARD 4: Authorized Representative */}
@@ -981,91 +1042,94 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
               <h2 className="text-[14px] font-semibold text-ink">
                 Authorized Representative
               </h2>
+              <fieldset disabled={readOnly} aria-label="Authorized Representative" className={fieldsetCls("space-y-4")}>
 
-              {/* First Name & Last Name */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* First Name & Last Name */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="bd-rep-first-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                      First Name
+                    </label>
+                    <input id="bd-rep-first-name"
+                      type="text"
+                      value={form.rep_first_name}
+                      onChange={(e) => handleChange("rep_first_name", e.target.value)}
+                      placeholder="First Name"
+                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bd-rep-last-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                      Last Name
+                    </label>
+                    <input id="bd-rep-last-name"
+                      type="text"
+                      value={form.rep_last_name}
+                      onChange={(e) => handleChange("rep_last_name", e.target.value)}
+                      placeholder="Last Name"
+                      className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    />
+                  </div>
+                </div>
+
+                {/* Representative Email */}
                 <div>
-                  <label htmlFor="bd-rep-first-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                    First Name
+                  <label htmlFor="bd-rep-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Representative Email
                   </label>
-                  <input id="bd-rep-first-name"
-                    type="text"
-                    value={form.rep_first_name}
-                    onChange={(e) => handleChange("rep_first_name", e.target.value)}
-                    placeholder="First Name"
+                  <input id="bd-rep-email" autoComplete="off" spellCheck={false}
+                    type="email"
+                    value={form.rep_email}
+                    onChange={(e) => handleChange("rep_email", e.target.value)}
+                    placeholder="Representative Email"
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   />
                 </div>
+
+                {/* Job Position */}
                 <div>
-                  <label htmlFor="bd-rep-last-name" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                    Last Name
+                  <label htmlFor="bd-rep-job-position" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Job Position
                   </label>
-                  <input id="bd-rep-last-name"
-                    type="text"
-                    value={form.rep_last_name}
-                    onChange={(e) => handleChange("rep_last_name", e.target.value)}
-                    placeholder="Last Name"
+                  <select id="bd-rep-job-position"
+                    value={form.rep_job_position}
+                    onChange={(e) => handleChange("rep_job_position", e.target.value)}
                     className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    <option value="">Pick Job Position</option>
+                    {JOB_POSITIONS.map(p => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Phone Number (With Country Code) */}
+                <div>
+                  <label className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Phone Number (With Country Code)
+                  </label>
+                  <PhoneInput
+                    value={form.rep_phone}
+                    onChange={(e) => handleChange("rep_phone", e.target.value)}
+                    placeholder="Phone Number"
+                    size="sm"
+                    disabled={readOnly}
                   />
                 </div>
-              </div>
 
-              {/* Representative Email */}
-              <div>
-                <label htmlFor="bd-rep-email" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Representative Email
-                </label>
-                <input id="bd-rep-email" autoComplete="off" spellCheck={false}
-                  type="email"
-                  value={form.rep_email}
-                  onChange={(e) => handleChange("rep_email", e.target.value)}
-                  placeholder="Representative Email"
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                />
-              </div>
-
-              {/* Job Position */}
-              <div>
-                <label htmlFor="bd-rep-job-position" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Job Position
-                </label>
-                <select id="bd-rep-job-position"
-                  value={form.rep_job_position}
-                  onChange={(e) => handleChange("rep_job_position", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  <option value="">Pick Job Position</option>
-                  {JOB_POSITIONS.map(p => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Phone Number (With Country Code) */}
-              <div>
-                <label className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Phone Number (With Country Code)
-                </label>
-                <PhoneInput
-                  value={form.rep_phone}
-                  onChange={(e) => handleChange("rep_phone", e.target.value)}
-                  placeholder="Phone Number"
-                  size="sm"
-                />
-              </div>
-
-              {/* Card Footer Button */}
-              <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
-                <button
-                  type="button"
-                  onClick={handleUpdateRepresentative}
-                  disabled={savingRep}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingRep && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-                  Update Information
-                </button>
-              </div>
+                {/* Card Footer Button */}
+                <div className="-mx-5 -mb-5 flex justify-end border-t border-line px-5 py-3">
+                  <button
+                    type="button"
+                    onClick={handleUpdateRepresentative}
+                    disabled={savingRep}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-white transition-[background-color,transform] hover:bg-blue-500 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingRep && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
+                    Update Information
+                  </button>
+                </div>
+              </fieldset>
             </div>
 
             {/* CARD 5: General */}
@@ -1074,7 +1138,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                 General
               </h2>
 
-              <div className="space-y-3">
+              <fieldset disabled={readOnly} aria-label="General" className={fieldsetCls("space-y-3")}>
                 <label className="flex items-start gap-2.5 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -1210,7 +1274,7 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
                     )}
                   </div>
                 )}
-              </div>
+              </fieldset>
             </div>
 
             {/* CARD 6: Contact Deduplication Preferences (User Request & GHL Standard) */}
@@ -1218,49 +1282,52 @@ export default function BasicDetailsTab({ accountId, showHeader = true }) {
               <h2 className="text-[14px] font-semibold text-ink">
                 Contact Deduplication Preferences
               </h2>
+              <fieldset disabled={readOnly} aria-label="Contact Deduplication Preferences" className={fieldsetCls("space-y-4")}>
+                {/* Allow Duplicate Contact Toggle */}
+                <div className="flex items-center gap-3">
+                  <Switch
+                    aria-label="Allow Duplicate Contact"
+                    checked={form.deduplication_settings.allow_duplicates}
+                    onCheckedChange={(checked) => handleDeduplicationChange("allow_duplicates", checked)}
+                    disabled={readOnly}
+                  />
+                  <span className="text-[12.5px] font-medium text-ink-2 select-none">
+                    Allow Duplicate Contact
+                  </span>
+                </div>
 
-              {/* Allow Duplicate Contact Toggle */}
-              <div className="flex items-center gap-3">
-                <Switch
-                  checked={form.deduplication_settings.allow_duplicates}
-                  onCheckedChange={(checked) => handleDeduplicationChange("allow_duplicates", checked)}
-                />
-                <span className="text-[12.5px] font-medium text-ink-2 select-none">
-                  Allow Duplicate Contact
-                </span>
-              </div>
+                {/* Find existing contacts based on */}
+                <div>
+                  <label htmlFor="bd-primary-preference" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Find existing contacts based on
+                  </label>
+                  <select id="bd-primary-preference"
+                    value={form.deduplication_settings.primary_preference}
+                    onChange={(e) => handleDeduplicationChange("primary_preference", e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    <option value="Email">Email</option>
+                    <option value="Phone">Phone</option>
+                    <option value="Email or Phone">Email or Phone</option>
+                  </select>
+                </div>
 
-              {/* Find existing contacts based on */}
-              <div>
-                <label htmlFor="bd-primary-preference" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Find existing contacts based on
-                </label>
-                <select id="bd-primary-preference"
-                  value={form.deduplication_settings.primary_preference}
-                  onChange={(e) => handleDeduplicationChange("primary_preference", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  <option value="Email">Email</option>
-                  <option value="Phone">Phone</option>
-                  <option value="Email or Phone">Email or Phone</option>
-                </select>
-              </div>
-
-              {/* Second preference for search (Optional) */}
-              <div>
-                <label htmlFor="bd-secondary-preference" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
-                  Second preference for search (Optional)
-                </label>
-                <select id="bd-secondary-preference"
-                  value={form.deduplication_settings.secondary_preference}
-                  onChange={(e) => handleDeduplicationChange("secondary_preference", e.target.value)}
-                  className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                >
-                  <option value="Phone">Phone</option>
-                  <option value="Email">Email</option>
-                  <option value="None">None</option>
-                </select>
-              </div>
+                {/* Second preference for search (Optional) */}
+                <div>
+                  <label htmlFor="bd-secondary-preference" className="block mb-1.5 text-[12.5px] font-medium text-ink-2">
+                    Second preference for search (Optional)
+                  </label>
+                  <select id="bd-secondary-preference"
+                    value={form.deduplication_settings.secondary_preference}
+                    onChange={(e) => handleDeduplicationChange("secondary_preference", e.target.value)}
+                    className="w-full h-9 rounded-lg border border-line-2 bg-surface-3 px-3 text-[13px] text-ink placeholder:text-ink-4 transition-colors hover:border-ink-4/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  >
+                    <option value="Phone">Phone</option>
+                    <option value="Email">Email</option>
+                    <option value="None">None</option>
+                  </select>
+                </div>
+              </fieldset>
             </div>
 
             {/* CARD 7: Looking for Missed Call Textback Settings? (Amber callout banner) */}

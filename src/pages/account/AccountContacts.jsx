@@ -10,10 +10,11 @@ import {
   Phone, Mail, X, Trash2, Tag, MessageSquare, Filter, UserPlus,
   Columns3, Upload, Workflow, Star, Building2, Briefcase,
   GitMerge, MessageCircle, MoreHorizontal, Check, Pencil, RefreshCw,
-  ChevronLeft, ChevronRight, Users
+  ChevronLeft, ChevronRight, Users, Lock
 } from "lucide-react";
 import { Page, PageHeader, PageTabs, EmptyState, Toolbar } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import ContactDetailDrawer from "@/components/ContactDetailDrawer";
@@ -252,6 +253,14 @@ export default function AccountContacts() {
   const canExport = hasSubPermission(scopedUser, "contacts", "export_contacts");
   const canBulk = hasSubPermission(scopedUser, "contacts", "bulk_actions");
   const denied = (what) => toast.error(`You don't have permission to ${what}. Ask an admin to change your role.`);
+  // Locked actions stay visible (with a lock) so people know they exist and can ask for them.
+  const lockReason = scopedUser?.isViewer ? "Viewers can look but not change anything." : undefined;
+  const lockedTitle = (label) => `Locked - ask an admin for '${label}'`;
+  const lockedMenuItem = (key, Icon, text, label) => (
+    <button key={key} role="menuitem" type="button" disabled aria-disabled="true" title={lockedTitle(label)} className={cn(MENU_ITEM, "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-ink-2")}>
+      <Icon aria-hidden="true" /> {text} <Lock aria-hidden="true" className="ml-auto" /><span className="sr-only">(locked)</span>
+    </button>
+  );
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -1322,12 +1331,16 @@ export default function AccountContacts() {
               </Button>
               {showTopMenuDropdown && (
                 <div role="menu" className={cn(MENU, "right-0 top-10 w-52")}>
-                  <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); handleExportCsv(); }}>
-                    <Upload aria-hidden="true" /> Export All Contacts
-                  </button>
-                  <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); fileInputRef.current?.click(); }}>
-                    <Download aria-hidden="true" /> Upload CSV Directly
-                  </button>
+                  {canExport ? (
+                    <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); handleExportCsv(); }}>
+                      <Upload aria-hidden="true" /> Export All Contacts
+                    </button>
+                  ) : lockedMenuItem("export-all", Upload, "Export All Contacts", "Export contacts")}
+                  {canImport ? (
+                    <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); fileInputRef.current?.click(); }}>
+                      <Download aria-hidden="true" /> Upload CSV Directly
+                    </button>
+                  ) : lockedMenuItem("upload-csv", Download, "Upload CSV Directly", "Import contacts")}
                   <div className={MENU_SEP} />
                   <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowTopMenuDropdown(false); setActiveTab("Custom Fields"); }}>
                     <Settings2 aria-hidden="true" /> Manage Custom Fields
@@ -1338,9 +1351,15 @@ export default function AccountContacts() {
                 </div>
               )}
             </div>
-            <Button variant="outline" onClick={() => (canImport ? setShowImportModal(true) : denied("import contacts"))}>
-              <Download aria-hidden="true" /> Import
-            </Button>
+            {canImport ? (
+              <Button variant="outline" onClick={() => setShowImportModal(true)}>
+                <Download aria-hidden="true" /> Import
+              </Button>
+            ) : (
+              <LockedButton icon={Download} label="Import contacts" requestKey="contacts:import_contacts" accountId={accountId} reason={lockReason}>
+                Import
+              </LockedButton>
+            )}
             <Button onClick={() => setShowAddDrawer(true)}>
               <UserPlus aria-hidden="true" /> Add Contact
             </Button>
@@ -1716,10 +1735,18 @@ export default function AccountContacts() {
                   Clear
                 </button>
                 <span aria-hidden="true" className="mx-1.5 h-4 w-px bg-line-2" />
-                <Button variant="ghost" size="sm" onClick={handleBulkEmail}><Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> Send Email</Button>
+                {canBulk ? (
+                  <Button variant="ghost" size="sm" onClick={handleBulkEmail}><Mail aria-hidden="true" className="!h-3.5 !w-3.5" /> Send Email</Button>
+                ) : (
+                  <LockedButton variant="ghost" size="sm" icon={Mail} label="Bulk messaging" requestKey="contacts:bulk_actions" accountId={accountId} reason={lockReason}>Send Email</LockedButton>
+                )}
                 <Button variant="ghost" size="sm" onClick={handleBulkAddTag}><Tag aria-hidden="true" className="!h-3.5 !w-3.5" /> Add Tags</Button>
                 <Button variant="ghost" size="sm" onClick={() => setShowAutomationModal(true)}><Workflow aria-hidden="true" className="!h-3.5 !w-3.5" /> Add to Workflow</Button>
-                <Button variant="ghost" size="sm" onClick={handleExportCsv}><Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> Export</Button>
+                {canExport ? (
+                  <Button variant="ghost" size="sm" onClick={handleExportCsv}><Upload aria-hidden="true" className="!h-3.5 !w-3.5" /> Export</Button>
+                ) : (
+                  <LockedButton variant="ghost" size="sm" icon={Upload} label="Export contacts" requestKey="contacts:export_contacts" accountId={accountId} reason={lockReason}>Export</LockedButton>
+                )}
                 <div className="relative" ref={moreDropdownRef}>
                   <Button
                     variant="ghost"
@@ -1732,8 +1759,8 @@ export default function AccountContacts() {
                   </Button>
                   {showMoreDropdown && (
                     <div role="menu" className={cn(MENU, "left-0 top-9 w-56")}>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}><MessageSquare aria-hidden="true" /> Send SMS</button>
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}><Mail aria-hidden="true" /> Send Email</button>
+                      {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkSms(); }}><MessageSquare aria-hidden="true" /> Send SMS</button> : lockedMenuItem("bulk-sms", MessageSquare, "Send SMS", "Bulk messaging")}
+                      {canBulk ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkEmail(); }}><Mail aria-hidden="true" /> Send Email</button> : lockedMenuItem("bulk-email", Mail, "Send Email", "Bulk messaging")}
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowWhatsAppModal(true); }}><MessageCircle aria-hidden="true" /> Send WhatsApp</button>
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowReviewsModal(true); }}><Star aria-hidden="true" /> Request Reviews</button>
                       <div className={MENU_SEP} />
@@ -1744,7 +1771,7 @@ export default function AccountContacts() {
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleBulkAddTag(); }}><Tag aria-hidden="true" /> Add Tags</button>
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); setShowRemoveTagsModal(true); }}><X aria-hidden="true" /> Remove Tags</button>
                       <div className={MENU_SEP} />
-                      <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> Export</button>
+                      {canExport ? <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleExportCsv(); }}><Upload aria-hidden="true" /> Export</button> : lockedMenuItem("bulk-export", Upload, "Export", "Export contacts")}
                       <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => { setShowMoreDropdown(false); handleMerge(); }}><GitMerge aria-hidden="true" /> Merge Contacts</button>
                     </div>
                   )}
@@ -1840,7 +1867,11 @@ export default function AccountContacts() {
                             body="Add your first contact by hand, or import a CSV from your old system."
                             action={
                               <>
-                                <Button variant="outline" size="sm" onClick={() => (canImport ? setShowImportModal(true) : denied("import contacts"))}>Import CSV</Button>
+                                {canImport ? (
+                                  <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>Import CSV</Button>
+                                ) : (
+                                  <LockedButton size="sm" label="Import contacts" requestKey="contacts:import_contacts" accountId={accountId} reason={lockReason}>Import CSV</LockedButton>
+                                )}
                                 <Button size="sm" onClick={() => setShowAddDrawer(true)}><Plus aria-hidden="true" /> Add Contact</Button>
                               </>
                             }

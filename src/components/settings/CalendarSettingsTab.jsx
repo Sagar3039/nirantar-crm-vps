@@ -3,6 +3,7 @@
  * app and widget preferences, per-staff availability schedules, and calendar / video connections.
  */
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { useOutletContext } from "react-router-dom";
 import { toast } from "sonner";
 import {
   CalendarDays,
@@ -20,6 +21,7 @@ import {
   X,
   BookOpen,
   Loader2,
+  Lock,
   RotateCcw
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -50,9 +52,11 @@ import {
   setDoc,
   updateDoc
 } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
-import { db, functions } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
+import { listAssignees } from "@/lib/crmApi";
 import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser } from "@/lib/permissions";
+import LockedButton from "@/components/access/LockedButton";
 import CalendarIntegrations from "@/components/calendar/CalendarIntegrations";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -88,14 +92,43 @@ function optionsWithCurrent(options, value, labelFor = (v) => v) {
   ));
 }
 
+/** Default availability (Mon-Fri 8-5, New York) for someone who has no saved CalendarSchedule yet. */
+function defaultSchedule() {
+  const day = (enabled) => ({ enabled, slots: enabled ? [{ start: "08:00 AM", end: "05:00 PM" }] : [] });
+  return {
+    schedule_name: "Work Hours",
+    is_default: true,
+    timezone: "GMT-05:00 America/New_York (EST)",
+    active_calendars_count: 1,
+    weekly_hours: { Sun: day(false), Mon: day(true), Tue: day(true), Wed: day(true), Thu: day(true), Fri: day(true), Sat: day(false) },
+    date_specific_hours: []
+  };
+}
+
+/** Agency-wide roles (and their legacy spellings): listed in the team so they can be picked, never copy targets. */
+const AGENCY_WIDE_ROLES = new Set(["platform_admin", "platformAdmin", "agency_owner", "agency_admin", "admin", "owner"]);
+
 const navItemClass = (active) =>
   cn(
     "flex h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 text-left text-[13px] transition-colors",
     active ? "bg-surface-3 font-medium text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink"
   );
 
-export default function CalendarSettingsTab({ accountId }) {
+/**
+ * isAdmin - effective admin of this sub-account (platform admin, its admin / owner role, the owner_uid owner, the
+ * owner of its agency), as SubAccountLayout decides it. Optional: without it the layout's outlet context is used, and
+ * outside the layout the signed-in profile. Admins edit everyone's hours; everyone else edits only their own and
+ * sees teammates' hours read-only.
+ */
+export default function CalendarSettingsTab({ accountId, isAdmin: isAdminProp }) {
   const { user } = useAuth();
+  const access = useOutletContext()?.subAccountAccess;
+  const scopedUser = useMemo(() => getScopedUser(user, accountId), [user, accountId]);
+  const isAdmin = isAdminProp ?? (access
+    ? Boolean(access.isAdmin)
+    : Boolean(user?.isPlatformAdmin || user?.isAgencyOwner || scopedUser?.isSubAccountAdmin));
+  // The layout is still loading the account doc that can make an owner / agency owner an admin here.
+  const adminKnown = isAdminProp !== undefined || isAdmin || !access?.pending;
 
   // Top-level tab: 'calendars' | 'preferences' | 'availability' | 'connections'
   // ?section=connections (etc.) deep-links here, e.g. from Settings > Integrations.
@@ -173,42 +206,26 @@ export default function CalendarSettingsTab({ accountId }) {
   const [savingPrefs, setSavingPrefs] = useState(false);
 
   // ================= 2. LIVE SCHEDULE / AVAILABILITY (Firestore doc: CalendarSchedule) =================
-  const [scheduleData, setScheduleData] = useState({
-    schedule_name: "Work Hours",
-    is_default: true,
-    timezone: "GMT-05:00 America/New_York (EST)",
-    active_calendars_count: 1,
-    weekly_hours: {
-      Sun: { enabled: false, slots: [] },
-      Mon: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-      Tue: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-      Wed: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-      Thu: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-      Fri: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-      Sat: { enabled: false, slots: [] }
-    },
-    date_specific_hours: []
-  });
+  const [scheduleData, setScheduleData] = useState(defaultSchedule);
   const [isScheduleDirty, setIsScheduleDirty] = useState(false);
   const [savingSchedule, setSavingSchedule] = useState(false);
 
   // ================= FETCH STAFF MEMBERS =================
+  // crmListAssignees (via listAssignees) may be called by any member of the account; listSubAccountStaff is
+  // admin-only, so staff and viewers would be refused on every load.
   const fetchStaff = useCallback(async () => {
     if (!accountId) return;
     setLoadingStaff(true);
     let list = [];
     try {
-      const res = await httpsCallable(functions, "listSubAccountStaff")({ accountId });
-      if (res.data?.staff && Array.isArray(res.data.staff)) {
-        list = res.data.staff.map((s) => ({
-          id: s.id || s.uid,
-          name: s.display_name || `${s.first_name || ""} ${s.last_name || ""}`.trim() || s.email,
-          email: s.email,
-          role: s.role
-        }));
+      const team = await listAssignees(accountId);
+      if (Array.isArray(team)) {
+        list = team
+          .filter((s) => s?.id)
+          .map((s) => ({ id: s.id, name: s.name || s.email || "Team member", email: s.email || "", role: s.role || null }));
       }
-    } catch (err) {
-      console.warn("listSubAccountStaff not available, falling back to current user:", err);
+    } catch {
+      /* listAssignees already falls back internally; the current user below keeps the page usable */
     }
 
     if (list.length === 0 && user) {
@@ -222,11 +239,15 @@ export default function CalendarSettingsTab({ accountId }) {
       ];
     }
     setStaffList(list);
-    if (list.length > 0 && !selectedStaffId) {
-      setSelectedStaffId(list[0].id);
+    // Functional update: picking another team member must not refetch the whole team. Start on the signed-in
+    // person's own hours (not whoever sorts first); keep a pick that is still in the team.
+    if (list.length > 0) {
+      setSelectedStaffId((cur) =>
+        cur && list.some((s) => s.id === cur) ? cur : (list.find((s) => s.id === user?.uid)?.id ?? list[0].id)
+      );
     }
     setLoadingStaff(false);
-  }, [accountId, user, selectedStaffId]);
+  }, [accountId, user]);
 
   // ================= FETCH CALENDARS =================
   const fetchCalendars = useCallback(async () => {
@@ -293,7 +314,8 @@ export default function CalendarSettingsTab({ accountId }) {
         });
       }
     } catch (err) {
-      console.warn("Could not load calendar preferences:", err);
+      // No doc yet: the rule reads resource.data, so a missing doc comes back as permission-denied. Keep the defaults.
+      if (err?.code !== "permission-denied") console.warn("Could not load calendar preferences:", err);
     }
   }, [accountId]);
 
@@ -303,28 +325,26 @@ export default function CalendarSettingsTab({ accountId }) {
     const targetStaff = selectedStaffId || "default";
     try {
       const schedDoc = await getDoc(doc(db, "CalendarSchedule", `${accountId}_${targetStaff}`));
-      if (schedDoc.exists()) {
+      if (!schedDoc.exists()) {
+        setScheduleData(defaultSchedule()); // not the previous team member's hours
+      } else {
         const d = schedDoc.data();
         setScheduleData({
           schedule_name: d.schedule_name || "Work Hours",
           is_default: d.is_default !== false,
           timezone: d.timezone || "GMT-05:00 America/New_York (EST)",
           active_calendars_count: d.active_calendars_count || 1,
-          weekly_hours: d.weekly_hours || {
-            Sun: { enabled: false, slots: [] },
-            Mon: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-            Tue: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-            Wed: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-            Thu: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-            Fri: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-            Sat: { enabled: false, slots: [] }
-          },
+          weekly_hours: d.weekly_hours || defaultSchedule().weekly_hours,
           date_specific_hours: d.date_specific_hours || []
         });
       }
       setIsScheduleDirty(false);
     } catch (err) {
-      console.warn("Could not load schedule:", err);
+      // No schedule saved for this person yet (the rule refuses reads of a missing doc): keep the default hours.
+      if (err?.code === "permission-denied") {
+        setScheduleData(defaultSchedule());
+        setIsScheduleDirty(false);
+      } else console.warn("Could not load schedule:", err);
     }
   }, [accountId, selectedStaffId]);
 
@@ -388,6 +408,7 @@ export default function CalendarSettingsTab({ accountId }) {
 
   // ================= SAVE SCHEDULE TO FIRESTORE =================
   const handleSaveSchedule = async () => {
+    if (scheduleReadOnly) return;
     setSavingSchedule(true);
     const targetStaff = selectedStaffId || "default";
     try {
@@ -419,6 +440,9 @@ export default function CalendarSettingsTab({ accountId }) {
       email: user?.email || ""
     };
   }, [staffList, selectedStaffId, user]);
+
+  // Non-admins may change only their own hours; teammates' schedules stay visible, read-only.
+  const scheduleReadOnly = !isAdmin && Boolean(user?.uid) && (selectedStaffId || currentStaff.id) !== user.uid;
 
   // Filtered calendars
   const filteredCalendars = useMemo(() => {
@@ -529,9 +553,14 @@ export default function CalendarSettingsTab({ accountId }) {
     (c) => c.availability_source !== "custom" && c.member_uids.includes(selectedStaffId || currentStaff.id)
   );
 
-  // Copy the selected member's hours to every other team member (writes their CalendarSchedule docs).
+  // Copy targets: the rest of the sub-account's team. Agency owners / platform admins are listed by crmListAssignees
+  // because they can open every sub-account, not because they work in this one, so they are left out.
+  const copyTargets = staffList.filter((s) => s.id !== (selectedStaffId || currentStaff.id) && !AGENCY_WIDE_ROLES.has(s.role));
+
+  // Copy the selected member's hours to every other team member (writes their CalendarSchedule docs). Admins only.
   const handleCopyScheduleToTeam = async () => {
-    const others = staffList.filter((s) => s.id !== (selectedStaffId || currentStaff.id));
+    if (!isAdmin) return;
+    const others = copyTargets;
     if (!others.length) {
       toast.error("There are no other team members to copy to.");
       return;
@@ -569,6 +598,7 @@ export default function CalendarSettingsTab({ accountId }) {
   }, [primaryTab, connSubTab, accountId]);
 
   const handleResetSchedule = async () => {
+    if (scheduleReadOnly) return;
     const ok = await confirmAction({
       title: `Reset “${scheduleData.schedule_name}” to the default hours?`,
       description:
@@ -577,22 +607,7 @@ export default function CalendarSettingsTab({ accountId }) {
       tone: "danger"
     });
     if (!ok) return;
-    setScheduleData({
-      schedule_name: "Work Hours",
-      is_default: true,
-      timezone: "GMT-05:00 America/New_York (EST)",
-      active_calendars_count: 1,
-      weekly_hours: {
-        Sun: { enabled: false, slots: [] },
-        Mon: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-        Tue: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-        Wed: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-        Thu: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-        Fri: { enabled: true, slots: [{ start: "08:00 AM", end: "05:00 PM" }] },
-        Sat: { enabled: false, slots: [] }
-      },
-      date_specific_hours: []
-    });
+    setScheduleData(defaultSchedule());
     setIsScheduleDirty(true);
   };
 
@@ -925,10 +940,23 @@ export default function CalendarSettingsTab({ accountId }) {
             title="Schedule"
             description="Pick a team member, then set when they can be booked."
             actions={
-              <Button size="sm" variant="outline" onClick={handleCopyScheduleToTeam} disabled={staffList.length < 2}>
-                <Copy aria-hidden="true" />
-                Copy Hours to Team
-              </Button>
+              !adminKnown ? null : isAdmin ? (
+                <Button size="sm" variant="outline" onClick={handleCopyScheduleToTeam} disabled={copyTargets.length === 0}>
+                  <Copy aria-hidden="true" />
+                  Copy Hours to Team
+                </Button>
+              ) : (
+                <LockedButton
+                  size="sm"
+                  icon={Copy}
+                  label="Copy hours to the whole team"
+                  requestKey="settings:calendars"
+                  accountId={accountId}
+                  help="Only account admins can change other people's hours."
+                >
+                  Copy Hours to Team
+                </LockedButton>
+              )
             }
           >
             <div className="divide-y divide-line border-t border-line px-5">
@@ -940,6 +968,13 @@ export default function CalendarSettingsTab({ accountId }) {
                   currentStaff={currentStaff}
                 />
               </Field>
+              {scheduleReadOnly && (
+                <p role="status" className="flex items-center gap-2 py-3 text-[12.5px] text-ink-3">
+                  <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                  You’re viewing {currentStaff.name}’s hours. Only account admins can change other people’s hours.
+                </p>
+              )}
+              <fieldset disabled={scheduleReadOnly} className="m-0 min-w-0 divide-y divide-line border-0 p-0">
               <div className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-6">
                 <div className="space-y-0.5">
                   <p className="text-[12.5px] font-medium text-ink-2">Schedule name</p>
@@ -986,10 +1021,11 @@ export default function CalendarSettingsTab({ accountId }) {
                   {optionsWithCurrent(TIMEZONES, scheduleData.timezone)}
                 </NativeSelect>
               </Field>
+              </fieldset>
             </div>
           </Section>
 
-          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <fieldset disabled={scheduleReadOnly} className="m-0 grid min-w-0 items-start gap-6 border-0 p-0 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <Section flush title="Weekly Hours" description="Turn days on and set the hours when bookings can happen.">
               <WeeklyHoursEditor
                 scheduleData={scheduleData}
@@ -1043,17 +1079,19 @@ export default function CalendarSettingsTab({ accountId }) {
                 </ul>
               )}
             </Section>
-          </div>
+          </fieldset>
 
-          <div className="panel sticky bottom-4 z-10 flex items-center gap-3 px-5 py-3">
-            <p className="mr-auto text-[12.5px] text-ink-3" aria-live="polite">
-              {isScheduleDirty ? "You have unsaved schedule changes." : "No unsaved changes."}
-            </p>
-            <Button size="sm" variant={isScheduleDirty ? "default" : "outline"} onClick={handleSaveSchedule} disabled={savingSchedule}>
-              {savingSchedule && <Loader2 aria-hidden="true" className="animate-spin" />}
-              {savingSchedule ? "Saving…" : "Save Changes"}
-            </Button>
-          </div>
+          {!scheduleReadOnly && (
+            <div className="panel sticky bottom-4 z-10 flex items-center gap-3 px-5 py-3">
+              <p className="mr-auto text-[12.5px] text-ink-3" aria-live="polite">
+                {isScheduleDirty ? "You have unsaved schedule changes." : "No unsaved changes."}
+              </p>
+              <Button size="sm" variant={isScheduleDirty ? "default" : "outline"} onClick={handleSaveSchedule} disabled={savingSchedule}>
+                {savingSchedule && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {savingSchedule ? "Saving…" : "Save Changes"}
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

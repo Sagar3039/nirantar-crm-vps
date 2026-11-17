@@ -12,7 +12,7 @@ const matches = (q) => [...store.keys()].filter((k) => k.startsWith(`${q.__coll}
   const x = store.get(k)[f];
   if (op === '==') return x === v; if (op === 'in') return v.includes(x); if (op === '!=') return x !== v; return true;
 })).map(snapDoc);
-const snapshot = (docs) => ({ docs, empty: !docs.length, size: docs.length, forEach: (fn) => docs.forEach(fn), docChanges: () => [] });
+const snapshot = (docs) => ({ docs, empty: !docs.length, size: docs.length, metadata: { fromCache: false, hasPendingWrites: false }, forEach: (fn) => docs.forEach(fn), docChanges: () => [] });
 const notify = () => listeners.forEach((l) => l());
 
 export const initializeApp = () => ({});
@@ -24,7 +24,7 @@ export const connectAuthEmulator = () => {}; export const connectFirestoreEmulat
 export const collection = (_db, name) => ({ __coll: name });
 export const doc = (a, coll, id) => (coll === undefined ? { __coll: a.__coll, __id: `auto${++auto}` } : { __coll: coll, __id: id });
 export const where = (f, op, v) => ({ f, op, v });
-export const orderBy = () => ({}); export const limit = () => ({});
+export const orderBy = () => ({}); export const limit = () => ({}); export const startAfter = () => ({}); export const limitToLast = () => ({});
 export const query = (ref, ...cs) => ({ ...ref, __wheres: cs.filter((c) => c && c.f) });
 export const getDocs = async (q) => snapshot(matches(q));
 export const getCountFromServer = async (q) => ({ data: () => ({ count: matches(q).length }) });
@@ -32,7 +32,11 @@ export const getAggregateFromServer = async (q) => ({ data: () => ({ count: matc
 export const count = () => ({}), sum = () => ({}), average = () => ({});
 export const arrayRemove = (...v) => v, serverTimestamp = () => new Date().toISOString(), increment = (n) => n;
 export const getDoc = async (r) => ({ id: r.__id, exists: () => store.has(keyOf(r)), data: () => clone(store.get(keyOf(r))) });
-export const onSnapshot = (q, next) => {
+export const onSnapshot = (q, ...args) => {
+  // Real SDK forms: (ref, next, error), (ref, options, next, error) and (ref, { next, error }).
+  if (args[0] && typeof args[0] === 'object' && typeof args[0].next !== 'function' && typeof args[1] === 'function') args.shift();
+  const next = typeof args[0] === 'function' ? args[0] : args[0]?.next;
+  if (typeof next !== 'function') return () => {};
   // a document reference (doc(db, coll, id)) gets a document snapshot, a query gets a list snapshot
   const run = () => (q.__id !== undefined
     ? next({ id: q.__id, exists: () => store.has(keyOf(q)), data: () => clone(store.get(keyOf(q))) })
@@ -63,3 +67,6 @@ export class TotpMultiFactorGenerator { static FACTOR_ID = "totp"; static genera
 export const sendSignInLinkToEmail = noop, signInWithEmailLink = noop, isSignInWithEmailLink = () => false;
 export const ref = () => ({}), uploadBytes = noop, getDownloadURL = async () => '';
 export const arrayUnion = (...v) => v, deleteField = () => undefined; // sentinels: enough for screens that only render
+
+export class FieldPath { constructor(...parts) { this.parts = parts; } static documentId() { return new FieldPath('__name__'); } }
+export const runTransaction = async (_db, fn) => fn({ get: getDoc, set: (r, d, o) => setDoc(r, d, o), update: (r, d) => updateDoc(r, d), delete: (r) => deleteDoc(r) });

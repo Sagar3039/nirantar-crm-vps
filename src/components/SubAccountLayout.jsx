@@ -7,7 +7,9 @@ import UpgradeWall from "@/components/billing/UpgradeWall";
 import AccountLockScreen from "@/components/billing/AccountLockScreen";
 import StartTrialScreen from "@/components/billing/StartTrialScreen";
 import SubAccountStatusBanner from "@/components/billing/SubAccountStatusBanner";
-import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE } from "@/lib/planAccess";
+import { SUB_PATH_MODULE, SUB_SETTINGS_MODULE, MODULE_LABEL } from "@/lib/planAccess";
+import AccessWall from "@/components/access/AccessWall";
+import { pageRoleLock, settingsRoleLock, isShownLock } from "@/components/access/SubAccountLocks";
 import { useState, useEffect, useMemo } from "react";
 import NoSubAccountAssigned from "./NoSubAccountAssigned";
 import {
@@ -25,8 +27,7 @@ import {
 } from "@/components/settings/subaccount/shell";
 import { cn } from "@/lib/utils";
 import { useAuth, hasSubAccountAccess } from "@/lib/AuthContext";
-import { isModuleEnabled, getScopedUser } from "@/lib/permissions";
-import { canAccessRecordings } from "@/lib/recordingService";
+import { getScopedUser, isSubAccountAdminRole } from "@/lib/permissions";
 import SubAccountSwitcher from "./SubAccountSwitcher";
 import Dialer from "./Dialer";
 import IncomingCallListener from "./IncomingCallListener";
@@ -85,8 +86,13 @@ const _getDoc = async (coll, id) => {
 /** Plan module per page path. Documents & Contracts is part of Payments (same plan module and permission). */
 const PATH_PLAN_MODULE = SUB_PATH_MODULE; // Documents & Contracts is gated with Payments (planAccess.js)
 
-/** Renders the sub-account page, or a wall when its module is not in the plan / the subscription is inactive. */
-function GatedSubOutlet() {
+/**
+ * Renders the sub-account page, or a wall when its module is not in the plan / the subscription is inactive / the
+ * person's role doesn't include it. The walls say why and how to get access (upgrade, or ask an admin).
+ *   roleLockFor(segment) - the layout's role lock for a page path (see SubAccountLocks.js); plan is checked here first
+ *   outletContext        - handed to the page (Settings reads its per-tab locks from it)
+ */
+function GatedSubOutlet({ roleLockFor, outletContext }) {
   const { pathname } = useLocation();
   const ent = useEntitlements();
   const segment = pathname.split("/")[3] || "";
@@ -99,11 +105,23 @@ function GatedSubOutlet() {
   if (!ent.permissive && ent.state === "restricted" && !(segment === "settings-account" && ent.canManageBilling && ent.lockReason?.startsWith("saas_"))) {
     return <AccountLockScreen accountId={accountId} />;
   }
-  if (planModule) {
-    if (!ent.ready) return null;
-    if (!ent.hasModule(planModule)) return <UpgradeWall kind="module" featureKey={planModule} saasClient={saasClient} />;
+  if (planModule && !ent.hasModule(planModule)) return <UpgradeWall kind="module" featureKey={planModule} saasClient={saasClient} />;
+  const roleLock = roleLockFor ? roleLockFor(segment) : null;
+  if (roleLock?.type === "pending") return null; // still finding out whether this person is an admin here
+  if (roleLock) {
+    return (
+      <AccessWall
+        label={roleLock.label}
+        requestKey={roleLock.requestKey}
+        kind={roleLock.kind}
+        accountId={accountId}
+        reason={roleLock.reason}
+        help={roleLock.help}
+        icon={roleLock.icon}
+      />
+    );
   }
-  return <Outlet />;
+  return <Outlet context={outletContext} />;
 }
 
 const mainNavItems = [
@@ -272,16 +290,14 @@ export default function SubAccountLayout() {
   // The role recorded for THIS sub-account wins over the account-wide role (admin in A, staff in B).
   const scopedRole = user?.subaccount_access?.[accountId]?.role || null;
   const roleHere = scopedRole || user?.role;
-  const isSubAccountAdmin = ["sub_account_admin", "sub_account_owner"].includes(roleHere) || (!scopedRole && (user?.isSubAccountAdmin === true || user?.isSubAccountOwner === true));
-  const isStaff = roleHere === "staff" || (!scopedRole && user?.isStaff === true);
+  const isSubAccountAdmin = isSubAccountAdminRole(roleHere) || (!scopedRole && (user?.isSubAccountAdmin === true || user?.isSubAccountOwner === true));
   const isViewer = roleHere === "viewer" || (!scopedRole && user?.isViewer === true);
 
   // When an agency owner enters a sub-account, check if he is the sub-account admin/owner
   const isSubAccountOwnerOrAdmin =
     Boolean(isOwner) ||
     (isAgencyOwner && account?.agency_id && account.agency_id === user?.agency_id) ||
-    user?.subaccount_access?.[accountId]?.role === "sub_account_admin" ||
-    user?.subaccount_access?.[accountId]?.role === "sub_account_owner" ||
+    isSubAccountAdminRole(scopedRole) ||
     (!isAgencyOwner && isSubAccountAdmin);
 
   // If agency owner is sub-account admin, show as Account Admin; if not, show as normal Staff
@@ -298,77 +314,60 @@ export default function SubAccountLayout() {
     : "Staff";
 
   const effectiveIsSubAccountAdmin = isPlatformAdmin || isSubAccountOwnerOrAdmin;
-  const canManageStaff = effectiveIsSubAccountAdmin;
-  const canManageBilling = isPlatformAdmin || isAgencyOwner;
-  const canManageAdvancedSettings = effectiveIsSubAccountAdmin;
+  // Agency owners pay for their sub-accounts; a SaaS client's own admins pay their agency (the server allows both).
+  const canManageBilling = isPlatformAdmin || isAgencyOwner || (ent.source === "saas" && ent.canManageBilling && effectiveIsSubAccountAdmin);
 
-  const modulePermKeyMap = {
-    conversations: "conversations",
-    calendars: "calendars",
-    contacts: "contacts",
-    opportunities: "opportunities",
-    payments: "payments",
-    documents: "payments",
-    "phone-system": "phone",
-    "ai-agents": "ai_agents",
-    marketing: "marketing",
-    automation: "automation",
-    sites: "sites",
-    memberships: "memberships",
-    "media-storage": "media_storage",
-    reputation: "reputation",
-    reporting: "reporting",
+  // Locked items stay in the menu (muted, with a lock) and open a wall that says how to get access - nothing is
+  // silently hidden. Plan wins over role. Until the account doc loads we can't tell whether this person is an admin
+  // here, so would-be role locks are "pending" (no icon in the menu, nothing rendered by the outlet).
+  const lockCtx = { isAdmin: effectiveIsSubAccountAdmin, canManageBilling, scopedUser, pending: !docReady };
+  const planLock = (module) => (module && ent.ready && !ent.hasModule(module) ? { type: "plan", module } : null);
+  const roleLockFor = (path) => {
+    const item = mainNavItems.find((i) => i.path === path);
+    const label = item?.label || MODULE_LABEL[PATH_PLAN_MODULE[path]] || "This page";
+    return pageRoleLock(path, { ...lockCtx, label, icon: item?.icon });
   };
+  const settingsLockFor = (tabId) => planLock(SUB_SETTINGS_MODULE[tabId]) || settingsRoleLock(tabId, lockCtx);
+  // Handed to the page through the outlet so Settings shows the same locks as this menu.
+  // pending: the account doc (owner_uid / agency_id) hasn't loaded, so isAdmin may still turn true - pages wait rather
+  // than flash an "only admins" note at an owner or agency owner.
+  const outletContext = { subAccountAccess: { settingsLockFor, isViewer, isAdmin: effectiveIsSubAccountAdmin, canManageBilling, pending: !docReady } };
 
-  const filteredMainNavItems = mainNavItems.filter((item) => {
-    if (item.divider) return true;
-    const planModule = PATH_PLAN_MODULE[item.path];
-    if (planModule && !(ent.ready && ent.hasModule(planModule))) return false; // not in the plan
-    // Call Recordings: admins, or staff an admin granted "Access Call Recordings"
-    if (item.path === "recordings") return canAccessRecordings(scopedUser);
-    if (effectiveIsSubAccountAdmin) return true;
+  const mainNavWithLocks = mainNavItems.map((item) =>
+    item.divider ? item : { ...item, lock: planLock(PATH_PLAN_MODULE[item.path]) || roleLockFor(item.path) }
+  );
 
-    // For staff, viewer, and agency owner in a sub-account, check granular module permissions
-    const permKey = modulePermKeyMap[item.path];
-    if (permKey && !isModuleEnabled(scopedUser, permKey)) return false;
-    return true;
-  });
+  const settingsNavWithLocks = settingsNavSections.map((section) => ({
+    ...section,
+    items: section.items.map((item) => ({ ...item, lock: settingsLockFor(item.id) })),
+  }));
 
-  const filteredSettingsNavSections = settingsNavSections
-    .map((section) => {
-      const items = section.items.filter((item) => {
-        if (SUB_SETTINGS_MODULE[item.id] && !(ent.ready && ent.hasModule(SUB_SETTINGS_MODULE[item.id]))) return false;
-        if (item.id === "billing" && !canManageBilling) return false;
-        if (item.id === "my-staff" && !canManageStaff) return false;
-        if (
-          ["integrations", "manage-scoring", "compliance", "external-tracking", "conversation-providers", "media-usage"].includes(item.id) &&
-          !canManageAdvancedSettings
-        ) {
-          return false;
-        }
-        if (item.id === "audit-logs" && !effectiveIsSubAccountAdmin) {
-          if (!isModuleEnabled(scopedUser, "audit_logs")) return false;
-        }
-        if (
-          ["custom-fields", "custom-values", "domains"].includes(item.id) &&
-          !effectiveIsSubAccountAdmin
-        ) {
-          if (!isModuleEnabled(scopedUser, "account_tools")) return false;
-        }
-        return true;
-      });
-      return { ...section, items };
-    })
-    .filter((section) => section.items.length > 0);
+  /** Accessible name for a menu row: "Payments (locked)". */
+  const lockedName = (label, lock) => (isShownLock(lock) ? `${label} (locked)` : label);
+  /** Hover hint on a locked row: what it is and what opening it offers. */
+  const lockHint = (label, lock) =>
+    lock?.type === "plan"
+      ? `${label} isn't in your plan - open it to see how to upgrade`
+      : `${label} isn't part of your role - open it to ask for access`;
+  /** Small lock: right of the label when expanded, a badge on the icon when collapsed. */
+  const lockMark = <Lock aria-hidden="true" className="ml-auto h-3 w-3 flex-shrink-0 text-ink-4" />;
+  const lockBadge = (
+    <span aria-hidden="true" className="absolute -bottom-1 -right-1.5 grid h-3 w-3 place-items-center rounded-full bg-surface-1 ring-1 ring-line-2">
+      <Lock className="h-2 w-2 text-ink-3" />
+    </span>
+  );
 
-  const navRowCls = (active, iconOnly) =>
+  const navRowCls = (active, iconOnly, locked = false) =>
     cn(
       "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13.5px] font-medium transition-colors group",
-      active ? "bg-surface-3 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink",
+      active ? "bg-surface-3 text-ink" : locked ? "text-ink-4 hover:bg-surface-2 hover:text-ink-3" : "text-ink-3 hover:bg-surface-2 hover:text-ink",
       iconOnly && "justify-center px-0"
     );
-  const navIconCls = (active) =>
-    cn("h-4 w-4 flex-shrink-0 transition-colors", active ? "text-ink-2" : "text-ink-4 group-hover:text-ink-3");
+  const navIconCls = (active, locked = false) =>
+    cn(
+      "h-4 w-4 flex-shrink-0 transition-colors",
+      active ? "text-ink-2" : locked ? "text-ink-4 opacity-70 group-hover:opacity-100" : "text-ink-4 group-hover:text-ink-3"
+    );
   const activeBar = <span aria-hidden="true" className="absolute -left-3 top-2 bottom-2 w-[2px] rounded-r-full bg-primary" />;
 
   const withTooltip = (key, label, el) => (
@@ -393,38 +392,56 @@ export default function SubAccountLayout() {
     }
     const fullPath = `/account/${accountId}/${item.path}`;
     const active = location.pathname === fullPath || location.pathname.startsWith(fullPath + '/');
+    const locked = isShownLock(item.lock);
 
+    // Locked items still navigate: the page shows why it's locked and how to get it.
     const linkEl = (
       <Link
         key={item.path}
         to={fullPath}
         aria-current={active ? "page" : undefined}
-        aria-label={iconOnly ? item.label : undefined}
+        aria-label={iconOnly ? lockedName(item.label, item.lock) : undefined}
+        title={locked && !iconOnly ? lockHint(item.label, item.lock) : undefined}
         onClick={() => isMobile && setMobileMenuOpen(false)}
-        className={navRowCls(active, iconOnly)}
+        className={navRowCls(active, iconOnly, locked)}
       >
         {active && activeBar}
-        <item.icon aria-hidden="true" className={navIconCls(active)} />
-        {!iconOnly && <span className="truncate">{item.label}</span>}
+        <span className="relative flex flex-shrink-0">
+          <item.icon aria-hidden="true" className={navIconCls(active, locked)} />
+          {locked && iconOnly && lockBadge}
+        </span>
+        {!iconOnly && <span className="flex-1 truncate">{item.label}</span>}
+        {locked && !iconOnly && (
+          <>
+            {lockMark}
+            <span className="sr-only"> (locked)</span>
+          </>
+        )}
       </Link>
     );
 
-    return iconOnly ? withTooltip(item.path, item.label, linkEl) : linkEl;
+    return iconOnly ? withTooltip(item.path, lockedName(item.label, item.lock), linkEl) : linkEl;
   };
 
   const renderSettingsNavItem = (item, isMobile = false) => {
     const active = activeTab === item.id;
     const iconOnly = !isMobile && collapsed;
+    const locked = isShownLock(item.lock);
     const btnEl = (
       <button
         key={item.id}
         type="button"
         aria-current={active ? "page" : undefined}
+        aria-label={iconOnly ? lockedName(item.label, item.lock) : undefined}
+        title={locked && !iconOnly ? lockHint(item.label, item.lock) : undefined}
         onClick={() => goToSettingsTab(item.id, isMobile)}
-        className={navRowCls(active, iconOnly)}
+        className={navRowCls(active, iconOnly, locked)}
       >
         {active && activeBar}
-        <item.icon aria-hidden="true" className={navIconCls(active)} />
+        <span className="relative flex flex-shrink-0">
+          <item.icon aria-hidden="true" className={navIconCls(active, locked)} />
+          {locked && iconOnly && lockBadge}
+        </span>
         {!iconOnly && (
           <>
             <span className="flex-1 truncate">{item.label}</span>
@@ -433,12 +450,18 @@ export default function SubAccountLayout() {
                 {item.badge}
               </span>
             )}
+            {locked && (
+              <>
+                {lockMark}
+                <span className="sr-only"> (locked)</span>
+              </>
+            )}
           </>
         )}
       </button>
     );
 
-    return iconOnly ? withTooltip(item.id, item.label, btnEl) : btnEl;
+    return iconOnly ? withTooltip(item.id, lockedName(item.label, item.lock), btnEl) : btnEl;
   };
 
   const openSettings = () => navigate(`/account/${accountId}/settings-account?tab=business-profile`);
@@ -563,7 +586,7 @@ export default function SubAccountLayout() {
         {/* Navigation - always the main menu */}
         <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2 custom-scrollbar">
           {!collapsed && <p className="eyebrow px-2.5 pb-1.5">Workspace</p>}
-          {filteredMainNavItems.map((item, i) => renderMainNavItem(item, false, i))}
+          {mainNavWithLocks.map((item, i) => renderMainNavItem(item, false, i))}
           {customLinksBlock(false)}
         </nav>
 
@@ -591,7 +614,7 @@ export default function SubAccountLayout() {
             {account?.name && <p className="truncate text-[12px] text-ink-3">{account.name}</p>}
           </div>
           <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-3 custom-scrollbar">
-            {filteredSettingsNavSections.map((section) => (
+            {settingsNavWithLocks.map((section) => (
               <div key={section.label} className="space-y-0.5">
                 <p className="eyebrow px-2.5 pb-1.5">{section.label}</p>
                 {section.items.map((item) => renderSettingsNavItem(item, true))}
@@ -622,7 +645,7 @@ export default function SubAccountLayout() {
 
           <nav aria-label="Sub-account" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
             <p className="eyebrow px-2.5 pb-1.5">Workspace</p>
-            {filteredMainNavItems.map((item, i) => renderMainNavItem(item, true, i))}
+            {mainNavWithLocks.map((item, i) => renderMainNavItem(item, true, i))}
             {customLinksBlock(true)}
           </nav>
 
@@ -759,20 +782,34 @@ export default function SubAccountLayout() {
 
         {isSettingsRoute && (
           <nav className="md:hidden flex flex-shrink-0 gap-1 overflow-x-auto border-b border-line bg-canvas px-3 py-2" aria-label="Settings menu">
-            {filteredSettingsNavSections.flatMap((section) => section.items).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={activeTab === item.id ? "page" : undefined}
-                onClick={() => goToSettingsTab(item.id)}
-                className={cn(
-                  "h-7 flex-shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
-                  activeTab === item.id ? "bg-surface-4 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink"
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
+            {settingsNavWithLocks.flatMap((section) => section.items).map((item) => {
+              const locked = isShownLock(item.lock);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={activeTab === item.id ? "page" : undefined}
+                  title={locked ? lockHint(item.label, item.lock) : undefined}
+                  onClick={() => goToSettingsTab(item.id)}
+                  className={cn(
+                    "flex h-7 flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium transition-colors",
+                    activeTab === item.id
+                      ? "bg-surface-4 text-ink"
+                      : locked
+                      ? "text-ink-4 hover:bg-surface-2 hover:text-ink-3"
+                      : "text-ink-3 hover:bg-surface-2 hover:text-ink"
+                  )}
+                >
+                  {item.label}
+                  {locked && (
+                    <>
+                      <Lock aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />
+                      <span className="sr-only"> (locked)</span>
+                    </>
+                  )}
+                </button>
+              );
+            })}
           </nav>
         )}
 
@@ -784,7 +821,7 @@ export default function SubAccountLayout() {
           <main className="flex-1 overflow-y-auto bg-canvas">
             <PageErrorBoundary resetKey={location.pathname}>
               <Suspense fallback={<PageLoader />}>
-                <GatedSubOutlet />
+                <GatedSubOutlet roleLockFor={roleLockFor} outletContext={outletContext} />
               </Suspense>
             </PageErrorBoundary>
           </main>

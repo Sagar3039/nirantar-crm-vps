@@ -198,6 +198,20 @@ test("permissions: staff need an explicit grant to listen; only admins delete", 
   assert.ok(rec.canControlRecording(P({ role: "staff" })));
 });
 
+test("permissions: the recording's sub-account grant (what My Staff writes) wins over the account-wide one", () => {
+  const scoped = (perm, role = "staff", global = undefined) => ({
+    role: "staff", ...(global ? { permissions: global } : {}),
+    subaccount_access: { s1: { role, ...(perm === undefined ? {} : { permissions: { calling: { recordings: perm } } }) } },
+  });
+  assert.ok(rec.canAccessRecordings(scoped(true), "s1"), "granted in this sub-account");
+  assert.ok(!rec.canAccessRecordings(scoped(true), "s2"), "not in another one");
+  assert.ok(!rec.canAccessRecordings(scoped(false, "staff", { calling: { recordings: true } }), "s1"), "scoped off beats global on");
+  assert.ok(rec.canAccessRecordings(scoped(undefined, "staff", { calling: { recordings: true } }), "s1"), "falls back to the account-wide grant");
+  assert.ok(!rec.canAccessRecordings(scoped(true, "viewer"), "s1"), "viewers never");
+  assert.ok(rec.canAccessRecordings(scoped(undefined, "sub_account_admin"), "s1"), "admins of that sub-account always");
+  assert.ok(!rec.canAccessRecordings({ role: "sub_account_admin", subaccount_access: { s1: { role: "staff" } } }, "s1"), "staff there, whatever the account-wide role");
+});
+
 // -------------------------------------------------------- in-call control
 const invoke = (uid, data) => voice.invoke.run({ auth: { uid }, data: { accountId: "a1", callSid: CALL, ...data } });
 

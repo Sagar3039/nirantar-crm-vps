@@ -321,6 +321,7 @@ const saas = onCall(
       case "delete_plan": return svc.deleteSaasPlan(agencyId, String(data.planId || ""));
       case "create_client": return svc.createSaasClient(agencyId, {
         planId: data.planId, interval: data.interval, client: data.client, card: data.card, subAccountId: data.subAccountId || null,
+        createdBy: caller.uid,
       });
       case "subscription_action": return svc.saasSubscriptionAction(agencyId, String(data.subscriptionId || ""), String(data.op || ""));
       case "settings": return svc.setSaasSettings(agencyId, data.settings || {});
@@ -334,8 +335,12 @@ async function paymentsTarget(request, accountId) {
   const accId = await guard.requireAccountAccess(request, accountId);
   const caller = await guard.requireActiveUser(request);
   const p = caller.profile;
-  if (p.role === "viewer") throw new HttpsError("permission-denied", "Viewers cannot use Payments.");
-  if (p.role === "staff" && p.permissions?.payments?.enabled === false) throw new HttpsError("permission-denied", "Payments is disabled for your user.");
+  // Role and permissions for THIS sub-account (subaccount_access[acc]) win over the account-wide ones, as in guard.staffCan.
+  const scoped = p.subaccount_access?.[accId];
+  const roleHere = scoped?.role || p.role;
+  const payPerm = ((scoped && scoped.permissions) || p.permissions || {}).payments;
+  if (roleHere === "viewer") throw new HttpsError("permission-denied", "Viewers cannot use Payments.");
+  if (roleHere === "staff" && (payPerm === false || payPerm?.enabled === false)) throw new HttpsError("permission-denied", "Payments is disabled for your user.");
   return accId;
 }
 

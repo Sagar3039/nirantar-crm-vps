@@ -24,6 +24,7 @@ import {
 import { FormDialog, Field, fieldClass, EmptyState } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import PipelineStageDialog from "./PipelineStageDialog";
+import LockedButton from "@/components/access/LockedButton";
 
 const barBtn =
   "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:pointer-events-none disabled:opacity-40 data-[state=open]:bg-surface-3";
@@ -171,6 +172,7 @@ export default function BulkActionBar({
   otherPipelines = [],
   assignees = [],
   canDelete = false,
+  lockReason,
   contactCount = 0,
   missingContactCount = 0,
   onClear,
@@ -262,10 +264,14 @@ export default function BulkActionBar({
         <button type="button" className={barBtn} disabled={busy} onClick={onExport}>
           <Download aria-hidden="true" className="h-3.5 w-3.5" /> Export
         </button>
-        {canDelete && (
+        {canDelete ? (
           <button type="button" className={cn(barBtn, "text-red-300 hover:bg-red-500/10 hover:text-red-300")} disabled={busy} onClick={onDelete}>
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Delete
           </button>
+        ) : (
+          <LockedButton variant="ghost" size="sm" className={cn(barBtn, "[&_svg]:size-3.5")} icon={Trash2} label="Delete opportunities" requestKey="opportunities:delete_deals" accountId={accountId} reason={lockReason}>
+            Delete
+          </LockedButton>
         )}
         <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line-2" />
         <button type="button" aria-label="Clear selection" title="Clear selection" className={cn(barBtn, "w-8 justify-center px-0")} disabled={busy} onClick={onClear}>

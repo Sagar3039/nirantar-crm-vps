@@ -337,7 +337,7 @@ async function runBirthdayReminders({ now = Date.now(), deadline = null } = {}) 
             const eventId = plan.birthday
               ? (plan.daysBefore ? `birthday_${year}_d${plan.daysBefore}_${c.id}` : `birthday_${year}_${c.id}`)
               : `datereminder_${String(plan.trigger.id).replace(/[^A-Za-z0-9_-]/g, "")}_${target}_${c.id}`;
-            const queueAt = new Date(Math.max(slot.at, Date.now())).toISOString();
+            const queueAt = new Date(Math.max(slot.at, now)).toISOString();
             const res = await processEvents([{ subAccountId: subId, contactId: c.id, collection: "Contact", type, payload }], eventId, { onlyAutomationId: plan.automation.id, queueAt, deadline }).catch((err) => {
               console.error(`[automation] date reminder failed for ${plan.automation.id}/${c.id}:`, err);
               return [];

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
-import { httpsCallable } from "@/lib/callable";
-import { db, functions } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
+import { listAssignees } from "@/lib/crmApi";
 
 /**
  * Everything the builder needs to offer real choices: saved email templates,
@@ -27,7 +27,9 @@ export function useWorkflowLookups(accountId) {
         scoped("Tag"),
         scoped("CustomField"),
         scoped("Automation"),
-        httpsCallable(functions, "listSubAccountStaff")({ accountId }).then((r) => r.data?.staff || []).catch(() => []),
+        // crmListAssignees (any member of the sub-account may call it). listSubAccountStaff needs a sub-account admin,
+        // so staff who may edit workflows got an empty team in every picker. -> [{ id, name, email, role }]
+        listAssignees(accountId).catch(() => []),
         scoped("TriggerLink"),
         scoped("Form"),
         scoped("Campaign"),
@@ -56,10 +58,12 @@ export function useWorkflowLookups(accountId) {
         opportunityCustomFields: customFields.filter((f) => f.object_type === "Opportunity").map((f) => ({ id: f.id, name: f.field_name || f.name || f.id })),
         contacts: [],
         timezone: typeof subAccount?.timezone === "string" ? subAccount.timezone : "",
-        staff: staffRes
-          .filter((m) => m.email && (m.status || "active") === "active")
+        staff: (Array.isArray(staffRes) ? staffRes : [])
+          // The callable already drops inactive people; members without an email can't receive internal notifications.
+          .filter((m) => m && m.email && (m.id || m.uid) && (m.status || "active") === "active")
           // `name` is what older steps saved (Assign to user stores it); `label` is the person's display name for new pickers.
-          .map((m) => ({ id: m.id || m.uid || m.email, email: String(m.email).toLowerCase(), name: m.full_name || m.name || m.email, label: m.display_name || m.full_name || m.name || m.email })),
+          // resolveStaffMember matches a stored value against id, email, name and label, so old saves still resolve.
+          .map((m) => ({ id: m.id || m.uid, email: String(m.email).toLowerCase(), name: m.name || m.full_name || m.email, label: m.name || m.display_name || m.full_name || m.email })),
         triggerLinks: triggerLinks.map((l) => ({ id: l.id, name: l.name || l.key, key: l.key })),
         forms: forms.filter((f) => !f.deleted_at).map((f) => ({ id: f.id, name: f.name || "Untitled form" })),
         // Email / SMS campaigns only (the Campaign collection also holds social posts).

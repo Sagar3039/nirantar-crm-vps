@@ -85,8 +85,12 @@ async function paymentsCaller(request, accountId) {
   const accId = await guard.requireAccountAccess(request, accountId);
   const caller = await guard.requireActiveUser(request);
   const p = caller.profile;
-  if (p.role === "viewer" || p.subaccount_access?.[accId]?.role === "viewer") throw new HttpsError("permission-denied", "Viewers cannot use Payments.");
-  if (p.role === "staff" && p.permissions?.payments?.enabled === false) throw new HttpsError("permission-denied", "Payments is disabled for your user.");
+  // Role and permissions for THIS sub-account (subaccount_access[acc]) win over the account-wide ones, as in guard.staffCan.
+  const scoped = p.subaccount_access?.[accId];
+  const roleHere = scoped?.role || p.role;
+  const payPerm = ((scoped && scoped.permissions) || p.permissions || {}).payments;
+  if (roleHere === "viewer") throw new HttpsError("permission-denied", "Viewers cannot use Payments.");
+  if (roleHere === "staff" && (payPerm === false || payPerm?.enabled === false)) throw new HttpsError("permission-denied", "Payments is disabled for your user.");
   const sub = await guard.loadSubAccount(accId);
   if (!sub) throw new HttpsError("not-found", "Sub-account not found.");
   const admin = guard.isPlatformAdmin(p) || (guard.isAgencyOwner(p) && p.agency_id === sub.agency_id) || guard.isSubAccountAdmin(p, accId) || guard.isSubAccountOwnerOf(sub, caller.uid);

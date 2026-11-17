@@ -2,9 +2,11 @@
  * Settings > Chat Widget (GoHighLevel "Chat Widget"): a chat bubble for the sub-account's websites. Edits ChatWidget
  * docs (model + rules in ./chatWidgetModel.js and firestore.rules), shows a live preview and the embed snippet.
  * Visitors' messages arrive in Conversations as "live_chat" messages (functions/src/conversations/liveChat.js).
+ * Without `canEdit` (viewers) everything is read-only: create / save stay visible but locked (LockedButton) and a note
+ * offers "Request edit access". Deleting needs `canDelete` (admins); others see the delete button locked.
  */
 import { useEffect, useMemo, useState } from "react";
-import { MessageCircle, Plus, Trash2, Copy, ExternalLink, X, SendHorizontal } from "lucide-react";
+import { MessageCircle, Plus, Trash2, Copy, ExternalLink, X, SendHorizontal, Eye } from "lucide-react";
 import { collection, query, where, getDocs, doc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
@@ -14,12 +16,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Section, EmptyState, StatusPill, Field, NativeSelect, Segmented } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { toast } from "sonner";
 import { errorText } from "./api";
 import {
   COLLECT_FIELDS, COLLECT_MODES, WEEK, newWidget, normalizeWidget, validateWidget, widgetDocFromForm,
   contrastText, isWithinBusinessHours, embedSnippet, frameUrl, chatEnv,
 } from "./chatWidgetModel";
+
+const REQUEST_KEY = "settings:chat-widget";
+const VIEWER_REASON = "Viewers can look but not change anything.";
 
 const toForm = (w) => ({ ...normalizeWidget(w), domains_text: (Array.isArray(w?.allowed_domains) ? w.allowed_domains : []).join("\n") });
 
@@ -266,6 +273,8 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
 
   if (loading && !form) return <Section><p className="text-[13px] text-ink-3">Loading…</p></Section>;
 
+  const lockProps = { accountId, requestKey: REQUEST_KEY, reason: VIEWER_REASON };
+
   if (!form) {
     return (
       <Section>
@@ -273,7 +282,9 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
           icon={MessageCircle}
           title="No chat widget yet"
           body="Add a chat bubble to your website. Visitors' messages arrive in Conversations, and you reply from there."
-          action={canEdit && <Button size="sm" onClick={create} disabled={creating}><Plus aria-hidden="true" />{creating ? "Creating…" : "Create Chat Widget"}</Button>}
+          action={canEdit
+            ? <Button size="sm" onClick={create} disabled={creating}><Plus aria-hidden="true" />{creating ? "Creating…" : "Create Chat Widget"}</Button>
+            : <LockedButton variant="default" size="sm" icon={Plus} label="Create chat widgets" {...lockProps}>Create Chat Widget</LockedButton>}
         />
       </Section>
     );
@@ -288,6 +299,15 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-w-0 flex-col gap-6">
+        {!canEdit && (
+          <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
+            <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+            <span className="min-w-0 flex-1">View only. You can see the widget and copy its code, but not change it.</span>
+            <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit chat widgets">
+              Request edit access
+            </RequestAccessButton>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             {widgets.length > 1 ? (
@@ -300,10 +320,12 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
             <StatusPill tone={form.enabled ? "green" : "neutral"}>{form.enabled ? "On" : "Off"}</StatusPill>
             {dirty && <StatusPill tone="amber" dot={false}>Unsaved changes</StatusPill>}
           </div>
-          {canEdit && (
+          {canEdit ? (
             <Button variant="outline" size="sm" onClick={create} disabled={creating}>
               <Plus aria-hidden="true" />New Widget
             </Button>
+          ) : (
+            <LockedButton size="sm" icon={Plus} label="Create chat widgets" {...lockProps}>New Widget</LockedButton>
           )}
         </div>
 
@@ -454,17 +476,35 @@ export default function ChatWidgetSettings({ accountId, agencyId, canEdit, canDe
           <p className="mt-2 text-[12px] text-ink-3">The test chat works like a real visitor&apos;s: messages you send there create a contact and show in Conversations. Save your changes first.</p>
         </Section>
 
-        {canDelete && (
-          <Section title="Delete widget" description="Removes the chat from every website using this code. Past conversations stay in Conversations.">
+        <Section title="Delete widget" description="Removes the chat from every website using this code. Past conversations stay in Conversations.">
+          {canDelete ? (
             <Button variant="destructive" size="sm" onClick={remove}><Trash2 aria-hidden="true" />Delete Widget</Button>
-          </Section>
-        )}
+          ) : (
+            // Viewers get the viewer explanation; other staff can edit but only admins can delete.
+            <LockedButton
+              variant="destructive"
+              size="sm"
+              icon={Trash2}
+              label="Delete chat widgets"
+              accountId={accountId}
+              requestKey={REQUEST_KEY}
+              reason={canEdit ? undefined : VIEWER_REASON}
+              help={canEdit ? "Only account admins can delete chat widgets." : undefined}
+            >
+              Delete Widget
+            </LockedButton>
+          )}
+        </Section>
 
-        {canEdit && (
+        {canEdit ? (
           <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t border-line bg-canvas/95 px-1 py-3 backdrop-blur">
             {dirty && <p className="mr-auto text-[12.5px] text-ink-3">You have unsaved changes.</p>}
             <Button variant="ghost" size="sm" disabled={!dirty || saving} onClick={() => select(widgets.find((w) => w.id === selectedId))}>Discard</Button>
             <Button size="sm" disabled={!dirty || saving} onClick={save}>{saving ? "Saving…" : "Save Changes"}</Button>
+          </div>
+        ) : (
+          <div className="flex justify-end">
+            <LockedButton variant="default" size="sm" label="Edit chat widgets" {...lockProps}>Save Changes</LockedButton>
           </div>
         )}
       </div>

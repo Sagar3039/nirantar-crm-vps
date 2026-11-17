@@ -9,6 +9,8 @@ import { toast } from "sonner";
 import app, { auth, db, functions } from "@/lib/firebase";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import CanvasSurface from "@/components/automation/CanvasSurface";
@@ -114,6 +116,7 @@ export default function AccountWorkflowBuilder() {
   const canPublish = canEdit && hasSubPermission(scoped, "automation", "publish_workflows");
   const canDelete = canPerform(scoped, "automation", "delete");
   const isAdmin = Boolean(scoped?.isPlatformAdmin || scoped?.isSubAccountAdmin);
+  const lockReason = scoped?.isViewer ? "Viewers can look but not change anything." : undefined;
   const navigate = useNavigate();
   const lookups = useWorkflowLookups(accountId);
   // The shared publish checks, plus the sub-account's forms (a "Form submitted" trigger whose form is gone never fires).
@@ -824,10 +827,14 @@ export default function AccountWorkflowBuilder() {
         {unpublishedChanges && canEdit && (
           <div className="flex items-center gap-1.5">
             <button type="button" disabled={busy} onClick={discardChanges} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-50">Discard changes</button>
-            {canPublish && (
+            {canPublish ? (
               <button type="button" disabled={busy} onClick={publishChanges} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#3b76f6] disabled:opacity-50">
                 {publishing && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />} Publish changes
               </button>
+            ) : (
+              <LockedButton variant="default" size="sm" label="Publish workflows" requestKey="automation:publish_workflows" accountId={accountId} reason={lockReason}>
+                Publish changes
+              </LockedButton>
             )}
           </div>
         )}
@@ -835,6 +842,9 @@ export default function AccountWorkflowBuilder() {
           <span className={cn("font-medium", published ? "text-ink-3" : "text-ink")}>Draft</span>
           <Switch checked={published} disabled={publishing || !canPublish} onCheckedChange={togglePublish} aria-label={published ? "Published - switch off to unpublish" : "Draft - switch on to publish"} />
           <span className={cn("font-medium", published ? "text-emerald-300" : "text-ink-3")}>Publish</span>
+          {!canPublish && (
+            <LockedButton iconOnly variant="ghost" size="icon" className="-mr-1.5 h-6 w-6" label="Publish workflows" requestKey="automation:publish_workflows" accountId={accountId} reason={lockReason} />
+          )}
         </div>
       </header>
 
@@ -855,7 +865,11 @@ export default function AccountWorkflowBuilder() {
 
       {readOnly && (
         <div role="status" className="flex shrink-0 items-center gap-2 border-b border-line bg-surface-2 px-4 py-2 text-[13px] text-ink-2">
-          <Eye aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" /> View only. You can look at this workflow and its history, but not change, test or publish it. Ask a sub-account admin for edit access.
+          <Eye aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-3" />
+          <span className="min-w-0 flex-1">View only. You can look at this workflow and its history, but not change, test or publish it. A sub-account admin can give you edit access.</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey="automation:edit_workflows" label="Edit workflows">
+            Request edit access
+          </RequestAccessButton>
         </div>
       )}
       {conflict && (

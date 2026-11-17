@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Check, LogOut, ShieldCheck } from "lucide-react";
+import { Check, Clock, LogOut, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
@@ -8,21 +9,49 @@ import { agencyTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { CardDialog, fmtDate, fmtUsd, Loading } from "./shared";
 import { Segmented, StatusPill } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 
 /**
  * GoHighLevel signup step 2: pick a plan and add a card to start the free trial.
  * Nothing is charged today; the chosen plan is billed automatically when the trial ends
- * unless the agency cancels first. Shown to agency owners until a card is on file.
+ * unless the agency cancels first. Shown to agency owners until a card is on file; anyone else who lands here
+ * (they cannot start the trial) is told who can and gets a one-click "Tell the agency owner".
  */
 export default function StartTrialScreen() {
   const { user, logout } = useAuth();
+  const { accountId = null } = useParams();
   const ent = useEntitlements();
   const [cat, setCat] = useState(null);
   const [planId, setPlanId] = useState("unlimited");
   const [interval, setInterval_] = useState("monthly");
   const [cardOpen, setCardOpen] = useState(false);
+  const canStart = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
 
-  useEffect(() => { fetchCatalog().then(setCat).catch((e) => toast.error(e.message)); }, []);
+  useEffect(() => {
+    if (!canStart) return;
+    fetchCatalog().then(setCat).catch((e) => toast.error(e.message));
+  }, [canStart]);
+  if (!canStart) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center px-5 py-10">
+        <div className="w-full max-w-[440px] text-center">
+          <div className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-xl border border-line bg-surface-2">
+            <Clock aria-hidden="true" className="h-5 w-5 text-ink-3" />
+          </div>
+          <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-ink">Your agency hasn&rsquo;t started its subscription yet</h1>
+          <p className="mx-auto mt-2 max-w-[46ch] text-[13.5px] leading-6 text-ink-3">
+            Nothing can be used until the agency owner picks a plan and starts the free trial. Let them know you&rsquo;re waiting; you&rsquo;ll get in as soon as they do.
+          </p>
+          <div className="mt-6 flex flex-col items-center gap-2">
+            <RequestAccessButton accountId={accountId} kind="plan" requestKey="billing:start_trial" label="Start the free trial" className="w-full max-w-[280px]">
+              Tell the agency owner
+            </RequestAccessButton>
+            <Button variant="ghost" size="sm" onClick={() => logout?.()}><LogOut aria-hidden="true" className="w-3.5 h-3.5" /> Log Out</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (!cat) return <Loading label="Loading plans…" />;
 
   const plan = cat.plans.find((p) => p.id === planId) || cat.plans[0];

@@ -1,16 +1,6 @@
 import { db, auth } from "../lib/firebase.js";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 
-
-/**
- * Captures a version snapshot for a sub-account.
- * @param {object} opts
- * @param {string} opts.subAccountId
- * @param {"settings"|"contacts"} opts.scope
- * @param {object} opts.payload
- * @param {string} [opts.summary]
- */
-
 const _getDocs = async (coll, filters) => {
   let q = collection(db, coll);
   if (filters) {
@@ -38,31 +28,98 @@ const _getDoc = async (coll, id) => {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
-export async function captureSnapshot({ subAccountId, scope, payload, summary = "" }) {
-  if (!subAccountId || !scope || !payload) return null;
-  let createdByName = "System";
-  try {
-    const u = await auth.currentUser;
-    if (u?.full_name) createdByName = u.full_name;
-  } catch (e) {
-    console.debug("captureSnapshot auth.currentUser lookup failed:", e);
+/**
+ * `reason` of a capture the signed-in user isn't allowed to make. Only account admins (and the agency owner / platform
+ * admins) may create VersionSnapshot docs (firestore.rules: canFullyWriteTenantDoc), so for staff this is expected.
+ */
+export const SNAPSHOT_DENIED = "permission-denied";
+
+/** True for a Firestore "Missing or insufficient permissions" refusal. */
+export function isPermissionDenied(e) {
+  const code = String(e?.code || "");
+  return code === "permission-denied" || code.endsWith("/permission-denied");
+}
+
+/**
+ * Milliseconds for a snapshot's `created_date` (ISO string, millis, Firestore Timestamp or { seconds }).
+ * null when it is missing or unreadable (older snapshots were saved without one).
+ */
+export function snapshotTime(value) {
+  if (value === null || value === undefined || value === "") return null;
+  let ms;
+  if (typeof value?.toMillis === "function") ms = value.toMillis();
+  else if (typeof value?.seconds === "number") ms = value.seconds * 1000;
+  else ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// uid -> name from the Users doc, so the profile is read at most once per person per session.
+const profileNames = new Map();
+
+/** Who is taking the snapshot: Auth display name, then the Users profile name, then e-mail, else "System". */
+async function currentAuthorName() {
+  const u = auth.currentUser;
+  if (!u) return "System";
+  if (u.displayName) return u.displayName;
+  if (!profileNames.has(u.uid)) {
+    try {
+      const snap = await getDoc(doc(db, "Users", u.uid));
+      const data = snap.exists() ? snap.data() : null;
+      const name = [data?.display_name, data?.full_name].find(v => typeof v === "string" && v.trim());
+      profileNames.set(u.uid, name ? name.trim() : null);
+    } catch (e) {
+      console.debug("captureSnapshot: could not read the author's profile:", e);
+    }
   }
+  return profileNames.get(u.uid) || u.email || u.phoneNumber || "System";
+}
+
+/**
+ * Captures a version snapshot for a sub-account and says why when nothing was saved.
+ * @param {object} opts
+ * @param {string} opts.subAccountId
+ * @param {"settings"|"contacts"} opts.scope
+ * @param {object} opts.payload
+ * @param {string} [opts.summary]
+ * @returns {Promise<{ snapshot: object|null, reason: null|"invalid"|"not-found"|"permission-denied"|"error" }>}
+ */
+export async function captureSnapshotResult({ subAccountId, scope, payload, summary = "" } = {}) {
+  if (!subAccountId || !scope || !payload) return { snapshot: null, reason: "invalid" };
+  const data = {
+    sub_account_id: subAccountId,
+    scope,
+    payload,
+    summary,
+    created_by_name: await currentAuthorName(),
+    created_date: new Date().toISOString()
+  };
   try {
-    return await _addDoc("VersionSnapshot", {
-      sub_account_id: subAccountId,
-      scope,
-      payload,
-      summary,
-      created_by_name: createdByName
-    });
+    return { snapshot: await _addDoc("VersionSnapshot", data), reason: null };
   } catch (e) {
-    console.error("captureSnapshot failed:", e);
-    return null;
+    if (isPermissionDenied(e)) {
+      // Expected for staff and viewers: they can't record snapshots, and the change they are making still goes ahead.
+      console.debug("Version snapshot not recorded: this user can't create snapshots in", subAccountId);
+      return { snapshot: null, reason: SNAPSHOT_DENIED };
+    }
+    console.warn("captureSnapshot failed:", e);
+    return { snapshot: null, reason: "error" };
   }
 }
 
 /**
- * Lists snapshots for a sub-account, optionally filtered by scope.
+ * Captures a version snapshot for a sub-account. Never throws; returns the saved snapshot or null.
+ * @param {object} opts
+ * @param {string} opts.subAccountId
+ * @param {"settings"|"contacts"} opts.scope
+ * @param {object} opts.payload
+ * @param {string} [opts.summary]
+ */
+export async function captureSnapshot(opts) {
+  return (await captureSnapshotResult(opts)).snapshot;
+}
+
+/**
+ * Lists snapshots for a sub-account, optionally filtered by scope. Newest first; undated ones last.
  */
 export async function listSnapshots(subAccountId, scope = null) {
   if (!subAccountId) return [];
@@ -71,7 +128,7 @@ export async function listSnapshots(subAccountId, scope = null) {
     if (scope) filter.scope = scope;
     const res = await _getDocs("VersionSnapshot", filter);
     return (res || []).sort(
-      (a, b) => new Date(b.created_date) - new Date(a.created_date)
+      (a, b) => (snapshotTime(b.created_date) ?? 0) - (snapshotTime(a.created_date) ?? 0)
     );
   } catch (e) {
     console.error("listSnapshots failed:", e);
@@ -79,31 +136,50 @@ export async function listSnapshots(subAccountId, scope = null) {
   }
 }
 
+// SubAccount fields a restore must never write back: the doc id, the tenant/ownership keys and the server-owned plan,
+// lifecycle and billing fields (firestore.rules refuses browser changes to them, and rolling them back would undo a
+// plan change, a pause or a billing lock).
+const NON_RESTORABLE_ACCOUNT_FIELDS = [
+  "id", "agency_id", "owner_uid", "owner_email", "saas_plan_id", "created_via", "plan_kind", "lifecycle_status",
+  "paused_at", "paused_by", "pause_reason", "purge_at", "deletion_requested_at", "deletion_requested_by",
+  "previous_lifecycle_status", "stripe_connect", "billing_locked", "billing_locked_at"
+];
+
 /**
  * Restores account settings from a snapshot by applying its payload to the SubAccount.
+ * Returns false when the snapshot holds nothing that can be restored.
  */
 export async function restoreSettingsSnapshot(accountId, snapshot) {
   if (!accountId || !snapshot?.payload) return false;
-  await _updateDoc("SubAccount", accountId, snapshot.payload);
+  const data = { ...snapshot.payload };
+  for (const key of NON_RESTORABLE_ACCOUNT_FIELDS) delete data[key];
+  if (Object.keys(data).length === 0) return false;
+  await _updateDoc("SubAccount", accountId, data);
   return true;
 }
 
 /**
- * Restores contacts from a snapshot. Upserts each contact: updates if the id still
- * exists, recreates (with a new id) if it was deleted. Returns the count restored.
+ * Restores contacts from a snapshot and says how it went. Upserts each contact: updates if the id still exists,
+ * recreates (with a new id) if it was deleted. A refusal for one contact doesn't stop the others (the Contact rule can
+ * allow one write and refuse the next, e.g. an update but not a re-create), so every contact is tried. Only when EVERY
+ * contact was refused is the permission error thrown: then the user may not write contacts here at all.
+ * @returns {Promise<{ restored: number, refused: number, failed: number, total: number }>}
  */
-export async function restoreContactsSnapshot(snapshot) {
+export async function restoreContactsSnapshotResult(snapshot) {
   const contacts = snapshot?.payload?.contacts || [];
   const subAccountId = snapshot?.sub_account_id;
   let restored = 0;
+  let refused = 0;
+  let failed = 0;
+  let firstRefusal = null;
   for (const c of contacts) {
     try {
-      const { id, created_date, updated_date, created_by_id, ...data } = c;
+      const { id, created_date: _createdDate, updated_date: _updatedDate, created_by_id: _createdById, ...data } = c;
       let existing = null;
       if (id) {
         try {
           existing = await _getDoc("Contact", id);
-        } catch (e) { existing = null; }
+        } catch { existing = null; } // a deleted contact can't be read either
       }
       if (existing) {
         await _updateDoc("Contact", id, data);
@@ -115,36 +191,75 @@ export async function restoreContactsSnapshot(snapshot) {
       }
       restored++;
     } catch (e) {
+      if (isPermissionDenied(e)) {
+        // Counted, not logged per contact: the caller reports "Restored n of m".
+        refused++;
+        if (!firstRefusal) firstRefusal = e;
+        continue;
+      }
+      failed++;
       console.error("restoreContactsSnapshot: contact failed:", e);
     }
   }
-  return restored;
+  if (contacts.length > 0 && refused === contacts.length) throw firstRefusal;
+  if (refused > 0) console.debug(`restoreContactsSnapshot: ${refused} of ${contacts.length} contacts were refused (permission-denied)`);
+  return { restored, refused, failed, total: contacts.length };
 }
 
 /**
- * Captures a snapshot of the current SubAccount settings state.
+ * Restores contacts from a snapshot (see restoreContactsSnapshotResult). Returns the count restored; compare it with
+ * the snapshot's contact count for "Restored n of m". Throws the permission error only when every contact was refused.
+ */
+export async function restoreContactsSnapshot(snapshot) {
+  return (await restoreContactsSnapshotResult(snapshot)).restored;
+}
+
+/**
+ * Captures a snapshot of the current SubAccount settings state, saying why when nothing was saved.
+ */
+export async function captureSettingsSnapshotResult(subAccountId, summary = "Settings snapshot") {
+  if (!subAccountId) return { snapshot: null, reason: "invalid" };
+  let account;
+  try {
+    // Read the doc by id: the SubAccount rule grants reads per document (assigned / owner / agency), and the docs have
+    // no `id` field, so a where("id", "==", ...) query was refused or came back empty.
+    const snap = await getDoc(doc(db, "SubAccount", subAccountId));
+    if (!snap.exists()) return { snapshot: null, reason: "not-found" };
+    account = snap.data();
+  } catch (e) {
+    if (isPermissionDenied(e)) {
+      console.debug("captureSettingsSnapshot: this user can't read sub-account", subAccountId);
+      return { snapshot: null, reason: SNAPSHOT_DENIED };
+    }
+    console.warn("captureSettingsSnapshot failed:", e);
+    return { snapshot: null, reason: "error" };
+  }
+  return captureSnapshotResult({ subAccountId, scope: "settings", payload: account, summary });
+}
+
+/**
+ * Captures a snapshot of the current SubAccount settings state. Returns the saved snapshot or null.
  */
 export async function captureSettingsSnapshot(subAccountId, summary = "Settings snapshot") {
-  try {
-    const res = await _getDocs("SubAccount", { id: subAccountId });
-    const account = res?.[0];
-    if (!account) return null;
-    return captureSnapshot({ subAccountId, scope: "settings", payload: account, summary });
-  } catch (e) {
-    console.error("captureSettingsSnapshot failed:", e);
-    return null;
-  }
+  return (await captureSettingsSnapshotResult(subAccountId, summary)).snapshot;
 }
 
 /**
- * Captures a snapshot of the current contacts list for a sub-account.
+ * Captures a snapshot of the current contacts list for a sub-account, saying why when nothing was saved.
  */
-export async function captureContactsSnapshot(subAccountId, contacts, summary = "Contacts snapshot") {
-  if (!subAccountId || !Array.isArray(contacts)) return null;
-  return captureSnapshot({
+export async function captureContactsSnapshotResult(subAccountId, contacts, summary = "Contacts snapshot") {
+  if (!subAccountId || !Array.isArray(contacts)) return { snapshot: null, reason: "invalid" };
+  return captureSnapshotResult({
     subAccountId,
     scope: "contacts",
     payload: { contacts },
     summary
   });
+}
+
+/**
+ * Captures a snapshot of the current contacts list for a sub-account. Returns the saved snapshot or null.
+ */
+export async function captureContactsSnapshot(subAccountId, contacts, summary = "Contacts snapshot") {
+  return (await captureContactsSnapshotResult(subAccountId, contacts, summary)).snapshot;
 }

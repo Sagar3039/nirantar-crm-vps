@@ -1449,7 +1449,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
   }
 
   /** Creates (or re-uses) the sub-account, stores the card, subscribes it. Agency-owned revenue. */
-  async function createSaasClient(agencyId, { planId, interval = "monthly", client, card, subAccountId = null }) {
+  async function createSaasClient(agencyId, { planId, interval = "monthly", client, card, subAccountId = null, createdBy = null }) {
     const agency = await ensureAccount(agencyKey(agencyId));
     if (!core.entitlementsFor(agency, clock()).features.saas_mode) throw precondition("SaaS mode requires the Agency Pro plan.");
     if (!agency.stripe_connect?.connected) throw precondition("Connect Stripe before onboarding SaaS clients.");
@@ -1469,6 +1469,8 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
         first_name: String(client.first_name || "").trim(), last_name: String(client.last_name || "").trim(),
         phone: String(client.phone || "").trim(), agency_id: agencyId, status: p.trial_days > 0 ? "trial" : "active",
         plan: "pro", saas_plan_id: planId, created_via: "saas", created_date: iso(clock()),
+        // Who onboarded the client (the new-sub-account notification leaves them out, lib/notifyEvents.js).
+        ...(createdBy ? { created_by: String(createdBy) } : {}),
       });
       accountId = ref.id;
       await seedPipelines(accountId, agencyId);

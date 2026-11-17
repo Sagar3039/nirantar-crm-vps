@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
 import { PageTabs, Field, NativeSelect } from "@/components/app/kit";
 import { lostReasonsFor, accountLostReasons, pipelineLostReasonsToSave } from "@/lib/crmModel";
 import {
@@ -380,6 +381,11 @@ export default function PipelineManagerModal({
                     {checkingId ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Trash2 aria-hidden="true" />}
                     Delete Pipeline
                   </Button>
+                )}
+                {!canDelete && isEdit && pipeline?.id && pipelines.length > 1 && (
+                  <LockedButton variant="ghost" size="sm" icon={Trash2} label="Delete pipelines" requestKey="opportunities:delete_deals" accountId={acc}>
+                    Delete Pipeline
+                  </LockedButton>
                 )}
               </div>
               <Button type="button" variant="outline" disabled={saving} onClick={() => onOpenChange?.(false)}>

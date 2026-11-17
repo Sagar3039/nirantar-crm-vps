@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { stripUnreadPrefix } from "@/components/notifications/notificationUtils";
 
 const DEFAULT_TITLE = "Nirantar";
 
@@ -65,7 +66,8 @@ export function useApplyBranding(branding) {
 
   useEffect(() => {
     if (!title) return undefined;
-    const prev = document.title;
+    // Without the bell's "(3) " unread prefix: restoring a saved count would leave a stale one behind.
+    const prev = stripUnreadPrefix(document.title);
     document.title = title;
     return () => { document.title = prev || DEFAULT_TITLE; };
   }, [title]);

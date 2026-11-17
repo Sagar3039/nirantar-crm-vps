@@ -48,5 +48,37 @@ export const FEATURE_LABEL = {
   conversation_ai: "Conversation AI", workflow_premium: "Workflow premium actions",
 };
 
+/** One plain sentence per module: the "What you get with ..." line on upgrade walls. */
+export const MODULE_BLURB = {
+  conversations: "One inbox for SMS, email, WhatsApp and website chat with your contacts.",
+  calendars: "Booking calendars so people can schedule appointments themselves.",
+  contacts: "Keep every lead and customer, with their history, in one place.",
+  opportunities: "Track deals through your sales pipelines from first contact to won.",
+  payments: "Send invoices, take payments, and send proposals and contracts for e-signature.",
+  phone_system: "Business phone numbers for calling and texting from the CRM.",
+  recordings: "Listen back to recorded calls.",
+  marketing: "Email and SMS campaigns, social posts and reusable templates.",
+  automation: "Workflows that follow up and do repetitive work for you.",
+  sites: "Build websites, funnels and forms that capture leads.",
+  reputation: "Ask customers for reviews and reply to them in one place.",
+  reporting: "Dashboards and reports on leads, calls and revenue.",
+  media_storage: "One library for your images, videos and files.",
+  memberships: "Courses and members-only areas for your customers.",
+  app_marketplace: "Connect third-party apps to this account.",
+  ai_agents: "AI agents that answer SMS, WhatsApp and email for you.",
+};
+
+/** One plain sentence per plan feature: the "What you get with ..." line on upgrade walls. */
+export const FEATURE_BLURB = {
+  white_label: "Put your own brand, domain and sender emails on the platform.",
+  api_access: "Connect your own tools and code to your agency with API keys.",
+  snapshots: "Save an account's setup as a template and reuse it for every new client.",
+  rebilling: "Charge clients for the SMS, calls and email they use.",
+  saas_mode: "Sell your own software plans to clients and bill them automatically.",
+  priority_support: "Faster answers from the support team.",
+  conversation_ai: "AI that replies to conversations and powers AI steps in workflows.",
+  workflow_premium: "Webhooks, custom code and external AI actions inside workflows.",
+};
+
 /** Add-on that also unlocks a feature/module (shown in upgrade walls). */
 export const ADDON_FOR = { conversation_ai: "Conversation AI", workflow_premium: "Workflow Premium Actions", ai_agents: "Conversation AI" };

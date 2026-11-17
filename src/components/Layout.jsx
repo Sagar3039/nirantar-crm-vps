@@ -13,7 +13,7 @@ import {
   LayoutDashboard, Building2, GitBranch, Settings, ChevronDown, PuzzleIcon,
   Globe, BookOpen, Handshake, Lightbulb, Link2, ExternalLink,
   Camera, Menu, ChevronLeft,
-  LogOut, Shield, Check
+  LogOut, Shield, Check, Lock
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -61,7 +61,11 @@ const expansionNavItems = [
   { label: "Ideas", icon: Lightbulb, path: "/ideas" },
 ];
 
-/** Renders the page, or an upgrade wall when the plan does not include it / the subscription is inactive. */
+/**
+ * Renders the page, or an upgrade wall when the plan does not include it / the subscription is inactive.
+ * Role gating: only platform admins and agency owners reach this shell (AgencyGuard sends everyone else to their
+ * sub-account), so the only role-hidden items here are the platform-admin tools in the header.
+ */
 function GatedOutlet() {
   const { pathname } = useLocation();
   const ent = useEntitlements();
@@ -91,9 +95,11 @@ function userDisplayName(user) {
 export default function Layout() {
   const location = useLocation();
   const ent = useEntitlements();
-  const showNav = (item) => {
+  // Pages the plan does not include stay in the menu, muted with a lock, so people know they exist; opening one
+  // shows the upgrade wall (GatedOutlet). Nothing is marked locked until plan access has loaded.
+  const navLocked = (item) => {
     const rule = AGENCY_ROUTE_FEATURE[item.path];
-    return !rule || (ent.ready && ent.hasFeature(rule.feature));
+    return Boolean(rule && ent.ready && !ent.hasFeature(rule.feature));
   };
   const { user, logout, activeAgencyId, setActiveAgencyId } = useAuth();
   const navigate = useNavigate();
@@ -137,16 +143,18 @@ export default function Layout() {
   const renderNavItem = (item, isMobile = false) => {
     const active = isActive(item.path);
     const iconOnly = !isMobile && collapsed;
+    const locked = navLocked(item);
     const linkContent = (
       <Link
         key={item.path}
         to={item.path}
         aria-current={active ? "page" : undefined}
-        aria-label={iconOnly ? item.label : undefined}
+        aria-label={locked ? `${item.label} (locked: not in your plan)` : iconOnly ? item.label : undefined}
+        title={locked && !iconOnly ? `${item.label} is locked: your plan doesn't include it. Open it to see how to unlock it.` : undefined}
         onClick={() => isMobile && setMobileMenuOpen(false)}
         className={cn(
           "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors group",
-          active ? "bg-surface-3 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink",
+          active ? "bg-surface-3 text-ink" : locked ? "text-ink-4 hover:bg-surface-2 hover:text-ink-3" : "text-ink-3 hover:bg-surface-2 hover:text-ink",
           iconOnly && "justify-center px-0"
         )}
       >
@@ -155,12 +163,17 @@ export default function Layout() {
         )}
         <item.icon
           aria-hidden="true"
-          className={cn("h-4 w-4 flex-shrink-0 transition-colors", active ? "text-ink-2" : "text-ink-4 group-hover:text-ink-3")}
+          className={cn("h-4 w-4 flex-shrink-0 transition-colors", active ? "text-ink-2" : "text-ink-4 group-hover:text-ink-3", locked && !active && "opacity-70")}
         />
+        {iconOnly && locked && (
+          <Lock aria-hidden="true" className="absolute bottom-1 right-1 h-2.5 w-2.5 text-ink-4" />
+        )}
         {!iconOnly && (
           <>
             <span className="flex-1 truncate">{item.label}</span>
-            {item.badge && (
+            {locked ? (
+              <Lock aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />
+            ) : item.badge && (
               <span className="rounded-full border border-line-2 px-1.5 text-[10.5px] font-medium leading-4 text-ink-3">
                 {item.badge}
               </span>
@@ -176,7 +189,7 @@ export default function Layout() {
           <Tooltip>
             <TooltipTrigger asChild>{linkContent}</TooltipTrigger>
             <TooltipContent side="right" className="border-line-2 bg-surface-2 text-[12px] font-medium text-ink">
-              {item.label}
+              {locked ? `${item.label} (locked: not in your plan)` : item.label}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -220,12 +233,12 @@ export default function Layout() {
     <>
       <div className="space-y-0.5">
         {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Agency</p>}
-        {menuNavItems.filter(showNav).map((item) => renderNavItem(item, isMobile))}
+        {menuNavItems.map((item) => renderNavItem(item, isMobile))}
       </div>
       <div className="space-y-0.5">
         {(isMobile || !collapsed) && <p className="eyebrow px-2.5 pb-1.5">Grow</p>}
         {!isMobile && collapsed && <div aria-hidden="true" className="mx-2 mb-2 border-t border-line" />}
-        {expansionNavItems.filter(showNav).map((item) => renderNavItem(item, isMobile))}
+        {expansionNavItems.map((item) => renderNavItem(item, isMobile))}
       </div>
       {customLinks.length > 0 && (
         <div className="space-y-0.5">

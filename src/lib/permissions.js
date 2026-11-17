@@ -246,19 +246,36 @@ export function canPerform(user, moduleName, action) {
 }
 
 /**
+ * Role names that make someone an admin of a sub-account, including the legacy "subaccount_admin" spelling.
+ * Mirrors ADMIN_ROLE_NAMES / isSubAccountAdmin in functions/src/lib/guard.js.
+ */
+export const SUB_ACCOUNT_ADMIN_ROLES = Object.freeze(["sub_account_admin", "sub_account_owner", "subaccount_admin"]);
+
+export const isSubAccountAdminRole = (role) => SUB_ACCOUNT_ADMIN_ROLES.includes(role);
+
+/**
  * Returns a user object with role & permissions scoped to a specific sub-account
  * if custom subaccount_access exists.
+ *
+ * - role: the role recorded for this sub-account wins; without one the account-wide role (and its flags) applies,
+ *   like roleFor() in firestore.rules.
+ * - permissions: the sub-account's permissions object replaces the account-wide one when present. The account-wide
+ *   object stays available as `globalPermissions` for checks whose server side falls back per permission
+ *   (e.g. canAccessRecordings vs staffModulePermission in firestore.rules).
  */
 export function getScopedUser(user, accountId) {
   if (!user || !accountId || !user.subaccount_access?.[accountId]) return user;
   const scoped = user.subaccount_access[accountId];
-  const isAdm = scoped.role === "sub_account_admin" || scoped.role === "sub_account_owner";
+  const globalPermissions = user.permissions || {};
+  const permissions = scoped.permissions || globalPermissions;
+  if (!scoped.role) return { ...user, permissions, globalPermissions };
   return {
     ...user,
     role: scoped.role,
-    isSubAccountAdmin: isAdm,
+    isSubAccountAdmin: isSubAccountAdminRole(scoped.role),
     isStaff: scoped.role === "staff",
     isViewer: scoped.role === "viewer",
-    permissions: scoped.permissions || user.permissions || {}
+    permissions,
+    globalPermissions,
   };
 }

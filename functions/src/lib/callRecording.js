@@ -90,11 +90,23 @@ function isPrivilegedProfile(profile) {
   );
 }
 
-/** Listen / download. Admin roles always; staff only with calling.recordings === true. */
-function canAccessRecordings(profile) {
+/**
+ * Listen / download. Admin roles always; staff only with calling.recordings === true. With the recording's
+ * sub-account (accountId), the person's role and permission INSIDE that sub-account win: My Staff writes
+ * subaccount_access[acc].permissions.calling.recordings; the account-wide permissions are the fallback (same as
+ * firestore.rules CallRecording / staffModulePermission).
+ */
+const AGENCY_WIDE_ROLES = ["platform_admin", "platformAdmin", "agency_owner", "agency_admin", "admin", "owner"];
+function canAccessRecordings(profile, accountId = null) {
   if (!profile) return false;
-  if (isPrivilegedProfile(profile)) return true;
-  return profile.role === "staff" && profile.permissions?.calling?.recordings === true;
+  if (AGENCY_WIDE_ROLES.includes(profile.role)) return true;
+  const scoped = accountId ? profile.subaccount_access?.[accountId] : null;
+  const role = scoped?.role || profile.role; // the role inside that sub-account wins
+  if (role === "sub_account_admin" || role === "sub_account_owner") return true;
+  if (role !== "staff") return false;
+  const scopedValue = scoped?.permissions?.calling?.recordings;
+  const value = typeof scopedValue === "boolean" ? scopedValue : profile.permissions?.calling?.recordings;
+  return value === true;
 }
 
 /** Delete is admin-only - staff can never delete call evidence. */

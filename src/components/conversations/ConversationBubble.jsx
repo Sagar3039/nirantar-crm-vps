@@ -14,6 +14,9 @@ import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 import { formatBytes } from "@/lib/conversationMessaging";
 import { channelLabel } from "@/lib/conversationChannels";
+import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser } from "@/lib/permissions";
+import { canAccessRecordings } from "@/lib/recordingService";
 
 const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp|bmp|heic|heif)/i;
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
@@ -308,7 +311,11 @@ function getCallStatusConfig(status, direction) {
 
 function CallBubble({ message, time, currentUser, accountId }) {
   const params = useParams();
+  const { user: authUser } = useAuth();
   const effectiveAccountId = accountId || message.sub_account_id || params?.accountId || "";
+  // CallRecording is readable only by admins and staff granted "Access Call Recordings" in this account
+  // (scoped role first, like the sidebar); everyone else skips those lookups instead of hitting permission-denied.
+  const canReadRecordings = Boolean(effectiveAccountId) && canAccessRecordings(getScopedUser(authUser, effectiveAccountId));
 
   const isInbound = message.direction === "inbound" || message.isIncoming;
   const status = message.status || "completed";
@@ -378,17 +385,30 @@ function CallBubble({ message, time, currentUser, accountId }) {
 
     let cancelled = false;
 
+    // Each lookup fails on its own (e.g. permission-denied) so the next fallback still runs.
+    const attempt = async (label, run) => {
+      try {
+        return await run();
+      } catch (err) {
+        console.debug(`[CallBubble] ${label} lookup failed:`, err?.code || err);
+        return null;
+      }
+    };
+
     async function checkCallRecording() {
       try {
-        // Query 1: by call_sid in CallRecording
-        if (callSid) {
+        // Query 1: by call_sid in CallRecording. The rules only allow tenant-scoped queries, so it must
+        // filter on sub_account_id too (equality-only filters: no composite index needed).
+        if (callSid && canReadRecordings) {
           const q = query(
             collection(db, "CallRecording"),
+            where("sub_account_id", "==", effectiveAccountId),
             where("call_sid", "==", callSid),
             limit(1)
           );
-          const snap = await getDocs(q);
-          if (!cancelled && !snap.empty) {
+          const snap = await attempt("CallRecording by call_sid", () => getDocs(q));
+          if (cancelled) return;
+          if (snap && !snap.empty) {
             const d = snap.docs[0];
             const data = d.data();
             setRecording({
@@ -407,8 +427,9 @@ function CallBubble({ message, time, currentUser, accountId }) {
 
         // Query 2: by Activity doc if message.id exists and might have has_recording or last_recording_sid
         if (message.id && !message.has_recording) {
-          const actSnap = await getDoc(doc(db, "Activity", message.id));
-          if (!cancelled && actSnap.exists()) {
+          const actSnap = await attempt("Activity", () => getDoc(doc(db, "Activity", message.id)));
+          if (cancelled) return;
+          if (actSnap?.exists()) {
             const actData = actSnap.data();
             const actSid = actData.last_recording_sid || actData.recording_sid;
             const actUrl = actData.recording_url || actData.audio_url;
@@ -429,7 +450,7 @@ function CallBubble({ message, time, currentUser, accountId }) {
         }
 
         // Query 3: if effectiveAccountId and phone number available, check recent recordings for this account
-        if (effectiveAccountId && (message.from_number || message.to_number)) {
+        if (canReadRecordings && (message.from_number || message.to_number)) {
           const targetNum = (message.to_number || message.from_number || "").replace(/\D/g, "");
           if (targetNum.length >= 7) {
             const q = query(
@@ -437,8 +458,9 @@ function CallBubble({ message, time, currentUser, accountId }) {
               where("sub_account_id", "==", effectiveAccountId),
               limit(25)
             );
-            const snap = await getDocs(q);
-            if (!cancelled && !snap.empty) {
+            const snap = await attempt("recent CallRecording", () => getDocs(q));
+            if (cancelled) return;
+            if (snap && !snap.empty) {
               const matched = snap.docs.find((d) => {
                 const r = d.data();
                 const rFrom = (r.from_number || "").replace(/\D/g, "");
@@ -490,6 +512,7 @@ function CallBubble({ message, time, currentUser, accountId }) {
     message.id,
     message.has_recording,
     effectiveAccountId,
+    canReadRecordings,
     message.to_number,
     message.from_number,
     message.rawDate,

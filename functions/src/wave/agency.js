@@ -277,13 +277,23 @@ const agencyAuditAgency = onDocumentWrittenWithAuthContext({ document: "Agency/{
 
 const agencyAuditSubAccount = onDocumentWrittenWithAuthContext({ document: "SubAccount/{docId}", retry: false }, async (event) => {
   const clientWrite = auditTriggers.isClientWrite(event.authType);
-  const entry = auditTriggers.subAccountEntry(event.params.docId, dataOf(event.data?.before), dataOf(event.data?.after), { clientWrite });
+  const before = dataOf(event.data?.before);
+  const after = dataOf(event.data?.after);
+  const entry = auditTriggers.subAccountEntry(event.params.docId, before, after, { clientWrite });
   if (entry) await writeAudit({ ...entry, actor: await actorFromAuth(event) });
+  // New sub-account -> the agency owners' bell (not whoever created it). Never throws.
+  if (!before && after) {
+    await require("../lib/notifyEvents").subAccountCreated(event.params.docId, before, after, { actorUid: clientWrite ? event.authId || null : null });
+  }
 });
 
 const agencyAuditBilling = onDocumentWritten({ document: "BillingAccount/{docId}", retry: false }, async (event) => {
-  const entry = auditTriggers.billingEntry(event.params.docId, dataOf(event.data?.before), dataOf(event.data?.after));
+  const before = dataOf(event.data?.before);
+  const after = dataOf(event.data?.after);
+  const entry = auditTriggers.billingEntry(event.params.docId, before, after);
   if (entry) await writeAudit(entry);
+  // Subscription payment failed / account locked -> the agency owners' bell. Never throws.
+  await require("../lib/notifyEvents").billingAccountChanged(event.params.docId, before, after);
 });
 
 const agencyAuditPlatform = onDocumentWrittenWithAuthContext({ document: "SystemSettings/{docId}", retry: false }, async (event) => {

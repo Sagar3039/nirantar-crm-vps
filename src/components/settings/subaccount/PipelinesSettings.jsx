@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { GitBranch, Plus, Pencil, X, Loader2, Copy, Trash2 } from "lucide-react";
+import { GitBranch, Plus, Pencil, X, Loader2, Copy, Trash2, Eye } from "lucide-react";
 import { collection, query, where, getDocs, doc, addDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Section, EmptyState, StatusPill, Field, NativeSelect } from "@/components/app/kit";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import PipelineManagerModal from "@/components/pipeline/PipelineManagerModal";
 import { usePipelineDelete } from "@/components/pipeline/manage/DeletePipelineDialog";
 import { stagesForEditing } from "@/components/pipeline/manage/stageModel";
@@ -15,11 +17,17 @@ import { toast } from "sonner";
 import { DEFAULT_LOST_REASONS } from "@/lib/crmModel";
 import { loadSubAccount, saveSubAccountFields, errorText } from "./api";
 
+const REQUEST_KEY = "settings:opportunities-pipelines";
+const VIEWER_REASON = "Viewers can look but not change anything.";
+
 /**
  * Settings > Opportunities & Pipelines: the sub-account's Pipeline docs (create / edit stages / duplicate / delete,
  * using the same editor as the Opportunities board), the default pipeline, the account's lost reasons
  * (SubAccount.lost_reasons, used by every pipeline without its own list, see lostReasonsFor() in src/lib/crmModel.js)
  * and opportunity settings (SubAccount.opportunity_settings).
+ *
+ * Without `canEdit` (viewers) the page is read-only: the add buttons stay visible but locked (LockedButton) and a note
+ * at the top offers "Request edit access", so nobody wonders where the controls went.
  */
 export default function PipelinesSettings({ accountId, canEdit }) {
   const [pipelines, setPipelines] = useState([]);
@@ -165,20 +173,35 @@ export default function PipelinesSettings({ accountId, canEdit }) {
     return ` · ${n} ${n === 1 ? "opportunity" : "opportunities"}`;
   };
 
+  const lockProps = { accountId, requestKey: REQUEST_KEY, reason: VIEWER_REASON };
+
   return (
     <>
+      {!canEdit && (
+        <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-ink-2">
+          <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+          <span className="min-w-0 flex-1">View only. You can see the pipelines and their settings, but not add or change them.</span>
+          <RequestAccessButton variant="outline" size="sm" className="h-7 shrink-0 px-2" accountId={accountId} requestKey={REQUEST_KEY} label="Edit pipelines">
+            Request edit access
+          </RequestAccessButton>
+        </div>
+      )}
       <Section
         flush
         title="Pipelines"
         description="Stages your opportunities move through. Deals keep their stage when you rename it."
-        actions={canEdit && <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}><Plus aria-hidden="true" />Add Pipeline</Button>}
+        actions={canEdit
+          ? <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}><Plus aria-hidden="true" />Add Pipeline</Button>
+          : <LockedButton variant="default" size="sm" icon={Plus} label="Edit pipelines" {...lockProps}>Add Pipeline</LockedButton>}
       >
         {pipelines.length === 0 ? (
           <EmptyState
             icon={GitBranch}
             title="No pipelines yet"
             body="Create a pipeline to start tracking opportunities in this sub-account."
-            action={canEdit && <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}>Add Pipeline</Button>}
+            action={canEdit
+              ? <Button size="sm" onClick={() => setEditing({ mode: "create", pipeline: null })}>Add Pipeline</Button>
+              : <LockedButton variant="default" size="sm" label="Edit pipelines" {...lockProps}>Add Pipeline</LockedButton>}
           />
         ) : (
           <ul className="divide-y divide-line">
@@ -288,7 +311,11 @@ export default function PipelinesSettings({ accountId, canEdit }) {
             ))}
           </ul>
         )}
-        {canEdit && (
+        {!canEdit ? (
+          <div className="mt-4">
+            <LockedButton icon={Plus} label="Edit lost reasons" {...lockProps}>Add Reason</LockedButton>
+          </div>
+        ) : (
           <form onSubmit={addReason} className="mt-4 flex gap-2">
             <label htmlFor="lost-reason-new" className="sr-only">New lost reason</label>
             <Input id="lost-reason-new" value={newReason} onChange={(e) => setNewReason(e.target.value)} placeholder="e.g. Chose a competitor" maxLength={80} />

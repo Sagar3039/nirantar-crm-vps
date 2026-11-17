@@ -4,8 +4,11 @@
  */
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FileSignature, Plus, ChevronRight } from "lucide-react";
+import { FileSignature, Plus, ChevronRight, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LockedButton from "@/components/access/LockedButton";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
+import { roleLockHelp } from "@/lib/accessRequests";
 import { useAuth } from "@/lib/AuthContext";
 import { auth } from "@/lib/firebase";
 import { useEntitlements } from "@/lib/EntitlementsContext";
@@ -36,7 +39,34 @@ export default function ContactContracts({ accountId, contactId, contact }) {
   const templates = useMemo(() => filterTemplates(tplState.templates), [tplState.templates]);
   const person = useMemo(() => (contact ? { ...contact, id: contactId } : null), [contact, contactId]);
 
-  if (!visible) return null;
+  // Locked (plan or role): keep the section, say why and how to get it, instead of hiding it.
+  if (!visible) {
+    const planLocked = Boolean(ent?.ready && !ent.hasModule("payments"));
+    return (
+      <section aria-labelledby="contact-contracts-h" className="space-y-2.5">
+        <h3 id="contact-contracts-h" className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+          <FileSignature aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> Contracts
+          <Lock aria-hidden="true" className="h-3 w-3 text-ink-4" /><span className="sr-only">(locked)</span>
+        </h3>
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line px-3 py-3 text-[12.5px] text-ink-3">
+          <span className="min-w-0 flex-1">
+            {planLocked
+              ? "Proposals and contracts are part of Payments, which isn't included in the current plan. Whoever manages billing can upgrade the plan."
+              : `Proposals and contracts are part of Payments, which your role doesn't include. ${roleLockHelp(false)}`}
+          </span>
+          <RequestAccessButton
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 px-2.5 text-[12.5px]"
+            accountId={accountId}
+            kind={planLocked ? "plan" : "role"}
+            requestKey="payments"
+            label="Documents & Contracts"
+          />
+        </div>
+      </section>
+    );
+  }
 
   const openDoc = (d) => navigate(isDraft(d) ? `/account/${accountId}/documents/${d.id}` : `/account/${accountId}/documents?doc=${d.id}`);
 
@@ -46,10 +76,14 @@ export default function ContactContracts({ accountId, contactId, contact }) {
         <h3 id="contact-contracts-h" className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
           <FileSignature aria-hidden="true" className="h-3.5 w-3.5 text-ink-3" /> Contracts{!loading && docs.length ? ` (${docs.length})` : ""}
         </h3>
-        {canCreate && (
+        {canCreate ? (
           <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-[12.5px]" onClick={() => setOpen(true)} disabled={!person}>
             <Plus aria-hidden="true" /> New from template
           </Button>
+        ) : (
+          <LockedButton size="sm" className="h-7 px-2.5 text-[12.5px]" icon={Plus} label="Create documents" requestKey="payments" accountId={accountId} reason="Viewers can look but not change anything.">
+            New from template
+          </LockedButton>
         )}
       </div>
 

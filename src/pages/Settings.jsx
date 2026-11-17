@@ -4,7 +4,7 @@ import { SETTINGS_TAB_FEATURE } from "@/lib/planAccess";
 import { useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { Key, Camera, User as UserIcon, Trash2, Copy, Check, Plus, ScrollText } from "lucide-react";
 import { bill, agencyTarget } from "@/lib/billingApi";
 import { Button } from "@/components/ui/button";
@@ -67,14 +67,16 @@ export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const tabParam = searchParams.get("tab");
-  const visibleNav = navItems.filter((n) => {
-    const rule = SETTINGS_TAB_FEATURE[n.id];
-    return !rule || (ent.ready && ent.hasFeature(rule.feature));
-  });
+  // Tabs the plan does not include stay in the menu, muted with a lock; opening one shows the upgrade wall.
+  // (Only agency owners and platform admins reach this page - AgencyGuard - so no tab is hidden by role.)
+  const tabLocked = (id) => {
+    const rule = SETTINGS_TAB_FEATURE[id];
+    return Boolean(rule && ent.ready && !ent.hasFeature(rule.feature));
+  };
   const initialTab = (tabParam && navItems.some((n) => n.id === tabParam)) ? tabParam : "my-profile";
   const [active, setActive] = useState(initialTab);
   const gatedRule = SETTINGS_TAB_FEATURE[active];
-  const tabGated = Boolean(gatedRule && ent.ready && !ent.hasFeature(gatedRule.feature));
+  const tabGated = tabLocked(active);
   const tabKey = tabGated ? "__gated__" : active;
 
   useEffect(() => {
@@ -90,7 +92,7 @@ export default function Settings() {
   };
 
   const groups = NAV_GROUPS
-    .map((g) => ({ ...g, items: g.ids.map((id) => visibleNav.find((n) => n.id === id)).filter(Boolean) }))
+    .map((g) => ({ ...g, items: g.ids.map((id) => navItems.find((n) => n.id === id)).filter(Boolean) }))
     .filter((g) => g.items.length > 0);
 
   return (
@@ -115,21 +117,28 @@ export default function Settings() {
               <ul className="space-y-px">
                 {g.items.map((item) => {
                   const isActive = active === item.id;
+                  const locked = tabLocked(item.id);
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
                         onClick={() => handleTabSelect(item.id)}
                         aria-current={isActive ? "page" : undefined}
+                        aria-label={locked ? `${item.label} (locked: not in your plan)` : undefined}
+                        title={locked ? `${item.label} is locked: your plan doesn't include it. Open it to see how to unlock it.` : undefined}
                         className={cn(
                           "flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2 text-[13px] transition-colors",
                           isActive
                             ? "bg-surface-3 font-medium text-ink"
-                            : "text-ink-3 hover:bg-surface-2 hover:text-ink-2"
+                            : locked
+                              ? "text-ink-4 hover:bg-surface-2 hover:text-ink-3"
+                              : "text-ink-3 hover:bg-surface-2 hover:text-ink-2"
                         )}
                       >
                         <span className="truncate">{item.label}</span>
-                        {item.badge && <StatusPill tone="blue" dot={false} className="px-1.5 py-0 text-[10.5px]">{item.badge}</StatusPill>}
+                        {locked
+                          ? <Lock aria-hidden="true" className="h-3 w-3 flex-shrink-0 text-ink-4" />
+                          : item.badge && <StatusPill tone="blue" dot={false} className="px-1.5 py-0 text-[10.5px]">{item.badge}</StatusPill>}
                       </button>
                     </li>
                   );
@@ -156,7 +165,7 @@ export default function Settings() {
           >
             {groups.map((g) => (
               <optgroup key={g.label} label={g.label}>
-                {g.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                {g.items.map((item) => <option key={item.id} value={item.id}>{item.label}{tabLocked(item.id) ? " (locked)" : ""}</option>)}
               </optgroup>
             ))}
           </select>

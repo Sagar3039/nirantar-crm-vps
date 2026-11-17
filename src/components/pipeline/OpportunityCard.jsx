@@ -20,7 +20,8 @@ import {
   StickyNote,
   CheckSquare,
   Tag,
-  AlertTriangle
+  AlertTriangle,
+  Lock
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -490,7 +491,7 @@ export default function OpportunityCard({
                 </DropdownMenuSub>
               )}
 
-              {canDelete && (
+              {canDelete ? (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -499,6 +500,15 @@ export default function OpportunityCard({
                   >
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                     <span>Delete Opportunity</span>
+                  </DropdownMenuItem>
+                </>
+              ) : (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled title="Locked - ask an admin for 'Delete opportunities'" className="cursor-not-allowed gap-2 data-[disabled]:pointer-events-auto">
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span>Delete Opportunity</span>
+                    <Lock aria-hidden="true" className="ml-auto !size-3 text-ink-4" /><span className="sr-only">(locked)</span>
                   </DropdownMenuItem>
                 </>
               )}
