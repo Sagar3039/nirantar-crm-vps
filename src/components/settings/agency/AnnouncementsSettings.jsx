@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Bell, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { collection, getDocs, query, where } from "firebase/firestore";
@@ -83,6 +84,21 @@ export default function AnnouncementsSettings({ agencyId }) {
   };
 
   const audienceLabel = (a) => (Array.isArray(a.audience) ? `${a.audience.length} sub-account${a.audience.length === 1 ? "" : "s"}` : "All sub-accounts");
+
+  // Platform admins without an agency picked: say so instead of an empty list with no way to add one.
+  if (!agencyId) {
+    return (
+      <Page width="narrow">
+        <PageHeader title="Announcements" description="Post a message that appears as a banner for users inside your sub-accounts." />
+        <EmptyState
+          icon={Bell}
+          title="No agency selected"
+          body="Announcements belong to an agency and show inside its sub-accounts. Pick an agency first, then post one here."
+          action={user?.isPlatformAdmin ? <Button size="sm" variant="outline" asChild><Link to="/platform/agencies">Choose an agency</Link></Button> : null}
+        />
+      </Page>
+    );
+  }
 
   return (
     <Page width="narrow">

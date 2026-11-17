@@ -13,7 +13,7 @@ import NoSubAccountAssigned from "./NoSubAccountAssigned";
 import {
   LayoutDashboard, MessageSquare, Calendar, Users, GitBranch,
   Megaphone, Zap, Settings, BarChart3, ChevronLeft, Menu,
-  Bell, Rocket, Bot, Globe, ShoppingCart, Star,
+  Rocket, Bot, Globe, ShoppingCart, Star,
   HardDrive, Store, CreditCard, ChevronDown,
   Phone, Mail, MessageCircle, Hash, Lock, Tag,
   ClipboardList, Palette, Activity, Link2, History, Target, Headphones,
@@ -667,7 +667,7 @@ export default function SubAccountLayout() {
                     type="button"
                     className="relative grid h-8 w-8 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
                   >
-                    <Bell aria-hidden="true" className="h-4 w-4" />
+                    <Megaphone aria-hidden="true" className="h-4 w-4" />
                     {unreadAnnouncements > 0 && <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-400" />}
                   </button>
                 </DropdownMenuTrigger>
