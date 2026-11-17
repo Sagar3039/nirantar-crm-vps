@@ -22,7 +22,7 @@ import {
 import { db, auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
 import { canPerform, getScopedUser, isModuleEnabled } from "@/lib/permissions";
-import { DOCUMENT_KINDS } from "../documentModel";
+import { DOCUMENT_KINDS, toStoredBlocks } from "../documentModel";
 import { editorValueOf, isDraft, isSignDocument, canDeleteDocument, flattenFieldValues, toMillis, contactNameOf } from "./manageModel";
 import { useLiveRecord, useLiveTemplates, useSubAccountInfo, useContactsById, softDeleteTemplate } from "./documentsData";
 import { duplicateAction, saveAsTemplateAction, downloadAction, deleteAction } from "./documentActions";
@@ -112,7 +112,7 @@ function DocumentEditorPage() {
     const { coll: c, id: docId } = target.current;
     setSaveState("saving");
     try {
-      await updateDoc(fsDoc(db, c, docId), plain({ name: String(v.name || "").trim() || "Untitled", kind: v.kind || "contract", blocks: v.blocks || [], roles: v.roles || [], updated_at: now }));
+      await updateDoc(fsDoc(db, c, docId), plain({ name: String(v.name || "").trim() || "Untitled", kind: v.kind || "contract", blocks: toStoredBlocks(v.blocks || []), roles: v.roles || [], updated_at: now }));
       ownStamp.current = now;
       savedSeq.current = seq;
       setSaveState(editSeq.current === seq ? "saved" : "dirty");

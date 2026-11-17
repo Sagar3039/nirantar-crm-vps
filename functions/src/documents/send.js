@@ -94,7 +94,7 @@ function createSending(ctx) {
       issues: [],
       contactCache,
       patch: {
-        name, kind: base.kind, blocks, roles, recipients, signing_order: base.signing_order, expires_at: expiresAt,
+        name, kind: base.kind, blocks: M.toStoredBlocks(blocks), roles, recipients, signing_order: base.signing_order, expires_at: expiresAt,
         reminders: M.cleanReminders(doc.reminders), payment, message,
         contact_id: contact ? contact.id : null,
       },
@@ -325,7 +325,7 @@ function createSending(ctx) {
         contact_id: contact.id,
         opportunity_id: null,
         status: "draft",
-        blocks,
+        blocks: M.toStoredBlocks(blocks),
         roles,
         recipients,
         signing_order: settings.signing_order === "sequential" ? "sequential" : "parallel",

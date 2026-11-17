@@ -13,6 +13,7 @@ import { currencyFor } from "@/lib/pipelineOps";
 import { isSignDocument, flattenFieldValues, sortEvents } from "./manageModel";
 import { starterTemplateDocs } from "./starterTemplates";
 import { loadPdfExporter } from "./external";
+import { decodeRecord, toStoredBlocks } from "../documentModel";
 
 const docsOf = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
@@ -32,7 +33,7 @@ export function useLiveDocuments(accountId, { contactId = null, enabled = true }
     if (contactId) conds.push(where("contact_id", "==", contactId));
     return onSnapshot(
       query(collection(db, "Document"), ...conds),
-      (snap) => setState({ docs: docsOf(snap).filter(isSignDocument), loading: false, error: null }),
+      (snap) => setState({ docs: docsOf(snap).filter(isSignDocument).map(decodeRecord), loading: false, error: null }),
       (err) => {
         console.error("Documents listener failed:", err);
         setState({ docs: [], loading: false, error: err?.code === "permission-denied" ? "denied" : "error" });
@@ -52,7 +53,7 @@ export function useLiveTemplates(accountId, { enabled = true } = {}) {
     setState((s) => ({ ...s, loading: true, error: null }));
     return onSnapshot(
       query(collection(db, "DocumentTemplate"), where("sub_account_id", "==", accountId)),
-      (snap) => setState({ templates: docsOf(snap), loading: false, error: null }),
+      (snap) => setState({ templates: docsOf(snap).map(decodeRecord), loading: false, error: null }),
       (err) => {
         console.error("Templates listener failed:", err);
         setState({ templates: [], loading: false, error: err?.code === "permission-denied" ? "denied" : "error" });
@@ -91,7 +92,7 @@ export function useLiveRecord(coll, id, accountId) {
       doc(db, coll, id),
       (snap) => {
         if (!snap.exists() || snap.data().sub_account_id !== accountId) setSt({ data: null, state: "missing" });
-        else setSt({ data: { id: snap.id, ...snap.data() }, state: "ready" });
+        else setSt({ data: decodeRecord({ id: snap.id, ...snap.data() }), state: "ready" });
       },
       (err) => {
         console.error(`${coll} listener failed:`, err);
@@ -169,20 +170,23 @@ export function rememberContactName(accountId, contact) {
 
 /* ------------------------------------------------------------------ writes ------------------------------------------------------------------ */
 
+/** Blocks are stored with table rows as { cells } (Firestore rejects nested arrays). */
+const stored = (data) => (data && Array.isArray(data.blocks) ? { ...data, blocks: toStoredBlocks(data.blocks) } : data);
+
 export async function createDocument(data) {
-  const ref = await addDoc(collection(db, "Document"), data);
+  const ref = await addDoc(collection(db, "Document"), stored(data));
   return ref.id;
 }
 
-export const updateDocument = (id, patch) => updateDoc(doc(db, "Document", id), patch);
+export const updateDocument = (id, patch) => updateDoc(doc(db, "Document", id), stored(patch));
 export const deleteDocumentRecord = (id) => deleteDoc(doc(db, "Document", id));
 
 export async function createTemplate(data) {
-  const ref = await addDoc(collection(db, "DocumentTemplate"), data);
+  const ref = await addDoc(collection(db, "DocumentTemplate"), stored(data));
   return ref.id;
 }
 
-export const updateTemplate = (id, patch) => updateDoc(doc(db, "DocumentTemplate", id), patch);
+export const updateTemplate = (id, patch) => updateDoc(doc(db, "DocumentTemplate", id), stored(patch));
 
 /** Templates are soft-deleted (deleted_at), so the starter templates are not seeded again afterwards. */
 export const softDeleteTemplate = (id) => updateDoc(doc(db, "DocumentTemplate", id), { deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() });
@@ -195,7 +199,7 @@ export async function seedStarterTemplates({ accountId, agencyId, uid, currency 
   seeding.add(accountId);
   try {
     const docs = starterTemplateDocs({ accountId, agencyId, uid, currency });
-    await Promise.all(docs.map(({ id, data }) => setDoc(doc(db, "DocumentTemplate", id), data)));
+    await Promise.all(docs.map(({ id, data }) => setDoc(doc(db, "DocumentTemplate", id), stored(data))));
     return docs.length;
   } finally {
     seeding.delete(accountId);

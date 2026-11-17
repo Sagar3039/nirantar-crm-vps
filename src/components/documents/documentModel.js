@@ -26,7 +26,8 @@
  *   { id, type: "heading", text, level: 1|2|3 }
  *   { id, type: "text", html }                       rich text; merge tags like {{contact.first_name}}
  *   { id, type: "image", url, alt, width: "full"|"half" }
- *   { id, type: "table", rows: string[][], header: boolean }
+ *   { id, type: "table", rows: string[][], header: boolean }   in memory; STORED as rows: [{ cells: string[] }]
+ *                                                     (Firestore can't hold a list inside a list) - see toStoredBlocks
  *   { id, type: "pricing", items: [{ id, product_id?, name, description, quantity, unit_price, optional?, selected? }],
  *     currency, show_total: true, tax_percent?, discount? }
  *   { id, type: "field", field: Field }               a fillable field placed in the flow
@@ -142,3 +143,19 @@ export function canSignNow(doc, recipientId) {
   const signs = (r) => fieldsForRole(doc.blocks, r.role_id).length > 0;
   return (doc.recipients || []).filter((r) => signs(r) && (r.order || 0) < (me.order || 0)).every((r) => r.status === "signed");
 }
+
+/** The cells of one table row, whether it is in memory (string[]) or stored ({ cells: string[] }). */
+export const rowCells = (row) => (Array.isArray(row) ? row : Array.isArray(row?.cells) ? row.cells : []);
+
+/** Blocks as written to Firestore: table rows become { cells } objects (Firestore rejects nested arrays). */
+export function toStoredBlocks(blocks) {
+  return (Array.isArray(blocks) ? blocks : []).map((b) => (b?.type === "table" ? { ...b, rows: (b.rows || []).map((r) => ({ cells: rowCells(r).map((c) => String(c ?? "")) })) } : b));
+}
+
+/** Blocks as read from Firestore, back to the in-memory shape (accepts both shapes). */
+export function fromStoredBlocks(blocks) {
+  return (Array.isArray(blocks) ? blocks : []).map((b) => (b?.type === "table" ? { ...b, rows: (b.rows || []).map(rowCells) } : b));
+}
+
+/** A Firestore record (Document / DocumentTemplate) with its blocks in the in-memory shape. */
+export const decodeRecord = (r) => (r && Array.isArray(r.blocks) ? { ...r, blocks: fromStoredBlocks(r.blocks) } : r);

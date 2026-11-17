@@ -405,7 +405,7 @@ function cleanBlocks(blocks) {
         break;
       case "table": {
         const rows = (Array.isArray(raw.rows) ? raw.rows : []).slice(0, LIMITS.tableRows)
-          .map((row) => (Array.isArray(row) ? row : []).slice(0, LIMITS.tableCols).map((c) => String(c ?? "").slice(0, LIMITS.cell)));
+          .map((row) => (Array.isArray(row) ? row : Array.isArray(row?.cells) ? row.cells : []).slice(0, LIMITS.tableCols).map((c) => String(c ?? "").slice(0, LIMITS.cell)));
         out.push({ id, type, header: raw.header !== false, rows });
         break;
       }
@@ -525,7 +525,7 @@ function mergeTexts(doc) {
   for (const b of doc?.blocks || []) {
     if (b.type === "heading") texts.push(b.text);
     else if (b.type === "text") texts.push(b.html);
-    else if (b.type === "table") for (const row of b.rows || []) texts.push(...row);
+    else if (b.type === "table") for (const row of b.rows || []) texts.push(...(Array.isArray(row) ? row : row?.cells || []));
     else if (b.type === "pricing") for (const i of b.items || []) texts.push(i.name, i.description);
   }
   return texts.filter((t) => typeof t === "string" && t.includes("{{"));
@@ -541,7 +541,7 @@ function resolveBlocks(blocks, render) {
     switch (b.type) {
       case "heading": return { ...b, text: plain(b.text, LIMITS.heading) };
       case "text": return b.html && b.html.includes("{{") ? { ...b, html: sanitizeHtml(render(b.html, { html: true })) } : b;
-      case "table": return { ...b, rows: (b.rows || []).map((row) => row.map((c) => plain(c, LIMITS.cell))) };
+      case "table": return { ...b, rows: (b.rows || []).map((row) => (Array.isArray(row) ? row : row?.cells || []).map((c) => plain(c, LIMITS.cell))) };
       case "pricing": return { ...b, items: (b.items || []).map((i) => ({ ...i, name: plain(i.name, 200), description: plain(i.description, 1000) })) };
       default: return b;
     }
@@ -928,7 +928,15 @@ function draftFingerprint(doc) {
   return crypto.createHash("sha256").update(canonicalJson(pick), "utf8").digest("hex");
 }
 
+/** Firestore rejects nested arrays: table rows are stored as { cells } (see src/components/documents/documentModel.js). */
+function toStoredBlocks(blocks) {
+  return (Array.isArray(blocks) ? blocks : []).map((b) => (b && b.type === "table"
+    ? { ...b, rows: (b.rows || []).map((r) => ({ cells: (Array.isArray(r) ? r : r?.cells || []).map((c) => String(c ?? "")) })) }
+    : b));
+}
+
 module.exports = {
+  toStoredBlocks,
   // mirror
   DOCUMENT_KINDS, STATUSES, RECIPIENT_STATUSES, EVENTS, BLOCK_TYPES, FIELD_KINDS, DEFAULT_ROLES,
   fieldsOf, fieldsForRole, pricingTotals, sendIssues, statusFromRecipients, canSignNow,

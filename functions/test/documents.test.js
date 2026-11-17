@@ -266,7 +266,7 @@ test("send: links hashed, merge tags resolved, content sanitized, sequential del
   assert.match(d.blocks[1].html, /Hello Jane, from Acme Co/);
   assert.match(d.blocks[1].html, /text-align: center/);
   assert.ok(!/script|onclick|javascript/i.test(d.blocks[1].html), d.blocks[1].html);
-  assert.equal(d.blocks[2].rows[0][1], "Jane Doe");
+  assert.equal(d.blocks[2].rows[0].cells[1], "Jane Doe");
   assert.equal(d.message, "Looking forward to working with you, Jane.");
   assert.equal(d.blocks[3].items[1].quantity, 2, "pricing numbers are numbers");
   assert.equal(d.blocks[3].discount, undefined, "an empty discount is dropped");

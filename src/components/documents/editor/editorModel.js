@@ -226,7 +226,7 @@ export function altFromFileName(name) {
 
 /** At least one row and one column, every row the same width, every cell a string. */
 export function normalizeRows(rows) {
-  const list = Array.isArray(rows) && rows.length ? rows.map((r) => (Array.isArray(r) ? r : [])) : [[""]];
+  const list = Array.isArray(rows) && rows.length ? rows.map((r) => (Array.isArray(r) ? r : Array.isArray(r?.cells) ? r.cells : [])) : [[""]];
   const width = Math.max(1, ...list.map((r) => r.length));
   return list.map((r) => Array.from({ length: width }, (_, i) => (r[i] == null ? "" : String(r[i]))));
 }

@@ -139,7 +139,8 @@ function ImageBlock({ block, mode, forPrint }) {
 }
 
 function TableBlock({ block }) {
-  const rows = Array.isArray(block.rows) ? block.rows : [];
+  // In memory rows are string[]; stored / server-sent rows may be { cells } objects.
+  const rows = (Array.isArray(block.rows) ? block.rows : []).map((r) => (Array.isArray(r) ? r : Array.isArray(r?.cells) ? r.cells : []));
   if (!rows.length) return null;
   const [head, ...body] = block.header ? rows : [null, ...rows];
   return (

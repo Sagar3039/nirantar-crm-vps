@@ -32,6 +32,7 @@ const waveFiles = [
   'document-editor.test.js',
   'documents-manage.test.js',
   'document-render.test.js',
+  'document-storage.test.js',
   'chat-widget.test.js',
   'opportunity-form.test.js',
   'forecast-math.test.js',
