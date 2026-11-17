@@ -3,7 +3,7 @@
  * a contact date, a reply or a trigger-link click. Same config the backend runs (engine.computeResumeAt,
  * runner.computeEventWait, actions/flow.js).
  */
-import { WAIT_UNITS, WAIT_EVENTS, WEEKDAY_LABELS, isoToZonedLocal, zonedLocalToIso } from "../workflowModel";
+import { WAIT_UNITS, WAIT_EVENTS, WEEKDAY_LABELS, REPLY_CHANNEL_OPTIONS, isoToZonedLocal, zonedLocalToIso } from "../workflowModel";
 import { Field, NativeSelect, TextInput } from "../ui";
 import ConditionsEditor from "../ConditionsEditor";
 import { Group } from "./shared";
@@ -67,9 +67,7 @@ function EventWait({ step, config, setConfig, lookups, allSteps }) {
         <Field label="Reply by">
           <NativeSelect value={config.channel || ""} onChange={(e) => setConfig({ channel: e.target.value })}>
             <option value="">Any channel</option>
-            <option value="sms">SMS</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="email">Email</option>
+            {REPLY_CHANNEL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </NativeSelect>
         </Field>
       )}

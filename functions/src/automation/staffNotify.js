@@ -7,7 +7,8 @@
  *   appointment booked for them      -> email      (notifications.email + appointment_booked)
  *                                       (booking-calendar appointments are announced by the calendar itself,
  *                                        which applies the same switches - see calendarBooking.notifyAppointment)
- *   their contact replied (SMS/WhatsApp/email) -> SMS to their phone (notifications.sms, off by default)
+ *   their contact replied (SMS / WhatsApp / email / website chat / Facebook / Instagram)
+ *                                    -> SMS to their phone (notifications.sms, off by default)
  *   task assigned to them            -> in-app only
  *   their appointment was cancelled  -> in-app only
  *
@@ -66,11 +67,28 @@ function message(kind, record, contact, link) {
     const when = record.start_time ? new Date(record.start_time).toUTCString() : "";
     return { subject: `Appointment booked: ${record.title || "Appointment"}`, text: `${record.title || "An appointment"}${when ? ` on ${when}` : ""} was booked for you.\n\n${link}` };
   }
-  return { sms: `${name(contact)} replied by ${record.type === "email" ? "email" : record.type === "whatsapp" ? "WhatsApp" : "SMS"}: "${String(record.description || "").slice(0, 120)}" ${link}` };
+  return { sms: `${name(contact)} replied ${REPLIED_ON[record.type] || "by SMS"}: "${String(record.description || "").slice(0, 120)}" ${link}` };
 }
 
+/** How the reply arrived, for the staff SMS ("Jane replied on Facebook: ..."). */
+const REPLIED_ON = {
+  email: "by email",
+  whatsapp: "by WhatsApp",
+  sms: "by SMS",
+  live_chat: "in website chat",
+  facebook: "on Facebook",
+  instagram: "on Instagram",
+};
+const CHANNEL_NAME = {
+  email: "email",
+  whatsapp: "WhatsApp",
+  live_chat: "chat message",
+  facebook: "Facebook message",
+  instagram: "Instagram message",
+};
+
 const contactName = (r) => `${r?.first_name || ""} ${r?.last_name || ""}`.trim() || r?.name || r?.email || r?.phone || "a contact";
-const channelName = (type) => (type === "email" ? "email" : type === "whatsapp" ? "WhatsApp" : "SMS");
+const channelName = (type) => CHANNEL_NAME[type] || "SMS";
 const whenText = (iso) => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toUTCString().replace(/:\d\d GMT$/, " UTC") : "";

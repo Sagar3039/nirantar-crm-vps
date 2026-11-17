@@ -15,10 +15,16 @@ import {
   SearchX,
   EyeOff,
   Workflow,
-  Sparkles
+  Sparkles,
+  Phone,
+  MessagesSquare,
+  Facebook,
+  Instagram,
+  ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { unreadBadge } from "@/lib/conversationReadModel";
+import { INBOX_CHANNEL_FILTERS, channelLabel } from "@/lib/conversationChannels";
 import { Segmented, EmptyState } from "@/components/app/kit";
 import {
   Tooltip,
@@ -36,6 +42,29 @@ function formatMsgTime(ts) {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+/** Channel badge of a conversation row: the channel of its latest message. */
+const CHANNEL_BADGE = {
+  sms: { icon: MessageCircle, className: "text-blue-300 bg-blue-500/10" },
+  whatsapp: { icon: MessageSquare, className: "text-emerald-300 bg-emerald-500/10" },
+  email: { icon: Mail, className: "text-sky-300 bg-sky-500/10" },
+  call: { icon: Phone, className: "text-orange-300 bg-orange-500/10" },
+  live_chat: { icon: MessagesSquare, className: "text-violet-300 bg-violet-500/10" },
+  facebook: { icon: Facebook, className: "text-blue-300 bg-blue-500/10" },
+  instagram: { icon: Instagram, className: "text-pink-300 bg-pink-500/10" },
+};
+
+export function ChannelBadge({ type, className }) {
+  const badge = CHANNEL_BADGE[type] || CHANNEL_BADGE.sms;
+  const Icon = badge.icon;
+  const label = channelLabel(type);
+  return (
+    <span title={label} className={cn("grid h-4 w-4 shrink-0 place-items-center rounded", badge.className, className)} data-channel={type || "sms"}>
+      <Icon aria-hidden="true" className="h-2.5 w-2.5" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
 }
 
 const TABS = [
@@ -69,6 +98,8 @@ export default function InboxList({
   onSelect,
   tab,
   setTab,
+  channelFilter = "all",
+  setChannelFilter,
   checked,
   onToggleCheck,
   onToggleCheckAll,
@@ -121,25 +152,45 @@ export default function InboxList({
             )}
           </div>
 
-          <div className="relative">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, message or phone…"
-              aria-label="Search conversations"
-              className="h-8 w-full rounded-lg border border-line-2 bg-surface-2 pl-8 pr-7 text-[13px] text-ink placeholder:text-ink-4 transition-colors focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-search-cancel-button]:hidden"
-            />
-            {search && (
-              <button
-                aria-label="Clear search"
-                type="button"
-                onClick={() => setSearch("")}
-                className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-ink-4 hover:text-ink"
-              >
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, message or phone…"
+                aria-label="Search conversations"
+                className="h-8 w-full rounded-lg border border-line-2 bg-surface-2 pl-8 pr-7 text-[13px] text-ink placeholder:text-ink-4 transition-colors focus:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {search && (
+                <button
+                  aria-label="Clear search"
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-ink-4 hover:text-ink"
+                >
+                  <X aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {setChannelFilter && (
+              <div className="relative shrink-0">
+                <select
+                  aria-label="Filter by channel"
+                  value={channelFilter}
+                  onChange={(e) => setChannelFilter(e.target.value)}
+                  className={cn(
+                    "h-8 max-w-[132px] cursor-pointer appearance-none rounded-lg border bg-surface-2 pl-2.5 pr-7 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                    channelFilter !== "all" ? "border-primary/50 text-ink" : "border-line-2 text-ink-2"
+                  )}
+                >
+                  {INBOX_CHANNEL_FILTERS.map((f) => (
+                    <option key={f.key} value={f.key}>{f.label}</option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+              </div>
             )}
           </div>
 
@@ -226,14 +277,16 @@ export default function InboxList({
           {items.length === 0 ? (
             <EmptyState
               compact
-              icon={search ? SearchX : Inbox}
-              title={search ? "No Matching Conversations" : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
+              icon={search || channelFilter !== "all" ? SearchX : Inbox}
+              title={search ? "No Matching Conversations" : channelFilter !== "all" ? `No ${channelLabel(channelFilter)} Conversations` : tab === "Unread" ? "You're All Caught Up" : tab === "Starred" ? "No Starred Conversations" : "No Conversations Yet"}
               body={
                 search
                   ? "Try a different name, phone number or message text."
-                  : tab === "Starred"
-                    ? "Star a conversation to keep it here."
-                    : "Messages and replies from your contacts will show up here."
+                  : channelFilter !== "all"
+                    ? "Nothing here on this channel. Choose All channels to see every conversation."
+                    : tab === "Starred"
+                      ? "Star a conversation to keep it here."
+                      : "Messages and replies from your contacts will show up here."
               }
               className="px-6"
             />
@@ -245,8 +298,6 @@ export default function InboxList({
               // The read state comes from the shared model (it already handles the open conversation and "held unread").
               const isUnread = itemIsUnread !== undefined ? itemIsUnread : Boolean(last && (last.isIncoming || last.from === "contact") && !last.read);
               const channelType = last?.type || "sms";
-              const ChannelIcon = channelType === "email" ? Mail : channelType === "whatsapp" ? MessageSquare : MessageCircle;
-              const channelLabel = channelType === "email" ? "Email" : channelType === "whatsapp" ? "WhatsApp" : "SMS";
               const isChecked = checked.includes(c.id);
               const isStarred = starred.includes(c.id);
               const badge = unreadBadge({ isUnread, unreadMessages });
@@ -314,7 +365,7 @@ export default function InboxList({
                     </div>
 
                     <div className="mt-0.5 flex items-center gap-1.5">
-                      <ChannelIcon aria-label={channelLabel} className="h-3 w-3 shrink-0 text-ink-4" />
+                      <ChannelBadge type={channelType} />
                       <p className={cn("min-w-0 flex-1 truncate text-[12.5px]", isUnread ? "text-ink-2" : "text-ink-3")}>
                         {last?.text || (last?.attachments?.length ? `Attachment: ${last.attachments[0].name || "file"}` : "") || c.phone || "No messages yet"}
                       </p>

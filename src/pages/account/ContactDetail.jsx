@@ -10,7 +10,8 @@ import { renderTemplate } from "@/lib/templateRender";
 import {
   ChevronRight, Calendar, FileText, DollarSign,
   Users, Clock, Edit3, Check, Pin, Trash2, Building2, Globe,
-  Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight
+  Plus, ExternalLink, X, ArrowLeft, ChevronLeft, Star, Mail, Phone, MessageSquare, PhoneCall, PanelRight,
+  MessagesSquare, Facebook, Instagram
 } from "lucide-react";
 import { PageTabs, Segmented, StatusPill, EmptyState } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
@@ -112,8 +113,13 @@ const DEFAULT_DND = {
   sms: false,
   calls: false,
   inbound: false,
-  whatsapp: false
+  whatsapp: false,
+  // website chat / Facebook Messenger / Instagram DMs (same keys as the Activity types and the workflow DND action)
+  live_chat: false,
+  facebook: false,
+  instagram: false
 };
+const DND_CHANNEL_KEYS = Object.keys(DEFAULT_DND).filter((k) => k !== "all");
 
 const ACTIVITY_ICONS = {
   call: PhoneCall,
@@ -124,6 +130,9 @@ const ACTIVITY_ICONS = {
   appointment: Calendar,
   meeting: Calendar,
   whatsapp: MessageSquare,
+  live_chat: MessagesSquare,
+  facebook: Facebook,
+  instagram: Instagram,
   email_event: Mail,
   payment: DollarSign,
   document: FileText,
@@ -612,20 +621,13 @@ export default function ContactDetail() {
   };
 
   const toggleDndMaster = (checked) => {
-    persistDnd({
-      all: checked,
-      email: checked,
-      sms: checked,
-      calls: checked,
-      inbound: checked,
-      whatsapp: checked
-    });
+    persistDnd(Object.fromEntries(["all", ...DND_CHANNEL_KEYS].map((k) => [k, checked])));
   };
 
   const toggleDndChannel = (channel, checked) => {
     const next = { ...dnd, [channel]: checked };
     if (!checked) next.all = false;
-    else if (next.email && next.sms && next.calls && next.inbound && next.whatsapp) next.all = true;
+    else if (DND_CHANNEL_KEYS.every((k) => next[k])) next.all = true;
     persistDnd(next);
   };
 
@@ -1426,6 +1428,7 @@ export default function ContactDetail() {
     return timeline.filter(act => {
       if (activityFilter === "sms") return act.type === "sms";
       if (activityFilter === "whatsapp") return act.type === "whatsapp";
+      if (activityFilter === "live_chat" || activityFilter === "facebook" || activityFilter === "instagram") return act.type === activityFilter;
       if (activityFilter === "email") return act.type === "email" || act.type === "email_event";
       if (activityFilter === "calls") return act.type === "call";
       if (activityFilter === "notes") return act.type === "note";
@@ -1639,6 +1642,9 @@ export default function ContactDetail() {
                   <option value="sms">SMS</option>
                   <option value="whatsapp">WhatsApp</option>
                   <option value="email">Email</option>
+                  <option value="live_chat">Website chat</option>
+                  <option value="facebook">Facebook</option>
+                  <option value="instagram">Instagram</option>
                   <option value="calls">Calls</option>
                   <option value="notes">Notes</option>
                   <option value="tasks">Tasks</option>

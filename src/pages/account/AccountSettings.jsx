@@ -20,6 +20,7 @@ import PipelinesSettings from "@/components/settings/subaccount/PipelinesSetting
 import ConversationProviders from "@/components/settings/subaccount/ConversationProviders";
 import UrlRedirects from "@/components/settings/subaccount/UrlRedirects";
 import ExternalTracking from "@/components/settings/subaccount/ExternalTracking";
+import ChatWidgetSettings from "@/components/settings/subaccount/ChatWidgetSettings";
 import ScoringRules from "@/components/settings/subaccount/ScoringRules";
 import ComplianceSettings from "@/components/settings/subaccount/ComplianceSettings";
 import MediaStorageUsage from "@/components/settings/subaccount/MediaStorageUsage";
@@ -331,7 +332,7 @@ function ProfilePasswordSection({ user, accountId }) {
   );
 }
 
-const WIDE_TABS = new Set(["business-profile", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone", "brand-boards", "domains"]);
+const WIDE_TABS = new Set(["business-profile", "billing", "my-staff", "calendars", "custom-fields", "custom-values", "tags", "integrations", "import-data", "version-history", "phone", "brand-boards", "domains", "chat-widget"]);
 
 export default function AccountSettings() {
   const { accountId } = useParams();
@@ -473,6 +474,12 @@ export default function AccountSettings() {
         )
       )}
       {tab === "tags" && <TagsSection accountId={accountId} />}
+      {tab === "chat-widget" && (
+        <>
+          <PageHeader title="Chat Widget" description="Add a chat bubble to your website. Visitors' messages arrive in Conversations and you reply from there." />
+          <ChatWidgetSettings accountId={accountId} agencyId={account?.agency_id} canEdit={!isViewer} canDelete={canManageAdvancedSettings} />
+        </>
+      )}
       {tab === "external-tracking" && (
         canManageAdvancedSettings ? (
           <>

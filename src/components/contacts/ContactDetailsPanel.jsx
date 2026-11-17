@@ -5,6 +5,7 @@ import PhoneInput from "@/components/ui/phone-input";
 import TagBadge from "@/components/common/TagBadge";
 import { Button } from "@/components/ui/button";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
+import { CHAT_DND_TOGGLES } from "@/lib/conversationChannels";
 
 /** Collapsible properties group: a kit-style panel whose header toggles the body. */
 function CardSection({ title, children, defaultOpen = true, count }) {
@@ -447,6 +448,7 @@ export default function ContactDetailsPanel({
               { key: "calls", label: "Calls and voicemail" },
               { key: "inbound", label: "Inbound calls and SMS" },
               { key: "whatsapp", label: "WhatsApp" },
+              ...CHAT_DND_TOGGLES,
             ].map(({ key, label }) => (
               <label key={key} className="flex cursor-pointer items-center gap-2.5 text-[13px] text-ink-2">
                 <input type="checkbox" checked={dnd[key] || dnd.all} onChange={e => onToggleDndChannel(key, e.target.checked)} className="h-3.5 w-3.5 accent-[#2563eb]" />

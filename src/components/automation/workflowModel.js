@@ -24,7 +24,25 @@ export const OPPORTUNITY_STATUSES = ["open", "won", "lost", "abandoned"];
 export const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "rescheduled", "completed", "cancelled", "no_show"];
 /** Statuses a workflow step can set ("rescheduled" needs a new time, so only the trigger offers it). */
 export const SETTABLE_APPOINTMENT_STATUSES = APPOINTMENT_STATUSES.filter((st) => st !== "rescheduled");
-export const MESSAGE_CHANNELS = ["sms", "whatsapp", "email"];
+/** Channels a contact can reply on (engine.REPLY_CHANNELS): "Customer replied", Wait for reply, Goal "replied". */
+export const MESSAGE_CHANNELS = ["sms", "whatsapp", "email", "live_chat", "facebook", "instagram"];
+export const REPLY_CHANNEL_OPTIONS = [
+  { value: "sms", label: "SMS" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "email", label: "Email" },
+  { value: "live_chat", label: "Chat" },
+  { value: "facebook", label: "Facebook" },
+  { value: "instagram", label: "Instagram" },
+];
+/** "Send social / chat message" channels (runner.resolveChatChannel). */
+export const CHAT_MESSAGE_CHANNELS = [
+  { value: "auto", label: "Automatic (the channel the contact last wrote on)" },
+  { value: "live_chat", label: "Website chat" },
+  { value: "facebook", label: "Facebook Messenger" },
+  { value: "instagram", label: "Instagram" },
+];
+/** Longest Send social / chat message (Facebook / Instagram / chat widget limit, channels.deliverOutbound). */
+export const MAX_CHAT_MESSAGE = 2000;
 export const WAIT_UNITS = ["minutes", "hours", "days", "weeks"];
 export const WAIT_UNIT_MS = { minutes: 60000, hours: 3600000, days: 86400000, weeks: 604800000 };
 /** The longest a contact can be held in one Wait step (same limit as the engine). */
@@ -195,6 +213,7 @@ export const FORMATTER_OPERATIONS = [
 export const DND_CHANNELS = [
   { value: "all", label: "All channels" }, { value: "sms", label: "SMS" }, { value: "email", label: "Email" },
   { value: "calls", label: "Calls" }, { value: "inbound", label: "Inbound calls & SMS" }, { value: "whatsapp", label: "WhatsApp" },
+  { value: "live_chat", label: "Website chat" }, { value: "facebook", label: "Facebook" }, { value: "instagram", label: "Instagram" },
 ];
 
 /**
@@ -355,9 +374,9 @@ const BASE_TRIGGER_CATALOG = [
     group: "Conversations",
     items: [
       {
-        type: "inbound_message_received", label: "Customer replied", icon: "MessageSquare", desc: "Runs when a contact sends an SMS, WhatsApp message or email.",
+        type: "inbound_message_received", label: "Customer replied", icon: "MessageSquare", desc: "Runs when a contact sends an SMS, WhatsApp, email, website chat, Facebook or Instagram message.",
         fields: [
-          { key: "channel", kind: "select", label: "Channel", options: [anyOption, ...toOptions(MESSAGE_CHANNELS)] },
+          { key: "channel", kind: "select", label: "Channel", options: [anyOption, ...REPLY_CHANNEL_OPTIONS] },
           { key: "keywords", kind: "keywords", label: "Only when the message contains (optional)" },
           { key: "intent", kind: "select", label: "Reply type", options: REPLY_INTENTS },
           { key: "exclude_opt_out", kind: "toggle", label: "Ignore opt-out messages (STOP, unsubscribe)" },
@@ -470,7 +489,7 @@ export const GOAL_EVENT_OPTIONS = [
   { value: "email_opened", label: "An email is opened", filters: [{ key: "campaign_id", kind: "campaign", label: "Campaign (leave empty for any)" }, { key: "workflow_id", kind: "workflow", label: "Sent by workflow (leave empty for any)" }] },
   { value: "email_clicked", label: "A link in an email is clicked", filters: [{ key: "campaign_id", kind: "campaign", label: "Campaign (leave empty for any)" }, { key: "workflow_id", kind: "workflow", label: "Sent by workflow (leave empty for any)" }] },
   { value: "appointment_booked", label: "An appointment is booked", filters: [{ key: "calendar_id", kind: "calendar", label: "Calendar (leave empty for any)" }] },
-  { value: "replied", label: "The contact replies", filters: [{ key: "channel", kind: "select", label: "Channel", options: [anyOption, ...toOptions(MESSAGE_CHANNELS)] }] },
+  { value: "replied", label: "The contact replies", filters: [{ key: "channel", kind: "select", label: "Channel", options: [anyOption, ...REPLY_CHANNEL_OPTIONS] }] },
   { value: "form_submitted", label: "A form is submitted", filters: [{ key: "form_id", kind: "form", label: "Form (leave empty for any form)" }] },
   { value: "opportunity_won", label: "An opportunity is won", filters: [{ key: "pipeline_id", kind: "pipeline", label: "Pipeline (leave empty for any)" }] },
 ];
@@ -509,6 +528,7 @@ export const ACTION_CATALOG = [
       { kind: "action", type: "send_sms", label: "Send SMS", icon: "MessageSquare", desc: "Text the contact - write the message here or use a saved snippet. Pictures from Media Storage go as MMS." },
       { kind: "action", type: "send_email", label: "Send email", icon: "Mail", desc: "Email the contact - write it here or use a template, with attachments from Media Storage." },
       { kind: "action", type: "send_whatsapp", label: "Send WhatsApp", icon: "MessageCircle", desc: "Send a WhatsApp message through your WhatsApp sender (Settings → Phone Integration)." },
+      { kind: "action", type: "send_channel_message", label: "Send social / chat message", icon: "MessageCircle", desc: "Reply on website chat, Facebook Messenger or Instagram - on the channel the contact last wrote on, or one you choose." },
       { kind: "action", type: "internal_notification", label: "Send internal notification", icon: "Bell", desc: "Tell team members or the contact's assigned user - by email, SMS or the in-app bell." },
       { kind: "action", type: "send_review_request", label: "Send review request", icon: "Star", desc: "Ask the contact for a review by SMS or email, with your review link (Reputation → Settings)." },
       { kind: "action", type: "send_otp", label: "Send one-time code", icon: "KeyRound", desc: "Text or email the contact a verification code and save it in a custom field." },
@@ -639,6 +659,7 @@ export function createStep(type) {
   // New Send SMS / email / WhatsApp steps start in the inline composer (older steps only have template_id).
   if (type === "send_sms") Object.assign(config, { mode: "inline", body: "", template_id: "", from: "", attachments: [] });
   if (type === "send_whatsapp") Object.assign(config, { mode: "inline", body: "", template_id: "", attachments: [] });
+  if (type === "send_channel_message") Object.assign(config, { channel: "auto", text: "" });
   if (type === "send_email") Object.assign(config, { mode: "inline", subject: "", body: "", body_format: "text", template_id: "", attachments: [] });
   if (type === "create_task") Object.assign(config, { title: "", description: "", task_type: "task", assignee: "", due_amount: 1, due_unit: "days" });
   if (type === "custom_webhook") Object.assign(config, { method: "POST", url: "", headers: [], query: [], auth: { type: "none" }, body_type: "default", body: "", form: [], response_map: [] });
@@ -1104,6 +1125,11 @@ export function validateWorkflow(workflow, ctx = {}) {
         if ((c.attachments || []).length > 10) issues.push({ scope: "step", id: s.id, message: `${what}: attach at most 10 files.` });
         break;
       }
+      case "send_channel_message":
+        if (!CHAT_MESSAGE_CHANNELS.some((o) => o.value === (c.channel || "auto"))) issues.push({ scope: "step", id: s.id, message: "Send social / chat message: choose the channel." });
+        if (!String(c.text || "").trim()) issues.push({ scope: "step", id: s.id, message: "Send social / chat message: write the message." });
+        else if (String(c.text).length > MAX_CHAT_MESSAGE) issues.push({ scope: "step", id: s.id, message: "Send social / chat message: the message is longer than 2,000 characters." });
+        break;
       case "send_email":
         if (isInlineMessage(c)) {
           if (!String(c.subject || "").trim()) issues.push({ scope: "step", id: s.id, message: "Send email: enter the subject." });
@@ -1468,6 +1494,11 @@ export function describeStep(step, lookups = {}) {
       const files = (c.attachments || []).length ? ` · ${(c.attachments || []).length} file${(c.attachments || []).length > 1 ? "s" : ""}` : "";
       if (isInlineMessage(c)) return String(c.body || "").trim() ? `${String(c.body).trim().slice(0, 60)}${files}` : files ? `Picture message${files}` : "Write the message";
       return lookups.sms?.[c.template_id] ? `${lookups.sms[c.template_id]}${files}` : "Choose a message";
+    }
+    case "send_channel_message": {
+      const via = { live_chat: "Chat", facebook: "Facebook", instagram: "Instagram" }[c.channel] || "Automatic";
+      const text = String(c.text || "").trim();
+      return text ? `${via} · ${text.slice(0, 60)}` : "Write the message";
     }
     case "send_email": {
       const files = (c.attachments || []).length ? ` · ${(c.attachments || []).length} attachment${(c.attachments || []).length > 1 ? "s" : ""}` : "";

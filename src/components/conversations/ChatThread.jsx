@@ -28,6 +28,9 @@ import {
   Plus,
   Sparkles,
   Loader2,
+  MessagesSquare,
+  Facebook,
+  Instagram,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -60,6 +63,7 @@ import { collection, query, where, onSnapshot, addDoc } from "firebase/firestore
 import { renderTemplate } from "@/lib/templateRender";
 import CreateTextSnippetModal from "@/components/snippets/CreateTextSnippetModal";
 import ConversationBubble, { formatSessionDateHeader, BubbleAvatar } from "@/components/conversations/ConversationBubble";
+import { COMPOSER_CHANNEL_TYPE, MAX_CHANNEL_TEXT, composerChannelFor, isChatComposerChannel } from "@/lib/conversationChannels";
 
 function formatDayLabel(ts) {
   if (!ts) return "";
@@ -75,8 +79,19 @@ const CHANNELS = [
   { id: "SMS", icon: MessageCircle, label: "SMS", color: "text-blue-400 bg-blue-500/10 dark:bg-blue-950 dark:text-blue-400", needs: "phone" },
   { id: "WhatsApp", icon: MessageSquare, label: "WhatsApp", color: "text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950 dark:text-emerald-400", needs: "phone" },
   { id: "Email", icon: Mail, label: "Email", color: "text-blue-400 bg-blue-500/10 dark:bg-blue-950 dark:text-blue-400", needs: "email" },
+  { id: "Chat", icon: MessagesSquare, label: "Chat", color: "text-violet-400 bg-violet-500/10", needs: "chat" },
+  { id: "Facebook", icon: Facebook, label: "Facebook", color: "text-blue-400 bg-blue-500/10", needs: "chat" },
+  { id: "Instagram", icon: Instagram, label: "Instagram", color: "text-pink-400 bg-pink-500/10", needs: "chat" },
   { id: "Note", icon: StickyNote, label: "Internal Note", color: "text-amber-400 bg-amber-500/10 dark:bg-amber-950 dark:text-amber-400", needs: null },
 ];
+
+/** "From" / "To" of the composer on website chat, Facebook and Instagram. */
+const CHAT_FROM = { Chat: "Your website chat", Facebook: "Your Facebook page", Instagram: "Your Instagram account" };
+function chatRecipient(channel, contact, name) {
+  if (channel === "Instagram" && contact?.instagram_username) return `@${String(contact.instagram_username).replace(/^@/, "")}`;
+  if (channel === "Chat") return `${name} (website visitor)`;
+  return name;
+}
 
 const STARTER_SNIPPETS = [
   {
@@ -141,6 +156,7 @@ export default function ChatThread({
   onDelete,
   channel = "SMS",
   setChannel,
+  chatChannels = [], // "live_chat" | "facebook" | "instagram" the contact can be answered on
   phoneNumbers = [],
   selectedNumber = "",
   setSelectedNumber,
@@ -191,6 +207,7 @@ export default function ChatThread({
 
   const activeChannel = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
   const isNoteChannel = channel === "Note";
+  const isChatChannel = isChatComposerChannel(channel);
 
   // Real-time synchronization of Snippets from Firestore
   useEffect(() => {
@@ -427,7 +444,24 @@ export default function ChatThread({
 
   const name = `${contact.first_name || ""} ${contact.last_name || ""}`.trim() || contact.name || contact.phone || "Unnamed Contact";
   const initials = name.split(/\s+/).map((n) => n[0]).join("").slice(0, 2).toUpperCase();
-  const missingField = activeChannel.needs === "email" ? !contact.email : activeChannel.needs === "phone" ? !contact.phone : false;
+  const missingField = activeChannel.needs === "email" ? !contact.email
+    : activeChannel.needs === "phone" ? !contact.phone
+      : activeChannel.needs === "chat" ? !chatChannels.includes(COMPOSER_CHANNEL_TYPE[channel])
+        : false;
+  const missingHint = activeChannel.needs === "phone" ? "Add a phone number to this contact to send a text."
+    : activeChannel.needs === "email" ? "Add an email address to this contact to send an email."
+      : `This contact hasn't messaged you on ${activeChannel.label === "Chat" ? "website chat" : activeChannel.label} yet.`;
+  // Composer channel buttons: SMS / WhatsApp / Email always, Chat / Facebook / Instagram when the contact can be
+  // reached there (or is selected - e.g. after a Retry), Internal Note last.
+  const reachableComposer = chatChannels.map(composerChannelFor);
+  const channelButtons = [
+    { key: "SMS", label: "SMS", icon: MessageCircle },
+    { key: "WhatsApp", label: "WhatsApp", icon: MessageSquare },
+    { key: "Email", label: "Email", icon: Mail },
+    ...CHANNELS.filter((c) => c.needs === "chat" && (reachableComposer.includes(c.id) || channel === c.id))
+      .map((c) => ({ key: c.id, label: c.label, icon: c.icon })),
+    { key: "Note", label: "Internal Note", icon: StickyNote },
+  ];
   const composerIcon = "grid h-7 w-7 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-ink";
 
   return (
@@ -686,13 +720,8 @@ export default function ChatThread({
           >
             {/* Channel switch + window controls */}
             <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5 select-none">
-              <div role="radiogroup" aria-label="Send as" className="flex items-center gap-0.5">
-                {[
-                  { key: "SMS", label: "SMS", icon: MessageCircle },
-                  { key: "WhatsApp", label: "WhatsApp", icon: MessageSquare },
-                  { key: "Email", label: "Email", icon: Mail },
-                  { key: "Note", label: "Internal Note", icon: StickyNote },
-                ].map(({ key, label, icon: Icon }) => {
+              <div role="radiogroup" aria-label="Send as" className="flex min-w-0 flex-wrap items-center gap-0.5">
+                {channelButtons.map(({ key, label, icon: Icon }) => {
                   const active = key === "Note" ? isNoteChannel : !isNoteChannel && channel === key;
                   return (
                     <button
@@ -746,6 +775,8 @@ export default function ChatThread({
                   <span className="text-ink-4">From</span>
                   {isNoteChannel ? (
                     <span className="text-ink-2">{currentUser?.displayName || currentUser?.name || "You"}</span>
+                  ) : isChatChannel ? (
+                    <span className="text-ink-2">{CHAT_FROM[channel]}</span>
                   ) : (channel === "SMS" || channel === "WhatsApp") && phoneNumbers && phoneNumbers.length > 0 ? (
                     <div className="relative inline-block">
                       <select
@@ -801,9 +832,11 @@ export default function ChatThread({
                   <span className={cn("truncate tabular-nums", missingField ? "text-amber-300" : "text-ink-2")}>
                     {isNoteChannel
                       ? "Your team only"
-                      : channel === "Email"
-                        ? (contact?.email || "No email on file")
-                        : (contact?.phone || "No phone on file")}
+                      : isChatChannel
+                        ? (missingField ? `Not reachable on ${activeChannel.label}` : chatRecipient(channel, contact, name))
+                        : channel === "Email"
+                          ? (contact?.email || "No email on file")
+                          : (contact?.phone || "No phone on file")}
                   </span>
                 </div>
               </div>
@@ -840,7 +873,7 @@ export default function ChatThread({
                   disabled={missingField}
                   placeholder={
                     missingField
-                      ? (activeChannel.needs === "phone" ? "Add a phone number to this contact to send a text." : "Add an email address to this contact to send an email.")
+                      ? missingHint
                       : isNoteChannel
                         ? "Write a note only your team can see…"
                         : `Message ${name}…`
@@ -991,7 +1024,11 @@ export default function ChatThread({
               </div>
 
               <div className="flex items-center gap-3">
-                {smsCharInfo && !isNoteChannel && channel !== "Email" && (
+                {isChatChannel ? (
+                  <span className={cn("hidden text-[11.5px] tabular-nums select-none sm:inline", smsCharInfo.len > MAX_CHANNEL_TEXT ? "text-red-300" : "text-ink-4")}>
+                    {smsCharInfo.len} / {MAX_CHANNEL_TEXT.toLocaleString()}
+                  </span>
+                ) : smsCharInfo && !isNoteChannel && channel !== "Email" && (
                   <span className="hidden text-[11.5px] text-ink-4 tabular-nums select-none sm:inline">
                     {smsCharInfo.len} chars · {smsCharInfo.segments} {smsCharInfo.segments === 1 ? "segment" : "segments"}
                   </span>
@@ -1022,10 +1059,10 @@ export default function ChatThread({
                         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-40">
+                    <DropdownMenuContent align="end" className={isChatChannel ? "w-64" : "w-40"}>
                       <DropdownMenuItem onClick={onSend}>Send Now</DropdownMenuItem>
                       <DropdownMenuItem
-                        disabled={!onSchedule}
+                        disabled={!onSchedule || isChatChannel}
                         onClick={() => {
                           if (!message.trim()) {
                             toast.error("Write the message first, then pick when to send it.");
@@ -1034,7 +1071,7 @@ export default function ChatThread({
                           setScheduleOpen(true);
                         }}
                       >
-                        Schedule Send…
+                        {isChatChannel ? "Schedule Send (SMS, WhatsApp, email)" : "Schedule Send…"}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>

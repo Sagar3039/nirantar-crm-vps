@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
 import WaitFields from "./actionFields/WaitFields";
 import { EmailFields, TextMessageFields } from "./actionFields/MessageComposer";
+import ChannelMessageFields from "./actionFields/ChannelMessageFields";
 import { EXTRA_ACTION_FIELDS } from "./actionFields/ActionExtras";
 
 /**
@@ -427,6 +428,8 @@ function ActionFields({ step, config, setConfig, lookups, workflowId }) {
       return <TextMessageFields config={config} setConfig={setConfig} lookups={lookups} channel="sms" />;
     case "send_whatsapp":
       return <TextMessageFields config={config} setConfig={setConfig} lookups={lookups} channel="whatsapp" />;
+    case "send_channel_message":
+      return <ChannelMessageFields config={config} setConfig={setConfig} lookups={lookups} />;
     case "send_email":
       return <EmailFields config={config} setConfig={setConfig} lookups={lookups} />;
     case "add_tag":

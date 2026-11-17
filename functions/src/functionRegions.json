@@ -101,7 +101,18 @@
     "updateCalendarSettings",
     "updateSubAccountStaff",
     "validateSendGridKey",
-    "validateTwilioCredentials"
+    "validateTwilioCredentials",
+    "sendChannelMessage",
+    "metaSaveAppConfig",
+    "metaAppStatus",
+    "metaConnectUrl",
+    "metaOAuthCallback",
+    "metaPendingPages",
+    "metaConnectPages",
+    "metaConnections",
+    "metaDisconnect",
+    "metaWebhook",
+    "chatWidgetApi"
   ],
   "_transition": false,
   "_transition_comment": "Set to a list of regions (or true) while moving functions so clients on the previous site build keep working; those functions are then ALSO kept in us-central1. Set back to false after the new hosting build is live and redeploy them to delete the us-central1 copies.",
@@ -138,5 +149,11 @@
     "sendSms",
     "startBulkMessage",
     "verifyOtp"
-  ]
+  ],
+  "_http_outside_central": [
+    "metaOAuthCallback",
+    "metaWebhook",
+    "chatWidgetApi"
+  ],
+  "_http_outside_central_comment": "New HTTPS endpoints that were never in us-central1 (nothing external points at an old URL), so they may live in another region. Existing webhooks must stay in us-central1."
 }

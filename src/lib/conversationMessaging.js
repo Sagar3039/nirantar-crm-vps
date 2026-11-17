@@ -5,6 +5,9 @@
  *   sendConversationSms({ accountId, to, from, message, contactId, attachments })   -> { activityId, sid, ... }
  *   sendConversationEmail({ subAccountId, to, subject, text, contactId, mailboxProvider, attachments }) -> { activityId, from, provider }
  *   scheduleConversationMessage({ accountId, op, ... })                            -> { id, status, send_at }
+ *   sendChannelMessage({ accountId, contactId, channel, text, attachments })      -> { activityId, providerMessageId }
+ *       channel: "live_chat" | "facebook" | "instagram" (website chat, Messenger, Instagram DMs);
+ *       attachments: up to 5 [{ url, name, content_type, size }]. Errors carry a message written for people.
  *   uploadConversationAttachment(accountId, contactId, file)                      -> { path, url, name, content_type, size }
  */
 import { httpsCallable } from "@/lib/callable";
@@ -15,6 +18,7 @@ const call = async (name, payload) => (await httpsCallable(functions, name)(payl
 export const sendConversationSms = (payload) => call("sendSms", payload);
 export const sendConversationEmail = (payload) => call("sendEmail", payload);
 export const scheduleConversationMessage = (payload) => call("scheduleMessage", payload);
+export const sendChannelMessage = (payload) => call("sendChannelMessage", payload);
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 

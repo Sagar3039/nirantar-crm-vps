@@ -3,7 +3,8 @@ import {
   X, ChevronDown, Plus, Tag, Phone, Mail, MessageSquare,
   StickyNote, Trash2, Search, BellOff,
   ExternalLink, Check, Building2, Globe,
-  Unlink, CheckCircle2, User, SlidersHorizontal
+  Unlink, CheckCircle2, User, SlidersHorizontal,
+  MessagesSquare, Facebook, Instagram
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -17,6 +18,8 @@ import { listAssignees } from "@/lib/crmApi";
 import { assigneeUid, resolveAssignee } from "@/lib/assignees";
 import { fetchDeals, isRestrictedUser } from "@/lib/pipelineOps";
 import { useAuth } from "@/lib/AuthContext";
+import ContactChannels from "@/components/conversations/ContactChannels";
+import { CHAT_DND_TOGGLES, hasContactChannels } from "@/lib/conversationChannels";
 
 const memberKey = (m) => (m ? m.id || m.uid || m.email : null);
 
@@ -158,6 +161,8 @@ export default function ConversationContextPanel({
   onCall,
   onEmail,
   onSms,
+  chatChannels = [], // "live_chat" | "facebook" | "instagram" the contact can be answered on
+  onReplyOn, // (composer channel "Chat" | "Facebook" | "Instagram") => switch the composer to it
 }) {
   const { user } = useAuth();
   const [internalTab, setInternalTab] = useState("Contact");
@@ -247,7 +252,7 @@ export default function ConversationContextPanel({
   });
 
   // DND state
-  const [dnd, setDnd] = useState({ all: false, email: false, sms: false, calls: false, whatsapp: false });
+  const [dnd, setDnd] = useState({ all: false, email: false, sms: false, calls: false, whatsapp: false, live_chat: false, facebook: false, instagram: false });
 
   // Sync form when contact changes
   useEffect(() => {
@@ -278,7 +283,7 @@ export default function ConversationContextPanel({
     });
     setTags(Array.isArray(contact.tags) ? [...contact.tags] : []);
     // dnd_settings is what sending, workflows and bulk messaging enforce; `dnd` is a legacy copy this panel used to write.
-    setDnd({ all: false, email: false, sms: false, calls: false, whatsapp: false, ...(contact.dnd || {}), ...(contact.dnd_settings || {}) });
+    setDnd({ all: false, email: false, sms: false, calls: false, whatsapp: false, live_chat: false, facebook: false, instagram: false, ...(contact.dnd || {}), ...(contact.dnd_settings || {}) });
     setShowBusinessDialog(false);
   }, [
     contact?.id,
@@ -586,7 +591,7 @@ export default function ConversationContextPanel({
 
   const toggleDnd = async (channel, checked) => {
     const next = channel === "all"
-      ? { all: checked, email: checked, sms: checked, calls: checked, whatsapp: checked }
+      ? { all: checked, email: checked, sms: checked, calls: checked, whatsapp: checked, live_chat: checked, facebook: checked, instagram: checked }
       : { ...dnd, [channel]: checked, ...(checked ? {} : { all: false }) };
     setDnd(next);
     try {
@@ -943,6 +948,12 @@ export default function ConversationContextPanel({
                 />
               )}
             </CardSection>
+
+            {hasContactChannels(contact, chatChannels) && (
+              <CardSection title="Channels">
+                <ContactChannels contact={contact} chatChannels={chatChannels} onReplyOn={onReplyOn} />
+              </CardSection>
+            )}
 
             {opportunities.length > 0 && (
               <CardSection title="Opportunities" count={opportunities.length} defaultOpen={false}>
@@ -1413,10 +1424,11 @@ export default function ConversationContextPanel({
                 { key: "sms", label: "Text messages (SMS)", icon: MessageSquare },
                 { key: "calls", label: "Calls & voicemail", icon: Phone },
                 { key: "whatsapp", label: "WhatsApp", icon: MessageSquare },
+                ...CHAT_DND_TOGGLES.map((t) => ({ ...t, icon: t.key === "live_chat" ? MessagesSquare : t.key === "facebook" ? Facebook : Instagram })),
               ].map(({ key, label, icon: Icon }) => (
                 <label key={key} className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                   <input type="checkbox" checked={dnd[key] || dnd.all} onChange={e => toggleDnd(key, e.target.checked)} className="rounded text-primary h-3 w-3" />
-                  <Icon className="w-3 h-3 text-muted-foreground" />
+                  <Icon aria-hidden="true" className="w-3 h-3 text-muted-foreground" />
                   {label}
                 </label>
               ))}

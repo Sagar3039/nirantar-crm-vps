@@ -13,6 +13,8 @@ const MERGE_REPOINT_COLLECTIONS = ["Activity", "Deal", "Opportunity", "Appointme
 const MERGE_FIELDS = [
   "first_name", "last_name", "email", "phone", "company", "job_title", "status", "source",
   "address", "city", "state", "postal_code", "country", "website", "date_of_birth", "timezone", "assigned_to",
+  // Channel identities: keep website chat / Facebook / Instagram reachable after a merge.
+  "chat_session_id", "facebook_psid", "facebook_page_id", "instagram_igsid", "instagram_account_id", "instagram_username",
 ];
 
 const MAX_MERGE_DUPLICATES = 10;

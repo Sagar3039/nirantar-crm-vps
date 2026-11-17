@@ -7,6 +7,7 @@ import { Page, PageHeader, Section, Field, fieldClass } from "@/components/app/k
 import { toast } from "sonner";
 import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import MetaConnectAppSettings from "@/components/settings/integrations/MetaConnectAppSettings";
 
 const DEFAULTS = { allowSelfRegistration: true, maintenanceMode: false, maintenanceMessage: "" };
 
@@ -77,7 +78,7 @@ export default function PlatformSettings() {
 
   return (
     <Page width="narrow">
-      <PageHeader title="Platform Settings" description="Sign-up policy and maintenance mode for the whole platform." />
+      <PageHeader title="Platform Settings" description="Sign-up policy, maintenance mode and the Facebook & Instagram app for the whole platform." />
 
       <form onSubmit={handleSave} className="flex flex-col gap-6" aria-busy={loading}>
         <Section title="Policies" flush>
@@ -147,6 +148,11 @@ export default function PlatformSettings() {
           </Button>
         </div>
       </form>
+
+      {/* Own form + save (callables, server-only storage): not part of the settings document above. */}
+      <div className="mt-6">
+        <MetaConnectAppSettings />
+      </div>
     </Page>
   );
 }

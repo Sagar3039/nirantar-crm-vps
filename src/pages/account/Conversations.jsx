@@ -40,7 +40,12 @@ import ConversationSettingsView from "@/components/conversations/ConversationSet
 import ConversationsBusinessView from "@/components/conversations/ConversationsBusinessView";
 import { exportContactsToCsv, downloadCsvFile } from "@/utils/csvHelper";
 import { requestDialer } from "@/lib/dialerStore";
-import { sendConversationEmail, sendConversationSms, scheduleConversationMessage } from "@/lib/conversationMessaging";
+import { sendConversationEmail, sendConversationSms, scheduleConversationMessage, sendChannelMessage } from "@/lib/conversationMessaging";
+import {
+  INBOX_MESSAGE_TYPES, COMPOSER_CHANNEL_TYPE, CHANNEL_LABELS, MAX_CHANNEL_TEXT, MAX_CHANNEL_ATTACHMENTS,
+  isChatComposerChannel, reachableChatChannels, defaultComposerChannel, channelContactId, isChannelDnd,
+  channelSendErrorMessage, threadMatchesChannelFilter, mergeChannelFields,
+} from "@/lib/conversationChannels";
 import { useConversationStates, writeConversationRead, writeConversationUnread, writeConversationStar } from "@/lib/useConversationState";
 import { effectiveReceipt, starredIds } from "@/lib/conversationStateModel";
 import { renderTemplate } from "@/lib/templateRender";
@@ -164,6 +169,7 @@ function activityToMessage(a) {
     attachments: Array.isArray(a.attachments) ? a.attachments : [],
     from_email: a.from_email || "",
     scheduled_message_id: a.scheduled_message_id || null,
+    channel_thread_id: a.channel_thread_id || null, // website chat session / Facebook / Instagram thread
   };
 }
 
@@ -393,6 +399,7 @@ export default function Conversations() {
   // true only while someone can really be looking: tab visible AND window focused (see usePageAttention)
   const pageVisible = usePageAttention();
   const [railFilter, setRailFilter] = useState("all");
+  const [channelFilter, setChannelFilter] = useState("all"); // inbox list: all channels / sms / whatsapp / email / live_chat / facebook / instagram
   const [search, setSearch] = useState("");
   const [showNew, setShowNew] = useState(false);
   const [user, setUser] = useState(null);
@@ -480,6 +487,8 @@ export default function Conversations() {
           const merged = new Set([...(canonical.tags || []), ...c.tags]);
           canonical.tags = Array.from(merged);
         }
+        // Website chat / Facebook / Instagram ids of a duplicate: replies go to the contact doc that holds them.
+        mergeChannelFields(canonical, c);
         if (pKey) {
           aliasMap.set(`phone_${pKey}`, canonical.id);
           aliasMap.set(pKey, canonical.id);
@@ -489,10 +498,10 @@ export default function Conversations() {
           aliasMap.set(eKey, canonical.id);
         }
       } else {
-        const canonObj = {
+        const canonObj = mergeChannelFields({
           ...c,
           _allIds: [c.id],
-        };
+        }, null);
         canonicalList.push(canonObj);
         aliasMap.set(c.id, c.id);
         if (pKey) {
@@ -602,6 +611,26 @@ export default function Conversations() {
     if (!activeSelected) return [];
     return canonicalMessages[activeSelected.id] || [];
   }, [activeSelected, canonicalMessages]);
+
+  // Website chat / Facebook / Instagram channels the open conversation can be answered on (composer buttons).
+  const chatChannels = useMemo(
+    () => (activeSelected ? reachableChatChannels(activeSelected, selectedThreadMessages) : []),
+    [activeSelected, selectedThreadMessages]
+  );
+
+  // Opening a conversation starts the composer on the channel of the contact's latest message (a Facebook message is
+  // answered on Facebook). Decided once per conversation - once its messages have loaded - so it never switches while
+  // someone is typing.
+  const composerDefaultFor = useRef({ id: null, settled: false });
+  useEffect(() => {
+    const id = activeSelected?.id || null;
+    const prev = composerDefaultFor.current;
+    const hasMessages = selectedThreadMessages.some((m) => m.type !== "note");
+    if (prev.id === id && (prev.settled || !hasMessages)) return;
+    composerDefaultFor.current = { id, settled: hasMessages };
+    if (!id) return;
+    setChannel((cur) => defaultComposerChannel(activeSelected, selectedThreadMessages, cur));
+  }, [activeSelected, selectedThreadMessages]);
 
   // Auto-select contact if ?contactId= is in URL
   useEffect(() => {
@@ -753,8 +782,8 @@ export default function Conversations() {
   useEffect(() => {
     loadContactsAndStaff();
 
-    // Real-time listener for Activity collection
-    const validTypes = ["sms", "whatsapp", "email", "call", "note"];
+    // Real-time listener for Activity collection (texts, WhatsApp, email, calls, notes, website chat, Facebook, Instagram)
+    const validTypes = INBOX_MESSAGE_TYPES;
     const q = query(
       collection(db, "Activity"),
       where("sub_account_id", "==", accountId)
@@ -861,6 +890,20 @@ export default function Conversations() {
     if (channel === "Email") {
       if (!targetContact.email) { setMsgError("This contact has no email address. Add one to send an email."); return null; }
       if (!subject) { setMsgError("Add a subject to send an email."); return null; }
+    } else if (isChatComposerChannel(channel)) {
+      // Website chat / Facebook / Instagram: no phone or email needed, the channel's own id is.
+      const type = COMPOSER_CHANNEL_TYPE[channel];
+      const label = CHANNEL_LABELS[type];
+      if (!reachableChatChannels(targetContact, selectedThreadMessages).includes(type)) {
+        setMsgError(type === "live_chat" ? "This contact hasn't started a website chat, so there's no chat to reply to." : `This contact hasn't messaged you on ${label} yet, so there's no ${label} conversation to reply to.`);
+        return null;
+      }
+      if (isChannelDnd(targetContact, type)) {
+        setMsgError(`This contact has Do Not Disturb turned on for ${type === "live_chat" ? "website chat" : label}. Turn it off in the DND tab to message them.`);
+        return null;
+      }
+      if (text.length > MAX_CHANNEL_TEXT) { setMsgError(`${label} messages are limited to 2,000 characters. Shorten the message and try again.`); return null; }
+      if (files.length > MAX_CHANNEL_ATTACHMENTS) { setMsgError(`${label} messages can carry up to ${MAX_CHANNEL_ATTACHMENTS} files. Remove some and try again.`); return null; }
     } else if (channel !== "Note" && !targetContact.phone) {
       setMsgError("This contact has no phone number. Add one to send a text.");
       return null;
@@ -868,10 +911,57 @@ export default function Conversations() {
     return { targetContact, u, text, subject, files };
   };
 
+  /** Website chat / Facebook / Instagram reply through sendChannelMessage (the server writes the Activity). */
+  const sendChatChannelMessage = async ({ targetContact, u, text, files }) => {
+    const type = COMPOSER_CHANNEL_TYPE[channel];
+    const label = CHANNEL_LABELS[type];
+    const optimisticId = Date.now();
+    setMsgError("");
+    setMsgSending(true);
+    addOptimistic(targetContact.id, {
+      id: optimisticId,
+      text,
+      content: text,
+      from: "me",
+      direction: "outbound",
+      owner_email: u?.email || "",
+      sender_id: u?.uid || "",
+      sender_name: u?.displayName || u?.email?.split("@")[0] || "You",
+      sender_email: u?.email || "",
+      sender_photo: u?.photoURL || "",
+      type,
+      attachments: files,
+      time: new Date().toLocaleString(),
+      status: "sending",
+      timestamp: Date.now(),
+      retry: { channel, text: message, attachments: files },
+    });
+    setMessage("");
+    setAttachments([]);
+    try {
+      await sendChannelMessage({
+        accountId,
+        contactId: channelContactId(type, targetContact, selectedThreadMessages),
+        channel: type,
+        text,
+        attachments: files.map(({ url, name, content_type, size }) => ({ url, name, content_type, size })),
+      });
+      dropOptimistic(targetContact.id, optimisticId);
+      toast.success(`${label} message sent`);
+    } catch (err) {
+      const errMsg = channelSendErrorMessage(err, channel);
+      setMsgError(errMsg);
+      failOptimistic(targetContact.id, optimisticId, errMsg);
+    } finally {
+      setMsgSending(false);
+    }
+  };
+
   const sendMessage = async () => {
     if (msgSending) return;
     const out = buildOutgoing();
     if (!out) return;
+    if (isChatComposerChannel(channel)) return sendChatChannelMessage(out);
     const { targetContact, u, text, subject, files } = out;
     const fromNumber = selectedNumber || defaultNumber || phoneNumbers[0];
     const optimisticId = Date.now(); // a number: optimistic bubbles have no Firestore doc (read-model writes skip them)
@@ -990,6 +1080,10 @@ export default function Conversations() {
   const scheduleMessage = async (sendAtIso) => {
     if (channel === "Note") {
       toast.error("Internal notes are saved straight away; switch to SMS, WhatsApp or Email to schedule.");
+      return false;
+    }
+    if (isChatComposerChannel(channel)) {
+      toast.error("Scheduling works for SMS, WhatsApp and email. Send chat, Facebook and Instagram replies now.");
       return false;
     }
     const out = buildOutgoing();
@@ -1405,6 +1499,7 @@ export default function Conversations() {
         const allThread = canonicalMessages[r.contact.id] || [];
         if (!allThread.some((m) => m.type === "note")) return false;
       }
+      if (!threadMatchesChannelFilter(canonicalMessages[r.contact.id], channelFilter)) return false;
 
       if (search.trim()) {
         const q = search.trim().toLowerCase();
@@ -1421,7 +1516,7 @@ export default function Conversations() {
     });
 
     return filtered.sort((a, b) => (b.last?.timestamp || 0) - (a.last?.timestamp || 0));
-  }, [allRows, inboxTab, starred, railFilter, search, myself, teamMembers, canonicalMessages, activeSelected?.id]);
+  }, [allRows, inboxTab, starred, railFilter, channelFilter, search, myself, teamMembers, canonicalMessages, activeSelected?.id]);
 
   const unreadCount = useMemo(() => countUnreadConversations(allRows), [allRows]);
 
@@ -1599,6 +1694,8 @@ export default function Conversations() {
                     }}
                     tab={inboxTab}
                     setTab={setInboxTab}
+                    channelFilter={channelFilter}
+                    setChannelFilter={setChannelFilter}
                     checked={checked}
                     onToggleCheck={(id) =>
                       setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
@@ -1659,6 +1756,7 @@ export default function Conversations() {
                     onDelete={deleteConversation}
                     channel={channel}
                     setChannel={setChannel}
+                    chatChannels={chatChannels}
                     phoneNumbers={phoneNumbers}
                     selectedNumber={selectedNumber}
                     setSelectedNumber={setSelectedNumber}
@@ -1712,6 +1810,11 @@ export default function Conversations() {
                         }}
                         onSms={() => {
                           setChannel("SMS");
+                          setComposerFocusKey((k) => k + 1);
+                        }}
+                        chatChannels={chatChannels}
+                        onReplyOn={(composerChannel) => {
+                          setChannel(composerChannel);
                           setComposerFocusKey((k) => k + 1);
                         }}
                       />

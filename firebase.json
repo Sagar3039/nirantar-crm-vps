@@ -116,6 +116,19 @@
         ]
       },
       {
+        "source": "/widget/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          }
+        ]
+      },
+      {
         "source": "**/*.@(wav|mp3|svg|png|jpg|webp|woff2)",
         "headers": [
           {

@@ -9,7 +9,13 @@
  *
  * The feature code lives in functions/src/conversations/; this file only merges the exports.
  */
-const modules = [require("../conversations/scheduled"), require("../conversations/inboundEmail")];
+const modules = [
+  require("../conversations/scheduled"),
+  require("../conversations/inboundEmail"),
+  require("../conversations/channels"), // sendChannelMessage: inbox replies on website chat / Facebook / Instagram
+  require("../conversations/liveChat"), // website chat widget endpoints
+  require("../conversations/meta"), // Facebook + Instagram connect, webhook
+];
 
 const merged = {};
 for (const mod of modules) {

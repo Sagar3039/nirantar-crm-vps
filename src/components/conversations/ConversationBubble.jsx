@@ -4,7 +4,8 @@ import {
   Check, CheckCheck, Clock, AlertCircle,
   Mail, Lock, FileText, PhoneIncoming, PhoneOutgoing,
   PhoneMissed, Timer,
-  Mic, Loader2
+  Mic, Loader2,
+  MessageSquare, MessagesSquare, Facebook, Instagram
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { renderTemplate } from "@/lib/templateRender";
@@ -12,6 +13,7 @@ import { db } from "@/lib/firebase";
 import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/firestore";
 import RecordingPlayer from "@/components/recordings/RecordingPlayer";
 import { formatBytes } from "@/lib/conversationMessaging";
+import { channelLabel } from "@/lib/conversationChannels";
 
 const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp|bmp|heic|heif)/i;
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
@@ -49,6 +51,26 @@ export function AttachmentList({ attachments = [], mediaUrl = "", tone = "in" })
         );
       })}
     </div>
+  );
+}
+
+/** Which channel a chat-style message came in / went out on (WhatsApp, website chat, Facebook, Instagram). */
+const CHANNEL_TAG = {
+  whatsapp: { icon: MessageSquare, className: "text-emerald-300" },
+  live_chat: { icon: MessagesSquare, className: "text-violet-300" },
+  facebook: { icon: Facebook, className: "text-blue-300" },
+  instagram: { icon: Instagram, className: "text-pink-300" },
+};
+
+export function ChannelTag({ type }) {
+  const tag = CHANNEL_TAG[type];
+  if (!tag) return null;
+  const Icon = tag.icon;
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-[11px] font-medium", tag.className)} data-channel-tag={type}>
+      <Icon aria-hidden="true" className="h-3 w-3" />
+      {channelLabel(type)}
+    </span>
   );
 }
 
@@ -645,6 +667,7 @@ export default function ConversationBubble({
         <div className="flex items-center gap-2 mb-1">
           <BubbleAvatar name={contactName} photoUrl={contactPhoto} isMe={false} size="w-6 h-6" />
           <span className="text-[12.5px] font-medium text-ink-2">{contactName}</span>
+          <ChannelTag type={message.type} />
           {time && <span className="text-[11.5px] text-ink-4 tabular-nums">{time}</span>}
         </div>
 
@@ -673,6 +696,7 @@ export default function ConversationBubble({
       {/* Header: Name Time [Avatar] */}
       <div className="flex items-center gap-2 mb-1.5">
         <span className="text-[12.5px] font-medium text-ink-2">{displayName}</span>
+        <ChannelTag type={message.type} />
         {time && <span className="text-[11.5px] text-ink-4 tabular-nums">{time}</span>}
 
         {/* Delivery Status Indicator */}

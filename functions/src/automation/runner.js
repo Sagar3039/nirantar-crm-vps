@@ -552,6 +552,123 @@ async function actionSendSms(cfg, run) {
   return `SMS sent to ${formattedTo}.`;
 }
 
+// ---- Send social / chat message (website chat, Facebook Messenger, Instagram DMs) ----------
+
+/** The contact field that says the contact can be reached on a chat channel (conversations/channels.js contract). */
+const CHAT_CHANNEL_FIELD = Object.freeze({ live_chat: "chat_session_id", facebook: "facebook_psid", instagram: "instagram_igsid" });
+const CHAT_CHANNEL_NAME = Object.freeze({ live_chat: "website chat", facebook: "Facebook", instagram: "Instagram" });
+const CHAT_MESSAGE_LIMIT = 2000;
+/** HttpsError codes from a channel module that retrying cannot fix (no chat session, page not connected, Meta's 24-hour rule...). */
+const PERMANENT_CHANNEL_CODES = new Set(["failed-precondition", "not-found", "invalid-argument", "permission-denied", "out-of-range", "unauthenticated", "already-exists", "unimplemented"]);
+/** Indirection so tests can stub the send; loaded lazily (the inbox callable module is not needed to run other steps). */
+const channelDeps = {
+  deliverOutbound: (...a) => require("../conversations/channels").deliverOutbound(...a),
+};
+
+/**
+ * The channel a "Send social / chat message" step uses: { channel, how } or { error }.
+ *   config.channel "live_chat" | "facebook" | "instagram": that channel;
+ *   "auto" (default): the channel the contact last wrote on - the triggering message when the workflow started from
+ *   "Customer replied" on one of these channels, else their newest inbound website chat / Facebook / Instagram
+ *   message - else the first channel they have an id for.
+ */
+async function resolveChatChannel(cfg, run) {
+  const want = String(cfg.channel || "auto");
+  const c = run.contact;
+  if (want !== "auto") {
+    if (!engine.CHAT_CHANNELS.includes(want)) return { error: "Choose website chat, Facebook, Instagram or Automatic." };
+    if (!c?.[CHAT_CHANNEL_FIELD[want]]) {
+      return { error: `The contact hasn't messaged you on ${CHAT_CHANNEL_NAME[want]}, so there is no conversation to send to.` };
+    }
+    return { channel: want, how: "" };
+  }
+  const p = run.triggerPayload || {};
+  if (run.triggerType === engine.TRIGGER_TYPES.INBOUND_MESSAGE_RECEIVED && engine.CHAT_CHANNELS.includes(p.channel)) {
+    return { channel: p.channel, how: " (the channel they wrote on)" };
+  }
+  // Equality filters only (served by single-field indexes); the type / newest pick happens here.
+  const snap = await db.collection("Activity")
+    .where("contact_id", "==", c.id)
+    .where("sub_account_id", "==", run.automation.sub_account_id)
+    .where("direction", "==", "inbound")
+    .get();
+  let latest = null;
+  for (const d of snap.docs) {
+    const a = d.data();
+    if (!engine.CHAT_CHANNELS.includes(a.type)) continue;
+    if (!latest || String(a.created_date || "") > String(latest.created_date || "")) latest = a;
+  }
+  if (latest) return { channel: latest.type, how: " (the contact's latest channel)" };
+  const known = engine.CHAT_CHANNELS.find((ch) => c?.[CHAT_CHANNEL_FIELD[ch]]);
+  if (known) return { channel: known, how: "" };
+  return { error: "The contact hasn't messaged you on website chat, Facebook or Instagram, so there is no conversation to send to." };
+}
+
+/** The step's text for the run's contact: { text } or { error }. */
+async function chatMessageText(cfg, run) {
+  const text = (await renderFor(run, cfg.text ?? cfg.body ?? "")).trim();
+  if (!text) return { error: "The message is empty - write it in the step." };
+  if (text.length > CHAT_MESSAGE_LIMIT) return { error: `The message is ${text.length} characters long after filling in merge tags - the limit is 2,000.` };
+  return { text };
+}
+
+/**
+ * Send social / chat message: config { channel: "auto" | "live_chat" | "facebook" | "instagram", text (merge tags) }.
+ * Sent and recorded exactly like an inbox reply (conversations/channels.deliverOutbound), marked automated so it never
+ * marks the customer's message read. A channel that can't reach the contact is a permanent step failure with the
+ * channel's own explanation; provider hiccups (unavailable, 429 / 5xx) are retried like SMS.
+ */
+async function actionSendChannelMessage(cfg, run) {
+  const { automation, contact, runId } = run;
+  const picked = await resolveChatChannel(cfg, run);
+  if (picked.error) failStep(picked.error);
+  const { channel } = picked;
+  const name = CHAT_CHANNEL_NAME[channel];
+  if (isDnd(contact, channel)) failStep(`Contact has Do Not Disturb enabled for ${name} - not sent.`);
+  const content = await chatMessageText(cfg, run);
+  if (content.error) failStep(content.error);
+
+  const label = `Automation: ${automation.name || "Workflow"}`;
+  try {
+    await channelDeps.deliverOutbound({
+      accountId: automation.sub_account_id,
+      contactId: contact.id,
+      channel,
+      text: content.text,
+      attachments: [],
+      sender: { uid: null, email: "", name: run.subAccount?.name || "" },
+      extra: {
+        automated: true, // sent by a workflow, not typed by a person: it must not mark the customer's message as read
+        owner_name: label, sender_id: automation.owner_uid || null, sender_name: label, sender_email: "",
+        automation_id: automation.id, automation_name: automation.name || "", automation_run_id: runId,
+      },
+    });
+  } catch (err) {
+    if (err?.isStepFailure) throw err;
+    const code = String(err?.code || "").replace(/^functions\//, "");
+    const msg = String(err?.message || "").trim() || `The ${name} message could not be sent.`;
+    if (PERMANENT_CHANNEL_CODES.has(code)) failStep(msg);
+    const step = new Error(msg);
+    step.isStepFailure = true;
+    const d = err?.details && typeof err.details === "object" ? err.details : {};
+    step.retryable = engine.isRetryableError({ code, status: d.status ?? err?.status, message: msg });
+    throw step;
+  }
+  return `${name === "website chat" ? "Website chat" : name} message sent${picked.how}.`;
+}
+
+/** Dry run of Send social / chat message (nothing is sent). */
+async function previewSendChannelMessage(cfg, run) {
+  const picked = await resolveChatChannel(cfg, run);
+  if (picked.error) return { outcome: "would_fail", detail: picked.error };
+  const name = CHAT_CHANNEL_NAME[picked.channel];
+  if (isDnd(run.contact, picked.channel)) return { outcome: "would_fail", detail: `Contact has Do Not Disturb enabled for ${name} - it would not be sent.` };
+  const content = await chatMessageText(cfg, run);
+  if (content.error) return { outcome: "would_fail", detail: content.error };
+  const short = content.text.length > 160 ? `${content.text.slice(0, 157)}...` : content.text;
+  return { outcome: "would_run", detail: `Would send a ${name} message${picked.how}: "${short}"`, preview: { channel: picked.channel, message: content.text } };
+}
+
 async function actionTag(cfg, run, add) {
   const tag = String(cfg.tag || "").trim();
   if (!tag) failStep("No tag configured.");
@@ -571,7 +688,7 @@ const { isPrivateAddress } = netGuard;
 // ---- CRM actions: notes, assignment, opportunities, appointments, DND -------
 
 const APPOINTMENT_STATUSES = ["scheduled", "confirmed", "completed", "cancelled", "no_show"];
-const DND_CHANNELS = ["all", "sms", "email", "calls", "inbound", "whatsapp"];
+const DND_CHANNELS = ["all", "sms", "email", "calls", "inbound", "whatsapp", "live_chat", "facebook", "instagram"];
 
 async function actionAddNote(cfg, run) {
   const { automation, contact, runId } = run;
@@ -1090,6 +1207,8 @@ async function executeAction(action, run, ctx = {}) {
       return actionSendEmail(cfg, run);
     case engine.ACTION_TYPES.SEND_SMS:
       return actionSendSms(cfg, run);
+    case engine.ACTION_TYPES.SEND_CHANNEL_MESSAGE:
+      return actionSendChannelMessage(cfg, run);
     case engine.ACTION_TYPES.ADD_TAG:
       return actionTag(cfg, run, true);
     case engine.ACTION_TYPES.REMOVE_TAG:
@@ -1827,11 +1946,12 @@ function waitingRunsFor(event, cache = null) {
 }
 
 /**
- * A contact replying (SMS / WhatsApp / email):
+ * A contact replying (SMS / WhatsApp / email / website chat / Facebook / Instagram):
  *  - wakes runs parked in a "Wait for reply" step (they continue within a minute, with
  *    workflow.last_wait_result = "replied");
  *  - removes runs of workflows with "Stop on response" - but only when that workflow has
- *    actually sent the contact a message on that channel, i.e. the contact is answering the workflow.
+ *    actually sent the contact a message on that channel, i.e. the contact is answering the workflow (email ->
+ *    Send email; SMS / WhatsApp -> Send SMS / WhatsApp; website chat / Facebook / Instagram -> Send social / chat message).
  * A STOP / opt-out keyword is not a reply (payload.opt_out): it changes neither.
  */
 async function handleReply(event, docs = null) {
@@ -1846,7 +1966,10 @@ async function handleReply(event, docs = null) {
     if (run.wait_event?.event === "replied") continue; // handled by handleEventWaits
     const automation = await loadDoc("Automation", run.automation_id);
     if (!automation || !automation.settings?.stop_on_response) continue;
-    const sentTypes = event.payload?.channel === "email" ? [engine.ACTION_TYPES.SEND_EMAIL] : [engine.ACTION_TYPES.SEND_SMS, actions.EXTRA_ACTION_TYPES.SEND_WHATSAPP];
+    const channel = event.payload?.channel;
+    const sentTypes = channel === "email" ? [engine.ACTION_TYPES.SEND_EMAIL]
+      : engine.CHAT_CHANNELS.includes(channel) ? [engine.ACTION_TYPES.SEND_CHANNEL_MESSAGE]
+        : [engine.ACTION_TYPES.SEND_SMS, actions.EXTRA_ACTION_TYPES.SEND_WHATSAPP];
     const messaged = (run.steps || []).some((s) => sentTypes.includes(s.type) && s.status === "success");
     if (!messaged) continue;
     await stopRun(doc, run, "Contact replied - removed from the workflow (Stop on response).");
@@ -2303,6 +2426,8 @@ async function previewAction(node, run, ctx) {
       const media = content.files.length ? ` (+ ${content.files.length} attachment${content.files.length > 1 ? "s" : ""})` : "";
       return would(`Would text ${phone}: "${message.length > 160 ? `${message.slice(0, 157)}...` : message}"${media}`, { to: phone, message });
     }
+    case T.SEND_CHANNEL_MESSAGE:
+      return previewSendChannelMessage(cfg, run);
     case T.ADD_TAG:
     case T.REMOVE_TAG: {
       const add = node.type === T.ADD_TAG;
@@ -2473,6 +2598,6 @@ module.exports = {
   computeEventWait, parseAnchorDate, runTest, previewWorkflow, stopRun, manualEnroll, enroll, processEvents, resumeDueRuns, advance, finalStatus,
   userCanAccessSubAccount, executeAction, isPrivateAddress, retargetAppointmentWaits, recheckAppointmentAnchor,
   lockIdFor, acquireLock, releaseLock, bumpStats, logStep, trimSteps, ttlDate, finishCounters, isRecordScoped,
-  handleEventWaits, waitingRunsFor, providerError, previewAction, withConditionData,
+  handleEventWaits, waitingRunsFor, providerError, previewAction, withConditionData, channelDeps,
   ACTIVE_STATUSES, RETRY_BACKOFF_MS, MAX_SEND_ATTEMPTS, MAX_STEP_LOG, WAKE_EVENT_TYPES,
 };

@@ -12,6 +12,15 @@ import SiteRenderer from "@/components/sites/SiteRenderer";
 import { fetchPublicPage, trackEvent } from "@/components/sites/publicApi";
 import { sitePath } from "@/components/sites/blockLibrary";
 import { applySeo, paintPageGround } from "./publicDocument";
+import { injectChatWidget } from "@/components/settings/subaccount/chatWidgetModel";
+import { isAppHost } from "@/lib/publicPaths";
+
+/** Origin that serves the chat window: this one on the app's own hosts, the app's main host on custom domains. */
+function chatAppOrigin() {
+  const env = import.meta.env || {};
+  if (isAppHost(window.location.hostname, env.VITE_APP_HOSTS)) return window.location.origin;
+  return String(env.VITE_APP_ORIGIN || "https://nirantarcrm.web.app").replace(/\/+$/, "");
+}
 
 let trackingInjected = false;
 
@@ -58,6 +67,11 @@ export default function PublicSitePage({ host }) {
   useEffect(() => {
     if (host && data?.tracking) injectTracking(data.tracking);
   }, [host, data]);
+  // Settings > Chat Widget with "Show on my sites and funnels" on: the chat bubble (once per page load).
+  const chatAccount = data && !data.redirect ? data.account_id : "";
+  useEffect(() => {
+    if (chatAccount) injectChatWidget(chatAccount, { appOrigin: chatAppOrigin() });
+  }, [chatAccount]);
 
   useEffect(() => {
     if (!data || data.redirect) return undefined;

@@ -174,6 +174,11 @@ const ensureUserProfile = onCall(async (request) => {
   if (!existing && Array.isArray(auth.token?.member_of) && auth.token.member_of.length > 0) {
     return { member: true };
   }
+  // Website chat visitors sign in with a chat-only token (claim chat_session, see conversations/liveChat.js). They
+  // are never team members: refuse instead of creating a profile or an agency for them.
+  if (auth.token?.chat_session || String(auth.uid || "").startsWith("chat_")) {
+    throw new HttpsError("permission-denied", "This sign-in is for website chat only.");
+  }
 
   // Platform Settings: maintenance mode keeps everyone except platform admins out.
   const platformConfig = await getPlatformConfig(db);

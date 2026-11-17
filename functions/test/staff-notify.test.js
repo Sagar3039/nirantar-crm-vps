@@ -116,3 +116,18 @@ test("opportunities: owner_id comes first, re-assignment notifies the new owner,
   seed({ new_deal: false });
   assert.deepStrictEqual(await notifyStaff([{ type: "opportunity_assigned", subAccountId: "s1", record: { id: "d5", owner_id: "u1" } }]), ["off"]);
 });
+
+test("website chat / Facebook / Instagram replies notify the assignee like texts (bell + opt-in SMS)", async () => {
+  seed({ sms: true });
+  store.set("Contact/c1", { sub_account_id: "s1", first_name: "Ann", assigned_to: "u1" });
+  const reply = (id, type, description) => ({ type: "inbound_message_received", subAccountId: "s1", contactId: "c1", record: { id, type, description } });
+  const r = await notifyStaff([
+    reply("m1", "live_chat", "Is anyone there?"),
+    reply("m2", "facebook", "Saw your ad"),
+    reply("m3", "instagram", "Price?"),
+  ]);
+  assert.deepStrictEqual(r, ["sms", "sms", "sms"]);
+  assert.deepStrictEqual(sent.sms.map((m) => m.message.split(":")[0]), ["Ann replied in website chat", "Ann replied on Facebook", "Ann replied on Instagram"]);
+  const titles = bell().filter((d) => d.type === "client_reply").map((d) => d.title).sort();
+  assert.deepStrictEqual(titles, ["New Facebook message from Ann", "New Instagram message from Ann", "New chat message from Ann"]);
+});

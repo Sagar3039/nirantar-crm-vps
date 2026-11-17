@@ -212,7 +212,7 @@ const HOT_FUNCTIONS = [
   "voicemailRecorded", "trackOpen", "trackClick", "trackLink", "unsubscribe", "submitForm", "sitesPublic", "api",
   "ensureUserProfile", "access", "sendSms", "sendEmail", "paymentsPublic", "getPublicBookingAvailability",
   "createPublicBooking", "getPublicBookingCalendar", "automationOnActivityWrite", "automationOnContactWrite",
-  "emailInbound", "sendgridEvents", "authConfig",
+  "emailInbound", "sendgridEvents", "authConfig", "metaWebhook", "chatWidgetApi",
 ];
 // Every onRequest function in this app is a public endpoint (Twilio/SendGrid/Stripe webhooks, OAuth callbacks,
 // public forms/sites/API). Declare the public invoker explicitly so `firebase deploy` (re)applies the IAM binding
@@ -240,7 +240,8 @@ for (const [region, names] of Object.entries(FUNCTION_REGIONS)) {
     const fn = module.exports[name];
     if (!fn || !fn.__endpoint) throw new Error(`functionRegions.json lists unknown function "${name}"`);
     const ep = fn.__endpoint;
-    if (ep.httpsTrigger || ep.eventTrigger || ep.blockingTrigger) throw new Error(`"${name}" must stay in us-central1 (webhook/trigger)`);
+    const newHttpOk = ep.httpsTrigger && (FUNCTION_REGIONS._http_outside_central || []).includes(name);
+    if (!newHttpOk && (ep.httpsTrigger || ep.eventTrigger || ep.blockingTrigger)) throw new Error(`"${name}" must stay in us-central1 (webhook/trigger)`);
     // _transition: true (all moved regions) or a list of regions whose functions also stay in us-central1 while
     // clients on the previous site build still call them there.
     const tr = FUNCTION_REGIONS._transition;

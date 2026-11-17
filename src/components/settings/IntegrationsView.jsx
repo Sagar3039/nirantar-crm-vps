@@ -6,12 +6,15 @@ import {
 } from "lucide-react";
 import { PageHeader, PageTabs, Section, EmptyState, StatusPill } from "@/components/app/kit";
 import { Button } from "@/components/ui/button";
+import { MetaConnectCard, useMetaIntegration } from "@/components/settings/integrations/MetaConnect";
+import MetaConnectPagePicker from "@/components/settings/integrations/MetaConnectPagePicker";
 
 /**
  * Settings > Integrations: a directory of the apps this sub-account can connect.
  * Every "available" card opens the screen where that connection really lives (and is used by the
  * product). Integrations that are not built yet are listed as "Coming soon" with no connect button,
- * so nothing here pretends to connect.
+ * so nothing here pretends to connect. Facebook and Instagram (`meta`) connect right here
+ * (integrations/MetaConnect.jsx); one Facebook Page connection serves both cards.
  */
 const INTEGRATIONS = [
   {
@@ -50,8 +53,8 @@ const INTEGRATIONS = [
     to: (a) => `/account/${a}/payments?tab=settings`,
     where: "Payments → Settings",
   },
-  { id: "facebook", name: "Facebook & Instagram", description: "Sync lead ads and Messenger / Instagram DMs into the CRM.", icon: Facebook, category: "lead-sources" },
-  { id: "instagram", name: "Instagram Messaging", description: "Reply to Instagram DMs from Conversations.", icon: Instagram, category: "messaging" },
+  { id: "facebook", name: "Facebook Messenger", description: "Receive and reply to your Facebook Page's Messenger messages in Conversations.", icon: Facebook, category: "messaging", meta: "facebook" },
+  { id: "instagram", name: "Instagram Direct Messages", description: "Receive and reply to Instagram DMs in Conversations, through the Facebook Page linked to your Instagram account.", icon: Instagram, category: "messaging", meta: "instagram" },
   { id: "linkedin", name: "LinkedIn Lead Ads", description: "Bring leads from LinkedIn lead generation forms into the CRM.", icon: Linkedin, category: "lead-sources" },
   { id: "tiktok-messaging", name: "TikTok Messaging", description: "Sync TikTok business messages to Conversations.", icon: MessageSquare, category: "messaging" },
   { id: "tiktok-lead-ads", name: "TikTok Lead Ads", description: "Bring leads from TikTok lead generation ads into the CRM.", icon: Megaphone, category: "lead-sources" },
@@ -72,6 +75,7 @@ export default function IntegrationsView() {
   const { accountId } = useParams();
   const [activeTab, setActiveTab] = useState("all");
   const [search, setSearch] = useState("");
+  const meta = useMetaIntegration(accountId);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -79,14 +83,14 @@ export default function IntegrationsView() {
       if (activeTab !== "all" && i.category !== activeTab) return false;
       if (q && !i.name.toLowerCase().includes(q) && !i.description.toLowerCase().includes(q)) return false;
       return true;
-    }).sort((a, b) => Number(Boolean(b.to)) - Number(Boolean(a.to)));
+    }).sort((a, b) => Number(Boolean(b.to || b.meta)) - Number(Boolean(a.to || a.meta)));
   }, [activeTab, search]);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Integrations"
-        description="Apps this sub-account can connect. Each available integration is set up on its own settings screen."
+        description="Apps this sub-account can connect. Facebook and Instagram connect right here; the others open their own settings screen."
         actions={
           <div className="relative w-full sm:w-72">
             <Search aria-hidden="true" className="w-4 h-4 text-ink-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -106,6 +110,7 @@ export default function IntegrationsView() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
         {filtered.map((item) => {
+          if (item.meta) return <MetaConnectCard key={item.id} kind={item.meta} item={item} meta={meta} />;
           const Icon = item.icon;
           const available = Boolean(item.to);
           return (
@@ -144,6 +149,17 @@ export default function IntegrationsView() {
           </Section>
         )}
       </div>
+
+      {meta.pickerNonce && (
+        <MetaConnectPagePicker
+          open
+          accountId={accountId}
+          nonce={meta.pickerNonce}
+          onClose={meta.closePicker}
+          onConnected={meta.reload}
+          onRetry={() => { meta.closePicker(); meta.connect(); }}
+        />
+      )}
     </div>
   );
 }

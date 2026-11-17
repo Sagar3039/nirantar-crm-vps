@@ -21,7 +21,8 @@
  * What makes a conversation UNREAD
  *   Walk back from the newest message to the last time the TEAM engaged: a message typed by a person, or an inbound
  *   call that was answered. Notes, workflow/bulk messages and ringing calls do not count as engagement. Every customer
- *   message after that point (texts, WhatsApp, emails and MISSED calls) that has not been read is an unread message.
+ *   message after that point (texts, WhatsApp, emails, website chat, Facebook and Instagram messages and MISSED calls)
+ *   that has not been read is an unread message. Messages the team sends on any channel never make a thread unread.
  *   Also unread: it was manually marked unread and not opened / marked read since.
  *   Exception: while it is open and being looked at it is being read - unless the person deliberately marked the open
  *   conversation unread ("held"), in which case it stays unread until they open it again.
@@ -46,7 +47,8 @@ export const isMissedCall = (m) => Boolean(m && m.type === "call" && isInboundMe
 
 /**
  * How a message affects "has the team dealt with this?":
- *   "customer"  a customer message that can be unread (text, WhatsApp, email, missed call)
+ *   "customer"  a customer message that can be unread (text, WhatsApp, email, website chat / Facebook / Instagram
+ *               message - Activity types sms, whatsapp, email, live_chat, facebook, instagram - or a missed call)
  *   "team"      a person on the team handled it: a message they sent, or an inbound call they answered
  *   "neutral"   changes nothing: workflow / bulk messages, a call that is still ringing
  */

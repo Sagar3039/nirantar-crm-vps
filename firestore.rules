@@ -933,6 +933,35 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---- Website chat widget (functions/src/conversations/liveChat.js) -----------------------------------------
+    // Widget settings (Settings > Chat Widget). Visitors never read these: the chatWidgetApi function serves the public
+    // look. Staff edit unless My Staff > Account Tools > "Configure third-party integrations" is turned off for them.
+    match /ChatWidget/{docId} {
+      allow read: if canReadTenantDoc(resource.data);
+      allow create: if canWriteTenantDoc(request.resource.data, 'account_tools', 'integrations');
+      allow update: if preservesTenantScope(resource.data, request.resource.data)
+        && canWriteTenantDoc(resource.data, 'account_tools', 'integrations');
+      allow delete: if canFullyWriteTenantDoc(resource.data);
+    }
+
+    // A website visitor signs in with a custom token carrying the claim chat_session = their ChatSession id.
+    // No get()/exists(): checked first, so a visitor's reads cost a couple of expressions.
+    function isChatVisitor(sessionId) {
+      return request.auth != null && request.auth.token.get('chat_session', '') == sessionId;
+    }
+
+    // Chat sessions and their messages: written only by chatWidgetApi and the inbox reply callable (Admin SDK).
+    // The visitor reads only their own session; the team reads its sub-account's (messages carry sub_account_id).
+    match /ChatSession/{sessionId} {
+      allow read: if isChatVisitor(sessionId) || canReadTenantDoc(resource.data);
+      allow write: if false;
+
+      match /messages/{messageId} {
+        allow read: if isChatVisitor(sessionId) || canReadTenantDoc(resource.data);
+        allow write: if false;
+      }
+    }
+
     match /Task/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');

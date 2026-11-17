@@ -143,6 +143,7 @@ const settingsNavSections = [
       { id: "email-services", label: "Email Services", icon: Mail },
       { id: "phone", label: "Phone System", icon: Phone },
       { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+      { id: "chat-widget", label: "Chat Widget", icon: MessageCircle },
       { id: "compliance", label: "Compliance", icon: Scale },
     ]
   },

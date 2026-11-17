@@ -100,8 +100,18 @@ const ACTION_TYPES = Object.freeze({
   FORMATTER: "formatter",
   GOAL_EVENT: "goal_event",
   ADD_TO_CAMPAIGN: "add_to_campaign",
+  // Website chat / Facebook Messenger / Instagram DM reply (conversations/channels.deliverOutbound)
+  SEND_CHANNEL_MESSAGE: "send_channel_message",
 });
 const VALID_ACTIONS = new Set(Object.values(ACTION_TYPES));
+
+/**
+ * Activity types that are a contact's message ("Customer replied", Wait for reply, Stop on response, Goal "replied"):
+ * texts, WhatsApp, email and the chat-style channels (website chat widget, Facebook Messenger, Instagram DMs).
+ */
+const REPLY_CHANNELS = Object.freeze(["sms", "whatsapp", "email", "live_chat", "facebook", "instagram"]);
+/** The chat-style channels sent with the "Send social / chat message" action. */
+const CHAT_CHANNELS = Object.freeze(["live_chat", "facebook", "instagram"]);
 
 /**
  * Actions that work on the opportunity itself, so a workflow made only of these (plus Wait / If-Else / Go To) can
@@ -551,8 +561,10 @@ function taskPayload(t) {
 }
 
 /**
- * Activity docs carry inbound SMS / WhatsApp / email, calls, notes and tasks. `before` is null on creation.
- *   inbound sms/whatsapp/email created -> inbound_message_received (payload: channel, body, intent, opt_out)
+ * Activity docs carry inbound SMS / WhatsApp / email / website chat / Facebook / Instagram messages, calls, notes and
+ * tasks. `before` is null on creation.
+ *   inbound message created            -> inbound_message_received (payload: channel = the Activity type - sms,
+ *                                         whatsapp, email, live_chat, facebook, instagram - body, intent, opt_out)
  *   note created / text edited         -> note_added / note_changed (not for workflow / system notes)
  *   task created                       -> task_added      (not for tasks a workflow made itself)
  *   task pending -> completed          -> task_completed  (status "completed" or completed: true)
@@ -565,7 +577,7 @@ function detectActivityEvents(activityId, before, after) {
   const events = [];
   // Inbound email is written by the conversations mailbox sync with the same shape (type email, direction inbound).
   // STOP / opt-out keywords (smsInbound marks them opt_keyword: "stop") are flagged so they never count as a reply.
-  if (!before && after.direction === "inbound" && (after.type === "sms" || after.type === "whatsapp" || after.type === "email") && !after.automated) {
+  if (!before && after.direction === "inbound" && REPLY_CHANNELS.includes(after.type) && !after.automated) {
     const optOut = after.opt_keyword === "stop";
     const body = String(after.description || after.body || "").slice(0, 1000);
     const intent = classifyReplyIntent(after.type === "email" ? body.split(/\r?\n/)[0] : body, optOut);
@@ -1923,6 +1935,8 @@ module.exports = {
   VALID_TRIGGERS,
   ACTION_TYPES,
   VALID_ACTIONS,
+  REPLY_CHANNELS,
+  CHAT_CHANNELS,
   CONTACTLESS_ACTIONS,
   OPERATORS,
   CONTACT_WATCHED_FIELDS,
