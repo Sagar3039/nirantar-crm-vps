@@ -110,7 +110,8 @@ export default function SubAccountSwitcher({ collapsed }) {
               console.warn("SubAccountSwitcher: failed to fetch by owner_uid:", err);
             }
           }
-          // 4. Fetch subaccounts by owner_email / email
+          // 4. Fetch subaccounts by owner_email. (The security rules grant access by owner_email, never by the
+          // sub-account's own business `email`, so a query on that field is always refused - it is not made.)
           if (user?.email) {
             const cleanUserEmail = user.email.toLowerCase().trim();
             try {
@@ -118,12 +119,6 @@ export default function SubAccountSwitcher({ collapsed }) {
               emailSnap.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
             } catch (err) {
               console.warn("SubAccountSwitcher: failed to fetch by owner_email:", err);
-            }
-            try {
-              const emailSnap2 = await getDocs(query(collection(db, "SubAccount"), where("email", "==", cleanUserEmail)));
-              emailSnap2.docs.forEach((d) => fetchedMap.set(d.id, { id: d.id, ...d.data() }));
-            } catch (err) {
-              console.warn("SubAccountSwitcher: failed to fetch by email:", err);
             }
           }
         }

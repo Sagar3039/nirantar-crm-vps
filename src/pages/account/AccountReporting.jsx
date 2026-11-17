@@ -16,6 +16,11 @@ const scoped = async (coll, accountId, extra) => {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 };
 
+const paymentsBlocked = (user, accountId) =>
+  user?.role === "viewer"
+  || user?.subaccount_access?.[accountId]?.role === "viewer"
+  || (user?.role === "staff" && user?.permissions?.payments?.enabled === false);
+
 const nameMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r.name || r.title || "Untitled"]));
 
 export default function AccountReporting() {
@@ -39,7 +44,9 @@ export default function AccountReporting() {
       safe(scoped("Activity", accountId, where("type", "in", ["call", "email", "sms", "whatsapp"]))),
       safe(scoped("Pipeline", accountId)),
       safe(scoped("BookingCalendar", accountId)),
-      safe(pay(accountId, "list", { type: "transaction" }).then((r) => r?.items || [])),
+      // Same check as the payments function (functions/src/wave/payments.js): viewers and staff with Payments turned
+      // off are refused, so don't ask - the report shows no payment figures for them.
+      paymentsBlocked(user, accountId) ? Promise.resolve(null) : safe(pay(accountId, "list", { type: "transaction" }).then((r) => r?.items || [])),
       getDoc(doc(db, "SubAccount", accountId)).then((snap) => (snap.exists() ? snap.data() : null)).catch(() => null),
     ]).then(([contacts, deals, campaigns, appointments, activities, pipelines, calendars, transactions, subAccount]) => {
       if (!alive) return;

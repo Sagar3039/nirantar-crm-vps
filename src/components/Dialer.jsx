@@ -6,6 +6,7 @@ import { describeTwilioError } from '@/lib/twilioError';
 import { formatCallDuration, formatCallTimer } from '@/lib/callUtils';
 import { HoldAudioManager } from "@/utils/holdAudio";
 import { renderTemplate } from "@/lib/templateRender";
+import { listScoped } from "@/lib/tenantScope";
 
 // --- Web Audio tone helpers ---
 
@@ -758,14 +759,11 @@ export default function Dialer({ accountId: propAccountId }) {
   useEffect(() => {
     if (!user) return;
     let isMounted = true;
-    let q = collection(db, "SubAccount");
-    const targetAgency = activeAgencyId || user.agency_id;
-    if (targetAgency && !user.isPlatformAdmin) {
-      q = query(q, where("agency_id", "==", targetAgency));
-    }
-    getDocs(q).then((snap) => {
+    // listScoped reads only the sub-accounts this person may see (agency owners: their agency; staff: the ones assigned
+    // to them). A whole-agency query is refused by the security rules for staff.
+    listScoped("SubAccount").then((rows) => {
       if (!isMounted) return;
-      let accs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      let accs = rows || [];
       if (!user.isPlatformAdmin && !user.isAgencyOwner && Array.isArray(user.assigned_subaccounts) && user.assigned_subaccounts.length > 0) {
         accs = accs.filter(a => user.assigned_subaccounts.includes(a.id));
       }

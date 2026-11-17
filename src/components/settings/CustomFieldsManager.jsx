@@ -149,16 +149,25 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         const allFolders = await _listDocs("Folder", );
         const relevantFolders = (allFolders || []).filter(f => !f.sub_account_id || f.sub_account_id === accountId);
 
+        // First visit: create the default fields and folders. Only sub-account admins may write them (security
+        // rules), so for staff the seed is refused - they then see the list as it is, without an error.
+        const seed = async (rows, write) => {
+          try {
+            return await Promise.all(rows.map(write));
+          } catch (err) {
+            if (err?.code !== "permission-denied") throw err;
+            return [];
+          }
+        };
+
         if (relevantFields.length === 0 && !cancelled) {
-          const created = await Promise.all(
-            DEFAULT_FIELDS.map(f =>
-              _addDoc("CustomField", {
-                ...f,
-                unique_key: toKey(f.field_name, f.object_type),
-                sub_account_id: accountId,
-                created_date: new Date().toISOString()
-              })
-            )
+          const created = await seed(DEFAULT_FIELDS, (f) =>
+            _addDoc("CustomField", {
+              ...f,
+              unique_key: toKey(f.field_name, f.object_type),
+              sub_account_id: accountId,
+              created_date: new Date().toISOString()
+            })
           );
           if (!cancelled) setFields(created);
         } else if (!cancelled) {
@@ -166,11 +175,7 @@ export default function CustomFieldsManager({ accountId: propAccountId, initialO
         }
 
         if (relevantFolders.length === 0 && !cancelled) {
-          const createdFolders = await Promise.all(
-            DEFAULT_FOLDERS.map(f =>
-              _addDoc("Folder", { ...f, sub_account_id: accountId })
-            )
-          );
+          const createdFolders = await seed(DEFAULT_FOLDERS, (f) => _addDoc("Folder", { ...f, sub_account_id: accountId }));
           if (!cancelled) setFolders(createdFolders);
         } else if (!cancelled) {
           setFolders(relevantFolders);
