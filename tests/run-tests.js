@@ -47,6 +47,7 @@ const waveFiles = [
   'access-requests.test.js',
   'version-history.test.js',
   'seo.test.js',
+  'landing-calculator.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

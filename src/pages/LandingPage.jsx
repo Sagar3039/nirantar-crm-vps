@@ -6,6 +6,7 @@ import { MARKETING_PAGES } from "./landing/pages";
 import { TOKENS, HTML_ATTRS, KIT_META } from "./landing/kit";
 import { marketingHead } from "./landing/meta";
 import { applyHead } from "@/lib/seo";
+import { initCalculators } from "./landing/calculator";
 
 /**
  * Public marketing pages (home, product pages, pricing, FAQ, legal), built with the Taste Skill kit (public/taste/assets) in a Linear-style dark
@@ -137,6 +138,13 @@ export function MarketingPage({ path = "/" }) {
     if (target) requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
     else window.scrollTo(0, 0);
   }, [ready, path, location.hash]);
+
+  // Interactive bits written as plain markup (the /compare calculator).
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!ready || !host) return undefined;
+    return initCalculators(host);
+  }, [ready, path]);
 
   // In-app links (other pages, /login, /signup) go through the router instead of reloading the app.
   useEffect(() => {

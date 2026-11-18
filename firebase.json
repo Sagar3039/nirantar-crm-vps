@@ -246,7 +246,7 @@
         ]
       },
       {
-        "source": "/@(pricing|integrations|faq|privacy|terms)",
+        "source": "/@(pricing|integrations|faq|privacy|terms|features|compare)",
         "headers": [
           {
             "key": "X-Frame-Options",

@@ -77,6 +77,27 @@ main.page > .page-hero { padding-top: calc(var(--nav, 64px) + clamp(48px, 7vw, 1
 .legal p, .legal li { color: var(--p-muted); line-height: 1.65; }
 .legal strong { color: var(--p-ink); font-weight: 600; }
 .legal a { color: var(--p-ink); text-decoration: underline; text-underline-offset: 3px; }
+/* /compare calculator */
+.calc__tools { border: 0; padding: 0; margin: 0; min-width: 0; }
+.calc__tools legend { margin-bottom: var(--s-3, 12px); color: var(--p-muted); }
+.calc__tools .rows > li { align-items: center; padding-block: var(--s-3, 12px); }
+.calc__tool { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.calc__tool input { width: 18px; height: 18px; accent-color: var(--p-accent); }
+.calc__tools input[type="number"] { width: 96px; height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong, rgba(255,255,255,.16)); background: transparent; color: var(--p-ink); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+.field input[type="number"] { max-width: 160px; }
+.calc__totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4, 16px); margin: 0; padding: var(--s-5, 24px); border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 12px; background: var(--p-surface); }
+.calc__totals dt { font-size: 13px; color: var(--p-muted); }
+.calc__totals dd { margin: 4px 0 0; font-size: clamp(24px, 2vw + 12px, 34px); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.calc__saving dd { color: #7aa2ff; }
+@media (max-width: 639px) { .calc__totals { grid-template-columns: minmax(0, 1fr); } }
+/* numbered steps */
+.rows--steps > li { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--s-4, 16px); }
+.rows--steps > li > span:last-child { color: var(--p-muted); }
+.rows--steps strong { color: var(--p-ink); font-weight: 600; }
+/* platform overview tabs */
+.stages [role="tabpanel"] { margin-top: var(--s-6, 32px); }
+.stages .card h3 a { color: inherit; text-decoration: none; }
+.stages .card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* sections below the first screen are laid out when they come near the viewport: a faster first paint on slow
    phones; "auto" keeps the measured height once rendered, so scrolling and #anchors stay put */
 main > section:not(:first-of-type), .taste-page > .footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }`;

@@ -23,11 +23,21 @@ export const MARKETING_PATHS = [
   '/product/workflows',
   '/product/team-roles',
   '/product/saas-mode',
+  '/product/sites',
+  '/product/marketing',
+  '/product/crm',
+  '/product/documents',
+  '/product/reputation',
+  '/product/memberships',
+  '/product/ai-agents',
+  '/product/reporting',
   '/integrations',
   '/pricing',
   '/faq',
   '/privacy',
   '/terms',
+  '/features',
+  '/compare',
 ];
 
 export function isMarketingPath(pathname = '') {

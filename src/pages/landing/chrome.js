@@ -13,20 +13,31 @@ export const NAV_HTML = `<header class="nav">
     <a class="nav__logo" href="/">Nirantar</a>
     <nav class="nav__links" aria-label="Main">
       <div class="nav__item">
-        <a class="nav__link" href="/product/inbox">Product ${CHEV}</a>
+        <a class="nav__link" href="/features">Product ${CHEV}</a>
         <div class="nav__menu">
           <div class="wrap grid">
             <div class="menu-col span-3">
-              <p class="t-label">Client accounts</p>
+              <p class="t-label">Win leads</p>
+              <a href="/product/sites">Sites and funnels<span>Pages, funnels and forms</span></a>
               <a href="/product/inbox">Inbox<span>SMS, WhatsApp, email and calls</span></a>
               <a href="/product/bookings">Bookings<span>A public page per calendar</span></a>
-              <a href="/product/payments">Payments<span>Invoices and payment links</span></a>
+              <a href="/product/marketing">Marketing<span>Email and SMS campaigns</span></a>
             </div>
             <div class="menu-col span-3">
-              <p class="t-label">Agency</p>
+              <p class="t-label">Close and keep</p>
+              <a href="/product/crm">CRM and pipelines<span>Contacts, deals and stages</span></a>
+              <a href="/product/payments">Payments<span>Invoices and payment links</span></a>
+              <a href="/product/documents">Documents<span>Proposals and e-signature</span></a>
+              <a href="/product/reputation">Reputation<span>Review requests</span></a>
+              <a href="/product/memberships">Memberships<span>Courses and a member portal</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">Run the agency</p>
               <a href="/product/workflows">Workflows<span>Texts and emails on triggers</span></a>
-              <a href="/integrations">Integrations<span>Twilio, Stripe, Gmail, Outlook</span></a>
+              <a href="/product/ai-agents">AI agents<span>Answers SMS, WhatsApp and email</span></a>
+              <a href="/product/reporting">Reporting<span>Leads, calls and sales per client</span></a>
               <a href="/product/team-roles">Team roles<span>Admin, staff or viewer</span></a>
+              <a href="/features">All features<span>Everything in one list</span></a>
             </div>
             <a class="menu-card span-3 start-10" href="/product/saas-mode">
               <div class="panel">
@@ -46,6 +57,7 @@ export const NAV_HTML = `<header class="nav">
       </div>
       <div class="nav__item"><a class="nav__link" href="/integrations">Integrations</a></div>
       <div class="nav__item"><a class="nav__link" href="/pricing">Pricing</a></div>
+      <div class="nav__item"><a class="nav__link" href="/compare">Compare</a></div>
       <div class="nav__item"><a class="nav__link" href="/faq">Questions</a></div>
     </nav>
     <div class="nav__actions">
@@ -74,9 +86,9 @@ export const FOOTER_HTML = `<footer class="footer closing footer--statement" id=
         <div class="span-4 stack-4">
           <p class="footer__lede">CRM with a sub-account per client, for marketing agencies.</p>
         </div>
-        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="/product/inbox">Inbox</a></li><li><a href="/product/bookings">Bookings</a></li><li><a href="/product/payments">Payments</a></li><li><a href="/product/workflows">Workflows</a></li><li><a href="/product/team-roles">Team roles</a></li><li><a href="/product/saas-mode">SaaS mode</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Connect</h3><ul><li><a href="/integrations">Integrations</a></li><li><a href="/pricing#usage">Usage prices</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Plans</h3><ul><li><a href="/pricing">Pricing</a></li><li><a href="/faq">Questions</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="/product/sites">Sites and funnels</a></li><li><a href="/product/inbox">Inbox</a></li><li><a href="/product/bookings">Bookings</a></li><li><a href="/product/marketing">Marketing</a></li><li><a href="/product/crm">CRM and pipelines</a></li><li><a href="/product/payments">Payments</a></li><li><a href="/product/documents">Documents</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Platform</h3><ul><li><a href="/product/reputation">Reputation</a></li><li><a href="/product/memberships">Memberships</a></li><li><a href="/product/workflows">Workflows</a></li><li><a href="/product/ai-agents">AI agents</a></li><li><a href="/product/reporting">Reporting</a></li><li><a href="/product/team-roles">Team roles</a></li><li><a href="/product/saas-mode">SaaS mode</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Resources</h3><ul><li><a href="/features">All features</a></li><li><a href="/compare">Compare</a></li><li><a href="/integrations">Integrations</a></li><li><a href="/pricing">Pricing</a></li><li><a href="/pricing#usage">Usage prices</a></li><li><a href="/faq">Questions</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Account</h3><ul><li><a href="/login">Sign in</a></li><li><a href="/signup">Create an account</a></li></ul></div>
       </div>
       <div class="footer__legal">

@@ -17,6 +17,16 @@ import pricing from "./pages/pricing.html?raw";
 import faq from "./pages/faq.html?raw";
 import privacy from "./pages/privacy.html?raw";
 import terms from "./pages/terms.html?raw";
+import sites from "./pages/sites.html?raw";
+import marketing from "./pages/marketing.html?raw";
+import crm from "./pages/crm.html?raw";
+import documents from "./pages/documents.html?raw";
+import reputation from "./pages/reputation.html?raw";
+import memberships from "./pages/memberships.html?raw";
+import aiAgents from "./pages/ai-agents.html?raw";
+import reporting from "./pages/reporting.html?raw";
+import features from "./pages/features.html?raw";
+import compare from "./pages/compare.html?raw";
 import { MARKETING_META } from "./meta.js";
 
 const HTML_BY_FILE = {
@@ -32,6 +42,16 @@ const HTML_BY_FILE = {
   "pages/faq.html": faq,
   "pages/privacy.html": privacy,
   "pages/terms.html": terms,
+  "pages/sites.html": sites,
+  "pages/marketing.html": marketing,
+  "pages/crm.html": crm,
+  "pages/documents.html": documents,
+  "pages/reputation.html": reputation,
+  "pages/memberships.html": memberships,
+  "pages/ai-agents.html": aiAgents,
+  "pages/reporting.html": reporting,
+  "pages/features.html": features,
+  "pages/compare.html": compare,
 };
 
 export const MARKETING_PAGES = Object.fromEntries(

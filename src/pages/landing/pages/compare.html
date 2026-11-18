@@ -1,0 +1,114 @@
+<section class="section page-hero" data-enter aria-labelledby="page-h">
+  <div class="wrap stack-5">
+    <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>Compare</p>
+    <h1 id="page-h">One CRM instead of a stack of tools</h1>
+    <p class="t-lead measure">Agencies often pay for a CRM, a site builder, an email tool, a scheduler, an e-signature app and more, once per client. Add up what that costs you, then compare it with one Nirantar plan.</p>
+    <div class="btn-row">
+      <a class="btn btn--primary" href="/signup">Start a free trial</a>
+      <a class="btn btn--secondary" href="/pricing">See prices</a>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="calculator" aria-labelledby="calc-h">
+  <div class="wrap">
+    <div class="grid grid--top">
+      <div class="span-5 stack-5">
+        <h2 id="calc-h">What separate tools cost you</h2>
+        <p>Untick what you don&rsquo;t use and type in what you pay. The starting prices are our own round numbers; no vendor quoted them.</p>
+        <p class="t-small muted" id="calc-note">Both sides leave out usage: texts, calls and emails are paid at cost from your wallet in Nirantar, and per message or minute in most other tools. Card fees are Stripe&rsquo;s in both.</p>
+      </div>
+      <form class="form span-7 start-6" data-calc aria-labelledby="calc-h" aria-describedby="calc-note">
+        <label class="field field--full">Client accounts you run
+          <input type="number" name="clients" min="1" max="1000" step="1" value="5" inputmode="numeric" data-calc-clients />
+        </label>
+        <fieldset class="field--full calc__tools">
+          <legend class="t-small">Tools, monthly price per client</legend>
+          <ul class="rows">
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> CRM, contacts and pipelines</label><input type="number" min="0" step="1" value="50" aria-label="CRM, contacts and pipelines: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> Website, funnel and form builder</label><input type="number" min="0" step="1" value="40" aria-label="Website, funnel and form builder: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> Email marketing</label><input type="number" min="0" step="1" value="30" aria-label="Email marketing: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> SMS, WhatsApp and call inbox</label><input type="number" min="0" step="1" value="40" aria-label="SMS, WhatsApp and call inbox: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> Booking pages and calendars</label><input type="number" min="0" step="1" value="15" aria-label="Booking pages and calendars: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> Workflow automation</label><input type="number" min="0" step="1" value="25" aria-label="Workflow automation: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> Proposals and e-signature</label><input type="number" min="0" step="1" value="25" aria-label="Proposals and e-signature: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> Review requests</label><input type="number" min="0" step="1" value="40" aria-label="Review requests: monthly price per client" /></li>
+            <li data-calc-tool><label class="calc__tool"><input type="checkbox" checked /> Invoices and payment links</label><input type="number" min="0" step="1" value="15" aria-label="Invoices and payment links: monthly price per client" /></li>
+            <li data-calc-tool data-needs="unlimited"><label class="calc__tool"><input type="checkbox" /> Courses and memberships</label><input type="number" min="0" step="1" value="35" aria-label="Courses and memberships: monthly price per client" /></li>
+          </ul>
+        </fieldset>
+        <div class="field--full calc__result" aria-live="polite">
+          <dl class="calc__totals">
+            <div><dt>Separate tools for <span data-calc-out="clients">5</span> clients</dt><dd data-calc-out="separate">$1,400</dd></div>
+            <div><dt>Nirantar <span data-calc-out="plan-name">Unlimited</span></dt><dd data-calc-out="plan">$297</dd></div>
+            <div class="calc__saving"><dt>You keep each month</dt><dd data-calc-out="saving">$1,103</dd></div>
+            <div><dt>Over a year</dt><dd data-calc-out="yearly">$13,236</dd></div>
+          </dl>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="covered" aria-labelledby="covered-h">
+  <div class="wrap">
+    <div class="section-head"><h2 id="covered-h">What each tool becomes in Nirantar</h2></div>
+    <div class="grid">
+      <article class="card span-4 stack-4">
+        <h3>CRM and pipelines</h3>
+        <p>Contacts, tags, custom fields, smart lists and drag-and-drop pipelines in every client&rsquo;s sub-account. <a class="link" href="/product/crm">CRM</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Sites, funnels and forms</h3>
+        <p>Build pages from sections, publish on a link or the client&rsquo;s own domain, and send form leads straight into the CRM. <a class="link" href="/product/sites">Sites</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Email and SMS marketing</h3>
+        <p>Campaigns to filtered lists, with templates and per-channel Do Not Disturb. <a class="link" href="/product/marketing">Marketing</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Inbox and phone</h3>
+        <p>SMS, WhatsApp, email and browser calls on one thread per contact, with call recording. <a class="link" href="/product/inbox">Inbox</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Bookings</h3>
+        <p>A public booking page per calendar, synced with Google and Outlook, with reminders. <a class="link" href="/product/bookings">Bookings</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Workflows</h3>
+        <p>Follow-ups that start on forms, replies, missed calls, bookings and payments. <a class="link" href="/product/workflows">Workflows</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Proposals and contracts</h3>
+        <p>Documents built from templates, sent for signature and signed online. <a class="link" href="/product/documents">Documents</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Reviews</h3>
+        <p>Review requests by text or email, sent by hand or from a workflow, and a widget for the website. <a class="link" href="/product/reputation">Reputation</a></p>
+      </article>
+      <article class="card span-4 stack-4">
+        <h3>Payments</h3>
+        <p>Invoices, estimates, payment links and subscriptions through the client&rsquo;s own Stripe. <a class="link" href="/product/payments">Payments</a></p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="switch" aria-labelledby="switch-h">
+  <div class="wrap">
+    <div class="grid grid--top">
+      <div class="span-5 stack-5">
+        <h2 id="switch-h">Moving over</h2>
+        <p>You don&rsquo;t have to switch everything on day one. Most agencies start with the inbox and pipelines for one client and move the rest across as their tools come up for renewal.</p>
+      </div>
+      <div class="span-6 start-7">
+        <ol class="rows rows--steps">
+          <li><span class="step-num" aria-hidden="true">1</span><span><strong>Import contacts.</strong> Upload a CSV and map the columns to fields, tags and custom fields.</span></li>
+          <li><span class="step-num" aria-hidden="true">2</span><span><strong>Connect the client&rsquo;s accounts.</strong> Their Twilio number, Stripe account and team mailboxes.</span></li>
+          <li><span class="step-num" aria-hidden="true">3</span><span><strong>Rebuild one funnel.</strong> Point the form at the CRM and let a workflow send the follow-ups.</span></li>
+          <li><span class="step-num" aria-hidden="true">4</span><span><strong>Save it as a snapshot.</strong> On Unlimited and Agency Pro, copy that setup into the next client.</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
