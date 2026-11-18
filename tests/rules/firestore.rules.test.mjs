@@ -127,11 +127,19 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ phone: '+15550000000' }));
     });
     it('nobody can edit someone else\'s profile', () => assertFails(ref(as('staffS1'), 'Users', 'adminS1').update({ display_name: 'x' })));
-    it('a new person can create their own profile with harmless fields only', async () => {
-      await assertSucceeds(ref(as('newbie'), 'Users', 'newbie').set({ display_name: 'N' }));
+    it('nobody creates their own profile from the browser (Cloud Functions do), not even with harmless fields', async () => {
+      await assertFails(ref(as('newbie'), 'Users', 'newbie').set({ display_name: 'N' }));
+      await assertFails(ref(as('newbie'), 'Users', 'newbie').set({ display_name: 'N' }, { merge: true }));
       await assertFails(ref(as('newbie2'), 'Users', 'newbie2').set({ display_name: 'N', role: 'platform_admin' }));
       await assertFails(ref(as('newbie3'), 'Users', 'newbie3').set({ display_name: 'N', subaccount_access: { S1: { role: 'sub_account_admin' } } }));
+      await assertFails(ref(as('chat_visitor', { chat_session: 'S1' }), 'Users', 'chat_visitor').set({ display_name: 'Visitor' }));
     });
+    it('a person cannot write a uid / id onto their own profile', async () => {
+      await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ uid: 'adminS1' }));
+      await assertFails(ref(as('staffS1'), 'Users', 'staffS1').update({ id: 'adminS1' }));
+    });
+    it('a merge write from the browser still works on an existing profile', () =>
+      assertSucceeds(ref(as('staffS1'), 'Users', 'staffS1').set({ onboarding_completed: true, updated_at: 'now' }, { merge: true })));
     it('only the platform admin can change roles', () => assertSucceeds(ref(as('pa'), 'Users', 'staffS1').update({ role: 'viewer' })));
     it('an agency owner reads only their own agency\'s people', async () => {
       await assertSucceeds(ref(as('ownerA'), 'Users', 'staffS1').get());
@@ -306,6 +314,50 @@ describe('firestore.rules (emulator)', { skip }, () => {
     it('call recordings: the per-sub-account grant (what My Staff writes) wins over the account-wide one', async () => {
       await assertSucceeds(ref(as('staffRecScoped'), 'CallRecording', 'rec1').get());
       await assertFails(ref(as('staffRecScopedOff'), 'CallRecording', 'rec1').get());
+    });
+  });
+
+  // The recording policy changes only through the saveRecordingSettings callable (validated + audit-logged).
+  describe('call recording policy (SubAccount settings.call_recording_*)', () => {
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.firestore().collection('SubAccount').doc('S1').set({
+          name: 'One', agency_id: 'A',
+          settings: { call_recording_mode: 'off', call_recording_notice: true, call_recording_retention_days: 0, timezone: 'UTC' },
+        });
+        await ctx.firestore().collection('CallRecordingMarker').doc('m1').set({ kind: 'twilio_webhook' });
+      });
+    });
+    for (const [key, value] of [
+      ['call_recording_mode', 'all'], ['call_recording_notice', false],
+      ['call_recording_notice_text', 'We do not record'], ['call_recording_retention_days', 30],
+    ]) {
+      it(`nobody changes settings.${key} from the browser - staff, sub-account admin, agency owner or platform admin`, async () => {
+        for (const who of ['staffS1', 'adminS1', 'ownerA', 'pa']) {
+          await assertFails(ref(as(who), 'SubAccount', 'S1').update({ [`settings.${key}`]: value }));
+        }
+      });
+    }
+    it('removing a recording key, or replacing the whole settings map without it, is refused too', async () => {
+      await assertFails(ref(as('adminS1'), 'SubAccount', 'S1').update({ settings: { timezone: 'UTC' } }));
+      await assertFails(ref(as('ownerA'), 'SubAccount', 'S1').update({ settings: 'none' }));
+      await assertFails(ref(as('ownerA'), 'SubAccount', 'S2').update({ 'settings.call_recording_mode': 'inbound' })); // S2 has no settings map yet
+      await assertFails(ref(as('ownerA'), 'SubAccount', 'S2').set({ settings: { call_recording_retention_days: 0 } }, { merge: true }));
+    });
+    it('other settings keep working, including rewriting the map with the recording keys unchanged', async () => {
+      await assertSucceeds(ref(as('adminS1'), 'SubAccount', 'S1').update({ 'settings.timezone': 'Asia/Kolkata' }));
+      await assertSucceeds(ref(as('ownerA'), 'SubAccount', 'S1').update({
+        settings: { call_recording_mode: 'off', call_recording_notice: true, call_recording_retention_days: 0, timezone: 'UTC', currency: 'INR' },
+      }));
+      await assertSucceeds(ref(as('ownerA'), 'SubAccount', 'S2').update({ 'settings.timezone': 'UTC' }));
+      await assertSucceeds(ref(as('pa'), 'SubAccount', 'S1').update({ name: 'Renamed by platform' }));
+      await assertFails(ref(as('viewerS1'), 'SubAccount', 'S1').update({ 'settings.timezone': 'UTC' }));
+    });
+    it('the call-recording helper markers are server-only', async () => {
+      for (const who of ['pa', 'ownerA', 'adminS1']) {
+        await assertFails(ref(as(who), 'CallRecordingMarker', 'm1').get());
+        await assertFails(ref(as(who), 'CallRecordingMarker', 'm2').set({ kind: 'x' }));
+      }
     });
   });
 
@@ -599,6 +651,31 @@ describe('firestore.rules (emulator)', { skip }, () => {
       await assertFails(ref(as('adminS1'), 'OpportunityView', 'vShared').update({ owner_uid: 'adminS1' }));
       await assertSucceeds(ref(as('adminS1'), 'OpportunityView', 'vShared').delete());
       await assertSucceeds(ref(as('staffS1'), 'OpportunityView', 'vPrivate').delete());
+    });
+  });
+
+  describe('memberships: offer email fields are server-owned', () => {
+    const offer = { sub_account_id: 'S1', agency_id: 'A', name: 'Starter', course_ids: [], price_type: 'free', status: 'active' };
+    const seedOffer = () => env.withSecurityRulesDisabled((ctx) => ctx.firestore().collection('Offer').doc('of1').set({ ...offer, welcome_subject: 'Hi', welcome_body: 'Welcome', welcome_email_enabled: true }));
+    it('staff create and edit offers, but never the welcome email or test-payment fields', async () => {
+      await assertSucceeds(ref(as('staffS1'), 'Offer', 'ofNew').set(offer));
+      for (const extra of [{ welcome_body: 'x' }, { welcome_subject: 'x' }, { welcome_email_enabled: false }, { grant_on_test_payments: true }]) {
+        await assertFails(ref(as('staffS1'), 'Offer', 'ofBad').set({ ...offer, ...extra }));
+        await assertFails(ref(as('ownerA'), 'Offer', 'ofBad').set({ ...offer, ...extra }));
+      }
+      await seedOffer();
+      await assertSucceeds(ref(as('staffS1'), 'Offer', 'of1').update({ name: 'Renamed', course_ids: ['c1'], status: 'inactive' }));
+      await assertFails(ref(as('staffS1'), 'Offer', 'of1').update({ welcome_body: 'Steal {{membership.login_link}}' }));
+      await assertFails(ref(as('ownerA'), 'Offer', 'of1').update({ welcome_subject: 'x' }));
+      await assertFails(ref(as('adminS1'), 'Offer', 'of1').update({ welcome_email_enabled: false }));
+      await assertFails(ref(as('staffS1'), 'Offer', 'of1').update({ grant_on_test_payments: true }));
+      await assertFails(ref(as('viewerS1'), 'Offer', 'of1').update({ name: 'x' }));
+      await assertFails(ref(as('ownerB'), 'Offer', 'of1').update({ name: 'x' }));
+    });
+    it('members, grants and progress stay function-only', async () => {
+      for (const c of ['Member', 'MemberAccess', 'LessonProgress']) {
+        await assertFails(ref(as('ownerA'), c, 'x').set({ sub_account_id: 'S1', agency_id: 'A' }));
+      }
     });
   });
 });

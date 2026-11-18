@@ -3,8 +3,10 @@ const twilio = require("twilio");
 const { db } = require("./lib/admin");
 const { isValidTwilioRequest } = require("./lib/twilioSignature");
 const { getTwilioCredDoc, getTwilioCredDocByAccountSid, getTwilioCredDocForInbound } = require("./lib/credentialsStore");
-const { getPhoneSearchCandidates, staffCan } = require("./lib/guard");
-const { loadRecordingSettings, shouldAutoRecord, recordingStatusCallbackUrl } = require("./lib/callRecording");
+const { getPhoneSearchCandidates, staffCan, requireAccountAccess } = require("./lib/guard");
+const {
+  loadRecordingSettings, shouldAutoRecord, shouldAnnounce, recordingStatusCallbackUrl, callActivityBelongsTo, RECORDING_SID_RE,
+} = require("./lib/callRecording");
 const { saveVoicemailRecording } = require("./recordings");
 
 const VoiceResponse = twilio.twiml.VoiceResponse;
@@ -56,22 +58,51 @@ async function findContactByPhone(accountId, phoneDigits) {
 }
 
 /**
- * The browser dialer passes the sub-account it is dialling from as an
- * `accountId` parameter. Prefer it over the Account-SID lookup (which can't
- * tell sub-accounts apart when they share one Twilio account or an agency
- * default) - but only when that sub-account really uses the same Twilio
- * account that placed this call.
+ * The browser's Twilio identity (getTwilioVoiceToken sets it to the signed-in user's uid), which Twilio sends as
+ * Caller / From = "client:<uid>" on a call placed from the dialer. Null for anything else.
+ */
+function dialerIdentity(body) {
+  for (const v of [body.Caller, body.From]) {
+    const m = typeof v === "string" ? /^client:([A-Za-z0-9_-]{1,128})$/.exec(v.trim()) : null;
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * The browser dialer passes the sub-account it is dialling from as an `accountId` parameter. Prefer it over the
+ * Account-SID lookup (which can't tell sub-accounts apart when they share one Twilio account or an agency
+ * default) - but only when that sub-account really uses the same Twilio account that placed this call AND the
+ * person placing it (client:<uid>) has access to it: the parameter itself comes from the browser.
+ * Returns { accountId, agent: { uid, email } | null }.
  */
 async function resolveOutboundAccountId(cred, body) {
+  const fallback = cred.sub_account_id;
+  const uid = dialerIdentity(body);
+  let agent = null;
+  if (uid) {
+    try {
+      const profile = await db.collection("Users").doc(uid).get();
+      agent = { uid, email: profile.exists ? profile.data().email || null : null };
+    } catch (err) {
+      agent = { uid, email: null };
+    }
+  }
   const requested = typeof body.accountId === "string" ? body.accountId.trim() : "";
-  if (!requested || requested === cred.sub_account_id) return cred.sub_account_id;
+  if (!requested || requested === fallback) return { accountId: fallback, agent };
+  if (!uid) {
+    console.warn(`[voiceOutbound] Ignoring accountId=${requested}: the call has no dialer identity to verify it against.`);
+    return { accountId: fallback, agent };
+  }
   try {
     const requestedCred = await getTwilioCredDoc(requested);
-    if (requestedCred?.account_sid && requestedCred.account_sid === body.AccountSid) return requested;
+    if (!requestedCred?.account_sid || requestedCred.account_sid !== body.AccountSid) return { accountId: fallback, agent };
+    const allowed = await requireAccountAccess({ auth: { uid } }, requested);
+    if (allowed === requested) return { accountId: requested, agent };
   } catch (err) {
-    console.warn("[voiceOutbound] Could not verify requested accountId:", err.message);
+    console.warn(`[voiceOutbound] ${uid} may not place calls for ${requested}:`, err.message);
   }
-  return cred.sub_account_id;
+  return { accountId: fallback, agent };
 }
 
 /** Deterministic Activity ID per CallSid so retried/duplicate webhook posts can't double-log a call. */
@@ -79,11 +110,7 @@ function callActivityRef(callSid) {
   return db.collection("Activity").doc(`call_${callSid}`);
 }
 
-async function verifyCallActivityScope(callSid, accountId) {
-  if (!callSid || !accountId) return true;
-  const snap = await callActivityRef(callSid).get();
-  return !snap.exists || snap.data()?.sub_account_id === accountId;
-}
+const verifyCallActivityScope = callActivityBelongsTo;
 
 function formatCallDuration(totalSeconds) {
   const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
@@ -107,7 +134,7 @@ const voiceOutbound = onRequest(async (req, res) => {
   const callSid = req.body.CallSid;
 
   const cred = accountSid ? await getTwilioCredDocByAccountSid(accountSid) : null;
-  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "voiceOutbound" })) {
     console.error(
       `[voiceOutbound] REJECTED: ${!cred ? "No credentials found for AccountSid=" + accountSid : "Twilio signature validation FAILED"}.`,
       `To=${to}, From=${from}, Host=${req.get("x-forwarded-host") || req.get("host")},`,
@@ -117,11 +144,19 @@ const voiceOutbound = onRequest(async (req, res) => {
     return;
   }
 
-  const accountId = await resolveOutboundAccountId(cred, req.body);
+  const { accountId, agent } = await resolveOutboundAccountId(cred, req.body);
   const twiml = new VoiceResponse();
   if (!to) {
     twiml.say("No destination number was provided.");
   } else {
+    // Sub-account policy: automatically record outbound calls. The announcement is whispered only when the notice
+    // is on AND the account records calls (mode not "off"); then it plays on every call, since an agent may still
+    // press Record (startRecording requires recording_notice on the Activity). Accounts with recording "off" hear
+    // nothing and their calls never depend on the recordingNotice function.
+    const recordingSettings = await loadRecordingSettings(accountId);
+    const autoRecord = shouldAutoRecord(recordingSettings, "outbound");
+    const announce = shouldAnnounce(recordingSettings);
+
     if (callSid) {
       try {
         const digits = to.replace(/\D/g, "");
@@ -134,6 +169,9 @@ const voiceOutbound = onRequest(async (req, res) => {
           contact_name: contact?.name || to,
           sub_account_id: accountId,
           owner_email: "",
+          agent_uid: agent?.uid || null,
+          agent_email: agent?.email || null,
+          recording_notice: announce,
           status: "initiated",
           provider_sid: callSid,
           direction: "outbound",
@@ -150,10 +188,6 @@ const voiceOutbound = onRequest(async (req, res) => {
       ? ("+" + to.replace(/\D/g, ""))
       : to.replace(/\D/g, "");
 
-    // Sub-account policy: automatically record outbound calls (and announce it).
-    const recordingSettings = await loadRecordingSettings(accountId);
-    const autoRecord = shouldAutoRecord(recordingSettings, "outbound");
-
     const dialAttrs = {
       callerId: from || undefined,
       answerOnBridge: true,
@@ -166,7 +200,7 @@ const voiceOutbound = onRequest(async (req, res) => {
       dialAttrs.recordingStatusCallbackMethod = "POST";
     }
     const dial = twiml.dial(dialAttrs);
-    if (autoRecord && recordingSettings.notice) {
+    if (announce) {
       // Whisper: played to the person we called, before the two legs are bridged.
       dial.number(
         { url: getCallbackUrl(req, "/webhooks/recording-notice", `accountId=${encodeURIComponent(accountId)}`) },
@@ -192,7 +226,7 @@ const outboundCallStatus = onRequest(async (req, res) => {
   const requestedAccountId = req.query.accountId || req.body.accountId || "";
   const cred = req.body.AccountSid ? await getTwilioCredDocByAccountSid(req.body.AccountSid) : null;
 
-  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "outboundCallStatus" })) {
     res.status(403).send("Invalid Twilio signature");
     return;
   }
@@ -271,10 +305,34 @@ const voiceInbound = onRequest(async (req, res) => {
   const callSid = req.body.CallSid;
 
   const cred = await getTwilioCredDocForInbound(accountSid, to);
-  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "voiceInbound" })) {
     res.status(403).send("Invalid Twilio signature");
     return;
   }
+
+  const recordingSettings = await loadRecordingSettings(cred.sub_account_id);
+  const autoRecord = shouldAutoRecord(recordingSettings, "inbound");
+  const activeStaff = await db.collection("Users").where("status", "==", "active").get();
+  const subAccount = await db.collection("SubAccount").doc(cred.sub_account_id).get();
+  const agencyId = subAccount.exists ? subAccount.data().agency_id : null;
+  const identities = activeStaff.docs
+    .filter((doc) => {
+      const user = doc.data();
+      const assigned = Array.isArray(user.assigned_subaccounts) && user.assigned_subaccounts.includes(cred.sub_account_id);
+      const agencyOwner = ["agency_owner", "agency_admin", "admin", "owner"].includes(user.role) && agencyId && user.agency_id === agencyId;
+      if (!assigned && !agencyOwner) return false;
+      // Only ring people who may take calls here: not viewers, not anyone disabled here, not "Make calls" unticked.
+      if (user.subaccount_access?.[cred.sub_account_id]?.status === "suspended") return false;
+      return staffCan({ ...user, uid: doc.id }, cred.sub_account_id, "conversations", "make_calls", subAccount.exists ? subAccount.data() : null);
+    })
+    .map((doc) => ({ uid: doc.id, data: doc.data() }));
+  const mainNumber = cred.default_number || (Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers[0] : null) || null;
+  const { clients, numbers } = ringTargets(identities, to, mainNumber);
+  const willRing = clients.length > 0 || numbers.length > 0;
+  // The announcement plays on every call that can be answered when the notice is on AND the account records calls
+  // (mode not "off" - an agent may press Record on any call then), never for accounts with recording "off".
+  // startRecording checks this flag on the Activity.
+  const announce = Boolean(shouldAnnounce(recordingSettings) && willRing);
 
   let callerContact = null;
   if (callSid) {
@@ -302,6 +360,7 @@ const voiceInbound = onRequest(async (req, res) => {
         contact_name: contact?.name || from || "Unknown",
         sub_account_id: cred.sub_account_id,
         owner_email: "",
+        recording_notice: announce,
         status: "ringing",
         provider_sid: callSid,
         direction: "inbound",
@@ -315,30 +374,12 @@ const voiceInbound = onRequest(async (req, res) => {
   }
 
   const twiml = new VoiceResponse();
-  const recordingSettings = await loadRecordingSettings(cred.sub_account_id);
-  const autoRecord = shouldAutoRecord(recordingSettings, "inbound");
-  const activeStaff = await db.collection("Users").where("status", "==", "active").get();
-  const subAccount = await db.collection("SubAccount").doc(cred.sub_account_id).get();
-  const agencyId = subAccount.exists ? subAccount.data().agency_id : null;
-  const identities = activeStaff.docs
-    .filter((doc) => {
-      const user = doc.data();
-      const assigned = Array.isArray(user.assigned_subaccounts) && user.assigned_subaccounts.includes(cred.sub_account_id);
-      const agencyOwner = ["agency_owner", "agency_admin", "admin", "owner"].includes(user.role) && agencyId && user.agency_id === agencyId;
-      if (!assigned && !agencyOwner) return false;
-      // Only ring people who may take calls here: not viewers, not anyone disabled here, not "Make calls" unticked.
-      if (user.subaccount_access?.[cred.sub_account_id]?.status === "suspended") return false;
-      return staffCan({ ...user, uid: doc.id }, cred.sub_account_id, "conversations", "make_calls", subAccount.exists ? subAccount.data() : null);
-    })
-    .map((doc) => ({ uid: doc.id, data: doc.data() }));
-  const mainNumber = cred.default_number || (Array.isArray(cred.assigned_numbers) ? cred.assigned_numbers[0] : null) || null;
-  const { clients, numbers } = ringTargets(identities, to, mainNumber);
   const voicemailUrl = getCallbackUrl(req, "/webhooks/voicemail-greeting", `accountId=${encodeURIComponent(cred.sub_account_id)}&from=${encodeURIComponent(from || "")}&callSid=${encodeURIComponent(callSid || "")}`);
 
-  if (clients.length === 0 && numbers.length === 0) {
+  if (!willRing) {
     twiml.redirect(voicemailUrl);
   } else {
-    if (autoRecord && recordingSettings.notice) twiml.say(recordingSettings.noticeText);
+    if (announce) twiml.say(recordingSettings.noticeText);
     const dialAttrs = { timeout: 20, action: voicemailUrl };
     if (autoRecord) {
       dialAttrs.record = "record-from-answer-dual";
@@ -347,12 +388,14 @@ const voiceInbound = onRequest(async (req, res) => {
       dialAttrs.recordingStatusCallbackMethod = "POST";
     }
     const dial = twiml.dial(dialAttrs);
-    // Each browser rings with who is calling (shown on the incoming-call panel) and the logged call's id.
-    // People who forward to their own phone ring there at the same time.
+    // Each browser rings with who is calling (shown on the incoming-call panel), the logged call's id and the
+    // sub-account the call belongs to (the browser may be viewing a sibling sub-account: recording actions must name
+    // the call's own one). People who forward to their own phone ring there at the same time.
     numbers.forEach((n) => dial.number(n));
     clients.forEach((uid) => {
       const client = dial.client();
       client.identity(uid);
+      client.parameter({ name: "accountId", value: cred.sub_account_id });
       if (callerContact?.id) client.parameter({ name: "contactId", value: callerContact.id });
       if (callerContact?.name) client.parameter({ name: "contactName", value: String(callerContact.name).slice(0, 80) });
       if (callSid) client.parameter({ name: "parentCallSid", value: callSid });
@@ -373,7 +416,7 @@ const voicemailGreeting = onRequest(async (req, res) => {
   const requestedAccountId = req.query.accountId || req.body.accountId || "";
   const cred = req.body.AccountSid ? await getTwilioCredDocByAccountSid(req.body.AccountSid) : null;
 
-  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "voicemailGreeting" })) {
     res.status(403).send("Invalid Twilio signature");
     return;
   }
@@ -429,13 +472,12 @@ const voicemailRecorded = onRequest(async (req, res) => {
   const accountId = req.query.accountId || "";
   const callSid = req.query.callSid || req.body.CallSid;
   const from = req.body.From || "";
-  const recordingUrl = req.body.RecordingUrl;
   const recordingSid = req.body.RecordingSid;
   const duration = req.body.RecordingDuration;
   const accountSid = req.body.AccountSid;
   const cred = accountSid ? await getTwilioCredDocByAccountSid(accountSid) : null;
 
-  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "voicemailRecorded" })) {
     res.status(403).send("Invalid Twilio signature");
     return;
   }
@@ -460,6 +502,7 @@ const voicemailRecorded = onRequest(async (req, res) => {
         recordingSid,
         durationSeconds: duration ? Number(duration) : 0,
         from,
+        twilioAccountSid: accountSid,
       });
     } catch (err) {
       console.error("Failed to store voicemail recording:", err);
@@ -475,10 +518,13 @@ const voicemailRecorded = onRequest(async (req, res) => {
   }
 
   try {
+    // Never a media URL here: the audio is only reachable through recordingAudio (signed-in, permission-checked).
+    const hasRecording = typeof recordingSid === "string" && RECORDING_SID_RE.test(recordingSid);
     const patch = {
       status: "voicemail",
-      description: recordingUrl ? `${recordingUrl}.mp3 (${duration || "?"}s)` : "Recording unavailable",
+      description: hasRecording ? `Voicemail (${duration ? Number(duration) : "?"}s)` : "Recording unavailable",
       voicemail_duration_seconds: duration ? Number(duration) : 0,
+      ...(hasRecording ? { has_recording: true, last_recording_sid: recordingSid, recording_kind: "voicemail" } : {}),
     };
 
     if (callSid) {

@@ -70,9 +70,16 @@ require.cache[emailPath] = {
   loaded: true,
   exports: {
     sendEmailInternal: async () => true,
+    platformEmailSettings: async () => null, // production today: no platform SendGrid
     saveEmailSettings: async () => ({ success: true }),
     getEmailStatus: async () => ({ configured: true }),
   },
+};
+// Firebase Auth's own email service (accounts:sendOobCode) is recorded, never called.
+const oobCalls = [];
+require("../src/lib/credentialMail").deps.fetch = async (url, init) => {
+  oobCalls.push(JSON.parse(init.body));
+  return { ok: true, status: 200, json: async () => ({}) };
 };
 
 const guard = require("../src/lib/guard");
@@ -141,6 +148,8 @@ test("provisionSubAccountOwnerInternal: brand new email automatically creates Au
   assert.strictEqual(result.success, true);
   assert.strictEqual(result.isNew, true);
   assert.ok(result.emailSent ? result.tempPassword === undefined : result.tempPassword, "temporary password only handed back when the e-mail failed");
+  assert.strictEqual(result.delivery, "firebase_auth", "no platform sender: Firebase Auth emails the set-password link");
+  assert.deepStrictEqual(oobCalls.at(-1), { requestType: "PASSWORD_RESET", email: "newclient@acmedental.com", continueUrl: "https://nirantarcrm.web.app/login" });
   assert.ok(result.uid, "Should return new user uid");
 
   // Check Firestore Users record was created

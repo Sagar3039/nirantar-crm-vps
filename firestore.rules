@@ -242,7 +242,8 @@ service cloud.firestore {
       // email / phone are identities: the server matches invites and sub-account owners on them, so
       // only verified sign-ins (via Cloud Functions) may set them.
       // restrict_assigned_data ("only assigned data") limits what the person sees, so they must not clear it themselves.
-      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone', 'restrict_assigned_data'];
+      // uid / id: server code must never mistake a stored copy for the caller's identity (e.g. owner checks).
+      return ['role', 'status', 'agency_id', 'assigned_subaccounts', 'permissions', 'subaccount_access', 'email', 'phone_number', 'phone', 'restrict_assigned_data', 'uid', 'id'];
     }
 
     // ---- Platform-level: Agencies -----------------------------------
@@ -260,14 +261,15 @@ service cloud.firestore {
 
     // ---- User accounts / Team invitations --------------------------------
     // Roles, status, agency and sub-account assignments are written only by
-    // Cloud Functions. A signed-in user can create/edit only harmless profile
-    // fields on their own document.
+    // Cloud Functions. A signed-in user can edit only harmless profile
+    // fields on their own (server-created) document.
     match /Users/{userId} {
       allow read: if isPlatformAdmin()
         || (isSignedIn() && request.auth.uid == userId)
         || (isAgencyOwner() && sameAgency(resource.data.get('agency_id', null)));
-      allow create: if isSignedIn() && request.auth.uid == userId
-        && !request.resource.data.keys().hasAny(privilegedUserFields());
+      // Profiles are created only by Cloud Functions (ensureUserProfile, invites, OTP sign-in) - no browser flow
+      // creates one. A self-created profile had no role or status, which server code read as an approved user.
+      allow create: if false;
       allow update: if isPlatformAdmin()
         || (isSignedIn() && request.auth.uid == userId
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(privilegedUserFields()));
@@ -292,9 +294,18 @@ service cloud.firestore {
       // Agency owners create sub-accounts through the `createSubAccount` Cloud
       // Function so the plan's sub-account limit is enforced server-side.
       allow create: if isPlatformAdmin();
+      // Call-recording policy (settings.call_recording_*) changes only through the saveRecordingSettings callable
+      // (sub-account admins, validated, audit-logged). Nobody writes it from the browser - platform admins included.
+      function keepsRecordingSettings() {
+        let before = resource.data.get('settings', {});
+        let after = request.resource.data.get('settings', {});
+        let beforeMap = before is map ? before : {};
+        let afterMap = after is map ? after : {};
+        return !afterMap.diff(beforeMap).affectedKeys().hasAny(['call_recording_mode', 'call_recording_notice', 'call_recording_notice_text', 'call_recording_retention_days']);
+      }
       // Plan-linked fields are server-owned: nobody can edit them from the browser
       // (e.g. to move a client onto a SaaS plan they never bought).
-      allow update: if isPlatformAdmin()
+      allow update: if keepsRecordingSettings() && (isPlatformAdmin()
         // stripe_connect is a display mirror of PaySettings/{id}.stripe, written by the Stripe OAuth callback.
         || (writesAllowed()
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'saas_plan_id', 'created_via', 'plan_kind', 'lifecycle_status', 'paused_at', 'paused_by', 'pause_reason', 'purge_at', 'deletion_requested_at', 'deletion_requested_by', 'previous_lifecycle_status', 'stripe_connect', 'billing_locked', 'billing_locked_at'])
@@ -308,7 +319,7 @@ service cloud.firestore {
               || (!isViewerFor(subAccountId) && subAccountId in assignedSubAccounts())
             ) && request.resource.data.get('agency_id', null) == resource.data.get('agency_id', null)
             // Who owns the sub-account is decided by the agency, never by people inside it.
-            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_email']))));
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_email'])))));
       // Agencies delete through the `subAccountLifecycle` function (24-hour undo, then a full data purge).
       allow delete: if isPlatformAdmin();
     }
@@ -348,10 +359,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Call facts the server records (consent notice played, who made the call, which recording belongs to it) can't
+    // be set from the browser: startRecording trusts recording_notice, and players trust last_recording_sid.
+    function serverCallFields() {
+      return ['recording_notice', 'agent_uid', 'agent_email', 'last_recording_sid', 'recording_kind'];
+    }
+
     match /Activity/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create')
+        && !request.resource.data.keys().hasAny(serverCallFields());
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general')
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverCallFields());
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
@@ -373,6 +392,9 @@ service cloud.firestore {
         );
       allow write: if false;
     }
+    // Server-only helpers of call recording (functions/src/lib/callRecording.js): Twilio webhook replay receipts,
+    // playback-audit dedupe markers, the retention sweep's cursor. Never read or written by the browser.
+    match /CallRecordingMarker/{docId} { allow read, write: if false; }
 
     // BookingCalendar: GHL-style bookable calendars (hours, buffers, team members). Staff manage; availability/booking go through functions.
     match /BookingCalendar/{docId} {
@@ -922,10 +944,14 @@ service cloud.firestore {
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
+    // The welcome-email fields (and the test-payment switch) are server-owned: the membershipsStaff callable
+    // (saveOffer) validates them, so the browser can neither set nor change them. Everything else stays editable.
     match /Offer/{docId} {
       allow read: if canReadTenantDoc(resource.data);
-      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create');
-      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general');
+      allow create: if canWriteTenantDoc(request.resource.data, 'general', 'create')
+        && !request.resource.data.keys().hasAny(['welcome_subject', 'welcome_body', 'welcome_email_enabled', 'grant_on_test_payments']);
+      allow update: if canUpdateTenantDoc(resource.data, request.resource.data, 'general')
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['welcome_subject', 'welcome_body', 'welcome_email_enabled', 'grant_on_test_payments']);
       allow delete: if canWriteTenantDoc(resource.data, 'general', 'delete');
     }
 
@@ -942,6 +968,11 @@ service cloud.firestore {
     match /LessonProgress/{docId} {
       allow read: if canReadTenantDoc(resource.data);
       allow write: if false;
+    }
+
+    // Member custom-claim mirror (growth/memberships.js updateMemberClaims): Cloud Functions only.
+    match /MemberClaim/{uid} {
+      allow read, write: if false;
     }
 
     match /SmartList/{docId} {

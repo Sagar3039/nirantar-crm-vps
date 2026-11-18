@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Loader2, Save, ShieldCheck, Info } from "lucide-react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { Loader2, Save, ShieldCheck, Info, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -12,12 +12,22 @@ import {
   saveRecordingSettings,
 } from "@/lib/recordingService";
 
-/** Sub-account recording policy: auto-record mode, caller notice, retention. Admins only. */
-export default function RecordingSettingsPanel({ accountId }) {
+const sameSettings = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Sub-account recording policy: auto-record mode, caller notice, retention. Admins only.
+ * Saves through the saveRecordingSettings callable (the server checks the caller and the values).
+ * onDirtyChange(bool) tells the page about unsaved edits (it confirms before switching tabs);
+ * onSaved(settings) runs after a successful save.
+ */
+export default function RecordingSettingsPanel({ accountId, onDirtyChange, onSaved }) {
   const [settings, setSettings] = useState(null);
   const [saved, setSaved] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [loadNonce, setLoadNonce] = useState(0);
+  const legendId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -29,35 +39,80 @@ export default function RecordingSettingsPanel({ accountId }) {
         setSettings(s);
         setSaved(s);
       })
-      .catch((e) => !cancelled && setLoadError(e?.message || "Could not load recording settings."));
+      .catch((e) => {
+        if (cancelled) return;
+        setLoadError(e?.code === "permission-denied"
+          ? "You don't have permission to view recording settings."
+          : e?.message || "Could not load recording settings.");
+      });
     return () => {
       cancelled = true;
     };
-  }, [accountId]);
+  }, [accountId, loadNonce]);
 
-  if (loadError) return <p role="alert" className="text-[13px] text-red-300">{loadError}</p>;
+  const dirty = Boolean(settings && saved && !sameSettings(settings, saved));
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  // tell the page we're clean when the panel goes away
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  // warn before reloading / closing the tab with unsaved edits
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const patch = useCallback((p) => {
+    setSaveError("");
+    setSettings((s) => ({ ...s, ...p }));
+  }, []);
+
+  if (loadError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/25 bg-red-500/10 px-4 py-3">
+        <p className="text-[13px] text-red-300">{loadError}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => setLoadNonce((n) => n + 1)}>
+          <RotateCw aria-hidden="true" />
+          Retry
+        </Button>
+      </div>
+    );
+  }
   if (!settings) {
     return (
-      <div className="space-y-3" aria-label="Loading…">
-        <div className="h-16 animate-pulse rounded-lg bg-surface-2" />
-        <div className="h-24 animate-pulse rounded-lg bg-surface-2" />
+      <div className="space-y-3" role="status">
+        <span className="sr-only">Loading recording settings…</span>
+        <div aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-surface-2" />
+        <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-surface-2" />
       </div>
     );
   }
 
-
-  const dirty = JSON.stringify(settings) !== JSON.stringify(saved);
   const autoOn = settings.mode !== "off";
-  const patch = (p) => setSettings((s) => ({ ...s, ...p }));
 
   const save = async () => {
     setSaving(true);
+    setSaveError("");
     try {
-      await saveRecordingSettings(accountId, settings);
-      setSaved(settings);
+      const result = await saveRecordingSettings(accountId, settings);
+      const next = { ...settings, ...result };
+      setSettings(next);
+      setSaved(next);
+      onSaved?.(next);
       toast.success("Recording settings saved");
     } catch (e) {
-      toast.error(e?.message || "Could not save settings");
+      const message = e?.message || "Could not save recording settings.";
+      setSaveError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -66,36 +121,35 @@ export default function RecordingSettingsPanel({ accountId }) {
   return (
     <div className="space-y-6">
       <fieldset>
-        <legend className="mb-2 text-[13px] font-medium text-ink">Automatic recording</legend>
-        <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
+        <legend id={legendId} className="mb-2 text-[13px] font-medium text-ink">Automatic recording</legend>
+        <div role="radiogroup" aria-labelledby={legendId} className="grid gap-2 sm:grid-cols-2">
           {RECORDING_MODES.map((m) => {
             const active = settings.mode === m.value;
+            const inputId = `${legendId}-${m.value}`;
             return (
-              <button
+              <label
                 key={m.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => patch({ mode: m.value })}
+                htmlFor={inputId}
                 className={cn(
-                  "flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                  "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50",
                   active ? "border-primary/60 bg-primary/10" : "border-line bg-surface-1 hover:border-line-2 hover:bg-surface-2"
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border",
-                    active ? "border-primary" : "border-line-2"
-                  )}
-                >
-                  {active && <span className="h-2 w-2 rounded-full bg-primary" />}
-                </span>
+                <input
+                  id={inputId}
+                  type="radio"
+                  name={`${legendId}-mode`}
+                  value={m.value}
+                  checked={active}
+                  onChange={() => patch({ mode: m.value })}
+                  aria-describedby={`${inputId}-hint`}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#2563eb] focus-visible:outline-none"
+                />
                 <span>
                   <span className="block text-[13.5px] font-medium text-ink">{m.label}</span>
-                  <span className="block text-[12.5px] text-ink-3">{m.hint}</span>
+                  <span id={`${inputId}-hint`} className="block text-[12.5px] text-ink-3">{m.hint}</span>
                 </span>
-              </button>
+              </label>
             );
           })}
         </div>
@@ -113,7 +167,7 @@ export default function RecordingSettingsPanel({ accountId }) {
               Announce recording to the other person
             </span>
             <span className="mt-0.5 block text-[12.5px] leading-5 text-ink-3">
-              Plays at the start of every automatically recorded call. Many countries and US states require everyone on a
+              Plays at the start of every call while automatic recording is on (even calls it doesn&rsquo;t record). Many countries and US states require everyone on a
               call to be told, so keep this on unless your legal advice says otherwise.
             </span>
           </span>
@@ -136,9 +190,10 @@ export default function RecordingSettingsPanel({ accountId }) {
               onChange={(e) => patch({ noticeText: e.target.value.slice(0, 300) })}
               placeholder={DEFAULT_NOTICE_TEXT}
               rows={2}
+              aria-describedby="rec-notice-text-hint"
               className="resize-none"
             />
-            <p className="mt-1 flex justify-between text-[12px] text-ink-3">
+            <p id="rec-notice-text-hint" className="mt-1 flex justify-between text-[12px] text-ink-3">
               <span>Leave blank to use the standard wording.</span>
               <span className="tabular-nums">{settings.noticeText.length}/300</span>
             </p>
@@ -155,20 +210,34 @@ export default function RecordingSettingsPanel({ accountId }) {
           id="rec-retention"
           value={settings.retentionDays}
           onChange={(e) => patch({ retentionDays: Number(e.target.value) })}
+          aria-describedby="rec-retention-hint"
           className="h-9 rounded-lg border border-line-2 bg-surface-1 px-3 text-sm text-ink transition-[border-color,box-shadow] hover:border-[#3e3e44] focus-visible:outline-none focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
         >
+          {RETENTION_OPTIONS.some((o) => o.value === settings.retentionDays) ? null : (
+            <option value={settings.retentionDays}>{settings.retentionDays} days</option>
+          )}
           {RETENTION_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
-        <p className="mt-1.5 text-[12.5px] text-ink-3">
-          Permanently removes the audio (from Twilio too) once it is older than this. Runs daily. “Keep forever” never deletes anything.
-        </p>
+        <div id="rec-retention-hint" className="mt-1.5 space-y-1 text-[12.5px] text-ink-3">
+          <p>
+            Permanently removes the audio (from Twilio too) once it is older than this. Runs daily. “Keep forever” never deletes anything.
+          </p>
+          <p>Recordings on hold are never auto-deleted.</p>
+        </div>
       </div>
 
+      {saveError && (
+        <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
+          {saveError}
+        </p>
+      )}
+
       <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+        {dirty && <span className="mr-auto text-[12.5px] text-amber-300">Unsaved changes</span>}
         {dirty && (
-          <Button type="button" variant="ghost" onClick={() => setSettings(saved)}>
+          <Button type="button" variant="ghost" onClick={() => { setSaveError(""); setSettings(saved); }} disabled={saving}>
             Discard Changes
           </Button>
         )}

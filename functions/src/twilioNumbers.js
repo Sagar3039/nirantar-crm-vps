@@ -1,6 +1,6 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
-const { requireAccountAccess, requireActiveUser, requireSubAccountAdmin, isAgencyDefaultKey } = require("./lib/guard");
+const { requireAccountAccess, requireSubAccountAdmin, isAgencyDefaultKey } = require("./lib/guard");
 const { getTwilioCredDocExact, patchTwilioCredDoc, listTwilioCredDocs } = require("./lib/credentialsStore");
 
 function twilioClientFor(cred) {
@@ -36,13 +36,10 @@ function friendlyTwilioAuthError(err) {
 
 /** Validates SID/token by listing numbers, without saving anything. */
 const validateTwilioCredentials = onCall(async (request) => {
-  const accountId = request.data?.accountId || "validate";
-  try {
-    await requireAccountAccess(request, accountId);
-  } catch (accErr) {
-    // If testing credentials before saving or configuring a new subaccount, active user authentication is sufficient
-    await requireActiveUser(request);
-  }
+  // Testing credentials is part of saving them: the same people only (agency owner / platform admin for "validate"
+  // and agency-level keys, the sub-account's admins for a sub-account). No "any signed-in user" fallback - it made
+  // this a free Twilio credential checker for everyone.
+  await requireTwilioAdmin(request, request.data?.accountId || "validate");
   const { account_sid, auth_token, api_key_sid, api_secret } = request.data || {};
   if (!account_sid?.trim()) throw new HttpsError("invalid-argument", "Account SID is required.");
   if (!auth_token?.trim() && (!api_key_sid?.trim() || !api_secret?.trim())) {

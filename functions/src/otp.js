@@ -1,7 +1,7 @@
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { admin, db } = require("./lib/admin");
-const { ROLES, findUserDocByPhone } = require("./lib/guard");
+const { ROLES, findUserDocByPhone, isAgencyOwner } = require("./lib/guard");
 const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
 const { getTwilioCredDoc, listTwilioCredDocs, patchTwilioCredDoc } = require("./lib/credentialsStore");
 
@@ -691,10 +691,10 @@ async function resolveOrCreateOtpUser(normalizedPhone, extra = {}) {
   // 6. Generate Firebase Custom Token for client authentication
   let customToken;
   try {
+    // No role / agency claims: access is always read from the Users profile, and a claim frozen into the token
+    // would outlive a role change or suspension (and default a role-less profile to agency_owner).
     customToken = await admin.auth().createCustomToken(firebaseUser.uid, {
       phone: normalizedPhone,
-      role: userProfile.role || ROLES.AGENCY_OWNER,
-      agency_id: userProfile.agency_id || null,
     });
   } catch (tokenErr) {
     console.error("Firebase custom token creation error:", tokenErr);
@@ -902,6 +902,15 @@ const linkPhoneNumber = onCall({ cors: true }, async (request) => {
   const uid = request.auth.uid;
   const { phoneNumber, code, countryCode } = request.data || {};
 
+  // Only an existing team profile gets a phone number. Before, this merge-created a bare Users doc (no role, no
+  // status) for any signed-in uid - chat visitors and portal members included - which code reading a missing status
+  // as "active" then treated as an approved user.
+  const userRef = db.collection("Users").doc(uid);
+  const userSnap = await userRef.get();
+  if (!userSnap.exists) {
+    throw new HttpsError("failed-precondition", "Finish setting up your account before adding a phone number.");
+  }
+
   if (!phoneNumber) {
     throw new HttpsError("invalid-argument", "Phone number is required.");
   }
@@ -957,20 +966,17 @@ const linkPhoneNumber = onCall({ cors: true }, async (request) => {
   }
 
   const now = new Date().toISOString();
-  const userRef = db.collection("Users").doc(uid);
-  const userSnap = await userRef.get();
   const userData = userSnap.data() || {};
 
-  await userRef.set(
-    {
-      phone_number: normalizedPhone,
-      phone: normalizedPhone,
-      updated_at: now,
-    },
-    { merge: true }
-  );
+  // update(), not set(merge): fails instead of re-creating a profile deleted in the meantime.
+  await userRef.update({
+    phone_number: normalizedPhone,
+    phone: normalizedPhone,
+    updated_at: now,
+  });
 
-  if (userData.agency_id) {
+  // The agency's contact phone is the OWNER's: a staff member linking their own phone must not overwrite it.
+  if (userData.agency_id && isAgencyOwner(userData)) {
     await db.collection("Agency").doc(userData.agency_id).set(
       {
         owner_phone: normalizedPhone,

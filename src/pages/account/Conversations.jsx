@@ -32,6 +32,7 @@ import { selectionToContacts, planMarkUnread, groupSimilarMessages } from "@/lib
 import { conversationReadState, shouldAutoMarkRead, buildMarkReadWrites, countUnreadConversations, hasRepliedSince, receiptAfterReading, manualFlagSeen, withKeys, withoutKeys } from "@/lib/conversationReadModel";
 import usePageAttention from "@/lib/usePageAttention";
 import { formatCallDuration } from "@/lib/callUtils";
+import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import ManualActionsView from "@/components/conversations/ManualActionsView";
 import SnippetsView from "@/components/conversations/SnippetsView";
 import TriggerLinksView from "@/components/conversations/TriggerLinksView";
@@ -98,7 +99,8 @@ const _deleteDoc = async (coll, id) => {
 
 function activityToMessage(a) {
   const isIncoming = a.direction === "inbound" || a.title?.includes("Received") || a.title?.includes("Inbound");
-  let text = a.description;
+  // Call / voicemail descriptions may hold a Twilio recording link (older voicemails): never show it.
+  let text = a.type === "call" || a.type === "voicemail" ? stripRecordingUrls(a.description) : a.description;
   if (a.type === "call") {
     const rawDur = a.duration_seconds ?? a.duration;
     if ((!text || text.includes("0m 0s") || text.includes("00 Min 00 Sec")) && rawDur != null && rawDur > 0) {
@@ -111,20 +113,18 @@ function activityToMessage(a) {
   }
 
   // Extract disposition & notes from description for call activities
-  let disposition = "";
-  let callNotes = "";
-  if (a.type === "call" && a.description) {
+  let disposition = a.type === "call" && typeof a.disposition === "string" ? a.disposition : "";
+  let callNotes = a.type === "call" && typeof a.notes === "string" ? a.notes : "";
+  if (a.type === "call" && a.description && !disposition && !callNotes) {
     const dispMatch = a.description.match(/Disposition:\s*([^.]+)/i);
     if (dispMatch) disposition = dispMatch[1].trim();
     const notesMatch = a.description.match(/Notes:\s*(.+)/i);
     if (notesMatch) callNotes = notesMatch[1].trim();
   }
 
-  // Extract direct recording URL and SIDs
-  const directMatch = (a.description || "").match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i);
-  const recMatch = (a.description || "").match(/\b(RE[0-9a-fA-F]{32})\b/);
-  const recordingSid = a.recording_sid || a.last_recording_sid || (recMatch ? recMatch[1] : null);
-  const recordingUrl = a.recording_url || a.audio_url || (directMatch ? directMatch[0] : null);
+  // Recording SID only (from the SID fields or an old description). Audio is fetched by SID through the
+  // authenticated proxy; stored URLs are never passed on.
+  const recordingSid = activityRecordingSid(a);
   const callSid = a.call_sid || a.provider_sid || (typeof a.id === "string" && a.id.startsWith("call_") ? a.id.replace("call_", "") : null);
 
   return {
@@ -155,11 +155,9 @@ function activityToMessage(a) {
     call_notes: callNotes,
     provider_sid: a.provider_sid || callSid || "",
     call_sid: callSid,
-    has_recording: Boolean(a.has_recording || recordingSid || recordingUrl),
+    has_recording: Boolean(a.has_recording || recordingSid),
     recording_sid: recordingSid,
     last_recording_sid: recordingSid,
-    recording_url: recordingUrl,
-    audio_url: recordingUrl,
     sub_account_id: a.sub_account_id || null,
     time: new Date(a.created_date || a.timestamp || Date.now()).toLocaleString(),
     rawDate: a.created_date || a.timestamp,

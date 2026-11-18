@@ -271,6 +271,7 @@ const AuthenticatedApp = () => {
         <Route path="contacts/:contactId" element={<ContactDetail />} />
         <Route path="phone-system" element={<AccountPhoneSystem />} />
         <Route path="recordings" element={<AccountRecordings />} />
+        <Route path="recordings/:recordingId" element={<AccountRecordings />} />
         <Route path="memberships" element={<AccountMemberships />} />
         <Route path="media-storage" element={<AccountMediaStorage />} />
         <Route path="app-marketplace" element={<AccountAppMarketplace />} />

@@ -4,7 +4,7 @@ import { Switch } from "@/components/ui/switch";
 import { NativeSelect, TextInput } from "../ui";
 import { DocumentTemplateField } from "../actionFields/ActionExtras";
 import { MAX_SCHEDULE_CONTACTS, SCHEDULE_AUDIENCES, SCHEDULE_FREQUENCY_OPTIONS, WEEKDAY_OPTIONS } from "./extraTriggers";
-import { useFormQuestions, useScopedList } from "./useScopedLookups";
+import { useCourseLessons, useFormQuestions, useScopedList } from "./useScopedLookups";
 
 /**
  * Renderers for trigger field kinds that panels.jsx TriggerField doesn't know: { [kind]: Component }.
@@ -64,6 +64,43 @@ function ListSelect({ kind, value, onChange, anyLabel, emptyHint }) {
 const CalendarField = (p) => <ListSelect kind="calendars" anyLabel="Any calendar" emptyHint="No booking calendars yet - create one under Settings → Calendars." {...p} />;
 const OfferField = (p) => <ListSelect kind="offers" anyLabel="Any offer" emptyHint="No membership offers yet." {...p} />;
 const ProductField = (p) => <ListSelect kind="products" anyLabel="Any product" {...p} />;
+
+/** Membership course (sub-account's Courses). Changing it clears a lesson picked from the old course. */
+function CourseField({ value, onChange, config }) {
+  const { items, loading } = useScopedList("courses");
+  return (
+    <>
+      <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value, config?.lesson_id ? { lesson_id: "" } : undefined)}>
+        <option value="">{loading ? "Loading…" : "Any course"}</option>
+        <Missing value={value} items={items} label="course no longer exists" />
+        {items.map((c) => <option key={c.id} value={c.id}>{c.name}{c.status === "draft" ? " (draft)" : ""}</option>)}
+      </NativeSelect>
+      {!loading && !items.length && <span className={hint}>No courses yet - create one under Memberships → Courses.</span>}
+    </>
+  );
+}
+
+/** One lesson of the chosen course (empty = any lesson). */
+function LessonField({ value, onChange, config }) {
+  const courseId = config?.course_id || "";
+  const { items, loading } = useCourseLessons(courseId);
+  if (!courseId) return <span className="block text-xs text-ink-3">Any lesson of any course. Choose a course first to pick one lesson.</span>;
+  const modules = Array.from(new Set(items.map((l) => l.module)));
+  const grouped = modules.length > 1 || (modules.length === 1 && modules[0]);
+  return (
+    <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{loading ? "Loading lessons…" : "Any lesson in this course"}</option>
+      {!loading && <Missing value={value} items={items} label="lesson no longer exists" />}
+      {grouped
+        ? modules.map((mod) => (
+          <optgroup key={mod || "_other"} label={mod || "More lessons"}>
+            {items.filter((l) => l.module === mod).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </optgroup>
+        ))
+        : items.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+    </NativeSelect>
+  );
+}
 
 function WorkflowField({ value, onChange, lookups }) {
   const items = lookups?.workflows || [];
@@ -277,6 +314,8 @@ export const EXTRA_FIELD_KINDS = {
   toggle: ToggleField,
   calendar: CalendarField,
   offer: OfferField,
+  course: CourseField,
+  lesson: LessonField,
   pay_product: ProductField,
   workflow: WorkflowField,
   date_field: DateFieldPicker,

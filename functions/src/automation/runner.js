@@ -76,7 +76,8 @@ function contactName(contact) {
 
 /** Same scope rules as guard.requireAccountAccess, for a stored uid. */
 function userCanAccessSubAccount(profile, subAccount) {
-  if (!profile || (profile.status || "active") !== "active" || !subAccount) return false;
+  // Explicit "active" only (as guard.requireActiveUser): a profile with no status was never approved.
+  if (!profile || profile.status !== "active" || !subAccount) return false;
   if (isPlatformAdmin(profile)) return true;
   const agencyId = subAccount.agency_id || null;
   if (!agencyId || profile.agency_id !== agencyId) return false;

@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchRecordingBlob } from "@/lib/recordingService";
 
 /**
- * Loads a recording's audio (through the authenticated proxy) and exposes it as
- * an object URL an <audio> element can play. Cleans up after itself.
+ * Loads a recording's audio (through the authenticated proxy, by recording SID only) and exposes it as an object
+ * URL an <audio> element can play. Cleans up after itself. `retry()` fetches again after an error.
  */
 export default function useRecordingAudio(recordingSid) {
   const [state, setState] = useState({ url: null, blob: null, loading: false, error: null });
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     if (!recordingSid) {
@@ -18,7 +20,7 @@ export default function useRecordingAudio(recordingSid) {
     const controller = new AbortController();
     setState({ url: null, blob: null, loading: true, error: null });
 
-    fetchRecordingBlob(recordingSid, controller.signal)
+    fetchRecordingBlob(recordingSid, { signal: controller.signal })
       .then((blob) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
@@ -34,7 +36,7 @@ export default function useRecordingAudio(recordingSid) {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [recordingSid]);
+  }, [recordingSid, attempt]);
 
-  return state;
+  return { ...state, retry };
 }

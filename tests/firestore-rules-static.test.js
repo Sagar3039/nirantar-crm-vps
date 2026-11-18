@@ -83,7 +83,8 @@ describe('firestore.rules - users cannot grant themselves access', () => {
     const users = allows(blocks.Users);
     const create = users.find((a) => a.ops.includes('create'));
     const update = users.find((a) => a.ops.includes('update'));
-    assert.match(create.cond, /privilegedUserFields\(\)/);
+    // Profiles are created only by Cloud Functions (create: false); a browser create would at least need the filter.
+    assert.match(create.cond, /^\s*false\s*$|privilegedUserFields\(\)/);
     assert.match(update.cond, /privilegedUserFields\(\)/);
   });
 });

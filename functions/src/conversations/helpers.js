@@ -330,7 +330,8 @@ const AGENCY_OWNER_ROLES = new Set(["agency_owner", "agency_admin", "admin", "ow
  * and people whose messaging permission was switched off.
  */
 function userCanAccessSubAccount(profile, subAccount, uid, { forSending = false } = {}) {
-  if (!profile || (profile.status || "active") !== "active" || !subAccount) return false;
+  // Explicit "active" only (as guard.requireActiveUser): a profile with no status was never approved.
+  if (!profile || profile.status !== "active" || !subAccount) return false;
   if (forSending) {
     const scopedRole = profile.subaccount_access?.[subAccount.id]?.role;
     if ((scopedRole || profile.role) === "viewer") return false;

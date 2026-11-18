@@ -63,12 +63,16 @@ export function failedRunsByWorkflow(runs) {
  */
 export async function loadTransferLookups(accountId) {
   const scoped = (coll) => getDocs(query(collection(db, coll), where("sub_account_id", "==", accountId))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
-  const [emailTemplates, smsRaw, snippets, pipelines, triggerLinks, campaigns, forms, customFields, workflows, staff, subAccount] = await Promise.all([
+  const [emailTemplates, smsRaw, snippets, pipelines, triggerLinks, campaigns, forms, customFields, workflows, staff, subAccount, courses] = await Promise.all([
     scoped("EmailTemplate"), scoped("SmsTemplate"), scoped("Snippet"), scoped("Pipeline"), scoped("TriggerLink"), scoped("Campaign"), scoped("Form"),
     scoped("CustomField"), scoped("Automation"), listAssignees(accountId).catch(() => []),
     getDoc(doc(db, "SubAccount", accountId)).then((s) => (s.exists() ? s.data() : null)),
+    scoped("Course"),
   ]);
   if (!subAccount) throw Object.assign(new Error("Sub-account not found."), { code: "not-found" });
+  // Membership lesson triggers re-link a lesson inside its course (workflowTransfer.js); no courses = no lessons to read.
+  const liveCourses = courses.filter((c) => !c.deleted_at);
+  const lessons = liveCourses.length ? await scoped("Lesson") : [];
   return {
     loading: false,
     timezone: typeof subAccount.timezone === "string" ? subAccount.timezone : "",
@@ -82,6 +86,8 @@ export async function loadTransferLookups(accountId) {
     opportunityCustomFields: customFields.filter((f) => f.object_type === "Opportunity").map((f) => ({ id: f.id, name: f.field_name || f.name || "" })),
     workflows: workflows.filter((w) => !w.deleted_at).map((w) => ({ id: w.id, name: w.name || "" })),
     staff: (staff || []).map((m) => ({ id: m.id, name: m.name || m.email || "", email: m.email || "" })),
+    courses: liveCourses.map((c) => ({ id: c.id, name: c.title || c.name || "" })),
+    lessons: lessons.map((l) => ({ id: l.id, name: l.title || "", course_id: l.course_id || "" })),
   };
 }
 

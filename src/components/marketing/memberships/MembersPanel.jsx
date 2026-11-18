@@ -1,143 +1,350 @@
-import { useMemo, useState } from "react";
-import { UserPlus, Users, Copy, ExternalLink } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { AlertTriangle, ChevronRight, Copy, Download, ExternalLink, FileUp, Loader2, RotateCw, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Toolbar, SearchInput, Pagination } from "@/components/app/kit";
-import { confirmAction } from "@/components/app/confirm";
-import { callFn, portalUrl } from "./membershipsApi";
+import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Toolbar, SearchInput } from "@/components/app/kit";
+import LockedButton from "@/components/access/LockedButton";
+import { downloadCsvFile } from "@/utils/csvHelper";
+import {
+  callFn, portalUrl, findMemberByEmail, grantsForMembers, activeGrantsForOffer, membersByIds, listMembersPage,
+} from "./membershipsApi";
+import { isActiveGrant, isEmail, normalizeEmail, memberProgressPct, plural, sq, toMembersCsv } from "./membershipsModel";
+import MemberDetailSheet from "./MemberDetailSheet";
+import ImportMembersDialog from "./ImportMembersDialog";
 
+const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
+const nf = new Intl.NumberFormat();
+const EXPORT_CAP = 20000;
 
-/** Members and their access grants. Every change goes through the member* callables. */
-export default function MembersPanel({ accountId, members, access, offers, courses, lessons, progress, onChanged }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+/**
+ * Members (one page of 50 at a time) and their access grants. Filters live in the URL (?q, ?status, ?offer) and
+ * so does the open member (?member). Every change goes through the member* / membershipsStaff callables.
+ */
+export default function MembersPanel({
+  accountId, members, loading, loadingMore, hasMore, ordered, error, onLoadMore, onRetry, onMerge,
+  stats, offers, courses, canEdit, onChanged,
+}) {
+  const [params, setParams] = useSearchParams();
+  const q = params.get("q") || "";
+  const status = params.get("status") || "all";
+  const offerFilter = params.get("offer") || "";
+  const selectedId = params.get("member") || "";
+
+  const [searchText, setSearchText] = useState(q);
+  const [grants, setGrants] = useState({}); // memberId -> [MemberAccess]
+  const [offerMembers, setOfferMembers] = useState(null); // { offerId, ids:Set, loading, error }
+  const [lookup, setLookup] = useState(""); // "", "searching", "none"
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [form, setForm] = useState({ email: "", name: "", offerId: "" });
+  const [importOpen, setImportOpen] = useState(false);
+  const [form, setForm] = useState({ email: "", name: "", offerId: "", sendWelcome: true });
   const [saving, setSaving] = useState(false);
-  const [busy, setBusy] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [version, setVersion] = useState(0); // bump to re-run the offer filter after changes
+  const fetchedGrants = useRef(new Set());
+
+  const activeOffers = useMemo(() => offers.filter((o) => o.status === "active"), [offers]);
+  const offerById = useMemo(() => new Map(offers.map((o) => [o.id, o])), [offers]);
+
+  const setParam = useCallback((key, value) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set(key, value); else next.delete(key);
+      return next;
+    }, { replace: true });
+  }, [setParams]);
+
+  // Search box -> ?q (debounced) and an exact-email lookup for members beyond the loaded pages.
+  useEffect(() => { setSearchText((cur) => (cur.trim() === q ? cur : q)); }, [q]);
+  useEffect(() => {
+    const t = setTimeout(() => { if (searchText.trim() !== q) setParam("q", searchText.trim()); }, 300);
+    return () => clearTimeout(t);
+  }, [searchText, q, setParam]);
+
+  useEffect(() => {
+    const email = normalizeEmail(q);
+    if (!isEmail(email) || members.some((m) => m.email === email)) { setLookup(""); return undefined; }
+    let live = true;
+    setLookup("searching");
+    findMemberByEmail(accountId, email)
+      .then((found) => { if (!live) return; onMerge(found); setLookup(found.length ? "" : "none"); })
+      .catch(() => { if (live) setLookup(""); });
+    return () => { live = false; };
+    // members intentionally left out: a merge must not start a second lookup
+  }, [accountId, q, onMerge]);
+
+  // Grants for the loaded members only (pills + export), fetched once per member.
+  const loadGrants = useCallback(async (ids, { force = false } = {}) => {
+    const want = ids.filter((id) => force || !fetchedGrants.current.has(id));
+    if (!want.length) return;
+    want.forEach((id) => fetchedGrants.current.add(id));
+    try {
+      const list = await grantsForMembers(accountId, want);
+      setGrants((prev) => {
+        const next = { ...prev };
+        for (const id of want) next[id] = [];
+        for (const g of list) (next[g.member_id] ||= []).push(g);
+        return next;
+      });
+    } catch (e) {
+      want.forEach((id) => fetchedGrants.current.delete(id));
+      console.warn("[memberships] grants failed:", e?.message);
+    }
+  }, [accountId]);
+
+  useEffect(() => { loadGrants(members.map((m) => m.id)); }, [members, loadGrants]);
+
+  // ?member=<id> for someone outside the loaded pages (shared link): fetch just that member.
+  useEffect(() => {
+    if (!selectedId || loading || members.some((m) => m.id === selectedId)) return;
+    membersByIds(accountId, [selectedId]).then(onMerge).catch(() => null);
+    // members left out on purpose: one lookup per selected id
+  }, [accountId, selectedId, loading, onMerge]);
+
+  // Offer filter: who holds the offer (beyond the loaded pages too).
+  useEffect(() => {
+    if (!offerFilter) { setOfferMembers(null); return undefined; }
+    let live = true;
+    setOfferMembers({ offerId: offerFilter, ids: new Set(), loading: true, error: "" });
+    (async () => {
+      try {
+        const list = await activeGrantsForOffer(accountId, offerFilter);
+        const ids = new Set(list.map((g) => g.member_id));
+        const known = new Set(members.map((m) => m.id));
+        const missing = [...ids].filter((id) => !known.has(id));
+        if (missing.length) onMerge(await membersByIds(accountId, missing.slice(0, 500)));
+        if (live) setOfferMembers({ offerId: offerFilter, ids, loading: false, error: "" });
+      } catch (e) {
+        if (live) setOfferMembers({ offerId: offerFilter, ids: new Set(), loading: false, error: e.message || "Could not filter by offer." });
+      }
+    })();
+    return () => { live = false; };
+  }, [accountId, offerFilter, onMerge, version]);
+
+  /** After grants / revokes / imports: forget cached grants, reload page 1 and the totals. */
+  const refreshAll = useCallback(() => {
+    fetchedGrants.current.clear();
+    setGrants({});
+    Promise.resolve(onChanged?.()).catch(() => null).finally(() => setVersion((v) => v + 1));
+  }, [onChanged]);
 
   const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return members
-      .filter((m) => !q || `${m.name || ""} ${m.email}`.toLowerCase().includes(q))
-      .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
-  }, [members, search]);
-  const shown = rows.slice((page - 1) * pageSize, page * pageSize);
+    const needle = q.trim().toLowerCase();
+    return members.filter((m) => {
+      if (needle && !`${m.name || ""} ${m.email || ""}`.toLowerCase().includes(needle)) return false;
+      if (status !== "all" && (status === "active" ? m.status !== "active" : m.status === "active")) return false;
+      if (offerFilter && !(offerMembers?.ids || new Set()).has(m.id)) return false;
+      return true;
+    });
+  }, [members, q, status, offerFilter, offerMembers]);
 
-  const lessonCount = useMemo(() => {
-    const map = {};
-    for (const l of lessons) map[l.course_id] = (map[l.course_id] || 0) + 1;
-    return map;
-  }, [lessons]);
-
-  const progressFor = (member) => {
-    const grants = access.filter((a) => a.member_id === member.id && !a.revoked_at);
-    const courseIds = new Set(grants.flatMap((a) => a.course_ids || []));
-    const total = [...courseIds].reduce((s, id) => s + (lessonCount[id] || 0), 0);
-    const done = progress.filter((p) => p.member_id === member.id && courseIds.has(p.course_id)).length;
-    return total ? Math.round((done / total) * 100) : 0;
-  };
+  const filtered = Boolean(q || status !== "all" || offerFilter);
+  const selectedMember = members.find((m) => m.id === selectedId) || null;
+  const total = stats?.members;
 
   const invite = async () => {
+    const email = normalizeEmail(form.email);
+    if (!isEmail(email)) { toast.error("Enter a valid email address."); return; }
     if (!form.offerId) { toast.error("Choose the offer to grant."); return; }
     setSaving(true);
     try {
-      await callFn("memberGrantAccess", { accountId, email: form.email, name: form.name, offerId: form.offerId });
-      toast.success(`Access granted. ${form.email} can sign in at the member portal.`);
+      const res = await callFn("memberGrantAccess", { accountId, email, name: form.name.trim(), offerId: form.offerId, sendWelcomeEmail: form.sendWelcome });
+      const offerName = offerById.get(form.offerId)?.name || "the offer";
+      const mailNote = res?.welcome_email?.status === "failed" ? " The welcome email could not be sent; use Resend Login Link." : form.sendWelcome ? " A welcome email with their sign-in link is on its way." : "";
+      toast.success(`${email} now has ${sq(offerName)}.${mailNote}`);
       setInviteOpen(false);
-      setForm({ email: "", name: "", offerId: "" });
-      onChanged?.();
-    } catch (e) { toast.error(e.message); } finally { setSaving(false); }
+      setForm({ email: "", name: "", offerId: "", sendWelcome: true });
+      refreshAll();
+    } catch (e) { toast.error(e.message || "Could not grant access."); } finally { setSaving(false); }
   };
 
-  const revoke = async (member, grant = null) => {
-    const ok = await confirmAction({
-      title: grant ? `Revoke "${grant.offer_name}" from ${member.email}?` : `Revoke all access for ${member.email}?`,
-      description: grant ? "They lose the courses in this offer right away. You can grant it again later." : "They can no longer sign in to the member portal. You can grant access again later.",
-      confirmText: grant ? "Revoke Offer" : "Revoke Access",
-      tone: "danger",
-    });
-    if (!ok) return;
-    setBusy(member.id);
-    try {
-      await callFn("memberRevokeAccess", { accountId, memberId: member.id, ...(grant ? { offerId: grant.offer_id } : {}) });
-      onChanged?.();
-    } catch (e) { toast.error(e.message); } finally { setBusy(""); }
+  const openGrant = (member = null) => {
+    setForm({ email: member?.email || "", name: member?.name || "", offerId: "", sendWelcome: true });
+    setInviteOpen(true);
   };
 
   const copyPortal = async () => {
     try { await navigator.clipboard.writeText(portalUrl(accountId)); toast.success("Portal link copied"); } catch { toast.error("Could not copy. Select the link and copy it manually."); }
   };
 
+  /** Export every member matching the filters (loads the remaining pages first). */
+  const exportCsv = async () => {
+    setExporting(true);
+    const t = toast.loading("Preparing the export…");
+    try {
+      let all = [...members];
+      if (hasMore) {
+        all = [];
+        let cursor = null;
+        let useOrder = ordered;
+        for (;;) {
+          const page = await listMembersPage(accountId, { cursor, ordered: useOrder, pageSize: 500 });
+          useOrder = page.ordered;
+          all.push(...page.items);
+          if (!page.hasMore || all.length >= EXPORT_CAP) break;
+          cursor = page.cursor;
+        }
+      }
+      const needGrants = all.map((m) => m.id).filter((id) => !grants[id]);
+      const extra = needGrants.length ? await grantsForMembers(accountId, needGrants) : [];
+      const byMember = { ...grants };
+      for (const id of needGrants) byMember[id] = [];
+      for (const g of extra) (byMember[g.member_id] ||= []).push(g);
+      const needle = q.trim().toLowerCase();
+      const out = all.filter((m) => {
+        if (needle && !`${m.name || ""} ${m.email || ""}`.toLowerCase().includes(needle)) return false;
+        if (status !== "all" && (status === "active" ? m.status !== "active" : m.status === "active")) return false;
+        if (offerFilter && !(byMember[m.id] || []).some((g) => g.offer_id === offerFilter && isActiveGrant(g))) return false;
+        return true;
+      });
+      if (!out.length) { toast.error("No members match these filters.", { id: t }); return; }
+      downloadCsvFile(toMembersCsv(out, { grantsByMember: byMember }), `members-${new Date().toISOString().slice(0, 10)}.csv`);
+      toast.success(`Exported ${plural(out.length, "member")}${all.length >= EXPORT_CAP ? ` (first ${nf.format(EXPORT_CAP)})` : ""}`, { id: t });
+    } catch (e) {
+      toast.error(e.message || "Could not export members.", { id: t });
+    } finally { setExporting(false); }
+  };
+
+  const clearFilters = () => {
+    setSearchText("");
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      ["q", "status", "offer"].forEach((k) => next.delete(k));
+      return next;
+    }, { replace: true });
+  };
+
+  const grantButton = canEdit
+    ? <Button size="sm" onClick={() => openGrant()} disabled={!activeOffers.length} title={activeOffers.length ? undefined : "Create an active offer first"}><UserPlus aria-hidden="true" />Grant Access</Button>
+    : <LockedButton size="sm" icon={UserPlus} accountId={accountId} {...LOCK}>Grant Access</LockedButton>;
+  const importButton = canEdit
+    ? <Button size="sm" variant="outline" onClick={() => setImportOpen(true)} disabled={!activeOffers.length}><FileUp aria-hidden="true" />Import CSV</Button>
+    : <LockedButton size="sm" icon={FileUp} accountId={accountId} {...LOCK}>Import CSV</LockedButton>;
+
+  const countLine = loading
+    ? "Loading members…"
+    : filtered
+      ? `${plural(rows.length, "member")} match${rows.length === 1 ? "es" : ""}${hasMore ? " among those loaded" : ""}`
+      : `Showing ${nf.format(members.length)}${typeof total === "number" ? ` of ${nf.format(total)}` : hasMore ? "+" : ""} ${members.length === 1 && !hasMore ? "member" : "members"}`;
+
   return (
     <div className="flex flex-col gap-6">
       <Section title="Member Portal" description="Members sign in here with a one-time email link and see only the courses they have access to.">
         <div className="flex flex-wrap items-center gap-2">
           <code className="min-w-0 flex-1 truncate rounded-lg border border-line bg-surface-3 px-3 py-2 font-mono text-[12.5px] text-ink-2">{portalUrl(accountId)}</code>
-          <Button variant="outline" size="sm" onClick={copyPortal}><Copy aria-hidden="true" />Copy Link</Button>
-          <Button asChild variant="ghost" size="sm">
-            <a href={portalUrl(accountId)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Open</a>
+          <Button variant="outline" size="sm" className="h-9" onClick={copyPortal}><Copy aria-hidden="true" />Copy Link</Button>
+          <Button asChild variant="ghost" size="sm" className="h-9">
+            <a href={portalUrl(accountId)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Open<span className="sr-only"> member portal (new tab)</span></a>
           </Button>
         </div>
       </Section>
 
       <Section
         title="Members"
-        actions={<Button size="sm" onClick={() => setInviteOpen(true)} disabled={!offers.length}><UserPlus aria-hidden="true" />Grant Access</Button>}
+        actions={(
+          <>
+            <Button size="sm" variant="ghost" onClick={exportCsv} disabled={exporting || loading || !members.length}>
+              {exporting ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Download aria-hidden="true" />}Export CSV
+            </Button>
+            {importButton}
+            {grantButton}
+          </>
+        )}
         flush
       >
-        <Toolbar className="border-y border-line px-5 py-3">
-          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search members" size="sm" />
+        <Toolbar className="flex-wrap border-y border-line px-5 py-3">
+          <SearchInput value={searchText} onChange={setSearchText} placeholder="Search name or email" size="sm" aria-label="Search members" />
+          <NativeSelect size="sm" className="w-[140px]" value={status} onChange={(e) => setParam("status", e.target.value === "all" ? "" : e.target.value)} aria-label="Filter by status">
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="revoked">Revoked</option>
+          </NativeSelect>
+          <NativeSelect size="sm" className="w-[200px]" value={offerFilter} onChange={(e) => setParam("offer", e.target.value)} aria-label="Filter by offer">
+            <option value="">All offers</option>
+            {offers.map((o) => <option key={o.id} value={o.id}>{o.name}{o.status !== "active" ? " (inactive)" : ""}</option>)}
+          </NativeSelect>
+          {filtered && <Button variant="ghost" size="sm" onClick={clearFilters}>Clear Filters</Button>}
+          <p className="ml-auto text-[12px] tabular-nums text-ink-3" role="status">{countLine}</p>
         </Toolbar>
-        {rows.length === 0 ? (
+
+        {!ordered && !loading && <p className="border-b border-line px-5 py-2 text-[12px] text-amber-300">Newest-first sorting isn’t available yet, so members load in a fixed order.</p>}
+        {offerMembers?.error && <p role="alert" className="border-b border-line px-5 py-2 text-[12px] text-red-300">{offerMembers.error}</p>}
+        {lookup === "searching" && <p role="status" className="border-b border-line px-5 py-2 text-[12px] text-ink-3">Looking up {q}…</p>}
+
+        {loading || (offerFilter && (!offerMembers || offerMembers.loading || offerMembers.offerId !== offerFilter)) ? (
+          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">Loading members…</p>
+        ) : error && !members.length ? (
+          <EmptyState compact icon={AlertTriangle} title="Members didn’t load" body={error} action={<Button size="sm" onClick={onRetry}><RotateCw aria-hidden="true" />Retry</Button>} />
+        ) : rows.length === 0 ? (
           <EmptyState
             compact
             icon={Users}
-            title={members.length ? "No members match" : "No members yet"}
-            body={offers.length ? "Grant access by email, or share the portal link for free offers. Buyers of paid offers are added automatically." : "Create an offer first, then grant it to people."}
+            title={filtered ? "No members match" : "No members yet"}
+            body={filtered
+              ? (lookup === "none" ? `No member uses ${q}.` : hasMore ? "Load more members, or search an exact email address." : "Try other filters.")
+              : activeOffers.length ? "Grant access by email, import a CSV, or share the portal link for free offers. Buyers of paid offers are added automatically." : "Create an offer first, then grant it to people."}
+            action={filtered ? <Button size="sm" variant="outline" onClick={clearFilters}>Clear Filters</Button> : null}
           />
         ) : (
-          <>
-            <ul className="divide-y divide-line">
-              {shown.map((m) => {
-                const grants = access.filter((a) => a.member_id === m.id && !a.revoked_at);
-                return (
-                  <li key={m.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5">
-                    <div className="mr-auto min-w-0">
-                      <p className="truncate text-[13.5px] font-medium text-ink">{m.name || m.email}</p>
-                      <p className="truncate text-[12px] text-ink-3">{m.name ? `${m.email} · ` : ""}Joined {fmtDate(m.created_at)}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {grants.map((g) => (
-                        <button
-                          key={g.offer_id}
-                          type="button"
-                          onClick={() => revoke(m, g)}
-                          title={`Revoke ${g.offer_name}`}
-                          className="rounded-full focus-visible:ring-2 focus-visible:ring-primary/40"
-                        >
-                          <StatusPill tone={g.source === "purchase" ? "blue" : "neutral"}>{g.offer_name || "Offer"}</StatusPill>
-                        </button>
-                      ))}
-                    </div>
-                    <span className="w-24 text-right text-[12px] tabular-nums text-ink-3">{progressFor(m)}% done</span>
-                    <StatusPill tone={m.status === "active" ? "green" : "red"}>{m.status === "active" ? "Active" : "Revoked"}</StatusPill>
-                    {m.status === "active" && (
-                      <Button variant="ghost" size="sm" className="hover:text-red-300" disabled={busy === m.id} onClick={() => revoke(m)}>
-                        {busy === m.id ? "Revoking…" : "Revoke"}
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            <Pagination page={page} pageSize={pageSize} total={rows.length} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }} className="border-t border-line px-5 py-3" />
-          </>
+          <ul className="divide-y divide-line">
+            {rows.map((m) => {
+              const active = (grants[m.id] || []).filter(isActiveGrant);
+              const pct = memberProgressPct(m);
+              return (
+                <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setParam("member", m.id)}
+                    className="mr-auto min-w-0 flex-1 basis-48 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <span className="block truncate text-[13.5px] font-medium text-ink hover:text-blue-300">{m.name || m.email}</span>
+                    <span className="block truncate text-[12px] text-ink-3">{m.name ? `${m.email} · ` : ""}Joined {fmtDate(m.created_at)}</span>
+                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5" aria-label="Offers">
+                    {active.slice(0, 3).map((g) => (
+                      <StatusPill key={g.offer_id} tone={g.source === "purchase" ? "blue" : "neutral"}>{g.offer_name || offerById.get(g.offer_id)?.name || "Offer"}</StatusPill>
+                    ))}
+                    {active.length > 3 && <span className="text-[12px] text-ink-4">+{active.length - 3}</span>}
+                  </div>
+                  <span className="w-20 text-right text-[12px] tabular-nums text-ink-3" title="Lessons completed across their courses">
+                    {pct === null ? <span aria-label="No progress data">—</span> : `${pct}% done`}
+                  </span>
+                  <StatusPill tone={m.status === "active" ? "green" : "red"}>{m.status === "active" ? "Active" : "Revoked"}</StatusPill>
+                  <Button variant="ghost" size="sm" className="h-9" onClick={() => setParam("member", m.id)} aria-label={`View ${m.name || m.email}`}>
+                    View<ChevronRight aria-hidden="true" />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {!loading && hasMore && (
+          <div className="flex justify-center border-t border-line px-5 py-3">
+            <Button variant="outline" size="sm" className="h-9" onClick={onLoadMore} disabled={loadingMore}>
+              {loadingMore ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}Load More Members
+            </Button>
+          </div>
         )}
       </Section>
+
+      <MemberDetailSheet
+        open={Boolean(selectedId)}
+        onOpenChange={(o) => { if (!o) setParam("member", ""); }}
+        accountId={accountId}
+        memberId={selectedId}
+        fallbackMember={selectedMember}
+        fallbackGrants={grants[selectedId]}
+        offers={offers}
+        courses={courses}
+        canEdit={canEdit}
+        onGrant={(m) => openGrant(m)}
+        onChanged={refreshAll}
+      />
+
+      <ImportMembersDialog open={importOpen} onOpenChange={setImportOpen} accountId={accountId} offers={activeOffers} onDone={refreshAll} />
 
       <FormDialog
         open={inviteOpen}
@@ -158,13 +365,16 @@ export default function MembersPanel({ accountId, members, access, offers, cours
           <Field label="Offer" required>
             <NativeSelect value={form.offerId} onChange={(e) => setForm({ ...form, offerId: e.target.value })}>
               <option value="">Choose an offer</option>
-              {offers.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name} ({(o.course_ids || []).map((id) => courses.find((c) => c.id === id)?.title).filter(Boolean).length} courses)
-                </option>
-              ))}
+              {activeOffers.map((o) => {
+                const n = (o.course_ids || []).filter((id) => courses.some((c) => c.id === id)).length;
+                return <option key={o.id} value={o.id}>{o.name} ({plural(n, "course")})</option>;
+              })}
             </NativeSelect>
           </Field>
+          <label className="flex items-start gap-2 text-[13px] text-ink-2">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-blue-600" checked={form.sendWelcome} onChange={(e) => setForm({ ...form, sendWelcome: e.target.checked })} />
+            <span>Send the welcome email with their sign-in link</span>
+          </label>
         </div>
       </FormDialog>
     </div>

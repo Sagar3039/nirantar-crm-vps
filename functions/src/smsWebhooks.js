@@ -109,7 +109,7 @@ const smsInbound = onRequest(async (req, res) => {
   console.log(`[smsInbound] Received inbound message from ${from} to ${to} (MessageSid: ${messageSid}, AccountSid: ${accountSid})`);
 
   const cred = await getTwilioCredDocForInbound(accountSid, to, from);
-  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "smsInbound" })) {
     console.warn(`[smsInbound] Invalid Twilio signature or credentials not found for AccountSid: ${accountSid}`);
     res.status(403).send("Invalid Twilio signature");
     return;
@@ -259,7 +259,7 @@ const smsStatusCallback = onRequest(async (req, res) => {
   const to = req.body.To;
 
   const cred = await getTwilioCredDocForInbound(accountSid, to);
-  if (!cred || !isValidTwilioRequest(req, cred.auth_token)) {
+  if (!cred || !isValidTwilioRequest(req, cred.auth_token, { functionName: "smsStatusCallback" })) {
     res.status(403).send("Invalid Twilio signature");
     return;
   }

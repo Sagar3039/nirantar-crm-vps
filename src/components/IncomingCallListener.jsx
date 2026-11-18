@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Phone, PhoneOff, Mic, MicOff, Circle, Square, User } from "lucide-react";
+import { Phone, PhoneOff, Mic, MicOff, User } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { functions } from "@/lib/firebase";
-import { httpsCallable } from "@/lib/callable";
 import { getTwilioVoiceToken } from "@/lib/twilioTokenGenerator";
+import CallRecordingControl from "@/components/recordings/CallRecordingControl";
 
 /**
  * Answers inbound calls in the browser. While someone is inside a sub-account, one Twilio Device is registered
@@ -20,14 +19,12 @@ export default function IncomingCallListener({ accountId }) {
   const [incoming, setIncoming] = useState(null); // { call, from, contactName, contactId }
   const [active, setActive] = useState(null); // same shape, once answered
   const [muted, setMuted] = useState(false);
-  const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
 
   const clear = useCallback(() => {
     setIncoming(null);
     setActive(null);
     setMuted(false);
-    setRecording(false);
     setSeconds(0);
   }, []);
 
@@ -63,6 +60,9 @@ export default function IncomingCallListener({ accountId }) {
           from: call.parameters?.From || "Unknown number",
           contactName: p.get("contactName") || "",
           contactId: p.get("contactId") || "",
+          // The sub-account the call was made to (voiceInbound sends it). It can differ from the one being viewed
+          // when the person works in several sub-accounts; recording and the contact link must use the call's own.
+          accountId: p.get("accountId") || accountId,
         };
         setIncoming(info);
         const end = () => clear();
@@ -132,22 +132,10 @@ export default function IncomingCallListener({ accountId }) {
     setMuted(next);
   };
 
-  const toggleRecording = async () => {
-    const callSid = active?.call.parameters?.CallSid;
-    if (!callSid) return;
-    try {
-      const res = await httpsCallable(functions, "invoke")({ action: recording ? "stopRecording" : "startRecording", accountId, callSid });
-      if (res.data?.data?.success === false) throw new Error(res.data.data.error);
-      setRecording(!recording);
-      toast.success(recording ? "Recording stopped" : "Recording started");
-    } catch (err) {
-      toast.error(err?.message || "Could not change the recording.");
-    }
-  };
-
   const shown = incoming || active;
   if (!shown) return null;
   const who = shown.contactName && shown.contactName !== shown.from ? shown.contactName : shown.from;
+  const callAccountId = shown.accountId || accountId;
 
   return (
     <div role="dialog" aria-live="assertive" aria-label={active ? "Call in progress" : "Incoming call"}
@@ -162,7 +150,7 @@ export default function IncomingCallListener({ accountId }) {
           {who !== shown.from && <p className="truncate font-mono text-[12px] text-ink-3">{shown.from}</p>}
         </div>
         {shown.contactId && (
-          <Link to={`/account/${accountId}/contacts/${shown.contactId}`} title="Open contact" aria-label="Open contact"
+          <Link to={`/account/${callAccountId}/contacts/${shown.contactId}`} title="Open contact" aria-label="Open contact"
             className="grid h-8 w-8 place-items-center rounded-lg text-ink-3 hover:bg-surface-3 hover:text-ink">
             <User className="h-4 w-4" aria-hidden="true" />
           </Link>
@@ -174,15 +162,21 @@ export default function IncomingCallListener({ accountId }) {
           <Button type="button" className="bg-emerald-600 hover:bg-emerald-500" onClick={accept}><Phone aria-hidden="true" /> Answer</Button>
         </div>
       ) : (
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          <Button type="button" variant="outline" onClick={toggleMute} aria-pressed={muted}>
-            {muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />} {muted ? "Unmute" : "Mute"}
-          </Button>
-          <Button type="button" variant="outline" onClick={toggleRecording} aria-pressed={recording}>
-            {recording ? <Square aria-hidden="true" /> : <Circle aria-hidden="true" className="text-rose-400" />} {recording ? "Stop" : "Record"}
-          </Button>
-          <Button type="button" variant="destructive" onClick={hangUp}><PhoneOff aria-hidden="true" /> End</Button>
-        </div>
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <Button type="button" variant="outline" onClick={toggleMute} aria-pressed={muted}>
+              {muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />} {muted ? "Unmute" : "Mute"}
+            </Button>
+            <Button type="button" variant="destructive" onClick={hangUp}><PhoneOff aria-hidden="true" /> End</Button>
+          </div>
+          {/* Same Record / Pause / Stop control as the dialer: picks up a policy recording already running. */}
+          <CallRecordingControl
+            accountId={callAccountId}
+            callSid={active.call.parameters?.CallSid || null}
+            connected
+            className="mt-2"
+          />
+        </>
       )}
     </div>
   );

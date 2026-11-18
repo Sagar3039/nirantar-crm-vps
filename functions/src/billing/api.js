@@ -60,6 +60,18 @@ async function resolveTarget(request, data) {
   return { scope, key: `sub_${accountId}`, agencyId: sub.agency_id, accountId, caller };
 }
 
+/** Is the caller a billing admin of anything (same people resolveTarget admits, without a named target)? */
+async function mayManageSomeBilling(caller) {
+  const p = caller.profile || {};
+  if (guard.isPlatformAdmin(p) || (guard.isAgencyOwner(p) && p.agency_id)) return true;
+  if (guard.isSubAccountAdmin(p)) return true;
+  const scopedAdmin = Object.entries(p.subaccount_access || {})
+    .some(([id, a]) => a && a.status !== "suspended" && guard.isSubAccountAdmin(p, id));
+  if (scopedAdmin) return true;
+  const owned = await db.collection("SubAccount").where("owner_uid", "==", caller.uid).limit(1).get();
+  return !owned.empty;
+}
+
 // -------------------------------------------------------------- billing ----
 const billing = onCall(
   wrap(async (request) => {
@@ -84,6 +96,13 @@ const billing = onCall(
     // right customer. Test mode needs no setup.
     if (action === "card_setup") {
       const caller = await guard.requireActiveUser(request);
+      // Only people who can add a card somewhere: the target's billing admins when the browser names one
+      // (resolveTarget), otherwise an agency owner, platform admin or sub-account admin/owner - the card form
+      // (src/lib/billingApi.js cardSetup) sends no target today. Staff / viewers never get a SetupIntent.
+      if (data.scope || data.accountId || data.agencyId) await resolveTarget(request, data);
+      else if (!(await mayManageSomeBilling(caller))) {
+        throw new HttpsError("permission-denied", "Only account admins can add a payment card.");
+      }
       await enforceRateLimit("billing_card_setup", caller.uid, 10);
       const p = require("./provider").getProvider();
       if (p.name !== "stripe" || typeof p.createSetupIntent !== "function") return { mode: "test" };
@@ -403,7 +422,7 @@ const billingTick = onSchedule({ schedule: "every day 02:00", timeZone: "Asia/Ko
 });
 
 /** Daily: purge sub-accounts past their undo window, deletion reminders, purge expired agencies. */
-const lifecycleTick = onSchedule({ schedule: "every day 03:00", timeZone: "Asia/Kolkata", maxInstances: 1 }, async () => {
+const lifecycleTick = onSchedule({ schedule: "every day 03:00", timeZone: "Asia/Kolkata", maxInstances: 1, timeoutSeconds: 540 }, async () => {
   const out = await billingService().lifecycle.tick();
   console.log("[lifecycleTick]", JSON.stringify(out));
 });

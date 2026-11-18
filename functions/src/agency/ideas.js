@@ -1,8 +1,9 @@
 /**
  * Ideas board (agency page /ideas). Platform-wide `Idea` docs, written only through the `ideas` callable:
  *   { title, body, category, status, votes, voter_uids[], created_by, created_by_name, created_by_agency_id, created_at, updated_at }
- * Any active user may list, create, vote and unvote (one vote per uid). The author may delete their own idea;
- * platform admins may delete any idea and set its status.
+ * Any active agency team member (or platform admin) may list, create, vote and unvote (one vote per uid). The author
+ * may delete their own idea; platform admins may delete any idea and set its status. Authors from other agencies are
+ * shown by display name only (see authorName).
  */
 const STATUSES = ["open", "planned", "in_progress", "done", "declined"];
 const CATEGORIES = ["general", "contacts", "conversations", "calendars", "opportunities", "payments", "marketing", "automation", "sites", "reporting", "agency", "mobile"];
@@ -21,8 +22,20 @@ function cleanText(v, field, { min = 0, max }) {
   return s;
 }
 
+/**
+ * The author's name as `viewer` ({ isAdmin, agencyId }) may see it. The board is platform-wide, so another agency's
+ * people never see an e-mail address: older ideas stored the author's e-mail when they had no display name.
+ */
+function authorName(d, viewer) {
+  const name = typeof d.created_by_name === "string" ? d.created_by_name.trim() : "";
+  if (!name) return null;
+  if (!name.includes("@")) return name;
+  if (viewer?.isAdmin || (viewer?.agencyId && viewer.agencyId === d.created_by_agency_id)) return name;
+  return "An agency";
+}
+
 /** What the browser sees: never the full voter list, just whether the caller voted. */
-function present(id, d, uid) {
+function present(id, d, uid, viewer = null) {
   return {
     id,
     title: d.title,
@@ -32,7 +45,7 @@ function present(id, d, uid) {
     votes: d.votes || 0,
     voted: Array.isArray(d.voter_uids) && d.voter_uids.includes(uid),
     mine: d.created_by === uid,
-    created_by_name: d.created_by_name || null,
+    created_by_name: authorName(d, viewer),
     created_at: d.created_at,
   };
 }
@@ -41,18 +54,18 @@ function createIdeasService({ db, now = () => Date.now() }) {
   const col = () => db.collection("Idea");
   const iso = () => new Date(now()).toISOString();
 
-  async function list({ uid, status = null, sort = "top" }) {
+  async function list({ uid, viewer = null, status = null, sort = "top" }) {
     let q = col();
     if (status && STATUSES.includes(status)) q = q.where("status", "==", status);
     const snap = await q.limit(500).get();
-    const items = snap.docs.map((d) => present(d.id, d.data(), uid));
+    const items = snap.docs.map((d) => present(d.id, d.data(), uid, viewer));
     items.sort((a, b) => (sort === "new"
       ? String(b.created_at).localeCompare(String(a.created_at))
       : b.votes - a.votes || String(b.created_at).localeCompare(String(a.created_at))));
     return { items, statuses: STATUSES, categories: CATEGORIES };
   }
 
-  async function create({ uid, profile, data }) {
+  async function create({ uid, viewer = null, profile, data }) {
     const title = cleanText(data.title, "Title", { min: 4, max: 120 });
     const body = cleanText(data.body ?? "", "Description", { max: 2000 });
     const category = CATEGORIES.includes(data.category) ? data.category : "general";
@@ -60,15 +73,16 @@ function createIdeasService({ db, now = () => Date.now() }) {
     const doc = {
       title, body, category, status: "open", votes: 1, voter_uids: [uid],
       created_by: uid,
-      created_by_name: profile?.display_name || profile?.email || null,
+      // Display name only: the board is platform-wide, an e-mail address is never stored for others to see.
+      created_by_name: profile?.display_name || null,
       created_by_agency_id: profile?.agency_id || null,
       created_at: t, updated_at: t,
     };
     const ref = await col().add(doc);
-    return { idea: present(ref.id, doc, uid) };
+    return { idea: present(ref.id, doc, uid, viewer) };
   }
 
-  async function vote({ uid, ideaId, up }) {
+  async function vote({ uid, viewer = null, ideaId, up }) {
     if (!ideaId) throw new IdeaError("invalid-argument", "ideaId is required.");
     const ref = col().doc(String(ideaId));
     return db.runTransaction(async (tx) => {
@@ -77,7 +91,7 @@ function createIdeasService({ db, now = () => Date.now() }) {
       const d = snap.data();
       const voters = Array.isArray(d.voter_uids) ? d.voter_uids : [];
       const has = voters.includes(uid);
-      if (up === has) return { idea: present(snap.id || ref.id, d, uid) };
+      if (up === has) return { idea: present(snap.id || ref.id, d, uid, viewer) };
       const next = {
         ...d,
         voter_uids: up ? [...voters, uid] : voters.filter((v) => v !== uid),
@@ -85,11 +99,11 @@ function createIdeasService({ db, now = () => Date.now() }) {
         updated_at: iso(),
       };
       tx.set(ref, next);
-      return { idea: present(snap.id || ref.id, next, uid) };
+      return { idea: present(snap.id || ref.id, next, uid, viewer) };
     });
   }
 
-  async function setStatus({ uid, isAdmin, ideaId, status }) {
+  async function setStatus({ uid, viewer = null, isAdmin, ideaId, status }) {
     if (!isAdmin) throw new IdeaError("permission-denied", "Only platform admins can change the status of an idea.");
     if (!STATUSES.includes(status)) throw new IdeaError("invalid-argument", `status must be one of ${STATUSES.join(", ")}.`);
     const ref = col().doc(String(ideaId || ""));
@@ -97,7 +111,7 @@ function createIdeasService({ db, now = () => Date.now() }) {
     if (!snap.exists) throw new IdeaError("not-found", "Idea not found.");
     const next = { ...snap.data(), status, updated_at: iso() };
     await ref.set(next);
-    return { idea: present(ref.id, next, uid) };
+    return { idea: present(ref.id, next, uid, viewer) };
   }
 
   async function remove({ uid, isAdmin, ideaId }) {

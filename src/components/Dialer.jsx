@@ -1,12 +1,13 @@
 import { db, functions, auth } from "@/lib/firebase";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, setDoc } from "firebase/firestore";
-import { useState, useEffect, useRef } from "react";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, setDoc, limit } from "firebase/firestore";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { describeTwilioError } from '@/lib/twilioError';
 import { formatCallDuration, formatCallTimer } from '@/lib/callUtils';
 import { HoldAudioManager } from "@/utils/holdAudio";
 import { renderTemplate } from "@/lib/templateRender";
 import { listScoped } from "@/lib/tenantScope";
+import { afterCallPatch, newCallActivity, phoneLookupCandidates } from "@/lib/callLog";
 
 // --- Web Audio tone helpers ---
 
@@ -35,6 +36,20 @@ const _deleteDoc = async (coll, id) => {
 const _getDoc = async (coll, id) => {
   const snap = await getDoc(doc(db, coll, id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+};
+/** One contact in the sub-account whose phone matches the dialed number (bounded query, not a full scan). */
+const findContactByPhone = async (accountId, phone) => {
+  const candidates = phoneLookupCandidates(phone);
+  if (!accountId || candidates.length === 0) return null;
+  try {
+    const snap = await getDocs(
+      query(collection(db, "Contact"), where("sub_account_id", "==", accountId), where("phone", "in", candidates), limit(1))
+    );
+    return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+  } catch (err) {
+    console.warn("Contact lookup for the call log failed:", err?.code || err);
+    return null;
+  }
 };
 
 function createAudioCtx() {
@@ -813,12 +828,16 @@ export default function Dialer({ accountId: propAccountId }) {
   const callAttemptStartRef = useRef(null);
   const callStartRef = useRef(null);
   const callDurationRef = useRef(0);
-  const currentCallSidRef = useRef(null);
+  const currentCallSidRef = useRef(null); // CallSid of the current / just-ended call only (cleared at every dial and after logging)
   const recordedThisCallRef = useRef(false); // true once a recording started/was running on the current call
   const twilioDeviceRef = useRef(null);
   const twilioCallRef = useRef(null);
   const heldRef = useRef(false);
   const holdAudioManagerRef = useRef(null);
+  // Stable, so the recording control's state sync isn't restarted by every Dialer render.
+  const markCallRecorded = useCallback(() => {
+    recordedThisCallRef.current = true;
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -906,6 +925,10 @@ export default function Dialer({ accountId: propAccountId }) {
     callAttemptStartRef.current = Date.now();
     callStartRef.current = null;
     callDurationRef.current = 0;
+    // A new call: forget the previous call's SID, so if this one fails before Twilio gives it a SID, its notes
+    // don't land on the previous call's Activity.
+    currentCallSidRef.current = null;
+    recordedThisCallRef.current = false;
 
     // Unlock audio playback within user gesture
     unlockAudio();
@@ -1003,6 +1026,7 @@ export default function Dialer({ accountId: propAccountId }) {
       twilioDeviceRef.current = device;
 
       recordedThisCallRef.current = false;
+      currentCallSidRef.current = null;
       const params = { To: target, From: fromNum, accountId };
       const call = await device.connect({ params });
       twilioCallRef.current = call;
@@ -1364,58 +1388,81 @@ export default function Dialer({ accountId: propAccountId }) {
     const duration = Math.max(0, Number(callDurationRef.current) || 0);
     const dialed = input;
     const finalNotes = notes || callNotes;
+    // Both read before the reset below. No SID (the call failed before Twilio gave it one): a new Activity is
+    // written below - never the previous call's.
     const callSid = currentCallSidRef.current;
+    const hadRecording = Boolean(recordedThisCallRef.current);
+    currentCallSidRef.current = null;
     recordedThisCallRef.current = false;
     setAfterCall(false);
     setInput("");
     setCallNotes("");
 
-    try {
-      // Find matching contact
-      const contacts = await _getDocs("Contact", { sub_account_id: accountId });
-      const cleanDialed = dialed.replace(/\D/g, "");
-      const contact = contacts?.find(c => {
-        const cleanPhone = (c.phone || "").replace(/\D/g, "");
-        return cleanPhone && (cleanPhone.includes(cleanDialed) || cleanDialed.includes(cleanPhone));
+    // The after-call view is already closed, so a failed save keeps the notes in a toast the agent can copy.
+    const reportNotSaved = (err) => {
+      console.error("Failed to log call:", err);
+      const hasNotes = Boolean(String(finalNotes || "").trim());
+      toast.error(hasNotes ? "Couldn't save call notes - copy them before closing" : "Couldn't save this call to the activity log", {
+        duration: hasNotes ? Infinity : 8000,
+        closeButton: true,
+        description: hasNotes ? finalNotes : undefined,
+        action: hasNotes
+          ? {
+              label: "Copy",
+              onClick: (e) => {
+                e?.preventDefault?.(); // keep the toast open
+                Promise.resolve()
+                  .then(() => navigator.clipboard.writeText(finalNotes))
+                  .then(
+                    () => toast.success("Notes copied"),
+                    () => toast.error("Could not copy - select the text and copy it manually.")
+                  );
+              },
+            }
+          : undefined,
       });
+    };
 
-      const user = await auth.currentUser;
-      const formattedDuration = formatCallDuration(duration);
-
-      const activityData = {
-        type: 'call',
-        title: 'Outbound Call to ' + dialed,
-        description: `Duration: ${formattedDuration}. Disposition: ${disposition || 'Completed'}.${finalNotes ? ` Notes: ${finalNotes}` : ''}`,
-        contact_id: contact?.id || null,
-        contact_name: contact ? `${contact.first_name || ""} ${contact.last_name || ""}`.trim() : dialed,
-        sub_account_id: accountId,
-        owner_email: user?.email || '',
-        status: 'completed',
-        duration_seconds: duration,
-        notes: finalNotes || '',
-        disposition: disposition || 'Completed',
-        from_number: selectedNumber || '',
-        to_number: dialed,
-        call_sid: callSid || '',
-        provider_sid: callSid || '',
-        has_recording: Boolean(recordedThisCallRef.current),
-        created_date: new Date().toISOString()
-      };
-
+    try {
       if (callSid) {
+        // The voice webhooks already keep Activity/call_<sid> (status, duration, created_date, contact). Only add
+        // what the agent entered here, so nothing the server wrote is overwritten.
         try {
-          const docRef = doc(db, "Activity", `call_${callSid}`);
-          await setDoc(docRef, activityData, { merge: true });
+          await updateDoc(doc(db, "Activity", `call_${callSid}`), afterCallPatch({ disposition, notes: finalNotes, hadRecording }));
           return;
         } catch (e) {
-          console.warn("Could not setDoc on call_${callSid}:", e);
+          // Only a missing Activity is created below (the rules can report a missing doc as permission-denied; if
+          // it does exist, that create is an update and is refused the same way). Anything else: leave it alone.
+          if (e?.code !== "not-found" && e?.code !== "permission-denied") {
+            reportNotSaved(e);
+            return;
+          }
         }
       }
 
-      // Save to database
+      // No server record of this call: write a complete one.
+      const contact = await findContactByPhone(accountId, dialed);
+      const activityData = newCallActivity({
+        dialed,
+        fromNumber: selectedNumber,
+        callSid,
+        contact,
+        ownerEmail: auth.currentUser?.email,
+        accountId,
+        durationSeconds: duration,
+        formattedDuration: formatCallDuration(duration),
+        disposition,
+        notes: finalNotes,
+        hadRecording,
+      });
+
+      if (callSid) {
+        await setDoc(doc(db, "Activity", `call_${callSid}`), activityData);
+        return;
+      }
       await _addDoc("Activity", activityData);
     } catch (err) {
-      console.error("Failed to log call:", err);
+      reportNotSaved(err);
     }
   };
 
@@ -1572,9 +1619,7 @@ export default function Dialer({ accountId: propAccountId }) {
               onTickTimer={(sec) => {
                 callDurationRef.current = sec;
               }}
-              onRecordingStateChange={() => {
-                recordedThisCallRef.current = true;
-              }}
+              onRecordingStateChange={markCallRecorded}
             />
           ) : afterCall ? (
             <AfterCallView

@@ -41,7 +41,32 @@ class LifecycleError extends Error {
 }
 const precondition = (msg) => new LifecycleError("failed-precondition", msg);
 
-function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }) {
+/** Recordings on legal hold survive a sub-account purge (evidence), together with their audio at Twilio. */
+const onLegalHold = (data) => Boolean(data && data.legal_hold === true);
+const PAGE = 300;
+const RECORDING_PAGE = 200;
+/** Time for deleting recording audio at Twilio in one run (lifecycleTick has timeoutSeconds 540). */
+const RECORDING_PURGE_BUDGET_MS = 400000;
+/**
+ * A sub-account whose recording audio still can't be deleted this many days after its purge started (Twilio keeps
+ * refusing, or the Twilio account that holds it is gone) is finished anyway: the remaining CallRecording docs and the
+ * credentials are deleted and a `sub_account.recording_audio_abandoned` event names the Twilio account(s) to clean
+ * up by hand. Without this the sub-account (and its Twilio secrets) would be kept forever.
+ */
+const RECORDING_PURGE_GIVE_UP_DAYS = 30;
+const RECORDING_COUNTS = ["media_deleted", "already_gone", "unverified", "failed", "held", "skipped_time_budget"];
+
+/**
+ * Twilio keeps call audio until it is deleted there. `purgeRecordingMedia(accountId, docs, { budgetMs })` deletes
+ * the audio of these CallRecording docs and returns counts plus `done`: the ids whose audio is gone (default:
+ * lib/callRecording.purgeRecordingMediaDocs). Only those docs are deleted here. Injected so tests run without Twilio.
+ */
+const defaultPurgeRecordingMedia = (accountId, docs, opts = {}) =>
+  require("../lib/callRecording").purgeRecordingMediaDocs(accountId, docs, { budgetMs: opts.budgetMs });
+
+function createLifecycle({
+  db, clock = () => Date.now(), deleteAuthUser = null, purgeRecordingMedia = defaultPurgeRecordingMedia, timer = () => Date.now(),
+}) {
   const col = (n) => db.collection(n);
   const iso = (ms) => new Date(ms).toISOString();
 
@@ -53,17 +78,95 @@ function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }
     }
   }
 
-  /** Deletes every document of `coll` where field == value, in pages. Returns how many. */
-  async function deleteWhere(coll, field, value) {
+  /**
+   * Deletes every document of `coll` where field == value (except those `keep` returns true for), in pages. Each
+   * page starts after the previous one, so documents that are kept (legal hold) never block the ones behind them.
+   */
+  async function deleteWhere(coll, field, value, keep = null) {
     let total = 0;
+    let after = null;
     for (;;) {
-      const snap = await col(coll).where(field, "==", value).limit(300).get();
+      let q = col(coll).where(field, "==", value);
+      if (after) q = q.startAfter(after);
+      const snap = await q.limit(PAGE).get();
       if (snap.empty) break;
-      for (const d of snap.docs) await col(coll).doc(d.id).delete();
-      total += snap.docs.length;
-      if (snap.docs.length < 300) break;
+      for (const d of snap.docs) {
+        if (keep && keep(d.data())) continue;
+        await col(coll).doc(d.id).delete();
+        total++;
+      }
+      if (snap.docs.length < PAGE) break;
+      after = snap.docs[snap.docs.length - 1];
     }
     return total;
+  }
+
+  /**
+   * Deletes the sub-account's call audio at Twilio (while its Twilio credentials still exist), then the
+   * CallRecording doc of each recording whose audio is gone. Docs whose audio delete failed or ran out of time are
+   * KEPT for the next run; recordings on legal hold are kept with their audio. Stops at `deadline` (timer() ms).
+   * Returns null when the sub-account has no recordings, else counts, `remaining` (non-held docs left, at least)
+   * and `complete` (true = no recording left that isn't on legal hold).
+   */
+  async function purgeRecordingAudio(accountId, deadline) {
+    if (!purgeRecordingMedia) {
+      const n = await deleteWhere("CallRecording", "sub_account_id", accountId, onLegalHold);
+      return n ? { docs_deleted: n, remaining: 0, complete: true } : null;
+    }
+    const out = { docs_deleted: 0, remaining: 0, complete: false };
+    for (const k of RECORDING_COUNTS) out[k] = 0;
+    let seen = 0;
+    let toDelete = 0; // docs not on legal hold, among those seen
+    let reachedEnd = false;
+    let after = null;
+    try {
+      for (;;) {
+        let q = col("CallRecording").where("sub_account_id", "==", accountId);
+        if (after) q = q.startAfter(after);
+        const snap = await q.limit(RECORDING_PAGE).get();
+        if (snap.empty) { reachedEnd = true; break; }
+        const left = deadline - timer();
+        if (left <= 0) { out.out_of_time = true; break; } // this page and the rest wait for the next run
+        const page = new Set();
+        for (const d of snap.docs) if (!onLegalHold(d.data())) page.add(d.id);
+        seen += snap.docs.length;
+        toDelete += page.size;
+        const r = (await purgeRecordingMedia(accountId, snap.docs, { budgetMs: left })) || {};
+        for (const k of RECORDING_COUNTS) out[k] += Number(r[k]) || 0;
+        for (const id of Array.isArray(r.done) ? r.done : []) {
+          if (!page.delete(id)) continue; // only this page's docs, never a held one, never twice
+          await col("CallRecording").doc(id).delete();
+          out.docs_deleted++;
+        }
+        if (snap.docs.length < RECORDING_PAGE) { reachedEnd = true; break; }
+        if (Number(r.skipped_time_budget) > 0) { out.out_of_time = true; break; }
+        after = snap.docs[snap.docs.length - 1];
+      }
+    } catch (e) {
+      console.warn(`[lifecycle] ${accountId}: recording audio purge failed:`, e.message);
+      out.error = e.message;
+    }
+    if (seen === 0 && reachedEnd && !out.error) return null;
+    out.remaining = toDelete - out.docs_deleted;
+    if (!reachedEnd) out.more_not_checked = true;
+    out.complete = reachedEnd && !out.error && out.remaining === 0;
+    console.log(`[lifecycle] ${accountId}: recording audio purge`, JSON.stringify(out));
+    return out;
+  }
+
+  /** Gives up on the audio left at Twilio (see RECORDING_PURGE_GIVE_UP_DAYS): its docs go, the event says where. */
+  async function abandonRecordingAudio(accountId, agencyId, startedAt) {
+    const creds = await col("TwilioCredentials").where("sub_account_id", "==", accountId).limit(20).get();
+    const twilioAccounts = Array.from(new Set(creds.docs.map((d) => d.data().account_sid).filter(Boolean)));
+    const dropped = await deleteWhere("CallRecording", "sub_account_id", accountId, onLegalHold);
+    console.error(
+      `[lifecycle] ${accountId}: gave up deleting the Twilio audio of ${dropped} recording(s) after ${RECORDING_PURGE_GIVE_UP_DAYS} days;`,
+      `it stays in Twilio account(s) ${twilioAccounts.join(", ") || "(unknown)"}.`
+    );
+    await log("sub_account.recording_audio_abandoned", agencyId, {
+      sub_account: accountId, recordings: dropped, twilio_account_sids: twilioAccounts, purge_started_at: startedAt,
+    });
+    return dropped;
   }
 
   async function loadSub(accountId) {
@@ -152,12 +255,30 @@ function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }
   }
 
   // ---------------------------------------------------------------- purge ----
-  /** Permanently deletes one sub-account and everything in it. */
-  async function purgeSubAccount(accountId) {
+  /**
+   * Permanently deletes one sub-account and everything in it. The call audio at Twilio goes first; while some of it
+   * could not be deleted yet (Twilio error, out of time) the sub-account doc stays "pending_deletion" together with
+   * those CallRecording docs and its TwilioCredentials, and the next lifecycleTick carries on (everything else is
+   * already gone). Returns { ok, complete, documents }.
+   */
+  async function purgeSubAccount(accountId, { deadline = timer() + RECORDING_PURGE_BUDGET_MS } = {}) {
     const sub = await loadSub(accountId);
     const agencyId = sub?.agency_id || null;
-    let docs = 0;
-    for (const c of TENANT_COLLECTIONS) docs += await deleteWhere(c, "sub_account_id", accountId);
+    const nowIso = iso(clock());
+    const startedAt = sub?.purge_started_at || nowIso;
+    // Before any document goes: the media purge needs the CallRecording docs and the TwilioCredentials.
+    let recordingAudio = await purgeRecordingAudio(accountId, deadline);
+    if (recordingAudio && !recordingAudio.complete && clock() - Date.parse(startedAt) >= RECORDING_PURGE_GIVE_UP_DAYS * core.DAY) {
+      const abandoned = await abandonRecordingAudio(accountId, agencyId, startedAt);
+      recordingAudio = { ...recordingAudio, abandoned, complete: true };
+    }
+    const audioDone = !recordingAudio || recordingAudio.complete;
+    let docs = recordingAudio?.docs_deleted || 0;
+    for (const c of TENANT_COLLECTIONS) {
+      if (c === "CallRecording") continue; // purgeRecordingAudio: only after their audio is gone
+      if (c === "TwilioCredentials" && !audioDone) continue; // still needed to delete the audio left at Twilio
+      docs += await deleteWhere(c, "sub_account_id", accountId);
+    }
     // Users: drop the assignment; a user left with no sub-account and no agency role is removed.
     if (agencyId) {
       const users = await col("Users").where("agency_id", "==", agencyId).limit(5000).get();
@@ -172,15 +293,34 @@ function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }
       }
     }
     await col("BillingAccount").doc(`sub_${accountId}`).delete();
+    const audioLog = recordingAudio ? { recording_audio: recordingAudio } : {};
+    if (!audioDone) {
+      // Resume on the next lifecycleTick (it picks up "pending_deletion" sub-accounts whose purge_at has passed -
+      // also when this purge came from an agency purge).
+      if (sub) {
+        await saveSub({
+          ...sub, lifecycle_status: "pending_deletion", purge_at: sub.purge_at || nowIso, purge_started_at: startedAt,
+          purge_pending: "recording_audio", purge_last_run_at: nowIso,
+        });
+      } else {
+        console.warn(`[lifecycle] ${accountId}: no SubAccount doc to resume the recording audio purge from.`);
+      }
+      await log("sub_account.purge_pending", agencyId, { sub_account: accountId, documents: docs, ...audioLog });
+      return { ok: true, complete: false, documents: docs };
+    }
     await col("SubAccount").doc(accountId).delete();
-    await log("sub_account.purged", agencyId, { sub_account: accountId, documents: docs });
-    return { ok: true, documents: docs };
+    await log("sub_account.purged", agencyId, { sub_account: accountId, documents: docs, ...audioLog });
+    return { ok: true, complete: true, documents: docs };
   }
 
   /** Permanently deletes an agency: sub-accounts, users (and their logins), agency-level data. */
-  async function purgeAgency(agencyId) {
+  async function purgeAgency(agencyId, { deadline = timer() + RECORDING_PURGE_BUDGET_MS } = {}) {
     const subIds = await agencySubAccountIds(agencyId);
-    for (const id of subIds) await purgeSubAccount(id);
+    let pendingSubs = 0;
+    for (const id of subIds) {
+      const r = await purgeSubAccount(id, { deadline });
+      if (!r.complete) pendingSubs++; // finished by a later lifecycleTick
+    }
     for (const c of AGENCY_COLLECTIONS) await deleteWhere(c, "agency_id", agencyId);
     const users = await col("Users").where("agency_id", "==", agencyId).limit(5000).get();
     let removedUsers = 0;
@@ -192,8 +332,8 @@ function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }
     }
     await col("BillingAccount").doc(`agency_${agencyId}`).delete();
     await col("Agency").doc(agencyId).delete();
-    await log("agency.purged", agencyId, { sub_accounts: subIds.length, users: removedUsers });
-    return { ok: true, sub_accounts: subIds.length, users: removedUsers };
+    await log("agency.purged", agencyId, { sub_accounts: subIds.length, users: removedUsers, ...(pendingSubs ? { sub_accounts_pending: pendingSubs } : {}) });
+    return { ok: true, sub_accounts: subIds.length, users: removedUsers, sub_accounts_pending: pendingSubs };
   }
 
   // ----------------------------------------------------------------- tick ----
@@ -202,13 +342,16 @@ function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }
    * purges agencies whose retention ran out. Re-reads status right before deleting.
    */
   async function tick(now = clock()) {
-    const out = { sub_accounts_purged: 0, agencies_purged: 0, reminders: 0 };
+    const out = { sub_accounts_purged: 0, sub_accounts_purge_pending: 0, agencies_purged: 0, reminders: 0 };
+    // One recording-audio budget for the whole run (the function's timeout is 540 s).
+    const deadline = timer() + RECORDING_PURGE_BUDGET_MS;
     const pending = await col("SubAccount").where("lifecycle_status", "==", "pending_deletion").limit(500).get();
     for (const d of pending.docs) {
       const purgeAt = Date.parse(d.data().purge_at || "");
       if (Number.isFinite(purgeAt) && purgeAt <= now) {
-        await purgeSubAccount(d.id);
-        out.sub_accounts_purged++;
+        const r = await purgeSubAccount(d.id, { deadline });
+        if (r.complete) out.sub_accounts_purged++;
+        else out.sub_accounts_purge_pending++;
       }
     }
     for (const status of core.PURGEABLE_STATUSES) {
@@ -240,7 +383,7 @@ function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }
             continue;
           }
           if (now - finalAt < finalDays * core.DAY) continue;
-          await purgeAgency(agencyId);
+          await purgeAgency(agencyId, { deadline });
           out.agencies_purged++;
           continue;
         }
@@ -265,4 +408,4 @@ function createLifecycle({ db, clock = () => Date.now(), deleteAuthUser = null }
   };
 }
 
-module.exports = { createLifecycle, TENANT_COLLECTIONS, AGENCY_COLLECTIONS };
+module.exports = { createLifecycle, TENANT_COLLECTIONS, AGENCY_COLLECTIONS, RECORDING_PURGE_BUDGET_MS, RECORDING_PURGE_GIVE_UP_DAYS };

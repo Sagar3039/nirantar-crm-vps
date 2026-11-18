@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Page, PageHeader, Section, Segmented, StatCard, StatGrid, EmptyState, StatusPill, Toolbar, NativeSelect } from "@/components/app/kit";
 import SubAccountForm from "@/components/subaccounts/SubAccountForm";
 import { assignSubAccountOwnerAfterSave, stripLegacyOwnerEmail } from "@/lib/subAccountOwner";
+import { withCurrentRecordingSettings } from "@/utils/versionHistory";
 import { collection, query, where, getDocs, doc, updateDoc, addDoc, getDoc } from "firebase/firestore";
 import { db, functions } from "@/lib/firebase";
 import { httpsCallable } from "@/lib/callable";
@@ -241,7 +242,12 @@ export default function SubAccounts() {
 
       if (editing) {
         const cleanForm = stripLegacyOwnerEmail({ ...form, email: cleanEmail, owner_email: cleanEmail });
-        await _updateDoc("SubAccount", editing, { ...cleanForm, agency_id: targetAgencyId, email: cleanEmail, owner_email: cleanEmail });
+        // The form holds the whole row as it was when opened. Its settings.call_recording_* (changed only through the
+        // saveRecordingSettings callable) are swapped for the stored values, so the save never touches them.
+        const update = await withCurrentRecordingSettings(editing, {
+          ...cleanForm, agency_id: targetAgencyId, email: cleanEmail, owner_email: cleanEmail,
+        });
+        await _updateDoc("SubAccount", editing, update);
         const assignResult = await assignSubAccountOwnerAfterSave(editing, cleanForm);
         if (assignResult?.uid) {
           await _updateDoc("SubAccount", editing, {

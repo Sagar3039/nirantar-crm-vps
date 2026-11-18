@@ -46,7 +46,6 @@ export default function AccountAutomation() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user } = useAuth();
-  const lookups = useWorkflowLookups(accountId);
   const team = useTeam(accountId);
   const recent = useRecentRuns(accountId, 30);
 
@@ -95,6 +94,9 @@ export default function AccountAutomation() {
   const [copyItems, setCopyItems] = useState(null); // workflows to copy to other sub-accounts
   const [bulkResult, setBulkResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Membership courses / lessons (re-linking course filters on export, import and copy) are read only when a workflow
+  // here uses one, or while an import / copy is open (the file or the copy may bring one).
+  const lookups = useWorkflowLookups(accountId, { membership: importOpen || Boolean(copyItems) });
 
   const load = useCallback(async () => {
     if (!accountId) return;

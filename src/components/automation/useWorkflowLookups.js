@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { listAssignees } from "@/lib/crmApi";
+import { loadScopedList } from "./catalog/useScopedLookups";
+
+const NO_MEMBERSHIP = { courses: [], lessons: [] };
+/** Does a workflow (published config or saved draft) filter a trigger on a membership course / lesson? */
+const usesCourses = (w) => [w?.triggers, w?.draft?.triggers].some((list) => Array.isArray(list) && list.some((t) => t?.config && (t.config.course_id || t.config.lesson_id)));
 
 /**
  * Everything the builder needs to offer real choices: saved email templates,
@@ -9,8 +14,13 @@ import { listAssignees } from "@/lib/crmApi";
  * the sub-account's time zone. Every query is scoped to one sub-account.
  * (Contacts are searched on the server where needed - e.g. the Test dialog - so none are loaded here; `contacts`
  * stays an empty list for older callers.)
+ * Membership courses [{ id, name, status }] / lessons [{ id, name, course_id }] (names for export / import / copy) are
+ * read only when one of the sub-account's workflows filters on a course or lesson, or the caller asks (`membership`,
+ * e.g. while an import is open); until then both are empty lists.
  */
-export function useWorkflowLookups(accountId) {
+export function useWorkflowLookups(accountId, { membership = false } = {}) {
+  const [membershipLists, setMembershipLists] = useState(NO_MEMBERSHIP);
+  const [referencesCourses, setReferencesCourses] = useState(false);
   const [state, setState] = useState({ loading: true, emailTemplates: [], smsTemplates: [], pipelines: [], tags: [], customFields: [], calendars: [], opportunityCustomFields: [], lostReasons: [], contacts: [], staff: [], workflows: [], triggerLinks: [], forms: [], campaigns: [], timezone: "" });
 
   useEffect(() => {
@@ -42,6 +52,7 @@ export function useWorkflowLookups(accountId) {
       smsRaw.forEach((t) => sms.set(t.id, { id: t.id, name: t.name || t.title || "SMS template", body: t.body || "" }));
       snippets.filter((s) => s.type !== "email").forEach((t) => sms.set(t.id, { id: t.id, name: t.name || t.title || "Snippet", body: t.body || "" }));
       if (cancelled) return;
+      setReferencesCourses(workflows.some((w) => !w.deleted_at && usesCourses(w)));
       setState({
         loading: false,
         emailTemplates: emailTemplates.map((t) => ({ id: t.id, name: t.name || t.subject || "Email template", subject: t.subject || "" })),
@@ -74,5 +85,14 @@ export function useWorkflowLookups(accountId) {
     return () => { cancelled = true; };
   }, [accountId]);
 
-  return state;
+  const wantCourses = membership || referencesCourses;
+  useEffect(() => {
+    if (!accountId || !wantCourses) return undefined;
+    let alive = true;
+    Promise.all([loadScopedList("courses", accountId), loadScopedList("lessons", accountId)])
+      .then(([courses, lessons]) => { if (alive) setMembershipLists({ courses, lessons }); });
+    return () => { alive = false; };
+  }, [accountId, wantCourses]);
+
+  return useMemo(() => ({ ...state, ...membershipLists }), [state, membershipLists]);
 }

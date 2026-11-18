@@ -5,7 +5,8 @@ import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 
 const useEmulator = typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true';
 
-const firebaseConfig = {
+// Exported so the member portal can start its own, separately signed-in app (src/lib/portalFirebase.js).
+export const firebaseConfig = {
   apiKey: "AIzaSyBmFgASt1Oiv1MIRoja3FTrH6tSZBqW2Uo",
   authDomain: "nirantarcrm.firebaseapp.com",
   // Emulator runs can use a "demo-" project id so nothing can ever reach the live project.

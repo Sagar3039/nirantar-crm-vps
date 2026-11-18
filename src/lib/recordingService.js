@@ -1,6 +1,17 @@
 import app, { auth, db, functions } from "@/lib/firebase";
-import { collection, query, where, orderBy, limit, onSnapshot, doc, getDoc, updateDoc } from "firebase/firestore";
+import {
+  collection, query, where, orderBy, limit, startAfter, onSnapshot, doc, getDoc, getDocs,
+  getAggregateFromServer, count, sum, average,
+} from "firebase/firestore";
 import { httpsCallable } from "@/lib/callable";
+import {
+  DEFAULT_PAGE_SIZE, EXPORT_MAX_ROWS, planRecordingQuery, degradePlan, whereClausesFor, matchesClientFilters,
+  sanitizeRecording, isValidTimeZone,
+} from "@/components/recordings/recordingsQuery";
+
+export {
+  recordingsToCsv, csvCell, isTwilioMediaUrl, sanitizeRecording, retentionBadge, retentionDaysLeft, summarizeRows,
+} from "@/components/recordings/recordingsQuery";
 
 /**
  * Client side of call recording.
@@ -11,7 +22,8 @@ import { httpsCallable } from "@/lib/callable";
  *  - Recordings are documents in `CallRecording` (written only by Cloud
  *    Functions, readable by admins / staff granted "Access Call Recordings").
  *  - The audio is streamed by the `recordingAudio` function. Twilio's
- *    credentials never reach the browser.
+ *    credentials never reach the browser (Twilio media URLs on a doc are
+ *    stripped - players always go through the SID proxy).
  */
 
 // ---- Permissions (mirror firestore.rules + functions/src/lib/callRecording.js) ----
@@ -32,7 +44,7 @@ export function canAccessRecordings(user) {
   return value === true;
 }
 
-/** Delete recordings and change recording settings. */
+/** Delete / export recordings and change recording settings. */
 export const canManageRecordings = (user) => isAdminRole(user);
 
 /** Record during a live call. */
@@ -65,8 +77,19 @@ function functionsBaseUrl() {
 const blobCache = new Map(); // recordingSid -> Blob (small LRU so replays are instant)
 const BLOB_CACHE_MAX = 6;
 
-export async function fetchRecordingBlob(recordingSid, signal) {
-  if (blobCache.has(recordingSid)) {
+const isAbortSignal = (v) => Boolean(v) && typeof v.aborted === "boolean" && typeof v.addEventListener === "function";
+
+/**
+ * The audio of one recording, through the authenticated proxy.
+ *   fetchRecordingBlob(sid)                      - play (cached)
+ *   fetchRecordingBlob(sid, signal)              - play, abortable (older call style)
+ *   fetchRecordingBlob(sid, { download: true })  - audited download (?dl=1); always goes to the server
+ */
+export async function fetchRecordingBlob(recordingSid, options) {
+  const opts = isAbortSignal(options) ? { signal: options } : options || {};
+  const { download = false, signal } = opts;
+  if (!recordingSid) throw new Error("This recording has no audio.");
+  if (!download && blobCache.has(recordingSid)) {
     const cached = blobCache.get(recordingSid);
     blobCache.delete(recordingSid);
     blobCache.set(recordingSid, cached);
@@ -75,10 +98,8 @@ export async function fetchRecordingBlob(recordingSid, signal) {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error("Please sign in again to play recordings.");
 
-  const res = await fetch(`${functionsBaseUrl()}/recordingAudio?recording=${encodeURIComponent(recordingSid)}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal,
-  });
+  const url = `${functionsBaseUrl()}/recordingAudio?recording=${encodeURIComponent(recordingSid)}${download ? "&dl=1" : ""}`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal });
   if (!res.ok) {
     let message = "";
     try {
@@ -90,45 +111,205 @@ export async function fetchRecordingBlob(recordingSid, signal) {
   }
   const buffer = await res.arrayBuffer();
   const blob = new Blob([buffer], { type: res.headers.get("content-type") || "audio/mpeg" });
+  blobCache.delete(recordingSid);
   blobCache.set(recordingSid, blob);
   while (blobCache.size > BLOB_CACHE_MAX) blobCache.delete(blobCache.keys().next().value);
   return blob;
 }
 
 export function forgetRecordingBlobs(recordingSids) {
-  recordingSids.forEach((sid) => blobCache.delete(sid));
+  (recordingSids || []).forEach((sid) => blobCache.delete(sid));
 }
 
-// ---- Listing (live) ----
+const activityCache = new Map(); // callSid -> { disposition, notes } | null
+const contextCache = new Map(); // accountId -> { settings, timeZone, name }
 
-const toRecording = (d) => ({ id: d.id, ...d.data() });
-const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(a.created_date || ""));
+/** Drops cached audio and call details (call on sign-out so the next person can't replay them). */
+export function clearRecordingCache() {
+  blobCache.clear();
+  activityCache.clear();
+  contextCache.clear();
+}
+
+// ---- Listing ----
+
+const COLLECTION = "CallRecording";
+const toRecording = (d) => sanitizeRecording({ id: d.id, ...d.data() });
+const isMissingIndex = (err) => err?.code === "failed-precondition" || /requires an index/i.test(String(err?.message || ""));
+
+function buildQuery(accountId, server, { cursor = null, take = 0 } = {}) {
+  const parts = whereClausesFor(accountId, server).map(([field, op, value]) => where(field, op, value));
+  parts.push(orderBy("created_date", "desc"));
+  if (cursor) parts.push(startAfter(cursor));
+  if (take) parts.push(limit(take));
+  return query(collection(db, COLLECTION), ...parts);
+}
+
+/** Rows to read per round: more when some filters are checked in the browser, so a page still fills up. */
+const batchSizeFor = (plan, pageSize) => (plan.hasClientFilters ? Math.min(pageSize * 4, 200) : pageSize);
+
+function planFor(filters) {
+  const plan = planRecordingQuery(filters);
+  return filters.degraded ? degradePlan(plan) : plan;
+}
+
+async function pageWithPlan(accountId, plan, cursor, pageSize) {
+  const take = batchSizeFor(plan, pageSize);
+  const maxRounds = plan.hasClientFilters ? 5 : 1;
+  const items = [];
+  let last = cursor || null;
+  let hasMore = true;
+  for (let round = 0; round < maxRounds && hasMore && items.length < pageSize; round += 1) {
+    const snap = await getDocs(buildQuery(accountId, plan.server, { cursor: last, take }));
+    for (const d of snap.docs) {
+      const rec = toRecording(d);
+      if (matchesClientFilters(rec, plan.client)) items.push(rec);
+    }
+    if (snap.docs.length) last = snap.docs[snap.docs.length - 1];
+    hasMore = snap.docs.length === take;
+  }
+  return { items, cursor: last, hasMore };
+}
 
 /**
- * Live list of a sub-account's recordings, newest first. Uses the composite
- * index in firestore.indexes.json; if that isn't deployed yet it falls back
- * to an unordered query sorted in the browser so the page still works.
+ * One page of recordings, newest first.
+ * filters: { accountId, kind, direction, contactId, agentUid, phone, since, until, cursor, pageSize, degraded }
+ * Resolves { items, cursor, hasMore, degraded }. `cursor` is opaque - pass it back for the next page.
+ * If a composite index isn't deployed yet it retries on the base index and filters in the browser (degraded: true).
  */
-export function subscribeToRecordings(accountId, onNext, onError, max = 500) {
-  const base = collection(db, "CallRecording");
+export async function fetchRecordingsPage(filters = {}) {
+  const { accountId, cursor = null, pageSize = DEFAULT_PAGE_SIZE } = filters;
+  if (!accountId) throw new Error("accountId is required");
+  const plan = planFor(filters);
+  try {
+    return { ...(await pageWithPlan(accountId, plan, cursor, pageSize)), degraded: Boolean(filters.degraded) };
+  } catch (err) {
+    if (filters.degraded || !isMissingIndex(err) || !plan.hasEqualityFilters) throw err;
+    console.warn("CallRecording index still building - filtering in the browser for now.");
+    return { ...(await pageWithPlan(accountId, degradePlan(plan), cursor, pageSize)), degraded: true };
+  }
+}
+
+/**
+ * Live first page (same filters as fetchRecordingsPage). onNext({ items, cursor, hasMore, degraded }).
+ * Later pages are fetched with fetchRecordingsPage({ ...filters, cursor }). Returns the unsubscribe function.
+ */
+export function subscribeFirstPage(filters, onNext, onError) {
+  const { accountId, pageSize = DEFAULT_PAGE_SIZE } = filters || {};
+  if (!accountId) return () => {};
   let unsubscribe = () => {};
-  unsubscribe = onSnapshot(
-    query(base, where("sub_account_id", "==", accountId), orderBy("created_date", "desc"), limit(max)),
-    (snap) => onNext(snap.docs.map(toRecording)),
-    (err) => {
-      if (err?.code === "failed-precondition") {
-        console.warn("CallRecording index not deployed yet - sorting in the browser. Run: firebase deploy --only firestore:indexes");
-        unsubscribe = onSnapshot(
-          query(base, where("sub_account_id", "==", accountId)),
-          (snap) => onNext(snap.docs.map(toRecording).sort(newestFirst)),
-          onError
-        );
-      } else {
-        onError(err);
+  let stopped = false;
+  const listen = (plan, degraded) => {
+    const take = batchSizeFor(plan, pageSize);
+    unsubscribe = onSnapshot(
+      buildQuery(accountId, plan.server, { take }),
+      (snap) => {
+        onNext({
+          items: snap.docs.map(toRecording).filter((r) => matchesClientFilters(r, plan.client)),
+          cursor: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
+          hasMore: snap.docs.length === take,
+          degraded,
+        });
+      },
+      (err) => {
+        if (stopped) return;
+        if (!degraded && isMissingIndex(err) && plan.hasEqualityFilters) {
+          console.warn("CallRecording index still building - filtering in the browser for now.");
+          listen(degradePlan(plan), true);
+          return;
+        }
+        onError?.(err);
       }
+    );
+  };
+  listen(planFor(filters), Boolean(filters.degraded));
+  return () => {
+    stopped = true;
+    unsubscribe();
+  };
+}
+
+/**
+ * Pages through everything matching the filters (for CSV export), up to `max` rows.
+ * onProgress(rowsSoFar). Resolves { items, truncated }.
+ */
+export async function fetchAllRecordings(filters, { max = EXPORT_MAX_ROWS, onProgress, pageSize = 500 } = {}) {
+  let items = [];
+  let cursor = null;
+  let degraded = Boolean(filters?.degraded);
+  let hasMore = true;
+  while (hasMore && items.length < max) {
+    const res = await fetchRecordingsPage({ ...filters, cursor, degraded, pageSize: Math.min(pageSize, max - items.length) });
+    items = items.concat(res.items);
+    cursor = res.cursor;
+    degraded = res.degraded;
+    hasMore = res.hasMore && Boolean(cursor);
+    onProgress?.(Math.min(items.length, max));
+  }
+  return { items: items.slice(0, max), truncated: hasMore || items.length > max };
+}
+
+/**
+ * Totals for the filters from server aggregates: { total, seconds, average, voicemails } (voicemails is null when
+ * no index can count them). Resolves null when some filters can only be checked in the browser - use the loaded
+ * rows then. Rejects if the aggregate fails (e.g. index still building).
+ */
+export async function fetchRecordingStats(filters = {}) {
+  const { accountId } = filters;
+  if (!accountId) return null;
+  const plan = planFor(filters);
+  if (plan.hasClientFilters) return null;
+  const agg = (server, spec) => getAggregateFromServer(buildQuery(accountId, server), spec).then((s) => s.data());
+  const narrowed = Boolean(plan.server.contactId || plan.server.phone || plan.server.agentUid);
+  const voicemailCount = plan.server.kind
+    ? null
+    : narrowed
+      ? Promise.resolve(null) // no (contact | phone | agent) + kind index
+      : agg({ ...plan.server, kind: "voicemail" }, { n: count() }).then((d) => d.n || 0).catch(() => null);
+  const [all, vm] = await Promise.all([
+    agg(plan.server, { total: count(), seconds: sum("duration_seconds"), average: average("duration_seconds") }),
+    voicemailCount,
+  ]);
+  const total = Number(all.total) || 0;
+  return {
+    total,
+    seconds: Number(all.seconds) || 0,
+    average: Number(all.average) || 0,
+    voicemails: plan.server.kind ? (plan.server.kind === "voicemail" ? total : 0) : vm,
+  };
+}
+
+/** One recording by id (for deep links). Null when it doesn't exist or belongs to another sub-account. */
+export async function getRecording(accountId, recordingId) {
+  if (!accountId || !recordingId) return null;
+  const snap = await getDoc(doc(db, COLLECTION, recordingId));
+  if (!snap.exists()) return null;
+  const rec = toRecording(snap);
+  return rec.sub_account_id === accountId ? rec : null;
+}
+
+/** Disposition + notes from the call's Activity doc (call_<callSid>). Null when missing or not readable. */
+export async function fetchCallActivity(callSid) {
+  if (!callSid) return null;
+  if (activityCache.has(callSid)) return activityCache.get(callSid);
+  let result = null;
+  try {
+    const snap = await getDoc(doc(db, "Activity", `call_${callSid}`));
+    if (snap.exists()) {
+      const a = snap.data();
+      result = {
+        disposition: typeof a.disposition === "string" ? a.disposition : "",
+        // Only what the agent typed. `description` is the server's call summary (it can hold old Twilio media
+        // URLs and repeats the notes), so it is never shown as notes.
+        notes: typeof a.notes === "string" ? a.notes : "",
+      };
     }
-  );
-  return () => unsubscribe();
+  } catch (err) {
+    if (err?.code !== "permission-denied") console.debug("Could not read the call activity:", err?.message);
+    return null; // not cached: a later try may work
+  }
+  activityCache.set(callSid, result);
+  return result;
 }
 
 // ---- Delete ----
@@ -139,7 +320,7 @@ export async function deleteRecordings(accountId, recordingSids) {
   return res.data; // { success, deleted, failed: [{ recordingSid, error }] }
 }
 
-// ---- Settings (stored on SubAccount.settings) ----
+// ---- Settings (stored on SubAccount.settings, written by the saveRecordingSettings callable) ----
 
 export const RECORDING_MODES = [
   { value: "off", label: "Off", hint: "Only record when an agent presses Record" },
@@ -168,19 +349,53 @@ export function normalizeRecordingSettings(settings) {
   };
 }
 
-export async function loadRecordingSettings(accountId) {
+/** Recording settings, time zone and name of a sub-account (one read, cached until sign-out or a save). */
+export async function loadRecordingContext(accountId, { fresh = false } = {}) {
+  if (!fresh && contextCache.has(accountId)) return contextCache.get(accountId);
   const snap = await getDoc(doc(db, "SubAccount", accountId));
-  return normalizeRecordingSettings(snap.exists() ? snap.data().settings : null);
+  const data = snap.exists() ? snap.data() : {};
+  const ctx = {
+    settings: normalizeRecordingSettings(data.settings),
+    timeZone: isValidTimeZone(data.timezone) ? data.timezone : "",
+    name: data.name || data.business_name || data.company_name || "",
+  };
+  contextCache.set(accountId, ctx);
+  return ctx;
 }
 
+export async function loadRecordingSettings(accountId) {
+  return (await loadRecordingContext(accountId, { fresh: true })).settings;
+}
+
+function callableMessage(err, fallback) {
+  const code = String(err?.code || "");
+  if (code === "functions/not-found") return "Saving recording settings isn't available yet. Please try again shortly.";
+  const msg = String(err?.message || "").trim();
+  if (!msg || /^internal$/i.test(msg)) return fallback;
+  return msg;
+}
+
+/**
+ * Saves through the saveRecordingSettings callable (admins only; the server validates and may refuse with a message).
+ * Resolves the saved settings.
+ */
 export async function saveRecordingSettings(accountId, settings) {
-  await updateDoc(doc(db, "SubAccount", accountId), {
-    "settings.call_recording_mode": settings.mode,
-    "settings.call_recording_notice": settings.notice,
-    "settings.call_recording_notice_text": (settings.noticeText || "").trim().slice(0, 300),
-    "settings.call_recording_retention_days": settings.retentionDays || 0,
-    updated_at: new Date().toISOString(),
-  });
+  const payload = {
+    mode: settings.mode,
+    notice: Boolean(settings.notice),
+    noticeText: (settings.noticeText || "").trim().slice(0, 300),
+    retentionDays: Number(settings.retentionDays) || 0,
+  };
+  let res;
+  try {
+    res = await httpsCallable(functions, "saveRecordingSettings")({ accountId, settings: payload });
+  } catch (err) {
+    throw new Error(callableMessage(err, "Could not save recording settings."));
+  }
+  const data = res?.data?.data ?? res?.data ?? {};
+  if (data && data.success === false) throw new Error(data.error || data.message || "Could not save recording settings.");
+  contextCache.delete(accountId);
+  return payload;
 }
 
 // ---- Formatting ----

@@ -150,6 +150,21 @@ export const EXTRA_TRIGGER_GROUPS = [
       // memberships.js -> emit.emitMembership - config.offer_id
       { type: "membership_access_granted", label: "Membership access granted", icon: "UserCheck", desc: "Runs when the contact gets access to a membership offer (purchase, free offer or added by your team).", fields: [{ key: "offer_id", kind: "offer", label: "Offer (leave empty for any)" }] },
       { type: "membership_access_revoked", label: "Membership access revoked", icon: "UserMinus", desc: "Runs when the contact's access to a membership offer is removed.", fields: [{ key: "offer_id", kind: "offer", label: "Offer (leave empty for any)" }] },
+      // memberships.js (member portal progress) -> emit.emitMembership - config.course_id / lesson_id
+      // (engine.triggerMatches); the contact is the member's contact.
+      {
+        type: "membership_lesson_completed", label: "Lesson completed", icon: "CheckCircle2",
+        desc: "Runs when a member marks a lesson complete in your member portal. Their course progress is in {{trigger.progress_pct}}.",
+        fields: [
+          { key: "course_id", kind: "course", label: "Course (leave empty for any)" },
+          { key: "lesson_id", kind: "lesson", label: "Lesson (leave empty for any)" },
+        ],
+      },
+      {
+        type: "membership_course_completed", label: "Course completed", icon: "GraduationCap",
+        desc: "Runs when a member has completed every lesson of a course in your member portal.",
+        fields: [{ key: "course_id", kind: "course", label: "Course (leave empty for any)" }],
+      },
     ],
   },
   {

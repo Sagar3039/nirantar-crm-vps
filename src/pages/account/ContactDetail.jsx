@@ -21,7 +21,10 @@ import { formatCallDuration } from "@/lib/callUtils";
 import { validateContactForm, addTagsCaseInsensitive, checkContactDuplicates } from "@/utils/validation";
 import ContactDetailsPanel from "@/components/contacts/ContactDetailsPanel";
 import ConversationPanel from "@/components/contacts/ConversationPanel";
-import RecordingPlayer from "@/components/recordings/RecordingPlayer";
+import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
+import { canAccessRecordings } from "@/lib/recordingService";
+import { getScopedUser } from "@/lib/permissions";
+import { activityRecordingSid, stripRecordingUrls } from "@/lib/recordingPlayback";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, onSnapshot, arrayUnion, arrayRemove } from "firebase/firestore";
 import { listScoped } from "@/lib/tenantScope";
@@ -146,6 +149,8 @@ export default function ContactDetail() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user: authUser } = useAuth();
+  // Listening to call recordings needs "Access Call Recordings" in this sub-account (or an admin role).
+  const canPlayRecordings = canAccessRecordings(getScopedUser(authUser, accountId));
   const { numbers: twilioNumbers, defaultNumber } = useTwilioNumbers(accountId);
 
   // Core Data
@@ -416,7 +421,8 @@ export default function ContactDetail() {
 
         const serverMsgs = streamActs.map(a => {
           const isIncoming = a.direction === "inbound" || a.title?.includes("Received") || a.title?.includes("Inbound");
-          let text = a.description;
+          // Call / voicemail descriptions may hold a Twilio recording link (older voicemails): never show it.
+          let text = a.type === "call" || a.type === "voicemail" ? stripRecordingUrls(a.description) : a.description;
           if (a.type === "call") {
             const rawDur = a.duration_seconds ?? a.duration;
             if ((!text || text.includes("0m 0s") || text.includes("00 Min 00 Sec")) && rawDur != null && rawDur > 0) {
@@ -429,20 +435,17 @@ export default function ContactDetail() {
           }
 
           // Extract disposition & notes from description for call activities
-          let disposition = "";
-          let callNotes = "";
-          if (a.type === "call" && a.description) {
+          let disposition = a.type === "call" && typeof a.disposition === "string" ? a.disposition : "";
+          let callNotes = a.type === "call" && typeof a.notes === "string" ? a.notes : "";
+          if (a.type === "call" && a.description && !disposition && !callNotes) {
             const dispMatch = a.description.match(/Disposition:\s*([^.]+)/i);
             if (dispMatch) disposition = dispMatch[1].trim();
             const notesMatch = a.description.match(/Notes:\s*(.+)/i);
             if (notesMatch) callNotes = notesMatch[1].trim();
           }
 
-          // Extract direct recording URL and SIDs
-          const directMatch = (a.description || "").match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i);
-          const recMatch = (a.description || "").match(/\b(RE[0-9a-fA-F]{32})\b/);
-          const recordingSid = a.recording_sid || a.last_recording_sid || (recMatch ? recMatch[1] : null);
-          const recordingUrl = a.recording_url || a.audio_url || (directMatch ? directMatch[0] : null);
+          // Recording SID only (SID fields or an old description); audio is fetched by SID through the proxy.
+          const recordingSid = activityRecordingSid(a);
           const callSid = a.call_sid || a.provider_sid || (typeof a.id === "string" && a.id.startsWith("call_") ? a.id.replace("call_", "") : null);
 
           let channelType = "SMS";
@@ -474,11 +477,9 @@ export default function ContactDetail() {
             call_notes: callNotes,
             provider_sid: a.provider_sid || callSid || "",
             call_sid: callSid,
-            has_recording: Boolean(a.has_recording || recordingSid || recordingUrl),
+            has_recording: Boolean(a.has_recording || recordingSid),
             recording_sid: recordingSid,
             last_recording_sid: recordingSid,
-            recording_url: recordingUrl,
-            audio_url: recordingUrl,
             sub_account_id: a.sub_account_id || null,
             status: a.status || "delivered",
             from: a.type === "note" ? "team" : isIncoming ? (a.from_number || c?.phone) : (a.owner_email || num),
@@ -1684,20 +1685,36 @@ export default function ContactDetail() {
                             <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-5 text-ink-2">
                               {act.type === "call" && (act.duration_seconds != null || act.duration != null) && (!act.description || act.description.includes("0m 0s"))
                                 ? `Duration: ${formatCallDuration(act.duration_seconds ?? act.duration)}`
-                                : act.description}
+                                : act.type === "call" || act.type === "voicemail"
+                                  ? stripRecordingUrls(act.description)
+                                  : act.description}
                             </p>
                           )}
-                          {act.type === "call" && (act.has_recording || act.recording_sid || act.last_recording_sid || act.recording_url || act.audio_url) && (
+                          {/* The dialer's after-call screen stores these as fields (the server owns the description). */}
+                          {act.type === "call" && (act.disposition || act.notes) && !String(act.description || "").includes("Disposition:") && (
+                            <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-5 text-ink-3">
+                              {[act.disposition && `Disposition: ${act.disposition}`, act.notes && `Notes: ${act.notes}`].filter(Boolean).join(" · ")}
+                            </p>
+                          )}
+                          {(act.type === "call" || act.type === "voicemail") && (act.has_recording || activityRecordingSid(act)) && (
                             <div className="mt-2 rounded-lg border border-line bg-surface-1 p-2">
-                              <RecordingPlayer
-                                recording={{
-                                  id: act.recording_sid || act.last_recording_sid || act.id,
-                                  recording_sid: act.recording_sid || act.last_recording_sid,
-                                  recording_url: act.recording_url || act.audio_url,
-                                  duration_seconds: act.duration_seconds ?? act.duration ?? 0,
-                                }}
-                                compact
-                              />
+                              {!canPlayRecordings ? (
+                                <RecordingLockedNotice accountId={accountId} />
+                              ) : (
+                                <RecordingPlayer
+                                  recording={{
+                                    id: activityRecordingSid(act),
+                                    recording_sid: activityRecordingSid(act),
+                                    duration_seconds: act.voicemail_duration_seconds || act.duration_seconds || act.duration || 0,
+                                    contact_name: act.contact_name,
+                                    from_number: act.from_number,
+                                    to_number: act.to_number,
+                                    created_date: act.created_date,
+                                    kind: act.status === "voicemail" || act.type === "voicemail" ? "voicemail" : "call",
+                                  }}
+                                  compact
+                                />
+                              )}
                             </div>
                           )}
                         </div>

@@ -1,29 +1,86 @@
-import { useEffect, useRef, useState } from "react";
-import { Play, Pause, Download, Loader2, AlertCircle, RotateCcw, RotateCw } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Play, Pause, Download, Loader2, AlertCircle, RotateCcw, RotateCw, Lock, MicOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import useRecordingAudio from "@/hooks/useRecordingAudio";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
 import { fetchRecordingBlob, formatDuration, recordingFileName } from "@/lib/recordingService";
+import { classifyRecordingStatus, playerKeyAction, seekValueText, stepSpeed } from "@/lib/recordingPlayback";
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 
+// Only one recording plays at a time anywhere in the app: starting one pauses whichever was playing.
+let activeAudio = null;
+function claimPlayback(el) {
+  if (activeAudio && activeAudio !== el) {
+    try {
+      activeAudio.pause();
+    } catch {
+      /* element already gone */
+    }
+  }
+  activeAudio = el;
+}
+function releasePlayback(el) {
+  if (activeAudio === el) activeAudio = null;
+}
+
+const iconButton =
+  "p-1.5 rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+
+/** Shown instead of a player to people who may not listen to recordings in this sub-account. */
+export function RecordingLockedNotice({ accountId, className }) {
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3", className)}>
+      <Lock aria-hidden="true" className="h-3.5 w-3.5 flex-shrink-0 text-ink-4" />
+      <span>Recording available - ask an admin for access</span>
+      <RequestAccessButton
+        accountId={accountId || null}
+        kind="role"
+        requestKey="recordings"
+        label="Call recordings"
+        size="sm"
+        variant="outline"
+      />
+    </div>
+  );
+}
+
+function StatusLine({ tone = "muted", icon: Icon, spin = false, children, className }) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-center gap-2 text-[12.5px]",
+        tone === "warn" ? "text-amber-300" : tone === "error" ? "text-red-300" : "text-ink-3",
+        className
+      )}
+    >
+      <Icon aria-hidden="true" className={cn("w-3.5 h-3.5 flex-shrink-0", spin && "animate-spin motion-reduce:animate-none")} />
+      {children}
+    </div>
+  );
+}
+
 /**
- * Audio player for one recording. Audio is only fetched once the user asks to
- * play (or download) so a long list doesn't download every call up front.
- * `compact` is the small variant used inside the dialer popup.
+ * Audio player for one recording. Audio only ever comes from the authenticated proxy, by recording SID - never
+ * from a URL stored on the document. It is fetched once the user asks to play (or download), so a long list
+ * doesn't download every call up front. `compact` is the small variant used inside the dialer popup.
  */
 export default function RecordingPlayer({ recording, compact = false, autoLoad = false, className }) {
-  const recordingSid = recording?.recording_sid || recording?.last_recording_sid || recording?.id;
-  const directAudioUrl = recording?.recording_url || recording?.media_url || recording?.audio_url || null;
+  const recordingSid = recording?.recording_sid || recording?.last_recording_sid || recording?.id || null;
   const [wanted, setWanted] = useState(autoLoad);
-  const { url: proxyUrl, blob, loading, error: proxyError } = useRecordingAudio(wanted && !directAudioUrl ? recordingSid : null);
-  const url = directAudioUrl || proxyUrl;
-  const error = directAudioUrl ? null : proxyError;
+  const { url, loading, error: loadError, retry } = useRecordingAudio(wanted ? recordingSid : null);
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(Number(recording?.duration_seconds) || 0);
   const [speed, setSpeed] = useState(1);
   const [pendingPlay, setPendingPlay] = useState(false);
+  const [mediaError, setMediaError] = useState(null);
+  const [playHint, setPlayHint] = useState(null); // autoplay was blocked: ask for one more press
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState(null);
+  const hintId = useId();
 
   // reset when the user switches to a different recording
   useEffect(() => {
@@ -32,19 +89,46 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
     setCurrent(0);
     setSpeed(1);
     setPendingPlay(autoLoad);
+    setMediaError(null);
+    setPlayHint(null);
+    setDownloadError(null);
     setDuration(Number(recording?.duration_seconds) || 0);
-  }, [recording?.id, recording?.recording_sid]);
+  }, [recordingSid]);
+
+  // stop owning the app-wide "now playing" slot when this player goes away
+  useEffect(() => {
+    const el = audioRef.current;
+    return () => releasePlayback(el);
+  }, [url]);
+
+  const startPlayback = useCallback((el) => {
+    if (!el) return;
+    setPlayHint(null);
+    claimPlayback(el);
+    const p = el.play();
+    if (p && typeof p.catch === "function") {
+      p.catch((err) => {
+        if (err?.name === "AbortError") return; // a pause() interrupted it - not a failure
+        if (err?.name === "NotAllowedError") {
+          setPlayHint("Press play again to start the recording.");
+          return;
+        }
+        console.warn("Recording playback failed:", err);
+        setMediaError(err?.name === "NotSupportedError" ? "This recording can't be played in this browser." : "Couldn't start playback.");
+      });
+    }
+  }, []);
 
   // start playing as soon as the audio has loaded after the first press of Play
   useEffect(() => {
     if (url && pendingPlay && audioRef.current) {
-      audioRef.current.play().catch(() => {});
+      startPlayback(audioRef.current);
       setPendingPlay(false);
     }
-  }, [url, pendingPlay]);
+  }, [url, pendingPlay, startPlayback]);
 
-  const ready = recording.status === "completed" || recording.status === undefined;
-  const processing = !ready && recording.status !== "failed";
+  const kind = classifyRecordingStatus(recording);
+  const error = loadError || mediaError;
 
   const togglePlay = () => {
     if (!wanted) {
@@ -53,8 +137,11 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
       return;
     }
     const el = audioRef.current;
-    if (!el) return;
-    if (el.paused) el.play().catch(() => {});
+    if (!el) {
+      if (error) handleRetry();
+      return;
+    }
+    if (el.paused) startPlayback(el);
     else el.pause();
   };
 
@@ -64,73 +151,118 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
     el.currentTime = Math.min(Math.max(0, el.currentTime + delta), el.duration || Infinity);
   };
 
-  const cycleSpeed = () => {
-    const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+  const applySpeed = (next) => {
     setSpeed(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
   };
+  const cycleSpeed = () => applySpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
+
+  function handleRetry() {
+    setMediaError(null);
+    setPlayHint(null);
+    setPendingPlay(true);
+    if (!wanted) setWanted(true);
+    else retry();
+  }
+
+  const onKeyDown = (e) => {
+    const action = playerKeyAction({
+      key: e.key,
+      shiftKey: e.shiftKey,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey,
+      targetTag: e.target?.tagName,
+    });
+    if (!action) return;
+    e.preventDefault();
+    if (action.type === "toggle") togglePlay();
+    else if (action.type === "seek") seekBy(action.delta);
+    else if (action.type === "speed") applySpeed(stepSpeed(speed, action.direction));
+  };
 
   const download = async () => {
-    if (directAudioUrl) {
+    if (!recordingSid || downloading) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      // Server-side audited download (not the cached playback copy).
+      const data = await fetchRecordingBlob(recordingSid, { download: true });
+      const href = URL.createObjectURL(data);
       const a = document.createElement("a");
-      a.href = directAudioUrl;
+      a.href = href;
       a.download = recordingFileName(recording);
-      a.target = "_blank";
       document.body.appendChild(a);
       a.click();
       a.remove();
-      return;
+      setTimeout(() => URL.revokeObjectURL(href), 2000);
+    } catch (err) {
+      console.warn("Recording download failed:", err);
+      setDownloadError(err?.message || "Couldn't download the recording.");
+    } finally {
+      setDownloading(false);
     }
-    let data = blob;
-    if (!data) {
-      // make sure we have the bytes (also caches them for playback)
-      try {
-        data = await fetchRecordingBlob(recordingSid || recording.id);
-      } catch {
-        setWanted(true); // surfaces the real error message through the hook
-        return;
-      }
-    }
-    const href = URL.createObjectURL(data);
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = recordingFileName(recording);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 2000);
   };
 
-  if (processing) {
+  if (kind === "recording" || kind === "processing") {
     return (
-      <div className={cn("flex items-center gap-2 text-[12.5px] text-amber-300", className)}>
-        <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />
-        {recording.status === "in-progress" || recording.status === "paused"
-          ? "Recording in progress…"
-          : "Processing audio…"}
-      </div>
+      <StatusLine tone="warn" icon={Loader2} spin className={className}>
+        {kind === "recording" ? "Recording in progress…" : "Processing audio…"}
+      </StatusLine>
     );
   }
-  if (recording.status === "failed") {
+  if (kind === "failed") {
     return (
-      <div className={cn("flex items-center gap-2 text-[12.5px] text-red-300", className)}>
-        <AlertCircle aria-hidden="true" className="w-3.5 h-3.5" /> This recording failed and has no audio.
-      </div>
+      <StatusLine tone="error" icon={AlertCircle} className={className}>
+        No audio was saved for this call.
+      </StatusLine>
+    );
+  }
+  if (!recordingSid) {
+    return (
+      <StatusLine icon={MicOff} className={className}>
+        No recording available.
+      </StatusLine>
     );
   }
 
   const max = duration || 0;
+  const shownError = error || downloadError;
 
   return (
-    <div className={cn("w-full", className)}>
+    <div
+      role="group"
+      aria-label="Recording player"
+      aria-describedby={hintId}
+      onKeyDown={onKeyDown}
+      className={cn("w-full", className)}
+    >
+      <p id={hintId} className="sr-only">
+        Keyboard shortcuts: Space or K to play or pause, Left and Right arrows or J and L to skip 10 seconds,
+        Shift plus less-than or greater-than to change speed.
+      </p>
       {url && (
         <audio
           ref={audioRef}
           src={url}
           preload="metadata"
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
+          onPlay={(e) => {
+            claimPlayback(e.currentTarget);
+            setPlaying(true);
+            setPlayHint(null);
+          }}
+          onPause={(e) => {
+            releasePlayback(e.currentTarget);
+            setPlaying(false);
+          }}
+          onEnded={(e) => {
+            releasePlayback(e.currentTarget);
+            setPlaying(false);
+          }}
+          onError={() => {
+            setPlaying(false);
+            setMediaError("Couldn't play this recording.");
+          }}
           onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;
@@ -144,14 +276,14 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
           type="button"
           onClick={togglePlay}
           disabled={loading}
-          aria-label={playing ? "Pause" : "Play"}
+          aria-label={loading ? "Loading recording" : playing ? "Pause" : "Play"}
           className={cn(
             "flex-shrink-0 rounded-full bg-primary hover:bg-[#3b76f6] disabled:opacity-60 text-white flex items-center justify-center transition-[background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
             compact ? "w-7 h-7" : "w-9 h-9"
           )}
         >
           {loading ? (
-            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+            <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin motion-reduce:animate-none" />
           ) : playing ? (
             <Pause aria-hidden="true" className="w-4 h-4" />
           ) : (
@@ -168,12 +300,13 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
             value={Math.min(current, max || 1)}
             disabled={!url}
             aria-label="Seek"
+            aria-valuetext={seekValueText(current, max)}
             onChange={(e) => {
               const t = Number(e.target.value);
               setCurrent(t);
               if (audioRef.current) audioRef.current.currentTime = t;
             }}
-            className="w-full h-1.5 accent-[#2563eb] cursor-pointer disabled:cursor-default"
+            className="w-full h-1.5 accent-[#2563eb] cursor-pointer disabled:cursor-default rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           />
           <div className="flex justify-between text-[11px] text-ink-3 tabular-nums mt-0.5">
             <span>{formatDuration(current)}</span>
@@ -181,28 +314,62 @@ export default function RecordingPlayer({ recording, compact = false, autoLoad =
           </div>
         </div>
 
-        {!compact && (
-          <div className="hidden sm:flex items-center gap-0.5 flex-shrink-0">
-            <button aria-label="Back 10s" type="button" onClick={() => seekBy(-10)} disabled={!url} title="Back 10s" className="p-1.5 rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40">
-              <RotateCcw aria-hidden="true" className="w-4 h-4" />
-            </button>
-            <button aria-label="Forward 10s" type="button" onClick={() => seekBy(10)} disabled={!url} title="Forward 10s" className="p-1.5 rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40">
-              <RotateCw aria-hidden="true" className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={cycleSpeed} disabled={!url} title="Playback speed" aria-label={`Playback speed ${speed}x`} className="px-1.5 py-1 rounded-md text-[12px] font-medium tabular-nums text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40 min-w-[38px]">
-              {speed}×
-            </button>
-          </div>
-        )}
-
-        <button type="button" onClick={download} title="Download MP3" aria-label="Download recording" className="p-1.5 rounded-md text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink flex-shrink-0">
-          <Download aria-hidden="true" className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-0.5 flex-shrink-0">
+          {!compact && (
+            <>
+              <button aria-label="Back 10 seconds" type="button" onClick={() => seekBy(-10)} disabled={!url} title="Back 10s (←)" className={iconButton}>
+                <RotateCcw aria-hidden="true" className="w-4 h-4" />
+              </button>
+              <button aria-label="Forward 10 seconds" type="button" onClick={() => seekBy(10)} disabled={!url} title="Forward 10s (→)" className={iconButton}>
+                <RotateCw aria-hidden="true" className="w-4 h-4" />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={cycleSpeed}
+            disabled={!url}
+            title="Playback speed"
+            aria-label={`Playback speed ${speed}x`}
+            className={cn(iconButton, "px-1.5 py-1 text-[12px] font-medium tabular-nums", compact ? "min-w-[34px]" : "min-w-[38px]")}
+          >
+            {speed}×
+          </button>
+          <button
+            type="button"
+            onClick={download}
+            disabled={downloading}
+            aria-busy={downloading || undefined}
+            title="Download MP3"
+            aria-label={downloading ? "Downloading recording" : "Download recording"}
+            className={iconButton}
+          >
+            {downloading ? (
+              <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Download aria-hidden="true" className="w-4 h-4" />
+            )}
+          </button>
+        </div>
       </div>
-      {error && (
-        <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-red-400">
-          <AlertCircle aria-hidden="true" className="w-3 h-3 flex-shrink-0" /> {error}
+      {playHint && !shownError && (
+        <p role="status" className="mt-1.5 text-[11.5px] text-ink-3">
+          {playHint}
         </p>
+      )}
+      {shownError && (
+        <div role="alert" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-red-400">
+          <span className="flex items-center gap-1.5">
+            <AlertCircle aria-hidden="true" className="w-3 h-3 flex-shrink-0" /> {shownError}
+          </span>
+          <button
+            type="button"
+            onClick={() => (error ? handleRetry() : download())}
+            className="rounded px-1.5 py-0.5 font-medium text-ink-2 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          >
+            Retry
+          </button>
+        </div>
       )}
     </div>
   );

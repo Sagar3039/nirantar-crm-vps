@@ -348,7 +348,8 @@ async function planGrant(caller, reqDoc, target, sub) {
   const snap = await userRef.get();
   if (!snap.exists) throw new HttpsError("failed-precondition", "That person no longer has an account.");
   const person = snap.data();
-  if ((person.status || "active") !== "active") throw new HttpsError("failed-precondition", "That person's account is not active.");
+  // Explicit "active" only: access is granted here, and a profile with no status was never approved.
+  if (person.status !== "active") throw new HttpsError("failed-precondition", "That person's account is not active.");
   if (guard.isPlatformAdmin(person) || (guard.isAgencyOwner(person) && sub?.agency_id && person.agency_id === sub.agency_id)
     || guard.isSubAccountOwnerOf(sub, uid) || guard.isSubAccountAdmin(person, acc)) return { already: true };
   const scoped = person.subaccount_access?.[acc];

@@ -48,6 +48,10 @@ const waveFiles = [
   'version-history.test.js',
   'seo.test.js',
   'landing-calculator.test.js',
+  'memberships-model.test.js',
+  'recording-playback.test.js',
+  'call-recordings.test.js',
+  'member-portal.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

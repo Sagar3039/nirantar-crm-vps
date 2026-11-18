@@ -146,7 +146,47 @@ const NON_RESTORABLE_ACCOUNT_FIELDS = [
 ];
 
 /**
- * Restores account settings from a snapshot by applying its payload to the SubAccount.
+ * SubAccount `settings` keys of the call-recording policy. Only the saveRecordingSettings callable changes them:
+ * firestore.rules refuses any browser write whose `settings` map differs from the stored one in these keys.
+ */
+export const RECORDING_SETTING_KEYS = Object.freeze([
+  "call_recording_mode", "call_recording_notice", "call_recording_notice_text", "call_recording_retention_days",
+]);
+
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+/**
+ * `nextSettings` with the call-recording keys exactly as they are in `currentSettings` (the stored doc): copied when
+ * present there, removed when not. Writing the result as the whole `settings` map leaves the recording policy as is.
+ */
+export function keepRecordingSettings(nextSettings, currentSettings) {
+  const current = isPlainObject(currentSettings) ? currentSettings : {};
+  const stored = RECORDING_SETTING_KEYS.filter((key) => hasOwn(current, key));
+  // Not a map and nothing to keep: written as given (a non-map can't hold the recording keys anyway).
+  if (!isPlainObject(nextSettings) && stored.length === 0) return nextSettings;
+  const next = isPlainObject(nextSettings) ? { ...nextSettings } : {};
+  for (const key of RECORDING_SETTING_KEYS) {
+    if (hasOwn(current, key)) next[key] = current[key];
+    else delete next[key];
+  }
+  return next;
+}
+
+/**
+ * A SubAccount update whose `settings` map (when it has one) carries the call-recording keys as stored right now,
+ * read fresh, so the write never touches them (and isn't refused because the policy changed since the data was read).
+ */
+export async function withCurrentRecordingSettings(accountId, data) {
+  if (!accountId || !isPlainObject(data) || !hasOwn(data, "settings")) return data;
+  const snap = await getDoc(doc(db, "SubAccount", accountId));
+  const currentSettings = snap.exists() ? snap.data()?.settings : undefined;
+  return { ...data, settings: keepRecordingSettings(data.settings, currentSettings) };
+}
+
+/**
+ * Restores account settings from a snapshot by applying its payload to the SubAccount. The call-recording policy is
+ * not rolled back (only the saveRecordingSettings callable may change it): it stays as it is now.
  * Returns false when the snapshot holds nothing that can be restored.
  */
 export async function restoreSettingsSnapshot(accountId, snapshot) {
@@ -154,7 +194,7 @@ export async function restoreSettingsSnapshot(accountId, snapshot) {
   const data = { ...snapshot.payload };
   for (const key of NON_RESTORABLE_ACCOUNT_FIELDS) delete data[key];
   if (Object.keys(data).length === 0) return false;
-  await _updateDoc("SubAccount", accountId, data);
+  await _updateDoc("SubAccount", accountId, await withCurrentRecordingSettings(accountId, data));
   return true;
 }
 

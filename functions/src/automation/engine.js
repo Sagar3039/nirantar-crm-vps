@@ -16,7 +16,7 @@
  * (forms, email engagement, calls, payments) are fed by ./growthTriggers.js and
  * by the Activity watcher in ./triggers.js; time-based ones (scheduler, date / task
  * reminders, overdue invoices, reviews) by ./sweeps.js and triggers.runBirthdayReminders;
- * subscriptions and memberships by their modules through ./emit.js.
+ * subscriptions and memberships (access, lesson / course completed) by their modules through ./emit.js.
  *
  * Conditions (trigger filters, If / Else, goals) are rows { field, operator, value } and nested AND / OR groups
  * { kind: "group", match, conditions } (MAX_CONDITION_DEPTH levels). goalMatches() decides event goals.
@@ -71,6 +71,9 @@ const TRIGGER_TYPES = Object.freeze({
   SUBSCRIPTION_CANCELLED: "subscription_cancelled",
   MEMBERSHIP_GRANTED: "membership_access_granted",
   MEMBERSHIP_REVOKED: "membership_access_revoked",
+  // Course progress in the member portal (memberships.js reports it through ./emit.js)
+  MEMBERSHIP_LESSON_COMPLETED: "membership_lesson_completed",
+  MEMBERSHIP_COURSE_COMPLETED: "membership_course_completed",
   REVIEW_RECEIVED: "review_received",
   // Documents & Contracts (functions/src/documents reports them through ./emit.js)
   DOCUMENT_SENT: "document_sent",
@@ -795,14 +798,50 @@ function detectSubscriptionEvents(subscriptionId, before, after) {
   return [];
 }
 
+const MEMBERSHIP_PROGRESS_TYPES = Object.freeze({
+  lesson_completed: TRIGGER_TYPES.MEMBERSHIP_LESSON_COMPLETED,
+  course_completed: TRIGGER_TYPES.MEMBERSHIP_COURSE_COMPLETED,
+  [TRIGGER_TYPES.MEMBERSHIP_LESSON_COMPLETED]: TRIGGER_TYPES.MEMBERSHIP_LESSON_COMPLETED,
+  [TRIGGER_TYPES.MEMBERSHIP_COURSE_COMPLETED]: TRIGGER_TYPES.MEMBERSHIP_COURSE_COMPLETED,
+});
+
+/** An id given as a string or as a doc ({ id }); "" when absent. */
+const refId = (v) => (v && typeof v === "object" ? idOf(v.id) : idOf(v));
+
 /**
- * Membership access granted / revoked (memberships.js reports it through ./emit.js).
- *   kind: "granted" | "revoked";  member: { id, contact_id?, email };  offer: { id, name }
+ * Membership events (memberships.js reports them through ./emit.js). The contact is `contact_id` when given, else the
+ * member's contact_id, else their email (resolved by the caller; no contact = the event is dropped).
+ *   kind "granted" | "revoked"                       member: { id, contact_id?, email };  offer: { id, name }
+ *   kind "lesson_completed" | "course_completed"     (or the full trigger type) + course_id, lesson_id (lesson only),
+ *       offer_id (may be null), progress_pct - snake_case keys as stored, or course / lesson / offer docs and
+ *       progressPct. Payload: { course_id, course_name, lesson_id, lesson_name, offer_id, member_id, progress_pct }.
  */
-function membershipEvent(kind, { subAccountId, member, offer, source = "" }) {
+function membershipEvent(kind, args = {}) {
+  const { subAccountId, member, offer, source = "" } = args;
   if (!subAccountId || !member) return null;
+  const contactId = idOf(args.contact_id ?? args.contactId ?? member.contact_id) || null;
+  const base = { subAccountId, contactId, contactEmail: lc(member.email), collection: "Member", recordId: member.id || null };
+  const progressType = MEMBERSHIP_PROGRESS_TYPES[kind];
+  if (progressType) {
+    const courseId = refId(args.course_id ?? args.courseId ?? args.course);
+    if (!courseId) return null;
+    const pct = Number(args.progress_pct ?? args.progressPct);
+    const payload = {
+      course_id: courseId,
+      course_name: String(args.course_name ?? args.course?.title ?? args.course?.name ?? ""),
+      offer_id: refId(args.offer_id ?? args.offerId ?? offer),
+      member_id: idOf(member.id),
+      progress_pct: Number.isFinite(pct) ? Math.min(Math.max(Math.round(pct), 0), 100) : progressType === TRIGGER_TYPES.MEMBERSHIP_COURSE_COMPLETED ? 100 : 0,
+    };
+    if (progressType === TRIGGER_TYPES.MEMBERSHIP_LESSON_COMPLETED) {
+      payload.lesson_id = refId(args.lesson_id ?? args.lessonId ?? args.lesson);
+      if (!payload.lesson_id) return null;
+      payload.lesson_name = String(args.lesson_name ?? args.lesson?.title ?? args.lesson?.name ?? "");
+    }
+    return { ...base, type: progressType, payload };
+  }
   return {
-    subAccountId, contactId: member.contact_id || null, contactEmail: lc(member.email), collection: "Member", recordId: member.id || null,
+    ...base,
     type: kind === "revoked" ? TRIGGER_TYPES.MEMBERSHIP_REVOKED : TRIGGER_TYPES.MEMBERSHIP_GRANTED,
     payload: { offer_id: offer?.id || "", offer_name: offer?.name || "", member_id: member.id || "", source: source || "" },
   };
@@ -984,6 +1023,10 @@ function triggerMatches(trigger, event, ctx = null) {
     case TRIGGER_TYPES.MEMBERSHIP_GRANTED:
     case TRIGGER_TYPES.MEMBERSHIP_REVOKED:
       return optionalMatch(cfg.offer_id, p.offer_id);
+    case TRIGGER_TYPES.MEMBERSHIP_LESSON_COMPLETED:
+      return optionalMatch(cfg.course_id, p.course_id) && optionalMatch(cfg.lesson_id, p.lesson_id);
+    case TRIGGER_TYPES.MEMBERSHIP_COURSE_COMPLETED:
+      return optionalMatch(cfg.course_id, p.course_id);
     case TRIGGER_TYPES.DOCUMENT_SENT:
     case TRIGGER_TYPES.DOCUMENT_VIEWED:
     case TRIGGER_TYPES.DOCUMENT_SIGNED:

@@ -5,6 +5,17 @@ const store = new Map(); // "Coll/id" -> data
 const INC = Symbol("inc");
 const DEL = Symbol("del");
 const FieldValue = { increment: (n) => ({ [INC]: n }), delete: () => ({ [DEL]: true }) };
+// arrayUnion / arrayRemove sentinels (update() only, like increment / delete).
+const ARR_ADD = Symbol("arrayUnion");
+const ARR_REM = Symbol("arrayRemove");
+FieldValue.arrayUnion = (...vals) => ({ [ARR_ADD]: vals });
+FieldValue.arrayRemove = (...vals) => ({ [ARR_REM]: vals });
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function applyArrayOp(current, v) {
+  const list = Array.isArray(current) ? current : [];
+  if (v[ARR_REM]) return list.filter((x) => !v[ARR_REM].some((r) => sameValue(r, x)));
+  return [...list, ...v[ARR_ADD].filter((a) => !list.some((x) => sameValue(a, x)))];
+}
 function applyUpdate(cur, upd) {
   const out = JSON.parse(JSON.stringify(cur));
   for (const [k, v] of Object.entries(upd)) {
@@ -16,6 +27,7 @@ function applyUpdate(cur, upd) {
     }
     const last = path[path.length - 1];
     if (v && typeof v === "object" && v[DEL]) { delete target[last]; continue; }
+    if (v && typeof v === "object" && (v[ARR_ADD] || v[ARR_REM])) { target[last] = applyArrayOp(target[last], v); continue; }
     target[last] = v && typeof v === "object" && v[INC] !== undefined ? (Number(target[last]) || 0) + v[INC] : v;
   }
   return out;
@@ -31,10 +43,13 @@ function docRef(coll, id) {
     async delete() { store.delete(key); },
   };
 }
-function query(coll, filters = [], lim = Infinity) {
+function query(coll, filters = [], lim = Infinity, order = []) {
   return {
-    where: (f, op, v) => query(coll, [...filters, [f, op, v]], lim),
-    limit: (n) => query(coll, filters, n),
+    where: (f, op, v) => query(coll, [...filters, [f, op, v]], lim, order),
+    limit: (n) => query(coll, filters, n, order),
+    orderBy: (f, dir = "asc") => query(coll, filters, lim, [...order, [f, dir]]),
+    // Aggregation: query.count().get() -> { data: () => ({ count }) } (limit applies, like Firestore).
+    count: () => ({ async get() { const s = await query(coll, filters, lim, order).get(); return { data: () => ({ count: s.size }) }; } }),
     async get() {
       const docs = [];
       for (const [key, data] of store) {
@@ -48,6 +63,9 @@ function query(coll, filters = [], lim = Infinity) {
           return false;
         });
         if (ok) docs.push({ id: key.split("/")[1], data: () => JSON.parse(JSON.stringify(data)), ref: docRef(coll, key.split("/")[1]) });
+      }
+      for (const [f, dir] of [...order].reverse()) {
+        docs.sort((a, b) => { const x = a.data()[f]; const y = b.data()[f]; const c = x === y ? 0 : x === undefined || x === null ? -1 : y === undefined || y === null ? 1 : x < y ? -1 : 1; return dir === "desc" ? -c : c; });
       }
       const sliced = docs.slice(0, lim);
       return { docs: sliced, empty: !sliced.length, size: sliced.length };
@@ -65,11 +83,24 @@ const fakeDb = {
     return fn({
       get: (ref) => ref.get(),
       set: (ref, data) => ref.set(data),
+      create: (ref, data) => ref.create(data),
       update: (ref, upd) => ref.update(upd),
       delete: (ref) => ref.delete(),
     });
   },
+  // Write batch: ops run in order on commit(). batchLog records the op count of every commit (tests check limits).
+  batch() {
+    const ops = [];
+    return {
+      set: (ref, data) => { ops.push(() => ref.set(data)); },
+      create: (ref, data) => { ops.push(() => ref.create(data)); },
+      update: (ref, upd) => { ops.push(() => ref.update(upd)); },
+      delete: (ref) => { ops.push(() => ref.delete()); },
+      async commit() { batchLog.push(ops.length); for (const op of ops) await op(); },
+    };
+  },
 };
+const batchLog = [];
 
 
 function stub(rel, exports_) {
@@ -79,4 +110,4 @@ function stub(rel, exports_) {
 function stubFirestoreSdk() {
   require.cache[require.resolve("firebase-admin/firestore")] = { id: "x", filename: "x", loaded: true, exports: { FieldValue } };
 }
-module.exports = { store, fakeDb, FieldValue, stub, stubFirestoreSdk };
+module.exports = { store, fakeDb, FieldValue, stub, stubFirestoreSdk, batchLog };

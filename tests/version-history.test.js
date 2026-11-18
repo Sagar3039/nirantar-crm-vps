@@ -220,7 +220,7 @@ describe('listSnapshots / snapshotTime', () => {
   });
 });
 
-describe('restores', () => {
+describe('settings restores', () => {
   it('settings restore never writes the id or the server-owned SubAccount fields', async () => {
     const ok = await vh.restoreSettingsSnapshot('acc1', {
       payload: { id: 'acc1', name: 'Acme', timezone: 'UTC', agency_id: 'ag1', owner_uid: 'u1', billing_locked: false, stripe_connect: {}, lifecycle_status: 'active' },
@@ -231,6 +231,79 @@ describe('restores', () => {
     assert.equal(await vh.restoreSettingsSnapshot('acc1', { payload: { id: 'acc1', owner_uid: 'u1' } }), false);
   });
 
+  it('settings restore keeps the call-recording policy as stored now (firestore.rules refuses browser changes)', async () => {
+    // Stored now: the policy was changed (and the notice text removed) after the snapshot was taken.
+    fake.store.set('SubAccount/acc1', {
+      name: 'Acme',
+      settings: { call_recording_mode: 'all', call_recording_notice: false, call_recording_retention_days: 90, timezone: 'Asia/Kolkata' },
+    });
+    const ok = await vh.restoreSettingsSnapshot('acc1', {
+      payload: {
+        name: 'Acme Old',
+        settings: { call_recording_mode: 'off', call_recording_notice: true, call_recording_notice_text: 'Old text', timezone: 'UTC', currency: 'INR' },
+      },
+    });
+    assert.equal(ok, true);
+    assert.ok(fake.calls.some((c) => c.fn === 'getDoc' && c.coll === 'SubAccount' && c.id === 'acc1'), 'reads the stored doc fresh');
+    const write = fake.calls.find((c) => c.fn === 'updateDoc');
+    assert.deepEqual(write.data, {
+      name: 'Acme Old',
+      settings: { call_recording_mode: 'all', call_recording_notice: false, call_recording_retention_days: 90, timezone: 'UTC', currency: 'INR' },
+    }, 'other settings are restored; recording keys equal the stored ones and a key missing there is dropped');
+  });
+
+  it('settings restore without a settings map does not read or add one', async () => {
+    fake.store.set('SubAccount/acc1', { name: 'Acme', settings: { call_recording_mode: 'all' } });
+    assert.equal(await vh.restoreSettingsSnapshot('acc1', { payload: { name: 'Acme Old' } }), true);
+    assert.deepEqual(fake.calls.filter((c) => c.fn === 'getDoc'), []);
+    assert.deepEqual(fake.calls.find((c) => c.fn === 'updateDoc').data, { name: 'Acme Old' });
+  });
+
+  it('settings restore surfaces a refused read of the current doc', async () => {
+    fake.store.set('SubAccount/acc1', { name: 'Acme', settings: {} });
+    fake.deny.add('getDoc:SubAccount');
+    await assert.rejects(vh.restoreSettingsSnapshot('acc1', { payload: { settings: { timezone: 'UTC' } } }), (e) => vh.isPermissionDenied(e));
+    assert.deepEqual(fake.calls.filter((c) => c.fn === 'updateDoc'), [], 'nothing is written');
+  });
+});
+
+describe('keepRecordingSettings', () => {
+  const KEYS = ['call_recording_mode', 'call_recording_notice', 'call_recording_notice_text', 'call_recording_retention_days'];
+
+  it('lists exactly the keys firestore.rules protects', () => {
+    assert.deepEqual([...vh.RECORDING_SETTING_KEYS], KEYS);
+    const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+    for (const key of KEYS) assert.ok(rules.includes(`'${key}'`), `firestore.rules protects ${key}`);
+  });
+
+  it('copies stored values over the new ones and drops keys the stored map lacks', () => {
+    const next = { call_recording_mode: 'off', call_recording_notice_text: 'x', timezone: 'UTC' };
+    const stored = { call_recording_mode: 'inbound', call_recording_notice: false, call_recording_retention_days: 0 };
+    assert.deepEqual(vh.keepRecordingSettings(next, stored), {
+      call_recording_mode: 'inbound', call_recording_notice: false, call_recording_retention_days: 0, timezone: 'UTC',
+    });
+    assert.deepEqual(next, { call_recording_mode: 'off', call_recording_notice_text: 'x', timezone: 'UTC' }, 'input not mutated');
+  });
+
+  it('handles missing or non-map settings on either side', () => {
+    assert.deepEqual(vh.keepRecordingSettings({ timezone: 'UTC', call_recording_mode: 'all' }, undefined), { timezone: 'UTC' });
+    assert.deepEqual(vh.keepRecordingSettings({ timezone: 'UTC' }, null), { timezone: 'UTC' });
+    assert.equal(vh.keepRecordingSettings(null, {}), null, 'nothing stored to keep: written as given');
+    assert.deepEqual(vh.keepRecordingSettings(null, { call_recording_mode: 'all', other: 1 }), { call_recording_mode: 'all' });
+  });
+
+  it('withCurrentRecordingSettings reads the stored doc only when the write has a settings map', async () => {
+    fake.store.set('SubAccount/acc1', { settings: { call_recording_notice: true } });
+    assert.deepEqual(await vh.withCurrentRecordingSettings('acc1', { name: 'A' }), { name: 'A' });
+    assert.equal(fake.calls.length, 0);
+    assert.deepEqual(
+      await vh.withCurrentRecordingSettings('acc1', { name: 'A', settings: { call_recording_notice: false, timezone: 'UTC' } }),
+      { name: 'A', settings: { call_recording_notice: true, timezone: 'UTC' } }
+    );
+  });
+});
+
+describe('contacts restores', () => {
   it('contacts restore surfaces a refusal instead of logging one error per contact', async () => {
     fake.deny.add('updateDoc:Contact');
     fake.deny.add('addDoc:Contact');

@@ -3,6 +3,7 @@ import { dropKey } from "./useStepDrag";
 import { cn } from "@/lib/utils";
 import { STEP_BY_TYPE, TRIGGER_BY_TYPE, describeStep, describeTrigger, flattenSteps, stepLabel } from "./workflowModel";
 import { StepIcon } from "./ui";
+import { useScopedList } from "./catalog/useScopedLookups";
 
 const KIND_TONE = {
   trigger: "text-emerald-300",
@@ -182,6 +183,9 @@ function StepNode({ step, ctx }) {
 
 export default function Canvas({ workflow, selected, issues, lookups, highlightIds, drag, startMove, wasDragged, isValidTarget, panMode, onSelect, onAddTrigger, onAddStep, onDuplicate, onDelete, onDeleteTrigger, readOnly = false, counts = null, onFocusNode }) {
   const triggers = workflow.triggers || [];
+  // Membership course / lesson names for the trigger cards, loaded only when a trigger filters on one.
+  const courses = useScopedList("courses", { enabled: triggers.some((t) => t?.config?.course_id) });
+  const lessons = useScopedList("lessons", { enabled: triggers.some((t) => t?.config?.lesson_id) });
   const issueIds = new Set(issues.filter((i) => i.id).map((i) => i.id));
   const lookupNames = {
     sms: Object.fromEntries(lookups.smsTemplates.map((t) => [t.id, t.name])),
@@ -198,6 +202,8 @@ export default function Canvas({ workflow, selected, issues, lookups, highlightI
     forms: Object.fromEntries((lookups.forms || []).map((f) => [f.id, f.name])),
     calendars: Object.fromEntries((lookups.calendars || []).map((c) => [c.id, c.name])),
     customFields: Object.fromEntries((lookups.customFields || []).map((f) => [f.id, f.name])),
+    courses: Object.fromEntries(courses.items.map((c) => [c.id, c.name])),
+    lessons: Object.fromEntries(lessons.items.map((l) => [l.id, l.name])),
   };
   const ctx = { selected, issueIds, drag, startMove, wasDragged, isValidTarget, panMode, readOnly, counts, onFocusNode, highlightIds: highlightIds || new Set(), lookupNames, onSelect, onAddStep, onDuplicate, onDelete };
 

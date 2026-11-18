@@ -46,16 +46,35 @@ async function loadCallerProfile(uid) {
   return snap.exists ? snap.data() : null;
 }
 
-/** Signed in AND approved (status: "active"). */
+/** Older role names still honoured by isPlatformAdmin / isAgencyOwner / isSubAccountAdmin below. */
+const LEGACY_ROLE_ALIASES = ["platformAdmin", "agency_admin", "admin", "owner", "subaccount_admin"];
+const ACCEPTED_ROLES = new Set([...VALID_ROLES, ...LEGACY_ROLE_ALIASES]);
+
+/** Website chat visitors sign in with a chat-only token (claim chat_session, uid "chat_...", see conversations/liveChat.js). */
+function isChatToken(auth) {
+  return Boolean(auth?.token?.chat_session) || String(auth?.uid || "").startsWith("chat_");
+}
+
+/**
+ * Signed in AND approved: a team profile with status exactly "active" and a known role.
+ * A profile with no status or no role was never approved by anyone (before, a missing status counted as active,
+ * so any server path that merge-created a bare profile gave its owner access). Chat tokens are never team members.
+ * Membership-portal claims (member_of) are not refused: staff can also be course members.
+ */
 async function requireActiveUser(request) {
   const auth = requireAuth(request);
+  if (isChatToken(auth)) {
+    throw new HttpsError("permission-denied", "This sign-in is for website chat only.");
+  }
   const profile = await loadCallerProfile(auth.uid);
-  const status = profile?.status || "active";
-  if (!profile || status !== "active") {
+  if (!profile || profile.status !== "active") {
     throw new HttpsError(
       "permission-denied",
       "Your account has not been approved yet. Ask an admin to approve you from the Team page."
     );
+  }
+  if (!ACCEPTED_ROLES.has(profile.role)) {
+    throw new HttpsError("permission-denied", "Your account has no role yet. Ask an admin to set your role from the Team page.");
   }
   return { ...auth, profile };
 }
@@ -452,11 +471,13 @@ async function findUserDocByPhone(rawPhone, defaultCountry = "91") {
  *  - staff: the module must be on and the checkbox not unticked (an unset checkbox counts as ticked,
  *    exactly like the editor shows it)
  * `subAccount` is optional; pass it to recognise the server-stamped owner.
+ * `profile.uid` must be the caller's uid set by the server ({ ...profile, uid: caller.uid }); a uid / id field stored
+ * on the Users document itself is never trusted.
  */
 function staffCan(profile, accountId, moduleId, subPermissionId, subAccount = null) {
   if (!profile) return false;
   if (isPlatformAdmin(profile) || isAgencyOwner(profile)) return true;
-  if (subAccount && isSubAccountOwnerOf(subAccount, profile.uid || profile.id)) return true;
+  if (subAccount && isSubAccountOwnerOf(subAccount, profile.uid)) return true;
   if (isSubAccountAdmin(profile, accountId)) return true;
   const scoped = profile.subaccount_access?.[accountId];
   const role = scoped?.role || profile.role;
@@ -496,6 +517,7 @@ module.exports = {
   requireAuth,
   requireString,
   requireActiveUser,
+  isChatToken,
   requireAdmin,
   requireAgencyAdmin,
   requirePlatformAdmin,

@@ -68,6 +68,8 @@ const PublicForm = lazy(() => import('@/pages/public/sites/PublicForm'));
 const PublicSitePage = lazy(() => import('@/pages/public/sites/PublicSitePage'));
 const SignDocument = lazy(() => import('@/pages/public/SignDocument'));
 const MemberPortal = lazy(() => import('@/pages/portal/MemberPortal'));
+// Toasts for visitor pages (the full app mounts its own). Fetched only on a visitor path, never on marketing pages.
+const SonnerToaster = lazy(() => import('@/components/ui/sonner').then((m) => ({ default: m.Toaster })));
 
 const startsOnLanding = isMarketingPath(path) && !onUnknownHost;
 const startsOnVisitorPage = isVisitorPath(path);
@@ -100,6 +102,16 @@ function Leave({ onLeave }) {
   return null;
 }
 
+function VisitorToaster() {
+  const { pathname } = useLocation();
+  if (!isVisitorPath(pathname)) return null;
+  return (
+    <Suspense fallback={null}>
+      <SonnerToaster richColors position="top-right" />
+    </Suspense>
+  );
+}
+
 /** Marketing pages and visitor pages without App.jsx. */
 function LightRoutes({ onLeave }) {
   const Marketing = EagerMarketingPage || MarketingPage;
@@ -124,6 +136,7 @@ function LightRoutes({ onLeave }) {
         </Routes>
       </Suspense>
       <LeaveLight onLeave={onLeave} />
+      <VisitorToaster />
     </BrowserRouter>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Phone,
   Search,
@@ -14,16 +14,22 @@ import {
   PhoneCall,
   RefreshCw,
   X,
+  Lock,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmptyState, SearchInput, fieldClass } from "@/components/app/kit";
-import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, deleteDoc, updateDoc, addDoc, getDoc, orderBy, limit, startAfter } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { formatCallDuration } from "@/lib/callUtils";
-import RecordingPlayer from "@/components/recordings/RecordingPlayer";
-import { subscribeToRecordings } from "@/lib/recordingService";
+import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
+import RequestAccessButton from "@/components/access/RequestAccessButton";
+import { canAccessRecordings, fetchRecordingsPage, subscribeFirstPage } from "@/lib/recordingService";
+import { carryOverflow } from "@/components/recordings/recordingsQuery";
+import { activityRecordingSid, mergeUniqueById } from "@/lib/recordingPlayback";
+import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser } from "@/lib/permissions";
 
 
 import { confirmAction } from "@/components/app/confirm";
@@ -90,27 +96,118 @@ function TabHeader({ title, count, children }) {
   );
 }
 
+const RECENTS_PAGE = 50;
+const RECENTS_FALLBACK_MAX = 1000;
+const isMissingIndex = (err) => err?.code === "failed-precondition" || /requires an index/i.test(String(err?.message || ""));
+const newestFirst = (a, b) => String(b.created_date || "").localeCompare(String(a.created_date || ""));
+
+/**
+ * One page of the sub-account's calls, newest first: { items, cursor, hasMore, local }.
+ * Needs the Activity (sub_account_id, type, created_date desc) index; until it is deployed it reads a bounded,
+ * unordered set and sorts it here (local: true - "Load more" then pages through that set).
+ */
+async function fetchRecentCalls(accountId, cursor) {
+  const base = [where("sub_account_id", "==", accountId), where("type", "==", "call")];
+  try {
+    const parts = [...base, orderBy("created_date", "desc")];
+    if (cursor) parts.push(startAfter(cursor));
+    parts.push(limit(RECENTS_PAGE));
+    const snap = await getDocs(query(collection(db, "Activity"), ...parts));
+    return {
+      items: snap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      cursor: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === RECENTS_PAGE,
+      local: false,
+    };
+  } catch (err) {
+    if (cursor || !isMissingIndex(err)) throw err;
+    console.warn("Activity (sub_account_id, type, created_date) index not deployed yet - sorting recent calls in the browser.");
+    const snap = await getDocs(query(collection(db, "Activity"), ...base, limit(RECENTS_FALLBACK_MAX)));
+    return { items: snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(newestFirst), cursor: null, hasMore: false, local: true };
+  }
+}
+
+/** "Load more" row under a paged list. */
+function LoadMoreButton({ onClick, loading, label = "Load more" }) {
+  return (
+    <li className="px-1 pt-1">
+      <Button type="button" variant="ghost" size="sm" onClick={onClick} disabled={loading} className="w-full">
+        {loading && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
+        {loading ? "Loading…" : label}
+      </Button>
+    </li>
+  );
+}
+
 export function RecentsTab({ accountId, onDial, isExpanded }) {
+  const { user } = useAuth();
+  const canPlay = canAccessRecordings(getScopedUser(user, accountId));
   const [calls, setCalls] = useState(null);
+  const [cursor, setCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [local, setLocal] = useState(false);
+  const [visible, setVisible] = useState(RECENTS_PAGE);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [openRecId, setOpenRecId] = useState(null);
+  const requestRef = useRef(0);
+
   useEffect(() => {
     if (!accountId) return;
-    _getDocs("Activity", { type: "call", sub_account_id: accountId })
-      .then((c) =>
-        setCalls((c || []).sort((a, b) => new Date(b.created_date) - new Date(a.created_date)))
-      )
-      .catch(() => setCalls([]));
+    const req = ++requestRef.current;
+    setCalls(null);
+    setVisible(RECENTS_PAGE);
+    fetchRecentCalls(accountId, null)
+      .then((res) => {
+        if (req !== requestRef.current) return;
+        setCalls(res.items);
+        setCursor(res.cursor);
+        setHasMore(res.hasMore);
+        setLocal(res.local);
+      })
+      .catch((err) => {
+        if (req !== requestRef.current) return;
+        console.warn("Could not load recent calls:", err?.code || err);
+        setCalls([]);
+        setHasMore(false);
+      });
   }, [accountId]);
+
+  const loadMore = async () => {
+    if (local) {
+      setVisible((v) => v + RECENTS_PAGE);
+      return;
+    }
+    if (!cursor || loadingMore) return;
+    const req = requestRef.current;
+    setLoadingMore(true);
+    try {
+      const res = await fetchRecentCalls(accountId, cursor);
+      if (req !== requestRef.current) return;
+      setCalls((prev) => mergeUniqueById(prev || [], res.items));
+      setCursor(res.cursor);
+      setHasMore(res.hasMore);
+      setVisible((v) => v + res.items.length);
+    } catch (err) {
+      console.warn("Could not load more calls:", err?.code || err);
+      toast.error("Couldn't load more calls. Try again.");
+    } finally {
+      if (req === requestRef.current) setLoadingMore(false);
+    }
+  };
 
   if (calls === null) return <TabLoading label="Loading calls…" />;
   if (calls.length === 0)
     return <EmptyTab icon={Clock} label="No recent calls" body="Calls you make from this account show up here." />;
 
+  const shown = calls.slice(0, visible);
+  const canLoadMore = local ? calls.length > visible : hasMore;
+
   return (
     <ul className="-mx-1 h-full space-y-px overflow-y-auto px-1">
-      {calls.map((call) => {
+      {shown.map((call) => {
         const number = (call.title || "").replace(/.*to /i, "").replace(/\D/g, "") || "";
-        const hasRec = Boolean(call.has_recording || call.last_recording_sid || call.recording_sid);
+        const recSid = activityRecordingSid(call);
+        const hasRec = Boolean(call.has_recording || recSid);
         const isOpen = openRecId === call.id;
         const missed = call.status === "missed";
         const name = call.contact_name || call.title?.replace("Outbound Call to ", "") || "Unknown";
@@ -163,22 +260,31 @@ export function RecentsTab({ accountId, onDial, isExpanded }) {
             </div>
             {isOpen && hasRec && (
               <div className="px-2 pb-2">
-                <RecordingPlayer
-                  recording={{
-                    id: call.last_recording_sid || call.recording_sid || call.id,
-                    recording_sid: call.last_recording_sid || call.recording_sid,
-                    recording_url: call.recording_url || call.audio_url,
-                    duration_seconds: call.duration_seconds ?? call.duration ?? 0,
-                  }}
-                  compact
-                  autoLoad
-                  className="mt-1"
-                />
+                {canPlay ? (
+                  <RecordingPlayer
+                    recording={{
+                      id: recSid,
+                      recording_sid: recSid,
+                      duration_seconds: call.duration_seconds ?? call.duration ?? 0,
+                      contact_name: call.contact_name,
+                      from_number: call.from_number,
+                      to_number: call.to_number,
+                      created_date: call.created_date,
+                      kind: "call",
+                    }}
+                    compact
+                    autoLoad
+                    className="mt-1"
+                  />
+                ) : (
+                  <RecordingLockedNotice accountId={accountId} className="mt-1" />
+                )}
               </div>
             )}
           </li>
         );
       })}
+      {canLoadMore && <LoadMoreButton onClick={loadMore} loading={loadingMore} label="Load more calls" />}
     </ul>
   );
 }
@@ -245,99 +351,139 @@ export function ContactsTab({ accountId, onDial, isExpanded }) {
   );
 }
 
+const VOICEMAIL_PAGE = 50;
+const EMPTY_VOICEMAIL_MORE = { items: [], cursor: null, hasMore: false, degraded: false, loaded: false };
+
 export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
-  const [voicemails, setVoicemails] = useState(null); // null = loading
+  const { user } = useAuth();
+  // Voicemails are CallRecording docs: only admins and staff with "Access Call Recordings" may read them.
+  const allowed = canAccessRecordings(getScopedUser(user, accountId));
+  // The first page is live (a new voicemail shows up by itself); older ones come from "Load more".
+  const [page1, setPage1] = useState(null); // null = loading; { items, cursor, hasMore, degraded }
+  const [more, setMore] = useState(EMPTY_VOICEMAIL_MORE);
   const [openId, setOpenId] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const requestRef = useRef(0);
+  const page1Ref = useRef(null);
+  const moreLoadedRef = useRef(false);
 
-  const loadVoicemails = async () => {
-    if (!accountId) return;
+  // Another sub-account: start from a clean list.
+  useEffect(() => {
+    setPage1(null);
+    setOpenId(null);
+  }, [accountId]);
+
+  useEffect(() => {
+    if (!accountId || !allowed) return undefined;
+    const req = ++requestRef.current;
+    page1Ref.current = null;
+    moreLoadedRef.current = false;
+    setMore(EMPTY_VOICEMAIL_MORE);
+    setLoadingMore(false);
+    setLoadError(null);
     setRefreshing(true);
-    try {
-      // 1. Fetch from CallRecording
-      const recSnap = await getDocs(
-        query(collection(db, "CallRecording"), where("sub_account_id", "==", accountId))
-      ).catch(() => ({ docs: [] }));
-
-      const recItems = recSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((r) => r.kind === "voicemail" || r.recording_type === "voicemail" || r.trigger === "voicemail");
-
-      // 2. Fetch from Activity (where status == "voicemail" or has_voicemail == true or type == "voicemail")
-      const actSnap = await getDocs(
-        query(collection(db, "Activity"), where("sub_account_id", "==", accountId))
-      ).catch(() => ({ docs: [] }));
-
-      const actItems = actSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((a) => a.status === "voicemail" || a.type === "voicemail" || a.has_voicemail === true)
-        .map((a) => {
-          const directMatch = (a.description || "").match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i);
-          return {
-            id: a.id,
-            recording_sid: a.recording_sid || a.provider_sid || a.id,
-            recording_url: a.recording_url || a.audio_url || (directMatch ? directMatch[0] : null),
-            contact_name: a.contact_name || a.title?.replace(/.*from\s+/i, "") || "Unknown caller",
-            from_number: a.from_number,
-            to_number: a.to_number,
-            duration_seconds: a.voicemail_duration_seconds || a.duration_seconds || 0,
-            created_date: a.created_date || a.timestamp,
-            status: "completed",
-            kind: "voicemail",
-          };
-        });
-
-      // Merge and deduplicate by recording_sid or id
-      const seen = new Set();
-      const combined = [];
-      [...recItems, ...actItems].forEach((item) => {
-        const key = item.recording_sid || item.id;
-        if (key && !seen.has(key)) {
-          seen.add(key);
-          combined.push(item);
+    return subscribeFirstPage(
+      { accountId, kind: "voicemail", pageSize: VOICEMAIL_PAGE },
+      (res) => {
+        if (req !== requestRef.current) return;
+        const prev = page1Ref.current;
+        page1Ref.current = res;
+        // Rows a new voicemail pushed off the end of the live page stay visible with the older pages.
+        if (prev && moreLoadedRef.current) {
+          const carried = carryOverflow(prev.items, res.items, res.hasMore);
+          if (carried.length) setMore((m) => ({ ...m, items: mergeUniqueById(carried, m.items) }));
         }
-      });
+        setLoadError(null);
+        setRefreshing(false);
+        setPage1(res);
+      },
+      (err) => {
+        if (req !== requestRef.current) return;
+        console.error("Error loading voicemails:", err);
+        setLoadError("Couldn't load voicemails.");
+        setRefreshing(false);
+        setPage1((p) => p || { items: [], cursor: null, hasMore: false, degraded: false });
+      }
+    );
+  }, [accountId, allowed, reloadNonce]);
 
-      combined.sort((a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0));
-      setVoicemails(combined);
+  const reload = () => setReloadNonce((n) => n + 1);
+
+  // Keyed by recording id: a voicemail in both the live page and a loaded page is listed once.
+  const voicemails = useMemo(() => {
+    if (!page1) return null;
+    return more.loaded ? mergeUniqueById(page1.items, more.items) : mergeUniqueById([], page1.items);
+  }, [page1, more]);
+  const hasMore = page1 ? (more.loaded ? more.hasMore : Boolean(page1.hasMore && page1.cursor)) : false;
+
+  const loadMore = async () => {
+    if (!page1 || loadingMore) return;
+    const cursor = more.loaded ? more.cursor : page1.cursor;
+    if (!cursor) return;
+    const req = requestRef.current;
+    setLoadingMore(true);
+    try {
+      const res = await fetchRecordingsPage({
+        accountId, kind: "voicemail", pageSize: VOICEMAIL_PAGE, cursor, degraded: Boolean(page1.degraded || more.degraded),
+      });
+      if (req !== requestRef.current) return;
+      moreLoadedRef.current = true;
+      setMore((m) => ({
+        items: mergeUniqueById(m.items, res.items),
+        cursor: res.cursor || cursor,
+        hasMore: Boolean(res.hasMore && res.cursor),
+        degraded: Boolean(m.degraded || res.degraded),
+        loaded: true,
+      }));
     } catch (err) {
-      console.error("Error loading voicemails:", err);
-      setVoicemails([]);
+      console.error("Error loading more voicemails:", err);
+      toast.error("Couldn't load more voicemails. Try again.");
     } finally {
-      setRefreshing(false);
+      if (req === requestRef.current) setLoadingMore(false);
     }
   };
 
-  useEffect(() => {
-    loadVoicemails();
-    // Real-time listener for CallRecording
-    const unsub = subscribeToRecordings(
-      accountId,
-      () => {
-        loadVoicemails();
-      },
-      () => {},
-      100
+  if (!allowed) {
+    return (
+      <EmptyTab
+        icon={Lock}
+        label="Voicemails are locked"
+        body="Recording available - ask an admin for access to call recordings."
+        action={
+          <RequestAccessButton accountId={accountId || null} kind="role" requestKey="recordings" label="Call recordings" size="sm" variant="outline" />
+        }
+      />
     );
-    return () => unsub?.();
-  }, [accountId]);
+  }
 
   if (voicemails === null) return <TabLoading label="Loading voicemails…" />;
 
   return (
     <div className="flex h-full flex-col">
-      <TabHeader title="Voicemails" count={voicemails.length}>
+      <TabHeader title="Voicemails" count={hasMore ? `${voicemails.length}+` : voicemails.length}>
         <button
           aria-label="Refresh voicemails"
           type="button"
-          onClick={loadVoicemails}
+          onClick={reload}
           disabled={refreshing}
           title="Refresh voicemails"
           className={iconBtn}
         >
-          <RefreshCw aria-hidden="true" className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+          <RefreshCw aria-hidden="true" className={cn("h-3.5 w-3.5", refreshing && "animate-spin motion-reduce:animate-none")} />
         </button>
       </TabHeader>
+
+      {loadError && (
+        <p role="alert" className="mb-2 px-1 text-[12px] text-red-400">
+          {loadError}{" "}
+          <button type="button" onClick={reload} className="font-medium text-ink-2 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
+            Retry
+          </button>
+        </p>
+      )}
 
       {voicemails.length === 0 ? (
         <EmptyTab icon={Voicemail} label="No voicemails yet" body="Voicemails left on your numbers appear here." />
@@ -399,6 +545,7 @@ export function VoicemailTab({ accountId, onDial, onViewAll, isExpanded }) {
               </li>
             );
           })}
+          {hasMore && <LoadMoreButton onClick={loadMore} loading={loadingMore} label="Load more voicemails" />}
         </ul>
       )}
 

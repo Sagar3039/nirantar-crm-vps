@@ -1,6 +1,6 @@
 // Run with: cd functions && node --test test/recordings.test.js
-// Covers call-recording control, the Twilio status webhook (incl. signature),
-// the authenticated audio proxy, delete, voicemail and the retention sweep,
+// Covers call-recording control, the Twilio status webhook (incl. signature, tenant checks, replays),
+// the authenticated audio proxy, settings, delete, voicemail, stuck recordings and the retention sweep,
 // using an in-memory Firestore and a fake Twilio client (no network).
 const test = require("node:test");
 const assert = require("node:assert");
@@ -8,11 +8,17 @@ const path = require("node:path");
 const { Writable } = require("node:stream");
 
 process.env.GCLOUD_PROJECT = "nirantarcrm";
+delete process.env.FUNCTION_TARGET;
+delete process.env.K_SERVICE;
 
 // ---------------------------------------------------------------- Firestore
 const store = {};
 const col = (n) => (store[n] = store[n] || {});
 const getPath = (obj, p) => p.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+const DEL = Symbol("delete");
+const DOC_ID = { __docId: true };
+const isDocId = (f) => f === "__name__" || (f && typeof f === "object" && f.__docId);
+const fieldOf = (name, id, f) => (isDocId(f) ? id : getPath(col(name)[id], f));
 const snapOf = (name, id) => {
   const data = col(name)[id];
   return {
@@ -22,6 +28,19 @@ const snapOf = (name, id) => {
     ref: refOf(name, id),
   };
 };
+function applyUpdate(target, upd) {
+  for (const [k, v] of Object.entries(upd)) {
+    const parts = k.split(".");
+    let t = target;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!t[parts[i]] || typeof t[parts[i]] !== "object") t[parts[i]] = {};
+      t = t[parts[i]];
+    }
+    const last = parts[parts.length - 1];
+    if (v && typeof v === "object" && v[DEL]) delete t[last];
+    else t[last] = v;
+  }
+}
 function refOf(name, id) {
   return {
     id,
@@ -29,37 +48,64 @@ function refOf(name, id) {
     set: async (data, opts) => {
       col(name)[id] = opts?.merge ? { ...(col(name)[id] || {}), ...data } : { ...data };
     },
+    create: async (data) => {
+      if (col(name)[id] !== undefined) throw Object.assign(new Error("ALREADY_EXISTS"), { code: 6 });
+      col(name)[id] = { ...data };
+    },
     update: async (data) => {
       if (col(name)[id] === undefined) {
         const e = new Error("NOT_FOUND: no document to update");
         e.code = 5;
         throw e;
       }
-      Object.assign(col(name)[id], data);
+      applyUpdate(col(name)[id], data);
     },
     delete: async () => {
       delete col(name)[id];
     },
   };
 }
-function query(name, filters = [], lim = Infinity) {
+const cmp = (a, b) => (a === b ? 0 : a === undefined ? -1 : b === undefined ? 1 : a < b ? -1 : 1);
+function query(name, st = { filters: [], lim: Infinity, orders: [], after: null }) {
+  const q = (o) => query(name, { ...st, ...o });
   return {
-    where: (field, op, value) => query(name, [...filters, { field, op, value }], lim),
-    limit: (n) => query(name, filters, n),
+    where: (field, op, value) => q({ filters: [...st.filters, { field, op, value }] }),
+    limit: (n) => q({ lim: n }),
+    orderBy: (field, dir = "asc") => q({ orders: [...st.orders, { field, dir }] }),
+    startAfter: (...values) => q({ after: values }),
     get: async () => {
-      const docs = Object.keys(col(name))
-        .filter((id) =>
-          filters.every(({ field, op, value }) => {
-            const v = getPath(col(name)[id], field);
-            if (op === "==") return v === value;
-            if (op === ">") return v !== undefined && v > value;
-            if (op === "<") return v !== undefined && v < value;
-            throw new Error("op not supported in stub: " + op);
-          })
-        )
-        .slice(0, lim)
-        .map((id) => snapOf(name, id));
-      return { empty: docs.length === 0, docs };
+      let ids = Object.keys(col(name)).filter((id) =>
+        st.filters.every(({ field, op, value }) => {
+          const v = fieldOf(name, id, field);
+          if (op === "==") return v === value;
+          if (op === ">") return v !== undefined && v > value;
+          if (op === "<") return v !== undefined && v < value;
+          if (op === ">=") return v !== undefined && v >= value;
+          if (op === "in") return value.includes(v);
+          if (op === "array-contains") return Array.isArray(v) && v.includes(value);
+          throw new Error("op not supported in stub: " + op);
+        })
+      );
+      const order = (a, b) => {
+        for (const o of st.orders) {
+          const c = cmp(fieldOf(name, a, o.field), fieldOf(name, b, o.field));
+          if (c) return o.dir === "desc" ? -c : c;
+        }
+        return 0;
+      };
+      if (st.orders.length) ids.sort(order);
+      if (st.after) {
+        ids = ids.filter((id) => {
+          for (let i = 0; i < st.after.length; i++) {
+            const o = st.orders[i];
+            const c = cmp(fieldOf(name, id, o.field), st.after[i]);
+            if (c) return o.dir === "desc" ? c < 0 : c > 0;
+          }
+          return false;
+        });
+      }
+      const docs = ids.slice(0, st.lim).map((id) => snapOf(name, id));
+      return { empty: docs.length === 0, docs, size: docs.length };
     },
   };
 }
@@ -73,28 +119,38 @@ const fakeDb = {
     },
     ...query(name),
   }),
+  getAll: async (...refs) => Promise.all(refs.map((r) => r.get())),
   runTransaction: async (fn) =>
     fn({ get: async (ref) => ref.get(), set: (ref, data, opts) => ref.set(data, opts) }),
 };
 let verifyIdToken = async () => {
   throw new Error("no token");
 };
-const adminPath = require.resolve(path.join(__dirname, "../src/lib/admin"));
-require.cache[adminPath] = {
-  id: adminPath,
-  filename: adminPath,
-  loaded: true,
-  exports: { db: fakeDb, admin: { auth: () => ({ verifyIdToken: (t) => verifyIdToken(t) }) } },
-};
+const stubModule = (abs, exports) => { require.cache[abs] = { id: abs, filename: abs, loaded: true, exports }; };
+stubModule(require.resolve(path.join(__dirname, "../src/lib/admin")), {
+  db: fakeDb, admin: { auth: () => ({ verifyIdToken: (t) => verifyIdToken(t) }) },
+});
+stubModule(require.resolve("firebase-admin/firestore"), {
+  FieldValue: { delete: () => ({ [DEL]: true }) },
+  FieldPath: { documentId: () => DOC_ID },
+});
+const hooks = { moduleError: null, recordings: [] };
+stubModule(require.resolve(path.join(__dirname, "../src/billing/hooks")), {
+  checkModule: async (accountId, mod) => { if (hooks.moduleError && mod === "recordings") throw hooks.moduleError; },
+  checkCanSend: async () => {},
+  recordCallRecording: async (accountId, x) => { hooks.recordings.push({ accountId, ...x }); },
+  recordCall: async () => {},
+});
 
 // ------------------------------------------------------------ fake Twilio
 const realTwilio = require("twilio");
-const tw = { calls: {}, removed: [], updates: [], created: [], removeError: null };
+const tw = { calls: {}, callInfo: {}, recInfo: {}, removed: [], updates: [], created: [], removeError: null, clientArgs: [], onUpdate: null };
 const fakeClient = {
   calls: (callSid) => {
     const recordings = (recSid) => ({
       update: async (params) => {
         tw.updates.push({ callSid, recSid, params });
+        if (tw.onUpdate) await tw.onUpdate({ callSid, recSid, params }); // e.g. a status webhook landing meanwhile
         const r = (tw.calls[callSid] || []).find((x) => x.sid === recSid);
         if (r) r.status = params.status === "in-progress" ? "in-progress" : params.status;
         return r;
@@ -104,10 +160,10 @@ const fakeClient = {
     recordings.create = async (params) => {
       const sid = "RE" + String(tw.created.length + 1).padStart(32, "a");
       tw.created.push({ callSid, params, sid });
-      (tw.calls[callSid] = tw.calls[callSid] || []).push({ sid, status: "in-progress" });
+      (tw.calls[callSid] = tw.calls[callSid] || []).push({ sid, status: "in-progress", source: "StartCallRecordingAPI" });
       return { sid };
     };
-    return { recordings };
+    return { recordings, fetch: async () => tw.callInfo[callSid] || { sid: callSid } };
   },
   recordings: (sid) => ({
     remove: async () => {
@@ -115,11 +171,16 @@ const fakeClient = {
       tw.removed.push(sid);
       return true;
     },
+    fetch: async () => {
+      const r = tw.recInfo[sid];
+      if (r instanceof Error) throw r;
+      if (!r) throw Object.assign(new Error("not found"), { status: 404 });
+      return r;
+    },
   }),
 };
-const fakeTwilio = Object.assign((...args) => fakeClient, realTwilio);
-const twilioPath = require.resolve("twilio");
-require.cache[twilioPath] = { id: twilioPath, filename: twilioPath, loaded: true, exports: fakeTwilio };
+const fakeTwilio = Object.assign((...args) => { tw.clientArgs.push(args); return fakeClient; }, realTwilio);
+stubModule(require.resolve("twilio"), fakeTwilio);
 
 const rec = require("../src/lib/callRecording");
 const recordings = require("../src/recordings");
@@ -127,17 +188,23 @@ const voice = require("../src/twilioVoice");
 
 const REC1 = "RE" + "1".repeat(32);
 const REC2 = "RE" + "2".repeat(32);
+const REC3 = "RE" + "3".repeat(32);
 const CALL = "CA" + "c".repeat(32);
 const TW_ACCOUNT = "AC" + "0".repeat(32);
+const OLD_ACCOUNT = "AC" + "7".repeat(32);
+const audits = (action) => Object.values(store.AuditLog || {}).filter((a) => !action || a.action === action);
 
 test.beforeEach(() => {
   for (const k of Object.keys(store)) delete store[k];
-  Object.assign(tw, { calls: {}, removed: [], updates: [], created: [], removeError: null });
+  Object.assign(tw, { calls: {}, callInfo: {}, recInfo: {}, removed: [], updates: [], created: [], removeError: null, clientArgs: [], onUpdate: null });
+  Object.assign(hooks, { moduleError: null, recordings: [] });
   store.Users = {
     owner: { role: "agency_owner", status: "active", agency_id: "A", email: "o@x.com" },
-    admin1: { role: "sub_account_admin", status: "active", agency_id: "A", assigned_subaccounts: ["a1"] },
+    admin1: { role: "sub_account_admin", status: "active", agency_id: "A", assigned_subaccounts: ["a1"], email: "admin1@x.com" },
+    legacyAdmin: { role: "subaccount_admin", status: "active", agency_id: "A", assigned_subaccounts: ["a1"] },
+    adminElsewhere: { role: "sub_account_admin", status: "active", agency_id: "A", assigned_subaccounts: ["a1", "a2"], subaccount_access: { a1: { role: "staff" } } },
     staffNo: { role: "staff", status: "active", agency_id: "A", assigned_subaccounts: ["a1"], permissions: { calling: { make_calls: true, recordings: false } } },
-    staffYes: { role: "staff", status: "active", agency_id: "A", assigned_subaccounts: ["a1"], permissions: { calling: { make_calls: true, recordings: true } } },
+    staffYes: { role: "staff", status: "active", agency_id: "A", assigned_subaccounts: ["a1"], email: "s@x.com", permissions: { calling: { make_calls: true, recordings: true } } },
     staffNoCall: { role: "staff", status: "active", agency_id: "A", assigned_subaccounts: ["a1"], permissions: { calling: { make_calls: false } } },
     viewer: { role: "viewer", status: "active", agency_id: "A", assigned_subaccounts: ["a1"] },
     otherOwner: { role: "agency_owner", status: "active", agency_id: "B" },
@@ -151,7 +218,7 @@ test.beforeEach(() => {
     [`call_${CALL}`]: {
       type: "call", sub_account_id: "a1", direction: "outbound",
       from_number: "+15550001111", to_number: "+15552223333",
-      contact_id: "ct1", contact_name: "Jane Doe",
+      contact_id: "ct1", contact_name: "Jane Doe", recording_notice: true,
     },
   };
 });
@@ -212,10 +279,69 @@ test("permissions: the recording's sub-account grant (what My Staff writes) wins
   assert.ok(!rec.canAccessRecordings({ role: "sub_account_admin", subaccount_access: { s1: { role: "staff" } } }, "s1"), "staff there, whatever the account-wide role");
 });
 
+test("status only moves forward; phone keys are the last 10 digits", () => {
+  assert.strictEqual(rec.nextStatus("completed", "in-progress"), "completed");
+  assert.strictEqual(rec.nextStatus("completed", "processing"), "completed");
+  assert.strictEqual(rec.nextStatus("absent", "completed"), "absent");
+  assert.strictEqual(rec.nextStatus("processing", "in-progress"), "processing");
+  assert.strictEqual(rec.nextStatus("processing", "paused"), "processing");
+  assert.strictEqual(rec.nextStatus("in-progress", "paused"), "paused");
+  assert.strictEqual(rec.nextStatus("paused", "in-progress"), "in-progress");
+  assert.strictEqual(rec.nextStatus("paused", "stopped"), "processing");
+  assert.strictEqual(rec.nextStatus("processing", "completed"), "completed");
+  assert.strictEqual(rec.nextStatus(undefined, "absent"), "absent");
+  assert.deepStrictEqual(rec.phoneKeys("+1 (555) 000-1111", "+15552223333", "client:abc1234567", null, "+15552223333"), ["5550001111", "5552223333"]);
+  assert.strictEqual(rec.phoneKey("+919876543210"), "9876543210");
+  assert.strictEqual(rec.phoneKey("123"), null);
+});
+
+// ------------------------------------------------------ settings callable
+const saveSettings = (uid, settings, accountId = "a1") =>
+  recordings.saveRecordingSettings.run({ auth: { uid }, data: { accountId, settings } });
+
+test("saveRecordingSettings: admins save validated settings, with an audit entry", async () => {
+  store.SubAccount.a1.settings = { call_recording_mode: "off", other_setting: "keep" };
+  const r = await saveSettings("admin1", { mode: "all", notice: false, noticeText: "  We record. ", retentionDays: 90 });
+  assert.strictEqual(r.success, true);
+  assert.deepStrictEqual(store.SubAccount.a1.settings, {
+    call_recording_mode: "all", call_recording_notice: false, call_recording_notice_text: "We record.",
+    call_recording_retention_days: 90, other_setting: "keep",
+  });
+  assert.deepStrictEqual(r.settings, { mode: "all", notice: false, noticeText: "We record.", retentionDays: 90 });
+  const [a] = audits("subaccount.recording_settings_changed");
+  assert.strictEqual(a.sub_account_id, "a1");
+  assert.strictEqual(a.agency_id, "A");
+  assert.strictEqual(a.actor_uid, "admin1");
+  assert.strictEqual(a.metadata.before.mode, "off");
+  assert.strictEqual(a.metadata.after.mode, "all");
+  assert.deepStrictEqual(a.metadata.changed.sort(), ["mode", "notice", "noticeText", "retentionDays"].sort());
+
+  // the agency owner and a legacy "subaccount_admin" may too
+  await saveSettings("owner", { mode: "off", notice: true, noticeText: "", retentionDays: 0 });
+  await saveSettings("legacyAdmin", { mode: "inbound", notice: true, noticeText: "", retentionDays: 30 });
+  assert.strictEqual(store.SubAccount.a1.settings.call_recording_mode, "inbound");
+});
+
+test("saveRecordingSettings: staff, viewers, other agencies and bad values are refused", async () => {
+  const good = { mode: "all", notice: true, noticeText: "", retentionDays: 30 };
+  for (const uid of ["staffYes", "viewer", "otherOwner", "adminElsewhere"]) {
+    await assert.rejects(saveSettings(uid, good), (e) => e.code === "permission-denied", uid);
+  }
+  for (const bad of [
+    { ...good, mode: "sometimes" }, { ...good, notice: "yes" }, { ...good, retentionDays: 45 },
+    { ...good, retentionDays: -1 }, { ...good, noticeText: "x".repeat(301) }, { ...good, noticeText: 5 }, null,
+  ]) {
+    await assert.rejects(saveSettings("admin1", bad), (e) => e.code === "invalid-argument", JSON.stringify(bad));
+  }
+  await assert.rejects(saveSettings("owner", good, "agency_default:A"), (e) => e.code === "invalid-argument");
+  assert.deepStrictEqual(store.SubAccount.a1.settings, {});
+  assert.strictEqual(audits().length, 0);
+});
+
 // -------------------------------------------------------- in-call control
 const invoke = (uid, data) => voice.invoke.run({ auth: { uid }, data: { accountId: "a1", callSid: CALL, ...data } });
 
-test("start -> pause -> resume -> stop drives Twilio and the CallRecording doc", async () => {
+test("start -> pause -> resume -> stop drives Twilio and the CallRecording doc (with audit trail)", async () => {
   let r = await invoke("staffYes", { action: "getRecordingState" });
   assert.deepStrictEqual([r.data.state, r.data.recordingSid], ["idle", null]);
 
@@ -238,6 +364,12 @@ test("start -> pause -> resume -> stop drives Twilio and the CallRecording doc",
   assert.strictEqual(doc.contact_name, "Jane Doe"); // hydrated from the call's Activity
   assert.strictEqual(doc.direction, "outbound");
   assert.strictEqual(doc.started_by_uid, "staffYes");
+  assert.deepStrictEqual(doc.phone_keys, ["5550001111", "5552223333"]);
+  assert.strictEqual(doc.agent_uid, "staffYes");
+  assert.strictEqual(doc.agent_email, "s@x.com");
+  assert.strictEqual(doc.recording_notice, true);
+  assert.strictEqual(doc.twilio_account_sid, TW_ACCOUNT);
+  assert.strictEqual(doc.legal_hold, false);
   assert.strictEqual(store.Activity[`call_${CALL}`].has_recording, true);
 
   // pressing Record twice never starts a second recording
@@ -248,17 +380,51 @@ test("start -> pause -> resume -> stop drives Twilio and the CallRecording doc",
   r = await invoke("staffYes", { action: "pauseRecording" });
   assert.strictEqual(r.data.state, "paused");
   assert.strictEqual(tw.updates.at(-1).params.status, "paused");
+  assert.strictEqual(store.CallRecording[sid].status, "paused");
+  assert.strictEqual(store.CallRecording[sid].paused_by_uid, "staffYes");
   r = await invoke("staffYes", { action: "pauseRecording" }); // idempotent
   assert.strictEqual(r.data.state, "paused");
 
   r = await invoke("staffYes", { action: "resumeRecording" });
   assert.strictEqual(r.data.state, "recording");
   assert.strictEqual(tw.updates.at(-1).params.status, "in-progress");
+  assert.strictEqual(store.CallRecording[sid].resumed_by_uid, "staffYes");
 
-  r = await invoke("staffYes", { action: "stopRecording" });
+  r = await invoke("staffYes", { action: "stopRecording" }); // a manual recording: the agent may stop it
   assert.strictEqual(r.data.state, "idle");
   assert.strictEqual(tw.updates.at(-1).params.status, "stopped");
   assert.strictEqual(store.CallRecording[sid].status, "processing");
+  assert.strictEqual(store.CallRecording[sid].stopped_by_uid, "staffYes");
+  assert.ok(store.CallRecording[sid].stopped_at);
+
+  assert.deepStrictEqual(audits().map((a) => a.action), [
+    "subaccount.recording_started", "subaccount.recording_paused", "subaccount.recording_resumed", "subaccount.recording_stopped",
+  ]);
+  assert.ok(audits().every((a) => a.target_id === sid && a.actor_uid === "staffYes" && a.sub_account_id === "a1"));
+});
+
+test("Stop never overwrites a recording Twilio already finished", async () => {
+  tw.calls[CALL] = [{ sid: REC1, status: "in-progress", source: "StartCallRecordingAPI" }];
+  store.CallRecording = { [REC1]: { recording_sid: REC1, sub_account_id: "a1", call_sid: CALL, status: "completed", trigger: "manual", duration_seconds: 9 } };
+  await invoke("staffYes", { action: "stopRecording" });
+  assert.strictEqual(store.CallRecording[REC1].status, "completed");
+});
+
+test("Stop/pause re-read the status after asking Twilio: a 'completed' webhook landing meanwhile is kept", async () => {
+  tw.calls[CALL] = [{ sid: REC1, status: "in-progress", source: "StartCallRecordingAPI" }];
+  store.CallRecording = { [REC1]: { recording_sid: REC1, sub_account_id: "a1", call_sid: CALL, status: "in-progress", trigger: "manual" } };
+  // recordingStatus finishes the recording while the Stop request is with Twilio
+  tw.onUpdate = async () => { store.CallRecording[REC1].status = "completed"; };
+  const r = await invoke("staffYes", { action: "stopRecording" });
+  assert.strictEqual(r.data.state, "idle");
+  assert.strictEqual(store.CallRecording[REC1].status, "completed");
+  assert.strictEqual(store.CallRecording[REC1].stopped_by_uid, "staffYes"); // who stopped it is still recorded
+
+  tw.calls[CALL] = [{ sid: REC2, status: "in-progress", source: "StartCallRecordingAPI" }];
+  store.CallRecording[REC2] = { recording_sid: REC2, sub_account_id: "a1", call_sid: CALL, status: "in-progress", trigger: "manual" };
+  tw.onUpdate = async () => { store.CallRecording[REC2].status = "absent"; };
+  await invoke("staffYes", { action: "pauseRecording" });
+  assert.strictEqual(store.CallRecording[REC2].status, "absent");
 });
 
 test("stop/pause with nothing recording is a clear error, not a crash", async () => {
@@ -276,16 +442,105 @@ test("viewers and staff without calling permission cannot record", async () => {
   assert.strictEqual(tw.created.length, 0);
 });
 
-test("cannot record another agency's call, or a sub-account you can't access", async () => {
+test("recording needs the call's OWN sub-account - not another agency, not a sibling sub-account", async () => {
   store.Activity[`call_${CALL}`].sub_account_id = "b1"; // belongs to agency B
   await assert.rejects(invoke("staffYes", { action: "startRecording" }), (e) => e.code === "permission-denied");
-  store.Activity[`call_${CALL}`].sub_account_id = "a2"; // same agency, shared Twilio account: allowed
-  const r = await invoke("staffYes", { action: "startRecording" });
+  store.Activity[`call_${CALL}`].sub_account_id = "a2"; // same agency, shared Twilio account: still not this account's call
+  await assert.rejects(invoke("staffYes", { action: "startRecording" }), (e) => e.code === "permission-denied");
+  await assert.rejects(invoke("owner", { action: "getRecordingState" }), (e) => e.code === "permission-denied");
+  // ...while hold / hang-up keep working across a shared Twilio account
+  const r = await invoke("staffYes", { action: "setCallHold", hold: true });
   assert.strictEqual(r.data.success, true);
   await assert.rejects(
     voice.invoke.run({ auth: { uid: "otherOwner" }, data: { accountId: "a1", callSid: CALL, action: "startRecording" } }),
     (e) => e.code === "permission-denied"
   );
+  assert.strictEqual(tw.created.length, 0);
+});
+
+test("consent: an account that records with the announcement on can't record a call that didn't hear it", async () => {
+  store.SubAccount.a1.settings = { call_recording_mode: "inbound" }; // records calls; announcement on by default
+  delete store.Activity[`call_${CALL}`].recording_notice; // a call placed before the announcement existed
+  await assert.rejects(
+    invoke("staffYes", { action: "startRecording" }),
+    (e) => e.code === "failed-precondition" && /announcement/i.test(e.message)
+  );
+  store.Activity[`call_${CALL}`].recording_notice = false;
+  await assert.rejects(invoke("staffYes", { action: "startRecording" }), (e) => e.code === "failed-precondition");
+  assert.strictEqual(tw.created.length, 0);
+  // the sub-account chose not to announce: recording is allowed
+  store.SubAccount.a1.settings = { call_recording_mode: "inbound", call_recording_notice: false };
+  const r = await invoke("staffYes", { action: "startRecording" });
+  assert.strictEqual(r.data.success, true);
+  assert.strictEqual(store.CallRecording[r.data.recordingSid].recording_notice, false);
+});
+
+test("consent: with recording OFF nothing is announced, and an agent may still record by hand (notice: false)", async () => {
+  for (const settings of [{}, { call_recording_mode: "off", call_recording_notice: true }]) {
+    for (const k of Object.keys(store.CallRecording || {})) delete store.CallRecording[k];
+    tw.calls = {};
+    store.SubAccount.a1.settings = settings;
+    store.Activity[`call_${CALL}`].recording_notice = false; // what voiceOutbound now stamps for this account
+    const r = await invoke("staffYes", { action: "startRecording" });
+    assert.strictEqual(r.data.success, true, JSON.stringify(settings));
+    assert.strictEqual(store.CallRecording[r.data.recordingSid].recording_notice, false);
+  }
+  // a legacy call without the flag: still allowed, and recorded as not announced
+  delete store.Activity[`call_${CALL}`].recording_notice;
+  for (const k of Object.keys(store.CallRecording)) delete store.CallRecording[k];
+  tw.calls = {};
+  const r = await invoke("staffYes", { action: "startRecording" });
+  assert.strictEqual(store.CallRecording[r.data.recordingSid].recording_notice, false);
+});
+
+test("inbound call: the browser's child leg finds the auto-recording on the caller's leg; only admins stop it", async () => {
+  const PARENT = "CA" + "5".repeat(32);
+  const CHILD = "CA" + "6".repeat(32);
+  store.Activity[`call_${PARENT}`] = {
+    type: "call", sub_account_id: "a1", direction: "inbound", from_number: "+15559990000", to_number: "+15550001111",
+    contact_id: "ct9", contact_name: "Caller Carl", recording_notice: true,
+  };
+  tw.callInfo[CHILD] = { sid: CHILD, parentCallSid: PARENT };
+  tw.calls[PARENT] = [{ sid: REC3, status: "in-progress", source: "DialVerb" }];
+  store.CallRecording = { [REC3]: { recording_sid: REC3, sub_account_id: "a1", call_sid: PARENT, status: "in-progress", trigger: "auto" } };
+  const inv = (uid, action) => voice.invoke.run({ auth: { uid }, data: { accountId: "a1", callSid: CHILD, action } });
+
+  let r = await inv("staffYes", "getRecordingState");
+  assert.deepStrictEqual([r.data.state, r.data.recordingSid], ["recording", REC3]);
+  r = await inv("staffYes", "startRecording");
+  assert.strictEqual(r.data.alreadyRecording, true); // no duplicate recording
+  assert.strictEqual(tw.created.length, 0);
+
+  r = await inv("staffYes", "pauseRecording"); // PCI pause is open to agents
+  assert.strictEqual(r.data.state, "paused");
+  assert.deepStrictEqual([tw.updates.at(-1).callSid, tw.updates.at(-1).recSid], [PARENT, REC3]);
+  await inv("staffYes", "resumeRecording");
+  await assert.rejects(inv("staffYes", "stopRecording"), (e) => e.code === "permission-denied" && /admin/i.test(e.message));
+  r = await inv("admin1", "stopRecording");
+  assert.strictEqual(r.data.state, "idle");
+  assert.strictEqual(store.CallRecording[REC3].stopped_by_uid, "admin1");
+});
+
+test("inbound call: a manual recording is made on the caller's leg and linked to its Activity", async () => {
+  const PARENT = "CA" + "5".repeat(32);
+  const CHILD = "CA" + "6".repeat(32);
+  store.Activity[`call_${PARENT}`] = {
+    type: "call", sub_account_id: "a1", direction: "inbound", from_number: "+15559990000", to_number: "+15550001111",
+    contact_id: "ct9", contact_name: "Caller Carl", recording_notice: true,
+  };
+  tw.callInfo[CHILD] = { sid: CHILD, parentCallSid: PARENT };
+  const r = await voice.invoke.run({ auth: { uid: "staffYes" }, data: { accountId: "a1", callSid: CHILD, action: "startRecording" } });
+  assert.strictEqual(r.data.success, true);
+  assert.strictEqual(tw.created[0].callSid, PARENT);
+  const d = store.CallRecording[r.data.recordingSid];
+  assert.strictEqual(d.call_sid, PARENT);
+  assert.strictEqual(d.direction, "inbound");
+  assert.strictEqual(d.contact_id, "ct9");
+  assert.strictEqual(d.contact_name, "Caller Carl");
+  assert.deepStrictEqual(d.phone_keys, ["5559990000", "5550001111"]);
+  assert.strictEqual(d.agent_uid, "staffYes"); // the agent who answered is stamped on the call
+  assert.strictEqual(store.Activity[`call_${PARENT}`].agent_uid, "staffYes");
+  assert.strictEqual(store.Activity[`call_${PARENT}`].has_recording, true);
 });
 
 // ------------------------------------------------------ status webhook
@@ -302,8 +557,8 @@ function mockRes() {
     get headersSent() { return false; },
   };
 }
-function twilioReq({ url, query, body, authToken = "secret-token", sign = true }) {
-  const headers = { host: "us-central1-nirantarcrm.cloudfunctions.net" };
+function twilioReq({ url, query, body, authToken = "secret-token", sign = true, headers: extra = {} }) {
+  const headers = { host: "us-central1-nirantarcrm.cloudfunctions.net", ...extra };
   if (sign) headers["x-twilio-signature"] = realTwilio.getExpectedTwilioSignature(authToken, url, body);
   return {
     method: "POST", body, query, headers,
@@ -312,18 +567,21 @@ function twilioReq({ url, query, body, authToken = "secret-token", sign = true }
     get: (h) => headers[h.toLowerCase()],
   };
 }
+const STATUS_URL = (q) => `https://us-central1-nirantarcrm.cloudfunctions.net/recordingStatus?${new URLSearchParams(q)}`;
+async function statusCallback(body, query = { accountId: "a1", trigger: "auto" }, opts = {}) {
+  const res = mockRes();
+  await recordings.recordingStatus(twilioReq({ url: STATUS_URL(query), query, body, ...opts }), res);
+  return res.out;
+}
 
 test("recordingStatus: signed callback creates the recording and links the call", async () => {
-  const query = { accountId: "a1", trigger: "auto" };
   const body = {
     AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC1, RecordingStatus: "completed",
     RecordingDuration: "42", RecordingChannels: "2", RecordingSource: "DialVerb",
     RecordingStartTime: "Fri, 02 Oct 2026 10:00:00 +0000",
   };
-  const url = "https://us-central1-nirantarcrm.cloudfunctions.net/recordingStatus?accountId=a1&trigger=auto";
-  const res = mockRes();
-  await recordings.recordingStatus(twilioReq({ url, query, body }), res);
-  assert.strictEqual(res.out.statusCode, 200);
+  const out = await statusCallback(body);
+  assert.strictEqual(out.statusCode, 200);
   const d = store.CallRecording[REC1];
   assert.strictEqual(d.status, "completed");
   assert.strictEqual(d.duration_seconds, 42);
@@ -331,55 +589,88 @@ test("recordingStatus: signed callback creates the recording and links the call"
   assert.strictEqual(d.trigger, "auto");
   assert.strictEqual(d.contact_name, "Jane Doe");
   assert.strictEqual(d.created_date, "2026-10-02T10:00:00.000Z");
+  assert.strictEqual(d.twilio_account_sid, TW_ACCOUNT);
+  assert.deepStrictEqual(d.phone_keys, ["5550001111", "5552223333"]);
+  assert.strictEqual(d.legal_hold, false);
+  assert.strictEqual(d.recording_notice, true);
   assert.strictEqual(store.Activity[`call_${CALL}`].has_recording, true);
+  assert.strictEqual(store.Activity[`call_${CALL}`].last_recording_sid, REC1);
+  assert.deepStrictEqual(hooks.recordings.map((x) => x.recordingSid), [REC1]);
 
   // Twilio retries are harmless
-  await recordings.recordingStatus(twilioReq({ url, query, body }), mockRes());
+  await statusCallback(body);
   assert.strictEqual(Object.keys(store.CallRecording).length, 1);
+});
+
+test("recordingStatus: a late or replayed 'in-progress' never reopens a finished recording; legal hold is never touched", async () => {
+  const base = { AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC1 };
+  await statusCallback({ ...base, RecordingStatus: "completed", RecordingDuration: "5" });
+  store.CallRecording[REC1].legal_hold = true;
+  await statusCallback({ ...base, RecordingStatus: "in-progress" });
+  assert.strictEqual(store.CallRecording[REC1].status, "completed");
+  assert.strictEqual(store.CallRecording[REC1].legal_hold, true);
+});
+
+test("recordingStatus: the same delivery (idempotency token) is processed once", async () => {
+  const body = { AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC1, RecordingStatus: "completed", RecordingDuration: "5" };
+  const headers = { "i-twilio-idempotency-token": "tok-123" };
+  let out = await statusCallback(body, undefined, { headers });
+  assert.strictEqual(out.body, "ok");
+  store.CallRecording[REC1].duration_seconds = 999; // anything a replay would overwrite
+  out = await statusCallback(body, undefined, { headers });
+  assert.strictEqual(out.body, "duplicate");
+  assert.strictEqual(store.CallRecording[REC1].duration_seconds, 999);
+  assert.strictEqual(hooks.recordings.length, 1);
 });
 
 test("recordingStatus: completed callback updates the manual recording, keeping who started it", async () => {
   await invoke("staffYes", { action: "startRecording" });
   const sid = tw.created[0].sid;
-  const query = { accountId: "a1", trigger: "manual" };
   const body = { AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: sid, RecordingStatus: "completed", RecordingDuration: "7", RecordingSource: "StartCallRecordingAPI" };
-  const url = "https://us-central1-nirantarcrm.cloudfunctions.net/recordingStatus?accountId=a1&trigger=manual";
-  const res = mockRes();
-  await recordings.recordingStatus(twilioReq({ url, query, body }), res);
-  assert.strictEqual(res.out.statusCode, 200);
+  const out = await statusCallback(body, { accountId: "a1", trigger: "manual" });
+  assert.strictEqual(out.statusCode, 200);
   assert.strictEqual(store.CallRecording[sid].status, "completed");
   assert.strictEqual(store.CallRecording[sid].started_by_uid, "staffYes");
   assert.strictEqual(store.CallRecording[sid].duration_seconds, 7);
 });
 
 test("recordingStatus: forged / unsigned / mismatched requests are rejected", async () => {
-  const query = { accountId: "a1", trigger: "auto" };
   const body = { AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC1, RecordingStatus: "completed" };
-  const url = "https://us-central1-nirantarcrm.cloudfunctions.net/recordingStatus?accountId=a1&trigger=auto";
-
-  let res = mockRes();
-  await recordings.recordingStatus(twilioReq({ url, query, body, sign: false }), res);
-  assert.strictEqual(res.out.statusCode, 403);
-
-  res = mockRes();
-  await recordings.recordingStatus(twilioReq({ url, query, body, authToken: "wrong-token" }), res);
-  assert.strictEqual(res.out.statusCode, 403);
-
+  let out = await statusCallback(body, undefined, { sign: false });
+  assert.strictEqual(out.statusCode, 403);
+  out = await statusCallback(body, undefined, { authToken: "wrong-token" });
+  assert.strictEqual(out.statusCode, 403);
   // valid signature for account b1's token but claiming to be sub-account a1
-  res = mockRes();
-  await recordings.recordingStatus(
-    twilioReq({ url, query, body: { ...body, AccountSid: "AC" + "9".repeat(32) }, authToken: "other-token" }), res);
-  assert.strictEqual(res.out.statusCode, 403);
+  out = await statusCallback({ ...body, AccountSid: "AC" + "9".repeat(32) }, undefined, { authToken: "other-token" });
+  assert.strictEqual(out.statusCode, 403);
   assert.deepStrictEqual(Object.keys(store.CallRecording || {}), []);
 });
 
+test("recordingStatus: a recording can't be moved to another sub-account, nor attached to another tenant's call", async () => {
+  // shared Twilio account: a2 uses the same credentials as a1
+  store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "secret-token" };
+  store.CallRecording = { [REC1]: { recording_sid: REC1, sub_account_id: "a1", call_sid: CALL, status: "in-progress" } };
+  let out = await statusCallback(
+    { AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC1, RecordingStatus: "completed" },
+    { accountId: "a2", trigger: "auto" }
+  );
+  assert.strictEqual(out.statusCode, 403);
+  assert.strictEqual(store.CallRecording[REC1].sub_account_id, "a1");
+  assert.strictEqual(store.CallRecording[REC1].status, "in-progress");
+
+  // new recording claiming a2, for a call logged under a1
+  out = await statusCallback(
+    { AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC2, RecordingStatus: "completed" },
+    { accountId: "a2", trigger: "auto" }
+  );
+  assert.strictEqual(out.statusCode, 403);
+  assert.strictEqual(store.CallRecording[REC2], undefined);
+  assert.strictEqual(store.Activity[`call_${CALL}`].has_recording, undefined);
+});
+
 test("recordingStatus: 'absent' creates nothing", async () => {
-  const query = { accountId: "a1", trigger: "auto" };
-  const body = { AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC1, RecordingStatus: "absent" };
-  const url = "https://us-central1-nirantarcrm.cloudfunctions.net/recordingStatus?accountId=a1&trigger=auto";
-  const res = mockRes();
-  await recordings.recordingStatus(twilioReq({ url, query, body }), res);
-  assert.strictEqual(res.out.statusCode, 200);
+  const out = await statusCallback({ AccountSid: TW_ACCOUNT, CallSid: CALL, RecordingSid: REC1, RecordingStatus: "absent" });
+  assert.strictEqual(out.statusCode, 200);
   assert.deepStrictEqual(Object.keys(store.CallRecording || {}), []);
   assert.strictEqual(store.Activity[`call_${CALL}`].has_recording, undefined);
 });
@@ -399,12 +690,13 @@ test("recordingNotice returns valid TwiML with the sub-account's wording, or the
 
 // ------------------------------------------------------------ voicemail
 test("voicemails are stored as playable recordings", async () => {
-  await recordings.saveVoicemailRecording({ accountId: "a1", callSid: CALL, recordingSid: REC2, durationSeconds: 12, from: "+15557778888" });
+  await recordings.saveVoicemailRecording({ accountId: "a1", callSid: CALL, recordingSid: REC2, durationSeconds: 12, from: "+15557778888", twilioAccountSid: TW_ACCOUNT });
   const d = store.CallRecording[REC2];
   assert.strictEqual(d.kind, "voicemail");
   assert.strictEqual(d.direction, "inbound");
   assert.strictEqual(d.duration_seconds, 12);
   assert.strictEqual(d.status, "completed");
+  assert.strictEqual(d.twilio_account_sid, TW_ACCOUNT);
   assert.strictEqual(await recordings.saveVoicemailRecording({ accountId: "a1", recordingSid: "nope" }), null);
 });
 
@@ -419,34 +711,69 @@ class Sink extends Writable {
   json(b) { this.body = JSON.stringify(b); this.end(); return this; }
   send(b) { this.body = b; this.end(); return this; }
 }
-function audioReq(token, recording) {
+function audioReq(token, recording, extraQuery = {}) {
   const headers = token ? { authorization: `Bearer ${token}` } : {};
-  return { method: "GET", query: { recording }, headers, get: (h) => headers[h.toLowerCase()] };
+  return { method: "GET", query: { recording, ...extraQuery }, headers, get: (h) => headers[h.toLowerCase()] };
 }
-function seedRecording() {
-  store.CallRecording = { [REC1]: { recording_sid: REC1, sub_account_id: "a1", call_sid: CALL, status: "completed" } };
+function seedRecording(extra = {}) {
+  store.CallRecording = {
+    [REC1]: { recording_sid: REC1, sub_account_id: "a1", call_sid: CALL, status: "completed", contact_name: "Jane Doe", created_date: "2026-10-02T10:00:00.000Z", ...extra },
+  };
+}
+const mp3Fetch = () => {
+  const seen = [];
+  global.fetch = async (url, opts) => {
+    seen.push({ url, opts });
+    return new Response(Buffer.from("FAKE-MP3-BYTES"), { status: 200, headers: { "content-type": "audio/mpeg" } });
+  };
+  return seen;
+};
+async function play(token, sid, query) {
+  const res = new Sink();
+  await recordings.recordingAudio(audioReq(token, sid, query), res);
+  await res.finishedP;
+  return res;
 }
 
 test("recordingAudio: streams Twilio audio to an authorised user using server-side credentials", async () => {
   seedRecording();
   verifyIdToken = async (t) => ({ uid: t });
-  let seen;
-  global.fetch = async (url, opts) => {
-    seen = { url, opts };
-    return new Response(Buffer.from("FAKE-MP3-BYTES"), { status: 200, headers: { "content-type": "audio/mpeg" } });
-  };
-  const res = new Sink();
-  await recordings.recordingAudio(audioReq("staffYes", REC1), res);
-  await res.finishedP;
+  const seen = mp3Fetch();
+  const res = await play("staffYes", REC1);
   assert.strictEqual(res.statusCode, 200);
   assert.strictEqual(Buffer.concat(res.chunks).toString(), "FAKE-MP3-BYTES");
   assert.strictEqual(res.headers["content-type"], "audio/mpeg");
   assert.strictEqual(res.headers["cache-control"], "private, no-store");
-  assert.strictEqual(seen.url, `https://api.twilio.com/2010-04-01/Accounts/${TW_ACCOUNT}/Recordings/${REC1}.mp3`);
-  assert.strictEqual(seen.opts.headers.Authorization, "Basic " + Buffer.from(`${TW_ACCOUNT}:secret-token`).toString("base64"));
+  assert.strictEqual(res.headers["content-disposition"], undefined);
+  assert.strictEqual(seen[0].url, `https://api.twilio.com/2010-04-01/Accounts/${TW_ACCOUNT}/Recordings/${REC1}.mp3`);
+  assert.strictEqual(seen[0].opts.headers.Authorization, "Basic " + Buffer.from(`${TW_ACCOUNT}:secret-token`).toString("base64"));
 });
 
-test("recordingAudio: 401 without a token, 403 without permission or across agencies, 404 unknown", async () => {
+test("recordingAudio: playback and download are audited once per person, recording and day; ?dl=1 is an attachment", async () => {
+  seedRecording();
+  verifyIdToken = async (t) => ({ uid: t });
+  mp3Fetch();
+  await play("staffYes", REC1);
+  await play("staffYes", REC1);
+  await play("owner", REC1);
+  const res = await play("staffYes", REC1, { dl: "1" });
+  assert.strictEqual(res.headers["content-disposition"], 'attachment; filename="call-Jane_Doe-2026-10-02-10-00.mp3"');
+  const played = audits("subaccount.recording_played");
+  assert.deepStrictEqual(played.map((a) => a.actor_uid).sort(), ["owner", "staffYes"]);
+  assert.ok(played.every((a) => a.target_id === REC1 && a.sub_account_id === "a1" && a.agency_id === "A"));
+  assert.strictEqual(audits("subaccount.recording_downloaded").length, 1);
+});
+
+test("recordingAudio: uses the credentials of the Twilio account that holds the recording", async () => {
+  store.TwilioCredentials.c4 = { sub_account_id: "agency_default:A", account_sid: OLD_ACCOUNT, auth_token: "old-token" };
+  seedRecording({ twilio_account_sid: OLD_ACCOUNT });
+  verifyIdToken = async (t) => ({ uid: t });
+  const seen = mp3Fetch();
+  await play("owner", REC1);
+  assert.strictEqual(seen[0].url, `https://api.twilio.com/2010-04-01/Accounts/${OLD_ACCOUNT}/Recordings/${REC1}.mp3`);
+});
+
+test("recordingAudio: 401 without a token; 403 without permission; 404 for unknown ids AND other tenants' recordings", async () => {
   seedRecording();
   verifyIdToken = async (t) => ({ uid: t });
   global.fetch = async () => { throw new Error("must not reach Twilio"); };
@@ -457,40 +784,97 @@ test("recordingAudio: 401 without a token, 403 without permission or across agen
   verifyIdToken = async (t) => ({ uid: t });
   assert.strictEqual(await run("staffNo", REC1), 403);   // staff without "Access Call Recordings"
   assert.strictEqual(await run("viewer", REC1), 403);
-  assert.strictEqual(await run("otherOwner", REC1), 403); // other agency
+  assert.strictEqual(await run("otherOwner", REC1), 404); // other agency: indistinguishable from "doesn't exist"
   assert.strictEqual(await run("owner", "../etc/passwd"), 400);
   assert.strictEqual(await run("owner", REC2), 404);
+  assert.strictEqual(audits().length, 0);
+});
+
+test("recordingAudio: locked accounts, plans without recordings and floods are refused", async () => {
+  seedRecording();
+  verifyIdToken = async (t) => ({ uid: t });
+  mp3Fetch();
+  store.TenantLock = { a1: { reason: "sub_account" } };
+  assert.strictEqual((await play("staffYes", REC1)).statusCode, 403);
+  assert.strictEqual((await play("owner", REC1)).statusCode, 200); // the agency still opens a paused sub-account
+  store.TenantLock = { a1__all: { reason: "agency" } };
+  assert.strictEqual((await play("owner", REC1)).statusCode, 403);
+  store.TenantLock = {};
+
+  const { HttpsError } = require("firebase-functions/v2/https");
+  hooks.moduleError = new HttpsError("permission-denied", "Call recordings is not included in this account's plan.");
+  const res = await play("owner", REC1);
+  assert.strictEqual(res.statusCode, 403);
+  assert.match(res.body, /not included/);
+  hooks.moduleError = null;
+
+  const minute = Math.floor(Date.now() / 60000);
+  store.RateLimits = {
+    [`recording_audio_user_staffYes_${minute}`]: { count: 60 },
+    [`recording_audio_user_staffYes_${minute + 1}`]: { count: 60 },
+  };
+  assert.strictEqual((await play("staffYes", REC1)).statusCode, 429);
+});
+
+test("recordingAudio: only our web app origins get CORS headers", async () => {
+  const origins = recordings.audioOrigins();
+  assert.ok(origins.includes("https://nirantarcrm.web.app"));
+  assert.ok(origins.includes("http://localhost:5173"));
+  seedRecording();
+  verifyIdToken = async (t) => ({ uid: t });
+  mp3Fetch();
+  const send = async (origin) => {
+    const res = new Sink();
+    const headers = { authorization: "Bearer staffYes", origin };
+    await recordings.recordingAudio({ method: "GET", query: { recording: REC1 }, headers, get: (h) => headers[h.toLowerCase()] }, res);
+    await res.finishedP;
+    return res.headers["access-control-allow-origin"];
+  };
+  assert.strictEqual(await send("https://nirantarcrm.web.app"), "https://nirantarcrm.web.app");
+  assert.strictEqual(await send("https://nirantarcrm--pr12-abc.web.app"), "https://nirantarcrm--pr12-abc.web.app");
+  assert.strictEqual(await send("https://evil.example"), undefined);
 });
 
 // --------------------------------------------------------------- delete
 const del = (uid, data) => recordings.deleteCallRecording.run({ auth: { uid }, data: { accountId: "a1", ...data } });
 
-test("delete: admin removes audio at Twilio + the record, and clears the call's flag", async () => {
-  seedRecording();
-  store.Activity[`call_${CALL}`].has_recording = true;
+test("delete: admin removes audio at Twilio + the record, clears the call's recording fields, and is audited", async () => {
+  seedRecording({ twilio_account_sid: TW_ACCOUNT });
+  Object.assign(store.Activity[`call_${CALL}`], { has_recording: true, last_recording_sid: REC1, recording_kind: "voicemail" });
   const r = await del("admin1", { recordingSid: REC1 });
   assert.deepStrictEqual([r.success, r.deleted], [true, 1]);
   assert.deepStrictEqual(tw.removed, [REC1]);
   assert.strictEqual(store.CallRecording[REC1], undefined);
-  assert.strictEqual(store.Activity[`call_${CALL}`].has_recording, false);
+  const act = store.Activity[`call_${CALL}`];
+  assert.strictEqual(act.has_recording, false);
+  assert.ok(!("last_recording_sid" in act));
+  assert.ok(!("recording_kind" in act));
+  const [a] = audits("subaccount.recording_deleted");
+  assert.deepStrictEqual(a.metadata.deleted_sids, [REC1]);
+  assert.strictEqual(a.actor_uid, "admin1");
+  assert.strictEqual(a.sub_account_id, "a1");
 });
 
-test("delete: keeps the flag while the call still has another recording", async () => {
+test("delete: keeps the flag while the call still has another recording, pointing at the one left", async () => {
   seedRecording();
   store.CallRecording[REC2] = { recording_sid: REC2, sub_account_id: "a1", call_sid: CALL, status: "completed" };
-  store.Activity[`call_${CALL}`].has_recording = true;
+  Object.assign(store.Activity[`call_${CALL}`], { has_recording: true, last_recording_sid: REC1 });
   await del("owner", { recordingSids: [REC1] });
   assert.strictEqual(store.Activity[`call_${CALL}`].has_recording, true);
+  assert.strictEqual(store.Activity[`call_${CALL}`].last_recording_sid, REC2);
 });
 
-test("delete: staff can never delete; other tenants can't reach it; bad ids rejected", async () => {
+test("delete: only admins OF this sub-account (scoped role wins); other tenants can't reach it; bad ids rejected", async () => {
   seedRecording();
   await assert.rejects(del("staffYes", { recordingSid: REC1 }), (e) => e.code === "permission-denied");
+  await assert.rejects(del("adminElsewhere", { recordingSid: REC1 }), (e) => e.code === "permission-denied");
   await assert.rejects(del("otherOwner", { recordingSid: REC1 }), (e) => e.code === "permission-denied");
   await assert.rejects(del("admin1", { recordingSid: "nope" }), (e) => e.code === "invalid-argument");
   await assert.rejects(del("admin1", {}), (e) => e.code === "invalid-argument");
   assert.ok(store.CallRecording[REC1]);
   assert.deepStrictEqual(tw.removed, []);
+  const r = await del("legacyAdmin", { recordingSid: REC1 }); // legacy "subaccount_admin" role
+  assert.strictEqual(r.deleted, 1);
 });
 
 test("delete: a recording from another sub-account can't be deleted through this one", async () => {
@@ -499,12 +883,17 @@ test("delete: a recording from another sub-account can't be deleted through this
   assert.ok(store.CallRecording[REC1]);
 });
 
-test("delete: already gone at Twilio (404) still cleans up; other Twilio errors keep the record", async () => {
-  seedRecording();
+test("delete: 404 from the account that holds it cleans up; real Twilio errors keep the record", async () => {
+  seedRecording({ twilio_account_sid: TW_ACCOUNT });
   tw.removeError = Object.assign(new Error("not found"), { status: 404 });
   let r = await del("admin1", { recordingSid: REC1 });
   assert.strictEqual(r.deleted, 1);
+  assert.deepStrictEqual(r.unverified, []);
   assert.strictEqual(store.CallRecording[REC1], undefined);
+
+  seedRecording(); // legacy doc (no twilio_account_sid): deleted, but flagged as unverified
+  r = await del("admin1", { recordingSid: REC1 });
+  assert.deepStrictEqual([r.deleted, r.unverified], [1, [REC1]]);
 
   seedRecording();
   tw.removeError = Object.assign(new Error("Twilio is down"), { status: 500 });
@@ -514,26 +903,159 @@ test("delete: already gone at Twilio (404) still cleans up; other Twilio errors 
   assert.ok(store.CallRecording[REC1], "record must stay so the delete can be retried");
 });
 
+test("delete: uses the credentials of the Twilio account that holds the recording; keeps it when they're gone", async () => {
+  store.TwilioCredentials.c4 = { sub_account_id: "agency_default:A", account_sid: OLD_ACCOUNT, auth_token: "old-token" };
+  seedRecording({ twilio_account_sid: OLD_ACCOUNT });
+  tw.clientArgs = [];
+  let r = await del("admin1", { recordingSid: REC1 });
+  assert.strictEqual(r.deleted, 1);
+  assert.deepStrictEqual(tw.clientArgs.map((a) => a[0]), [OLD_ACCOUNT]);
+
+  seedRecording({ twilio_account_sid: "AC" + "8".repeat(32) }); // that Twilio account is no longer connected anywhere
+  r = await del("admin1", { recordingSid: REC1 });
+  assert.strictEqual(r.deleted, 0);
+  assert.match(r.failed[0].error, /no longer connected/);
+  assert.ok(store.CallRecording[REC1]);
+});
+
+test("delete: recordings on legal hold are refused with a clear message", async () => {
+  seedRecording({ legal_hold: true });
+  await assert.rejects(del("admin1", { recordingSid: REC1 }), (e) => e.code === "failed-precondition" && /legal hold/i.test(e.message));
+  store.CallRecording[REC2] = { recording_sid: REC2, sub_account_id: "a1", status: "completed" };
+  const r = await del("admin1", { recordingSids: [REC1, REC2] });
+  assert.deepStrictEqual([r.success, r.deleted, r.held], [false, 1, [REC1]]);
+  assert.match(r.failed[0].error, /legal hold/i);
+  assert.ok(store.CallRecording[REC1]);
+  assert.deepStrictEqual(tw.removed, [REC2]);
+});
+
+// -------------------------------------------------- lifecycle media purge
+test("purgeRecordingMediaDocs deletes audio at Twilio (skipping legal holds), never throws, and lists only docs whose audio is gone", async () => {
+  store.CallRecording = {
+    [REC1]: { sub_account_id: "a1", status: "completed" },
+    [REC2]: { sub_account_id: "a1", status: "completed", legal_hold: true },
+    [REC3]: { sub_account_id: "a1", status: "completed", twilio_account_sid: "AC" + "8".repeat(32) }, // its account is gone
+  };
+  const docs = Object.keys(store.CallRecording).map((id) => ({ id, data: () => store.CallRecording[id] }));
+  const out = await rec.purgeRecordingMediaDocs("a1", docs);
+  assert.deepStrictEqual(tw.removed, [REC1]);
+  assert.deepStrictEqual(out, { media_deleted: 1, already_gone: 0, unverified: 0, failed: 1, held: 1, skipped_time_budget: 0, done: [REC1] });
+
+  // 404s: from the account that holds it = gone; a legacy doc (current credentials) = gone but unverified;
+  // a real Twilio error = not done (kept for the next run)
+  tw.removeError = Object.assign(new Error("not found"), { status: 404 });
+  const R404 = [
+    { id: REC1, data: () => ({ sub_account_id: "a1", twilio_account_sid: TW_ACCOUNT }) },
+    { id: REC2, data: () => ({ sub_account_id: "a1" }) },
+  ];
+  let r = await rec.purgeRecordingMediaDocs("a1", R404);
+  assert.deepStrictEqual([r.already_gone, r.unverified, r.done], [2, 1, [REC1, REC2]]);
+  tw.removeError = Object.assign(new Error("Twilio is down"), { status: 500 });
+  r = await rec.purgeRecordingMediaDocs("a1", R404);
+  assert.deepStrictEqual([r.failed, r.done], [2, []]);
+
+  // out of time: the rest is skipped, not done
+  tw.removeError = null;
+  let t = 0;
+  r = await rec.purgeRecordingMediaDocs("a1", R404, { budgetMs: 10, clock: () => (t += 20) });
+  assert.deepStrictEqual([r.skipped_time_budget, r.done], [2, []]);
+});
+
 // ------------------------------------------------------------ retention
-test("retention sweep deletes only expired, finished recordings of opted-in sub-accounts", async () => {
-  const now = Date.parse("2026-10-01T00:00:00Z");
-  const day = 86400000;
-  const iso = (daysAgo) => new Date(now - daysAgo * day).toISOString();
+const day = 86400000;
+const NOW = Date.parse("2026-10-01T00:00:00Z");
+const iso = (daysAgo) => new Date(NOW - daysAgo * day).toISOString();
+const R = (n) => "RE" + String(n).padStart(32, "0");
+
+test("retention sweep deletes only expired, finished, un-held recordings of opted-in sub-accounts", async () => {
   store.SubAccount.a1.settings = { call_recording_retention_days: 30 };
   store.SubAccount.a2.settings = {};                                   // keep forever
   store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "t" };
-  const R = (n) => "RE" + String(n).repeat(32);
   store.CallRecording = {
-    [R(1)]: { sub_account_id: "a1", status: "completed", created_date: iso(31) },   // expired -> delete
-    [R(2)]: { sub_account_id: "a1", status: "completed", created_date: iso(29) },   // fresh   -> keep
-    [R(3)]: { sub_account_id: "a1", status: "in-progress", created_date: iso(40) }, // live    -> keep
-    [R(4)]: { sub_account_id: "a2", status: "completed", created_date: iso(400) },  // no policy -> keep
-    [R(5)]: { sub_account_id: "a1", status: "completed", created_date: iso(90), kind: "voicemail" }, // expired voicemail -> delete
+    [R(1)]: { sub_account_id: "a1", status: "completed", created_date: iso(31), updated_date: iso(31) },   // expired -> delete
+    [R(2)]: { sub_account_id: "a1", status: "completed", created_date: iso(29), updated_date: iso(29) },   // fresh   -> keep
+    [R(3)]: { sub_account_id: "a1", status: "in-progress", created_date: iso(40), updated_date: iso(0) }, // live    -> keep
+    [R(4)]: { sub_account_id: "a2", status: "completed", created_date: iso(400), updated_date: iso(400) },  // no policy -> keep
+    [R(5)]: { sub_account_id: "a1", status: "completed", created_date: iso(90), updated_date: iso(90), kind: "voicemail" }, // expired voicemail -> delete
+    [R(6)]: { sub_account_id: "a1", status: "completed", created_date: iso(95), updated_date: iso(95), legal_hold: true }, // held -> keep
   };
-  const summary = await recordings.runRetentionSweep({ now });
-  assert.deepStrictEqual(summary, { accounts: 1, deleted: 2, failed: 0 });
-  assert.deepStrictEqual(Object.keys(store.CallRecording).sort(), [R(2), R(3), R(4)].sort());
+  const summary = await recordings.runRetentionSweep({ now: NOW });
+  assert.deepStrictEqual(
+    { accounts: summary.accounts, deleted: summary.deleted, failed: summary.failed, held: summary.held, active: summary.active, complete: summary.complete },
+    { accounts: 1, deleted: 2, failed: 0, held: 1, active: 1, complete: true }
+  );
+  assert.deepStrictEqual(Object.keys(store.CallRecording).sort(), [R(2), R(3), R(4), R(6)].sort());
   assert.deepStrictEqual(tw.removed.sort(), [R(1), R(5)].sort());
+  const [a] = audits("subaccount.recordings_retention_purged");
+  assert.strictEqual(a.sub_account_id, "a1");
+  assert.strictEqual(a.metadata.deleted, 2);
+  assert.strictEqual(a.metadata.held, 1);
+});
+
+test("retention sweep pages through a backlog and resumes where it stopped; skipped docs don't block", async () => {
+  store.SubAccount.a1.settings = { call_recording_retention_days: 30 };
+  store.CallRecording = {};
+  // the oldest 150 are on hold: they must not stop the newer expired ones from going
+  for (let i = 1; i <= 400; i++) {
+    store.CallRecording[R(i)] = { sub_account_id: "a1", status: "completed", created_date: iso(1000 - i), updated_date: iso(1000 - i), ...(i <= 150 ? { legal_hold: true } : {}) };
+  }
+  let s = await recordings.runRetentionSweep({ now: NOW, perAccountScan: 200 });
+  assert.strictEqual(s.deleted, 50); // scanned 200 (150 held + 50 deletable), then stopped
+  assert.deepStrictEqual(store.CallRecordingMarker.sweep_retention.positions.a1, { created_date: iso(1000 - 200), id: R(200) });
+  s = await recordings.runRetentionSweep({ now: NOW, perAccountScan: 200 });
+  assert.strictEqual(s.deleted, 200); // resumed after R(200), not from the held ones again
+  assert.strictEqual(Object.keys(store.CallRecording).length, 150);
+  s = await recordings.runRetentionSweep({ now: NOW, perAccountScan: 200 });
+  assert.strictEqual(s.deleted, 0);
+  assert.strictEqual(store.CallRecordingMarker.sweep_retention.positions.a1, undefined); // reached the end: next run starts over
+});
+
+test("retention sweep stops inside its time budget and the next run starts with the account it didn't reach", async () => {
+  store.SubAccount.a1.settings = { call_recording_retention_days: 30 };
+  store.SubAccount.a2.settings = { call_recording_retention_days: 30 };
+  store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "secret-token" };
+  store.CallRecording = {
+    [R(1)]: { sub_account_id: "a1", status: "completed", created_date: iso(60), updated_date: iso(60) },
+    [R(2)]: { sub_account_id: "a2", status: "completed", created_date: iso(60), updated_date: iso(60) },
+  };
+  let t = 0;
+  const clock = () => t;
+  const realRemove = fakeClient.recordings;
+  fakeClient.recordings = (sid) => ({ ...realRemove(sid), remove: async () => { t += 2000; tw.removed.push(sid); } });
+  try {
+    let s = await recordings.runRetentionSweep({ now: NOW, budgetMs: 1000, clock });
+    assert.deepStrictEqual([s.deleted, s.complete], [1, false]);
+    assert.deepStrictEqual(tw.removed, [R(1)]);
+    assert.strictEqual(store.CallRecordingMarker.sweep_retention.next_account_id, "a2");
+    s = await recordings.runRetentionSweep({ now: NOW, budgetMs: 1000, clock });
+    assert.deepStrictEqual(tw.removed, [R(1), R(2)]); // a2 went first this time
+  } finally {
+    fakeClient.recordings = realRemove;
+  }
+});
+
+test("recordings stuck 'in progress' for over a day are settled from Twilio's answer", async () => {
+  store.CallRecording = {
+    [R(1)]: { sub_account_id: "a1", status: "in-progress", call_sid: CALL, created_date: iso(2), updated_date: iso(2) },
+    [R(2)]: { sub_account_id: "a1", status: "processing", created_date: iso(2), updated_date: iso(2) },
+    [R(3)]: { sub_account_id: "a1", status: "paused", created_date: iso(2), updated_date: iso(2) },
+    [R(4)]: { sub_account_id: "a1", status: "in-progress", created_date: iso(5), updated_date: iso(5) },
+    [R(5)]: { sub_account_id: "a1", status: "in-progress", created_date: iso(0), updated_date: iso(0) }, // fresh: left alone
+    [R(6)]: { sub_account_id: "a1", status: "processing", created_date: iso(2), updated_date: iso(2), twilio_account_sid: "AC" + "8".repeat(32) },
+  };
+  tw.recInfo[R(1)] = { status: "completed", duration: "33" };
+  // R(2): 404 at Twilio -> absent
+  tw.recInfo[R(3)] = Object.assign(new Error("Twilio down"), { status: 503 }); // transient, 2 days old: retry later
+  tw.recInfo[R(4)] = Object.assign(new Error("Twilio down"), { status: 503 }); // transient but 5 days old: give up
+  const out = await recordings.reconcileStuckRecordings({ now: NOW });
+  assert.deepStrictEqual(out, { checked: 5, completed: 1, absent: 1, failed: 2, retry_later: 1 });
+  assert.deepStrictEqual([store.CallRecording[R(1)].status, store.CallRecording[R(1)].duration_seconds], ["completed", 33]);
+  assert.strictEqual(store.CallRecording[R(2)].status, "absent");
+  assert.strictEqual(store.CallRecording[R(3)].status, "paused");
+  assert.strictEqual(store.CallRecording[R(4)].status, "failed");
+  assert.strictEqual(store.CallRecording[R(5)].status, "in-progress");
+  assert.strictEqual(store.CallRecording[R(6)].status, "failed"); // its Twilio account is gone
+  assert.strictEqual(store.Activity[`call_${CALL}`].last_recording_sid, R(1));
 });
 
 // ------------------------------------------------- voice webhooks (TwiML)
@@ -548,15 +1070,31 @@ async function callWebhook(fn, name, body, query = {}, token = "secret-token") {
   return res.out;
 }
 const outboundBody = (extra = {}) => ({
-  AccountSid: TW_ACCOUNT, CallSid: CALL, To: "+15552223333", From: "+15550001111", ...extra,
+  AccountSid: TW_ACCOUNT, CallSid: CALL, To: "+15552223333", From: "+15550001111", Caller: "client:staffYes", ...extra,
 });
 
-test("outbound call, recording OFF: plain <Dial>, no record, no whisper", async () => {
+test("outbound call, recording OFF: no record and NO announcement (the call never depends on recordingNotice)", async () => {
+  // unset settings (notice defaults to on) and an explicit notice: true behave the same while the mode is off
+  for (const settings of [{}, { call_recording_mode: "off", call_recording_notice: true }]) {
+    delete store.Activity[`call_${CALL}`];
+    store.SubAccount.a1.settings = settings;
+    const out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
+    assert.strictEqual(out.statusCode, 200);
+    assert.doesNotMatch(out.body, /record=/);
+    assert.doesNotMatch(out.body, /recordingNotice/);
+    assert.match(out.body, /<Number>\+15552223333<\/Number>/);
+    const act = store.Activity[`call_${CALL}`];
+    assert.strictEqual(act.recording_notice, false);
+    assert.deepStrictEqual([act.agent_uid, act.agent_email], ["staffYes", "s@x.com"]);
+  }
+});
+
+test("outbound call, account records INBOUND only: no outbound record, but the notice is whispered (an agent may press Record)", async () => {
+  store.SubAccount.a1.settings = { call_recording_mode: "inbound" };
   const out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
-  assert.strictEqual(out.statusCode, 200);
   assert.doesNotMatch(out.body, /record=/);
-  assert.doesNotMatch(out.body, /recordingNotice/);
-  assert.match(out.body, /<Number>\+15552223333<\/Number>/);
+  assert.match(out.body, /<Number url="https:\/\/us-central1-nirantarcrm\.cloudfunctions\.net\/recordingNotice\?accountId=a1">\+15552223333<\/Number>/);
+  assert.strictEqual(store.Activity[`call_${CALL}`].recording_notice, true);
 });
 
 test("outbound call, auto-record ON: records both sides and whispers the notice to the callee", async () => {
@@ -566,6 +1104,7 @@ test("outbound call, auto-record ON: records both sides and whispers the notice 
   assert.match(out.body, /recordingStatusCallback="https:\/\/us-central1-nirantarcrm\.cloudfunctions\.net\/recordingStatus\?accountId=a1&amp;trigger=auto"/);
   assert.match(out.body, /recordingStatusCallbackEvent="in-progress completed absent"/);
   assert.match(out.body, /<Number url="https:\/\/us-central1-nirantarcrm\.cloudfunctions\.net\/recordingNotice\?accountId=a1">\+15552223333<\/Number>/);
+  assert.strictEqual(store.Activity[`call_${CALL}`].recording_notice, true);
 });
 
 test("outbound call, auto-record ON with notice disabled: records silently; inbound-only mode doesn't touch outbound", async () => {
@@ -573,36 +1112,62 @@ test("outbound call, auto-record ON with notice disabled: records silently; inbo
   let out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
   assert.match(out.body, /record="record-from-answer-dual"/);
   assert.doesNotMatch(out.body, /recordingNotice/);
-  store.SubAccount.a1.settings = { call_recording_mode: "inbound" };
+  assert.strictEqual(store.Activity[`call_${CALL}`].recording_notice, false);
+  store.SubAccount.a1.settings = { call_recording_mode: "inbound", call_recording_notice: false };
   out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody());
   assert.doesNotMatch(out.body, /record=/);
 });
 
-test("outbound: the dialer's accountId picks the sub-account (settings + Activity); spoofing another Twilio account is ignored", async () => {
-  // a2 has no creds of its own -> falls back... give it the SAME Twilio account as a1 (shared account)
+test("outbound: the dialer's accountId is used only when the caller (client:<uid>) may use that sub-account", async () => {
+  // a2 shares a1's Twilio account
   store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "secret-token" };
   store.SubAccount.a2.settings = { call_recording_mode: "all" };
   const other = "CA" + "d".repeat(32);
-  let out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: other, accountId: "a2" }));
+  let out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: other, accountId: "a2", Caller: "client:owner" }));
   assert.match(out.body, /record="record-from-answer-dual"/); // a2's policy applied
   assert.strictEqual(store.Activity[`call_${other}`].sub_account_id, "a2");
+  assert.strictEqual(store.Activity[`call_${other}`].agent_uid, "owner");
+
+  // staffYes isn't assigned to a2: the browser parameter is ignored
+  const notMine = "CA" + "b".repeat(32);
+  out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: notMine, accountId: "a2" }));
+  assert.doesNotMatch(out.body, /record=/);
+  assert.notStrictEqual(store.Activity[`call_${notMine}`].sub_account_id, "a2");
+
+  // no dialer identity at all: ignored too
+  const anon = "CA" + "a".repeat(32);
+  await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: anon, accountId: "a2", Caller: "+15550001111" }));
+  assert.notStrictEqual(store.Activity[`call_${anon}`].sub_account_id, "a2");
 
   // b1 uses a DIFFERENT Twilio account -> the param must be ignored
   const spoof = "CA" + "e".repeat(32);
   store.SubAccount.b1.settings = { call_recording_mode: "all" };
-  out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: spoof, accountId: "b1" }));
+  out = await callWebhook(webhooks.voiceOutbound, "voiceOutbound", outboundBody({ CallSid: spoof, accountId: "b1", Caller: "client:otherOwner" }));
   assert.doesNotMatch(out.body, /record=/);
   assert.notStrictEqual(store.Activity[`call_${spoof}`].sub_account_id, "b1");
 });
 
-test("inbound call: announcement + record only when the policy says inbound/all", async () => {
+test("inbound call: the announcement plays when it is on and the account records calls; record only for inbound/all", async () => {
   store.TwilioCredentials.c1.assigned_numbers = ["+15550001111"];
-  store.Users.staffYes.status = "active";
-  const body = { AccountSid: TW_ACCOUNT, CallSid: "CA" + "f".repeat(32), From: "+15559990000", To: "+15550001111" };
+  const IN = "CA" + "f".repeat(32);
+  const body = { AccountSid: TW_ACCOUNT, CallSid: IN, From: "+15559990000", To: "+15550001111" };
 
+  // recording off (the default): no recording, no announcement - whatever the notice setting says
   let out = await callWebhook(webhooks.voiceInbound, "voiceInbound", body);
   assert.doesNotMatch(out.body, /record=/);
   assert.doesNotMatch(out.body, /<Say>/);
+  assert.match(out.body, /^<\?xml[^>]*\?><Response><Dial /);
+  assert.strictEqual(store.Activity[`call_${IN}`].recording_notice, false);
+  store.SubAccount.a1.settings = { call_recording_mode: "off", call_recording_notice: true };
+  out = await callWebhook(webhooks.voiceInbound, "voiceInbound", body);
+  assert.doesNotMatch(out.body, /<Say>/);
+
+  // the account records outbound calls only: inbound calls are not recorded, but announced (Record may be pressed)
+  store.SubAccount.a1.settings = { call_recording_mode: "outbound" };
+  out = await callWebhook(webhooks.voiceInbound, "voiceInbound", body);
+  assert.doesNotMatch(out.body, /record=/);
+  assert.match(out.body, /<Say>This call may be recorded for quality and training purposes\.<\/Say><Dial /);
+  assert.strictEqual(store.Activity[`call_${IN}`].recording_notice, true);
 
   store.SubAccount.a1.settings = { call_recording_mode: "inbound" };
   out = await callWebhook(webhooks.voiceInbound, "voiceInbound", body);
@@ -614,16 +1179,41 @@ test("inbound call: announcement + record only when the policy says inbound/all"
   out = await callWebhook(webhooks.voiceInbound, "voiceInbound", body);
   assert.doesNotMatch(out.body, /<Say>/);
   assert.match(out.body, /record=/);
+  assert.strictEqual(store.Activity[`call_${IN}`].recording_notice, false);
 
-  store.SubAccount.a1.settings = { call_recording_mode: "outbound" };
+  store.SubAccount.a1.settings = { call_recording_mode: "outbound", call_recording_notice: false };
   out = await callWebhook(webhooks.voiceInbound, "voiceInbound", body);
   assert.doesNotMatch(out.body, /record=/);
+
+  // nobody to ring: straight to voicemail, no announcement
+  for (const u of Object.values(store.Users)) u.status = "disabled";
+  store.SubAccount.a1.settings = { call_recording_mode: "all" };
+  out = await callWebhook(webhooks.voiceInbound, "voiceInbound", body);
+  assert.match(out.body, /<Redirect>/);
+  assert.doesNotMatch(out.body, /<Say>/);
+  assert.strictEqual(store.Activity[`call_${IN}`].recording_notice, false);
 });
 
-test("voicemailRecorded: signed request stores a playable voicemail; forged request is rejected", async () => {
+test("inbound call: every ringing browser is told which sub-account the call belongs to (for Record, from a sibling view)", async () => {
+  // a1 and a2 share one Twilio account; each has its own number
+  store.TwilioCredentials.c1.assigned_numbers = ["+15550001111"];
+  store.TwilioCredentials.c3 = { sub_account_id: "a2", account_sid: TW_ACCOUNT, auth_token: "secret-token", assigned_numbers: ["+15550002222"] };
+  const IN = "CA" + "f".repeat(32);
+  let out = await callWebhook(webhooks.voiceInbound, "voiceInbound", { AccountSid: TW_ACCOUNT, CallSid: IN, From: "+15559990000", To: "+15550001111" });
+  const clients = out.body.match(/<Client>.*?<\/Client>/g) || [];
+  assert.ok(clients.length > 0);
+  assert.ok(clients.every((c) => /<Parameter name="accountId" value="a1"\/>/.test(c)), out.body);
+  assert.match(out.body, /<Client><Identity>staffYes<\/Identity><Parameter name="accountId" value="a1"\/>/);
+
+  out = await callWebhook(webhooks.voiceInbound, "voiceInbound", { AccountSid: TW_ACCOUNT, CallSid: "CA" + "e".repeat(32), From: "+15559990000", To: "+15550002222" });
+  assert.match(out.body, /<Client><Identity>owner<\/Identity><Parameter name="accountId" value="a2"\/>/);
+  assert.strictEqual(store.Activity[`call_${"CA" + "e".repeat(32)}`].sub_account_id, "a2");
+});
+
+test("voicemailRecorded: signed request stores a playable voicemail, with no media URL on the Activity; forged request is rejected", async () => {
   const vmCall = "CA" + "9".repeat(32);
   store.Activity[`call_${vmCall}`] = { type: "call", sub_account_id: "a1", direction: "inbound", from_number: "+15559990000", contact_name: "Sam" };
-  const body = { AccountSid: TW_ACCOUNT, CallSid: vmCall, From: "+15559990000", RecordingSid: REC2, RecordingUrl: "https://api.twilio.com/x/" + REC2, RecordingDuration: "14" };
+  const body = { AccountSid: TW_ACCOUNT, CallSid: vmCall, From: "+15559990000", RecordingSid: REC2, RecordingUrl: "https://api.twilio.com/2010-04-01/Accounts/x/Recordings/" + REC2, RecordingDuration: "14" };
   const query = { accountId: "a1", callSid: vmCall };
 
   // forged (bad signature)
@@ -639,7 +1229,21 @@ test("voicemailRecorded: signed request stores a playable voicemail; forged requ
   assert.strictEqual(d.kind, "voicemail");
   assert.strictEqual(d.contact_name, "Sam");
   assert.strictEqual(d.duration_seconds, 14);
-  assert.strictEqual(store.Activity[`call_${vmCall}`].has_recording, true);
+  assert.strictEqual(d.twilio_account_sid, TW_ACCOUNT);
+  const act = store.Activity[`call_${vmCall}`];
+  assert.strictEqual(act.status, "voicemail");
+  assert.strictEqual(act.description, "Voicemail (14s)");
+  assert.deepStrictEqual([act.has_recording, act.last_recording_sid, act.recording_kind], [true, REC2, "voicemail"]);
+  assert.doesNotMatch(JSON.stringify(act), /twilio\.com|\.mp3/);
+});
+
+test("voicemailRecorded: a call logged under another sub-account is refused", async () => {
+  const vmCall = "CA" + "9".repeat(32);
+  store.Activity[`call_${vmCall}`] = { type: "call", sub_account_id: "b1", direction: "inbound" };
+  const body = { AccountSid: TW_ACCOUNT, CallSid: vmCall, From: "+15559990000", RecordingSid: REC2, RecordingDuration: "14" };
+  const out = await callWebhook(webhooks.voicemailRecorded, "voicemailRecorded", body, { accountId: "a1", callSid: vmCall });
+  assert.strictEqual(out.statusCode, 403);
+  assert.strictEqual(store.CallRecording, undefined);
 });
 
 test("inbound ringing follows each person's Call & Voicemail settings", () => {

@@ -75,10 +75,32 @@ function cleanMailHeaders(headers) {
 }
 
 /**
+ * The PLATFORM's own sending settings: the platform-level "agency_default" EmailSettings record (platform admins only)
+ * when no agency has ever owned it, else the SENDGRID_API_KEY environment key. Never a sub-account's or an agency's
+ * own SendGrid account: whoever controls that account can read what goes through it (activity / click-tracking
+ * events, BCC settings), so one-time credential links never travel through it. Returns { api_key, from_email,
+ * sender_name } or null when the platform has no sender at all.
+ */
+async function platformEmailSettings() {
+  const doc = await getEmailSettingsDoc(null).catch(() => null);
+  const own = doc && !doc.agency_id && doc.api_key ? doc : null;
+  const apiKey = own?.api_key || process.env.SENDGRID_API_KEY || null;
+  if (!apiKey) return null;
+  const from = firstText(own?.from_email, process.env.PLATFORM_FROM_EMAIL);
+  return { api_key: apiKey, from_email: isValidEmail(from) ? from.toLowerCase() : "", sender_name: firstText(own?.sender_name) };
+}
+
+/**
  * Internal email sender used by Cloud Functions (e.g. team member invites,
  * system notifications). `headers`: extra message headers (see cleanMailHeaders), e.g. List-Unsubscribe.
+ * `disableTracking`: no SendGrid click / open / Google Analytics tracking for this message, so links are sent exactly
+ * as given (membership sign-in links must never pass through the account's click-tracking redirect).
+ * `platformSender`: send with the platform's own SendGrid account (see platformEmailSettings) instead of the
+ * sub-account's / agency's - REQUIRED for anything carrying a one-time credential (password set / reset link,
+ * sign-in link, temporary password). `subAccountId` and `from` are then ignored (no tenant settings, no tenant
+ * billing); `senderName` is still used as the display name.
  */
-async function sendEmailInternal({ to, subject, text, html, subAccountId, from, replyTo, senderName: customSenderName, attachments, headers }) {
+async function sendEmailInternal({ to, subject, text, html, subAccountId: requestedAccountId, from: requestedFrom, replyTo, senderName: customSenderName, attachments, headers, disableTracking = false, platformSender = false }) {
   const recipientList = Array.isArray(to) ? to : [to];
   const invalidRecipients = recipientList.filter((addr) => !isValidEmail(addr));
   if (invalidRecipients.length > 0) {
@@ -87,11 +109,15 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
   if (replyTo && !isValidEmail(replyTo)) {
     throw new Error(`Invalid reply-to address: ${replyTo}`);
   }
+  const subAccountId = platformSender ? null : requestedAccountId;
+  const from = platformSender ? null : requestedFrom;
 
-  const settings = await getEmailSettingsDoc(subAccountId);
-  let apiKey = settings?.api_key || process.env.SENDGRID_API_KEY || null;
+  const settings = platformSender ? await platformEmailSettings() : await getEmailSettingsDoc(subAccountId);
+  let apiKey = platformSender ? settings?.api_key || null : settings?.api_key || process.env.SENDGRID_API_KEY || null;
   if (!apiKey) {
-    throw new Error("No SendGrid API key configured. Add one in Email Settings.");
+    throw new Error(platformSender
+      ? "The platform has no email sender configured (platform Email Settings or SENDGRID_API_KEY)."
+      : "No SendGrid API key configured. Add one in Email Settings.");
   }
 
   // A sub-account key without its own from address / sender name falls back to the agency default sender.
@@ -135,6 +161,9 @@ async function sendEmailInternal({ to, subject, text, html, subAccountId, from, 
       text: text || undefined,
       ...(replyTo ? { replyTo } : {}),
       ...(Object.keys(extraHeaders).length ? { headers: extraHeaders } : {}),
+      ...(disableTracking
+        ? { trackingSettings: { clickTracking: { enable: false, enableText: false }, openTracking: { enable: false }, ganalytics: { enable: false } } }
+        : {}),
       ...(Array.isArray(attachments) && attachments.length
         ? {
             attachments: attachments.map((a) => ({
@@ -423,6 +452,9 @@ const getEmailStatus = onCall(async (request) => {
   let accountKey = subAccountId;
   if (subAccountId) {
     accountKey = await requireAccountAccess(request, subAccountId);
+  } else {
+    // No account named = the platform's own sender settings: platform admins only.
+    await require("./lib/guard").requirePlatformAdmin(request);
   }
   const settings = await getEmailSettingsDoc(accountKey);
 
@@ -445,6 +477,9 @@ const validateSendGridKey = onCall(async (request) => {
   let accountKey = subAccountId;
   if (subAccountId) {
     accountKey = await requireAccountAccess(request, subAccountId);
+  } else {
+    // No account named = the platform's own SendGrid key (and a free key checker otherwise): platform admins only.
+    await require("./lib/guard").requirePlatformAdmin(request);
   }
 
   let apiKey = api_key?.trim();
@@ -485,4 +520,4 @@ const validateSendGridKey = onCall(async (request) => {
   throw new HttpsError("unavailable", `Could not verify SendGrid key (HTTP ${result.statusCode}).`);
 });
 
-module.exports = { sendEmail, sendEmailInternal, performEmailSend, resolveDefaultSender, DEFAULT_SENDER_NAME, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey };
+module.exports = { sendEmail, sendEmailInternal, performEmailSend, resolveDefaultSender, platformEmailSettings, DEFAULT_SENDER_NAME, inboundEmailDomain, saveEmailSettings, getEmailStatus, validateSendGridKey };

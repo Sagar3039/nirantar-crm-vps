@@ -11,12 +11,13 @@ import { cn } from "@/lib/utils";
 import { renderTemplate } from "@/lib/templateRender";
 import { db } from "@/lib/firebase";
 import { collection, query, where, limit, getDocs, doc, getDoc } from "firebase/firestore";
-import RecordingPlayer from "@/components/recordings/RecordingPlayer";
+import RecordingPlayer, { RecordingLockedNotice } from "@/components/recordings/RecordingPlayer";
 import { formatBytes } from "@/lib/conversationMessaging";
 import { channelLabel } from "@/lib/conversationChannels";
 import { useAuth } from "@/lib/AuthContext";
 import { getScopedUser } from "@/lib/permissions";
 import { canAccessRecordings } from "@/lib/recordingService";
+import { activityRecordingSid } from "@/lib/recordingPlayback";
 
 const IMAGE_TYPE = /^image\/(png|jpe?g|gif|webp|bmp|heic|heif)/i;
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
@@ -332,17 +333,8 @@ function CallBubble({ message, time, currentUser, accountId }) {
     ? (message.from_number || "")
     : (message.to_number || "");
 
-  // Recording extraction
-  const directSid =
-    message.recording_sid ||
-    message.last_recording_sid ||
-    (typeof message.description === "string" ? message.description.match(/\b(RE[0-9a-fA-F]{32})\b/)?.[1] : null);
-
-  const directUrl =
-    message.recording_url ||
-    message.audio_url ||
-    message.media_url ||
-    (typeof message.description === "string" ? message.description.match(/https:\/\/[^\s)]+\.(?:mp3|wav)/i)?.[0] : null);
+  // Recording SID only: audio is always fetched by SID through the authenticated proxy, never from a stored URL.
+  const directSid = activityRecordingSid(message);
 
   const callSid =
     message.call_sid ||
@@ -351,11 +343,10 @@ function CallBubble({ message, time, currentUser, accountId }) {
     (typeof message.description === "string" ? message.description.match(/\b(CA[0-9a-fA-F]{32})\b/)?.[1] : null);
 
   const [recording, setRecording] = React.useState(() => {
-    if (directSid || directUrl) {
+    if (directSid) {
       return {
-        id: directSid || message.id,
+        id: directSid,
         recording_sid: directSid,
-        recording_url: directUrl,
         duration_seconds: message.duration_seconds || 0,
         contact_name: message.contact_name,
         from_number: message.from_number,
@@ -369,11 +360,10 @@ function CallBubble({ message, time, currentUser, accountId }) {
   const [loadingRecording, setLoadingRecording] = React.useState(false);
 
   React.useEffect(() => {
-    if (directSid || directUrl) {
+    if (directSid) {
       setRecording({
-        id: directSid || message.id,
+        id: directSid,
         recording_sid: directSid,
-        recording_url: directUrl,
         duration_seconds: message.duration_seconds || 0,
         contact_name: message.contact_name,
         from_number: message.from_number,
@@ -414,12 +404,13 @@ function CallBubble({ message, time, currentUser, accountId }) {
             setRecording({
               id: d.id,
               recording_sid: data.recording_sid || d.id,
-              recording_url: data.recording_url,
               duration_seconds: data.duration_seconds ?? message.duration_seconds ?? 0,
               contact_name: data.contact_name || message.contact_name,
               from_number: data.from_number || message.from_number,
               to_number: data.to_number || message.to_number,
               status: data.status || "completed",
+              created_date: data.created_date,
+              kind: data.kind,
             });
             return;
           }
@@ -431,13 +422,11 @@ function CallBubble({ message, time, currentUser, accountId }) {
           if (cancelled) return;
           if (actSnap?.exists()) {
             const actData = actSnap.data();
-            const actSid = actData.last_recording_sid || actData.recording_sid;
-            const actUrl = actData.recording_url || actData.audio_url;
-            if (actSid || actUrl) {
+            const actSid = activityRecordingSid(actData);
+            if (actSid) {
               setRecording({
-                id: actSid || actSnap.id,
+                id: actSid,
                 recording_sid: actSid,
-                recording_url: actUrl,
                 duration_seconds: actData.duration_seconds ?? message.duration_seconds ?? 0,
                 contact_name: actData.contact_name || message.contact_name,
                 from_number: actData.from_number || message.from_number,
@@ -449,47 +438,8 @@ function CallBubble({ message, time, currentUser, accountId }) {
           }
         }
 
-        // Query 3: if effectiveAccountId and phone number available, check recent recordings for this account
-        if (canReadRecordings && (message.from_number || message.to_number)) {
-          const targetNum = (message.to_number || message.from_number || "").replace(/\D/g, "");
-          if (targetNum.length >= 7) {
-            const q = query(
-              collection(db, "CallRecording"),
-              where("sub_account_id", "==", effectiveAccountId),
-              limit(25)
-            );
-            const snap = await attempt("recent CallRecording", () => getDocs(q));
-            if (cancelled) return;
-            if (snap && !snap.empty) {
-              const matched = snap.docs.find((d) => {
-                const r = d.data();
-                const rFrom = (r.from_number || "").replace(/\D/g, "");
-                const rTo = (r.to_number || "").replace(/\D/g, "");
-                const numMatch = (rFrom && targetNum.includes(rFrom)) || (rTo && targetNum.includes(rTo)) || (rFrom && rFrom.includes(targetNum)) || (rTo && rTo.includes(targetNum));
-                if (!numMatch) return false;
-                if (message.rawDate && r.created_date) {
-                  const diffMs = Math.abs(new Date(message.rawDate).getTime() - new Date(r.created_date).getTime());
-                  return diffMs < 2 * 60 * 60 * 1000;
-                }
-                return true;
-              });
-              if (matched) {
-                const data = matched.data();
-                setRecording({
-                  id: matched.id,
-                  recording_sid: data.recording_sid || matched.id,
-                  recording_url: data.recording_url,
-                  duration_seconds: data.duration_seconds ?? message.duration_seconds ?? 0,
-                  contact_name: data.contact_name || message.contact_name,
-                  from_number: data.from_number || message.from_number,
-                  to_number: data.to_number || message.to_number,
-                  status: data.status || "completed",
-                });
-                return;
-              }
-            }
-          }
-        }
+        // No other fallback: matching recordings by phone number picked up other callers' recordings
+        // (the business number is on every call), so a call only shows a recording tied to its own SIDs.
       } catch (err) {
         console.debug("[CallBubble] Error checking recording:", err);
       } finally {
@@ -507,15 +457,11 @@ function CallBubble({ message, time, currentUser, accountId }) {
     };
   }, [
     directSid,
-    directUrl,
     callSid,
     message.id,
     message.has_recording,
     effectiveAccountId,
     canReadRecordings,
-    message.to_number,
-    message.from_number,
-    message.rawDate,
   ]);
 
   return (
@@ -580,14 +526,18 @@ function CallBubble({ message, time, currentUser, accountId }) {
                 )}
               </div>
               <div className="rounded-lg border border-line bg-surface-2 p-2.5">
-                <RecordingPlayer recording={recording} compact={false} />
+                {canReadRecordings ? (
+                  <RecordingPlayer recording={recording} compact={false} />
+                ) : (
+                  <RecordingLockedNotice accountId={effectiveAccountId} />
+                )}
               </div>
             </div>
           )}
 
           {!recording && loadingRecording && (message.has_recording || callSid) && (
             <div className="mt-2.5 pt-2 border-t border-line/50 flex items-center gap-1.5 text-[11px] text-ink-3">
-              <Loader2 aria-hidden="true" className="w-3 h-3 animate-spin text-ink-3" />
+              <Loader2 aria-hidden="true" className="w-3 h-3 animate-spin motion-reduce:animate-none text-ink-3" />
               <span>Checking voice recording…</span>
             </div>
           )}

@@ -107,14 +107,17 @@ test("validateSchedule: channel, time window, body, email subject", () => {
 
 test("userCanAccessSubAccount: roles, agency isolation, viewers cannot send", () => {
   const sub = { id: "s1", agency_id: "ag1" };
-  assert.equal(H.userCanAccessSubAccount({ role: "agency_owner", agency_id: "ag1" }, sub, "u"), true);
-  assert.equal(H.userCanAccessSubAccount({ role: "agency_owner", agency_id: "ag2" }, sub, "u"), false);
-  assert.equal(H.userCanAccessSubAccount({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"] }, sub, "u"), true);
-  assert.equal(H.userCanAccessSubAccount({ role: "staff", agency_id: "ag1", assigned_subaccounts: [] }, sub, "u"), false);
-  assert.equal(H.userCanAccessSubAccount({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"], status: "pending" }, sub, "u"), false);
-  assert.equal(H.userCanAccessSubAccount({ role: "viewer", agency_id: "ag1", assigned_subaccounts: ["s1"] }, sub, "u"), true);
-  assert.equal(H.userCanAccessSubAccount({ role: "viewer", agency_id: "ag1", assigned_subaccounts: ["s1"] }, sub, "u", { forSending: true }), false);
-  assert.equal(H.userCanAccessSubAccount({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"], permissions: { conversations: { send: false } } }, sub, "u", { forSending: true }), false);
-  assert.equal(H.userCanAccessSubAccount({ role: "platform_admin" }, sub, "u"), true);
-  assert.equal(H.userCanAccessSubAccount({ role: "staff" }, { ...sub, owner_uid: "u" }, "u"), true);
+  const A = (p) => ({ status: "active", ...p }); // approved profiles carry status "active" explicitly
+  assert.equal(H.userCanAccessSubAccount(A({ role: "agency_owner", agency_id: "ag1" }), sub, "u"), true);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "agency_owner", agency_id: "ag2" }), sub, "u"), false);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"] }), sub, "u"), true);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag1", assigned_subaccounts: [] }), sub, "u"), false);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"], status: "pending" }), sub, "u"), false);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "viewer", agency_id: "ag1", assigned_subaccounts: ["s1"] }), sub, "u"), true);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "viewer", agency_id: "ag1", assigned_subaccounts: ["s1"] }), sub, "u", { forSending: true }), false);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"], permissions: { conversations: { send: false } } }), sub, "u", { forSending: true }), false);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "platform_admin" }), sub, "u"), true);
+  assert.equal(H.userCanAccessSubAccount(A({ role: "staff" }), { ...sub, owner_uid: "u" }, "u"), true);
+  // A profile with no status was never approved: no access (before, a missing status counted as active).
+  assert.equal(H.userCanAccessSubAccount({ role: "staff", agency_id: "ag1", assigned_subaccounts: ["s1"] }, sub, "u"), false);
 });

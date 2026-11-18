@@ -6,6 +6,7 @@ import { httpsCallable } from "@/lib/callable";
 import { setTenantContext } from '@/lib/tenantScope';
 import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi, linkPhoneNumber as linkPhoneNumberApi } from '@/lib/otpService';
 import { queryClientInstance } from '@/lib/query-client';
+import { clearRecordingCache } from '@/lib/recordingService';
 
 /** Set by the invite page before sign-up so the first profile joins the inviting agency instead of creating one. */
 export const PENDING_INVITE_KEY = 'nirantar_pending_invite';
@@ -482,6 +483,7 @@ export const AuthProvider = ({ children }) => {
       setIsAuthenticated(false);
       setAuthError(null);
       clearUserScopedStorage();
+      try { clearRecordingCache(); } catch { /* cached call audio is best-effort */ }
       setActiveAgencyIdState(null);
       await signOut(auth);
     } catch (error) {

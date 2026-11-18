@@ -5,7 +5,8 @@
  *   A random numeric code (crypto) is saved to the contact custom field (later steps / forms compare it) and sent by
  *   SMS or email - {{otp.code}} in the message is the code. The code itself is never written to the run log.
  * Membership access    { action: "grant" | "revoke", offer_id ("all" to revoke everything), send_welcome }
- *   growth/memberships.js grantAccess / revokeAccess for the contact's email.
+ *   growth/memberships.js grantAccess / revokeAccess for the contact's email. A grant fails the step when the
+ *   account's plan has no Memberships (grantAccess skips it) or the email belongs to an unverified registration.
  * Send invoice         { title, items: [{ name, qty, price }], due_days, channels: { email, sms } }
  *   billing/payments.js: the invoice is created for the contact and sent with its payment link (SMS = text-to-pay).
  *   One invoice per step execution (a retried step finds the invoice it already made).
@@ -138,13 +139,16 @@ async function runMembership(cfg, run, H) {
   const subAccount = { ...(run.subAccount || {}), id: run.automation.sub_account_id };
   try {
     if (t.action === "grant") {
+      // grantAccess checks the memberships plan itself and skips (with the reason) when the account lacks it.
       const res = await memberships.grantAccess({ subAccount, offer: t.offer, email: t.email, name: H.contactName(run.contact), source: "workflow", grantedBy: null, sendWelcome: cfg.send_welcome !== false });
-      const welcome = res?.welcome_email ? (res.welcome_email.status === "failed" ? " The welcome email could not be sent." : " Welcome email sent.") : "";
+      if (res?.skipped) H.failStep(`Membership: access to "${t.offer.name || "the offer"}" not granted - ${res.reason || "Memberships are not available on this account's plan"}.`);
+      if (res && res.newGrant === false) return `${t.email} already has access to "${t.offer.name || "the offer"}".`;
+      const welcome = res?.welcome_email ? (res.welcome_email.status === "failed" ? " The welcome email could not be sent." : res.welcome_email.status === "sent" ? " Welcome email sent." : "") : "";
       return `Access to "${t.offer.name || "the offer"}" granted to ${t.email}.${welcome}`;
     }
     const q = await H.db.collection("Member").where("sub_account_id", "==", run.automation.sub_account_id).where("email", "==", t.email).limit(1).get();
     if (q.empty) return `${t.email} is not a member - nothing to revoke.`;
-    const out = await memberships.revokeAccess({ accountId: run.automation.sub_account_id, memberId: q.docs[0].id, offerId: t.all ? null : t.offer.id });
+    const out = await memberships.revokeAccess({ accountId: run.automation.sub_account_id, memberId: q.docs[0].id, offerId: t.all ? null : t.offer.id, reason: "workflow" });
     return t.all ? `All membership access revoked for ${t.email}.` : out?.revoked ? `Access to "${t.offer.name || "the offer"}" revoked for ${t.email}.` : `${t.email} did not have access to "${t.offer.name || "the offer"}".`;
   } catch (err) {
     if (err?.isStepFailure) throw err;

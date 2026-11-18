@@ -29,7 +29,7 @@ const SPECIAL_VALUES = new Set(["", "all", CONTACT_OWNER]);
 export const REF_KIND_LABELS = {
   email_template: "Email template", sms_template: "SMS message", pipeline: "Pipeline", stage: "Pipeline stage",
   trigger_link: "Trigger link", campaign: "Campaign", form: "Form", workflow: "Workflow", staff: "Team member",
-  custom_field: "Custom field",
+  custom_field: "Custom field", course: "Course", lesson: "Lesson",
 };
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -79,6 +79,9 @@ export function refSlots(wf) {
       if (c.workflow_id) out.push({ holder: c, key: "workflow_id", kind: "workflow", required: false });
       if (c.smart_list_id) out.push({ holder: c, key: "smart_list_id", kind: "smart_list", required: false });
       if (c.offer_id) out.push({ holder: c, key: "offer_id", kind: "offer", required: false });
+      // Membership lesson / course completed: the course before its lesson (a lesson is re-linked inside its course).
+      if (c.course_id) out.push({ holder: c, key: "course_id", kind: "course", required: false });
+      if (c.lesson_id) out.push({ holder: c, key: "lesson_id", kind: "lesson", required: false, courseId: c.course_id });
       if (c.product_id) out.push({ holder: c, key: "product_id", kind: "product", required: false });
       if (cfRef(c.date_field, "custom_fields.")) out.push({ holder: c, key: "date_field", kind: "custom_field", required: true, prefix: "custom_fields.", object: "Contact" });
       if (Array.isArray(c.conditions)) conditionSlots(c.conditions, out);
@@ -152,14 +155,15 @@ export function refSlots(wf) {
 /**
  * Index of what a sub-account has, by id and by name. `lookups` is the useWorkflowLookups() shape (or the same
  * shape from loadTransferLookups): emailTemplates, smsTemplates, pipelines [{ id, name, stages }], triggerLinks,
- * campaigns, forms, workflows, staff [{ id, name, label, email }], customFields, opportunityCustomFields.
+ * campaigns, forms, workflows, staff [{ id, name, label, email }], customFields, opportunityCustomFields, and when
+ * loaded courses [{ id, name | title }] / lessons [{ id, name | title, course_id }].
  */
 export function indexLookups(lookups = {}) {
   const list = (k) => (Array.isArray(lookups[k]) ? lookups[k] : []);
   const byKind = {
     email_template: list("emailTemplates"), sms_template: list("smsTemplates"), pipeline: list("pipelines"),
     trigger_link: list("triggerLinks"), campaign: list("campaigns"), form: list("forms"), workflow: list("workflows"),
-    calendar: list("calendars"),
+    calendar: list("calendars"), course: list("courses"), lesson: list("lessons"),
   };
   return {
     byKind,
@@ -222,6 +226,10 @@ function exportToken(slot, value, idx) {
     const id = String(value).slice(slot.prefix.length);
     const field = findById(idx.customFields[slot.object] || [], id);
     return { $ref: "custom_field", name: field?.name || null, object: slot.object, prefix: slot.prefix };
+  }
+  if (kind === "lesson") {
+    const lesson = findById(idx.byKind.lesson, value);
+    return { $ref: "lesson", name: nameOf(lesson) || null, course: nameOf(findById(idx.byKind.course, lesson?.course_id || slot.courseId)) || null };
   }
   return { $ref: kind, name: nameOf(findById(idx.byKind[kind] || [], value)) || null };
 }
@@ -355,6 +363,14 @@ function resolveToken(slot, token, idx, batch) {
   if (kind === "custom_field") {
     const field = findByName(idx.customFields[token?.object || slot.object] || [], name);
     return field ? `${token?.prefix || slot.prefix}${field.id}` : null;
+  }
+  if (kind === "lesson") {
+    // Inside the re-linked course; lesson names repeat across courses, so never guess without one.
+    const course = slot.holder.course_id;
+    const courseId = typeof course === "string" && course && !course.startsWith(MISSING_PREFIX)
+      ? course
+      : findByName(idx.byKind.course, token?.course)?.id || null;
+    return courseId ? findByName(idx.byKind.lesson.filter((l) => l.course_id === courseId), name)?.id || null : null;
   }
   return findByName(idx.byKind[kind] || [], name)?.id || null;
 }

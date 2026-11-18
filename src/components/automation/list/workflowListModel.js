@@ -237,6 +237,7 @@ export const isMissingRef = (v) => typeof v === "string" && v.startsWith(MISSING
 const MISSING_KIND_LABELS = {
   pipeline: "Pipeline", stage: "Pipeline stage", form: "Form", campaign: "Campaign", staff: "Team member",
   custom_field: "Custom field", trigger_link: "Trigger link", workflow: "Workflow", email_template: "Email template", sms_template: "SMS message",
+  course: "Course", lesson: "Lesson",
 };
 
 /** missing:<kind>:<name> -> "Pipeline “Sales”" */

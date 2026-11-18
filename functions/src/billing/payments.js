@@ -20,6 +20,14 @@ const { BillingError } = require("./service");
 // Workflow triggers "Subscription created / cancelled": PaySubscription has no Firestore trigger, so its writes are
 // reported here (queued runs; a no-op outside Cloud Functions, never throws).
 const automationEvents = require("../automation/emit");
+// Membership access bought through a payment link ends when its subscription is cancelled or the payment is disputed
+// (growth/memberships.js; refunds reach it through its PayTransaction trigger). Lazy, and a no-op outside Cloud
+// Functions so unit tests never load firebase-admin through it.
+const inCloudFunctions = () => Boolean(process.env.K_SERVICE || process.env.FUNCTION_TARGET || process.env.FUNCTIONS_EMULATOR);
+const membershipsHook = {
+  subscriptionWritten: (id, before, after) => (inCloudFunctions() ? require("../growth/memberships").onSubscriptionWrite(id, before, after) : null),
+  paymentDisputed: (txId, tx) => (inCloudFunctions() ? require("../growth/memberships").onPaymentDisputed(txId, tx) : null),
+};
 
 const bad = (m) => new BillingError("invalid-argument", m);
 const pre = (m) => new BillingError("failed-precondition", m);
@@ -149,10 +157,13 @@ ${doc.notes ? `<tr><td style="padding-top:18px;font-size:12px;color:#666;white-s
  *   clock, stripe (gateway from stripe.js or null), notify ({ email, sms } async senders or null),
  *   appUrl () => base URL of the web app used in links we send.
  */
-function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = () => process.env.APP_BASE_URL || DEFAULT_APP_URL, automation = automationEvents }) {
+function createPaymentsService({ db, provider, billing, clock = () => Date.now(), stripe = null, notify = null, appUrl = () => process.env.APP_BASE_URL || DEFAULT_APP_URL, automation = automationEvents, memberships = membershipsHook }) {
   const col = (t) => db.collection(COLL[t] || t);
-  /** Report a PaySubscription write to the workflow engine (created / cancelled triggers). */
-  const subscriptionWritten = (id, before, after) => Promise.resolve(automation?.emitDocChange?.("PaySubscription", id, before, after)).catch(() => null);
+  /** Report a PaySubscription write to the workflow engine (created / cancelled triggers) and to memberships. */
+  const subscriptionWritten = async (id, before, after) => {
+    await Promise.resolve().then(() => memberships?.subscriptionWritten?.(id, before, after)).catch((err) => console.warn("[payments] membership access not updated:", err?.message));
+    return Promise.resolve(automation?.emitDocChange?.("PaySubscription", id, before, after)).catch(() => null);
+  };
   const iso = (ms) => new Date(ms).toISOString();
   const today = () => iso(clock()).slice(0, 10);
   const token = () => crypto.randomBytes(12).toString("hex");
@@ -1344,6 +1355,19 @@ function createPaymentsService({ db, provider, billing, clock = () => Date.now()
           const inv = await col("invoice").doc(tx.source_id).get();
           if (inv.exists) await col("invoice").doc(tx.source_id).set({ ...inv.data(), status });
         }
+        return { ok: true };
+      }
+      case "charge.dispute.created": {
+        // A chargeback: only membership access bought with the payment changes (a failure here lets Stripe retry).
+        const piId = typeof obj.payment_intent === "string" ? obj.payment_intent : null;
+        const chId = typeof obj.charge === "string" ? obj.charge : obj.charge?.id || null;
+        let snap = piId ? await col("transaction").where("provider_payment_intent", "==", piId).limit(1).get() : { empty: true };
+        if (snap.empty && chId) snap = await col("transaction").where("provider_charge_id", "==", chId).limit(1).get();
+        if (snap.empty) return { ignored: "unknown payment" };
+        const tx = { id: snap.docs[0].id, ...snap.docs[0].data() };
+        const settings = await getSettings(tx.account_id);
+        if (settings.stripe?.account_id !== acct) return { ignored: "account mismatch" };
+        await memberships?.paymentDisputed?.(tx.id, tx);
         return { ok: true };
       }
       case "account.updated":

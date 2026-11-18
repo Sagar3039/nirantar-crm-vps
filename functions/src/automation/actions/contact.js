@@ -181,7 +181,8 @@ async function copyTarget(cfg, run, H) {
   if (targetId === automation.sub_account_id) return { error: "Choose another sub-account - the contact is already in this one." };
   const agencyId = subAccount?.agency_id || null;
   const owner = automation.owner_uid ? await H.loadDoc("Users", automation.owner_uid) : null;
-  const ownerOk = owner && (owner.status || "active") === "active" && (H.isPlatformAdmin(owner) || (H.isAgencyOwner(owner) && agencyId && owner.agency_id === agencyId));
+  // Explicit "active" only: this writes into another sub-account, so the owner must be an approved member.
+  const ownerOk = owner && owner.status === "active" && (H.isPlatformAdmin(owner) || (H.isAgencyOwner(owner) && agencyId && owner.agency_id === agencyId));
   if (!ownerOk) return { error: "Only workflows owned by the agency owner can copy contacts to another sub-account. Transfer the workflow to the agency owner (workflow settings → Owner)." };
   const target = await H.loadDoc("SubAccount", targetId);
   if (!target || !agencyId || target.agency_id !== agencyId) return { error: "The chosen sub-account is not part of this agency (it may have been deleted)." };

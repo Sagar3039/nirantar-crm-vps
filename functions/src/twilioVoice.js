@@ -1,9 +1,13 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const twilio = require("twilio");
 const { db } = require("./lib/admin");
-const { requireAccountAccess, requireActiveUser, loadSubAccount, assertStaffCan } = require("./lib/guard");
+const {
+  requireAccountAccess, requireActiveUser, loadSubAccount, assertStaffCan,
+  isPlatformAdmin, isAgencyOwner, isSubAccountAdmin, isSubAccountOwnerOf,
+} = require("./lib/guard");
 const { getTwilioCredDoc } = require("./lib/credentialsStore");
 const { enforceRateLimit } = require("./lib/rateLimit");
+const { writeAudit } = require("./lib/audit");
 const recording = require("./lib/callRecording");
 
 const { AccessToken } = twilio.jwt;
@@ -65,24 +69,61 @@ const RECORDING_ACTIONS = new Set([
   "getRecordingState",
 ]);
 
-/**
- * A caller may only record a call that belongs to their own account (or, when
- * sub-accounts share one Twilio account, another sub-account of the same
- * agency). Skipped while the call's Activity doesn't exist yet - Twilio
- * itself only lets these credentials touch their own calls.
- */
-async function assertCallBelongsToAccount(callSid, accountId) {
+const notThisAccount = () => new HttpsError("permission-denied", "That call does not belong to this account.");
+
+async function loadCallActivity(callSid) {
   const snap = await db.collection("Activity").doc(`call_${callSid}`).get();
-  if (!snap.exists) {
-    throw new HttpsError("permission-denied", "That call does not belong to this account.");
-  }
-  const owner = snap.data().sub_account_id;
-  if (!owner || owner === accountId) return;
-  const [mine, theirs] = await Promise.all([loadSubAccount(accountId), loadSubAccount(owner)]);
-  if (!mine || !theirs || (mine.agency_id || null) !== (theirs.agency_id || null)) {
-    throw new HttpsError("permission-denied", "That call does not belong to this account.");
-  }
+  return snap.exists ? snap.data() : null;
 }
+
+/**
+ * Is a call (its Activity) this account's? Recording actions (`strict`) need the Activity's own sub-account: a
+ * recording is filed under accountId, so a sibling sub-account must never record (or stop) another one's call.
+ * Hang-up / hold / transfer keep the older rule: when sub-accounts share one Twilio account, another sub-account
+ * of the same agency is accepted.
+ */
+async function callOwnedBy(activity, accountId, strict) {
+  if (!activity) return false;
+  const owner = activity.sub_account_id;
+  if (owner === accountId) return true;
+  if (strict) return false;
+  if (!owner) return true;
+  const [mine, theirs] = await Promise.all([loadSubAccount(accountId), loadSubAccount(owner)]);
+  return Boolean(mine && theirs && (mine.agency_id || null) === (theirs.agency_id || null));
+}
+
+/**
+ * Outbound calls are logged under the browser's own CallSid. An answered inbound call is logged under the
+ * caller's (parent) leg, while the browser holds the child leg: ownership is then checked through the parent.
+ * Returns { activityCallSid, activity }.
+ */
+async function resolveCallOwnership(client, callSid, accountId, strict) {
+  const own = await loadCallActivity(callSid);
+  if (await callOwnedBy(own, accountId, strict)) return { activityCallSid: callSid, activity: own };
+  let parentSid = null;
+  try { parentSid = (await client.calls(callSid).fetch())?.parentCallSid || null; } catch { /* unknown call */ }
+  if (!parentSid) throw notThisAccount();
+  const parent = await loadCallActivity(parentSid);
+  if (await callOwnedBy(parent, accountId, strict)) return { activityCallSid: parentSid, activity: parent };
+  throw notThisAccount();
+}
+
+/** Platform admin, the agency owner of this sub-account's agency, its owner, or an admin of THIS sub-account. */
+function isRecordingAdmin(caller, accountId, subAccount) {
+  const p = caller?.profile;
+  if (!p) return false;
+  if (isPlatformAdmin(p)) return true;
+  if (isAgencyOwner(p) && subAccount?.agency_id && p.agency_id === subAccount.agency_id) return true;
+  if (isSubAccountOwnerOf(subAccount, caller.uid)) return true;
+  return isSubAccountAdmin(p, accountId);
+}
+
+const AUDIT_ACTION = {
+  startRecording: "subaccount.recording_started",
+  pauseRecording: "subaccount.recording_paused",
+  resumeRecording: "subaccount.recording_resumed",
+  stopRecording: "subaccount.recording_stopped",
+};
 
 /**
  * In-call control. The browser dialer calls a generic "invoke" callable
@@ -100,12 +141,16 @@ const invoke = onCall(async (request) => {
   await enforceRateLimit("call_control", accountId, 120);
 
   let caller = null;
-  if (RECORDING_ACTIONS.has(action)) {
+  let subAccount = null;
+  const isRecordingAction = RECORDING_ACTIONS.has(action);
+  if (isRecordingAction) {
     caller = await requireActiveUser(request);
     if (!recording.canControlRecording(caller.profile)) {
       throw new HttpsError("permission-denied", "Your account is not allowed to record calls.");
     }
-    assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "make_calls", "record calls", await loadSubAccount(accountId));
+    subAccount = await loadSubAccount(accountId);
+    // Pause / resume (e.g. while a card number is read out) is open to everyone who may make calls here.
+    assertStaffCan({ ...caller.profile, uid: caller.uid }, accountId, "conversations", "make_calls", "record calls", subAccount);
   }
 
   const cred = await getTwilioCredDoc(accountId);
@@ -121,16 +166,21 @@ const invoke = onCall(async (request) => {
       })
     : twilio(cred.account_sid.trim(), cred.auth_token.trim(), { timeout: 15000 });
 
-  // Outbound calls are logged under the browser's own CallSid. An answered inbound call is logged under the
-  // caller's (parent) leg, while the browser holds the child leg: check ownership through the parent then.
-  try {
-    await assertCallBelongsToAccount(callSid, accountId);
-  } catch (err) {
-    let parentSid = null;
-    try { parentSid = (await client.calls(callSid).fetch())?.parentCallSid || null; } catch { /* unknown call */ }
-    if (!parentSid) throw err;
-    await assertCallBelongsToAccount(parentSid, accountId);
-  }
+  const owned = await resolveCallOwnership(client, callSid, accountId, isRecordingAction);
+  // Recording legs, the call's own (Activity) leg first: on an answered inbound call that is the caller's leg,
+  // where a <Dial record> auto-recording lives - so it is found, and a manual one links to the right call.
+  const legs = Array.from(new Set([owned.activityCallSid, callSid]));
+
+  const audit = (act, recordingSid, extra = {}) => writeAudit({
+    agencyId: subAccount?.agency_id || null,
+    subAccountId: accountId,
+    actor: { uid: caller.uid, email: caller.profile?.email || null },
+    action: AUDIT_ACTION[act],
+    targetType: "call_recording",
+    targetId: recordingSid || null,
+    summary: `${act.replace("Recording", "")} call recording`,
+    metadata: { call_sid: owned.activityCallSid, ...extra },
+  });
 
   try {
     switch (action) {
@@ -211,18 +261,41 @@ const invoke = onCall(async (request) => {
       // sides regardless of what the browser is doing. The webhook
       // (recordingStatus) writes the finished recording to Firestore.
       case "getRecordingState": {
-        const st = await recording.getRecordingState(client, callSid);
-        return { data: { success: true, ...st } };
+        const st = await recording.getRecordingState(client, legs);
+        return { data: { success: true, state: st.state, recordingSid: st.recordingSid, hasAny: st.hasAny } };
       }
 
       case "startRecording": {
+        // Consent: when this sub-account records calls (mode not "off") with the announcement on, only calls that
+        // heard it at call set-up (voiceInbound / voiceOutbound stamp recording_notice on the call's Activity) may be
+        // recorded. With recording "off" nothing is announced, and a manual recording is allowed (recording_notice
+        // false on the recording; the dialer reminds the agent to tell the other person).
+        const settings = await recording.loadRecordingSettings(accountId);
+        const heardNotice = owned.activity?.recording_notice === true;
+        if (recording.shouldAnnounce(settings) && !heardNotice) {
+          throw new HttpsError(
+            "failed-precondition",
+            "This call can't be recorded: it started without the recording announcement your account requires. Calls placed or received from now on can be recorded."
+          );
+        }
+        const email = caller.profile?.email || null;
+        if (!owned.activity?.agent_uid) {
+          // Inbound calls don't know who answered until that person acts on the call.
+          await db.collection("Activity").doc(`call_${owned.activityCallSid}`)
+            .update({ agent_uid: caller.uid, agent_email: email })
+            .catch((e) => console.warn("Could not stamp the call's agent:", e.message));
+        }
         const st = await recording.startCallRecording({
           client,
           accountId,
           callSid,
+          legs,
           uid: caller.uid,
-          email: caller.profile?.email || null,
+          email,
+          twilioAccountSid: cred.account_sid.trim(),
+          recordingNotice: heardNotice,
         });
+        if (!st.alreadyRecording) await audit(action, st.recordingSid);
         return { data: { success: true, ...st } };
       }
 
@@ -230,8 +303,15 @@ const invoke = onCall(async (request) => {
       case "resumeRecording":
       case "stopRecording": {
         const verb = action.replace("Recording", "");
-        const st = await recording.changeRecording(client, callSid, verb);
-        return { data: { success: true, ...st } };
+        const st = await recording.changeRecording(client, legs, verb, {
+          accountId,
+          uid: caller.uid,
+          // Stopping a recording the sub-account's policy started is an admin decision.
+          canStopAuto: isRecordingAdmin(caller, accountId, subAccount),
+          twilioAccountSid: cred.account_sid.trim(),
+        });
+        if (!st.unchanged) await audit(action, st.recordingSid, { trigger: st.trigger || null });
+        return { data: { success: true, state: st.state, recordingSid: st.recordingSid, hasAny: st.hasAny } };
       }
 
       default:

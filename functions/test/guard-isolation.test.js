@@ -132,3 +132,50 @@ test("a member disabled in a sub-account loses access there, even with a scoped 
   store.SubAccount.a1 = { agency_id: "A", owner_uid: "disabledAdmin" };
   await denied(guard.requireAccountAccess(req("disabledAdmin"), "a1"));
 });
+
+// ---- requireActiveUser: explicit approval, known role, no chat tokens ------------------------------
+
+test("a profile with NO status is refused (a missing status no longer counts as active)", async () => {
+  store.Users.noStatus = { role: "agency_owner", agency_id: "A" };
+  await assert.rejects(guard.requireActiveUser(req("noStatus")), (e) => e.code === "permission-denied");
+  await denied(guard.requireAccountAccess(req("noStatus"), "a1"));
+  store.Users.oddStatus = { role: "staff", status: "Active", agency_id: "A", assigned_subaccounts: ["a1"] };
+  await assert.rejects(guard.requireActiveUser(req("oddStatus")), (e) => e.code === "permission-denied");
+});
+
+test("a profile with no role, or a role nobody grants, is refused", async () => {
+  store.Users.noRole = { status: "active", agency_id: "A", assigned_subaccounts: ["a1"] };
+  store.Users.madeUp = { status: "active", role: "superuser", agency_id: "A" };
+  await assert.rejects(guard.requireActiveUser(req("noRole")), /no role/);
+  await assert.rejects(guard.requireActiveUser(req("madeUp")), /no role/);
+  await denied(guard.requireAccountAccess(req("noRole"), "a1"));
+});
+
+test("website chat tokens are refused even if a profile exists under their uid", async () => {
+  store.Users.chat_abc = { role: "agency_owner", status: "active", agency_id: "A" };
+  store.Users.visitor = { role: "agency_owner", status: "active", agency_id: "A" };
+  await assert.rejects(guard.requireActiveUser(req("chat_abc")), /website chat/);
+  await assert.rejects(guard.requireActiveUser({ auth: { uid: "visitor", token: { chat_session: "sess1" } } }), /website chat/);
+  await denied(guard.requireAccountAccess({ auth: { uid: "visitor", token: { chat_session: "sess1" } } }, "a1"));
+});
+
+test("legacy role names are still accepted, and staff who are also course members keep access", async () => {
+  for (const role of ["platformAdmin", "agency_admin", "admin", "owner", "subaccount_admin", "sub_account_owner"]) {
+    store.Users[`legacy_${role}`] = { role, status: "active", agency_id: "A", assigned_subaccounts: ["a1"] };
+    const caller = await guard.requireActiveUser(req(`legacy_${role}`));
+    assert.strictEqual(caller.profile.role, role);
+  }
+  assert.strictEqual(await guard.requireAccountAccess(req("legacy_agency_admin"), "a2"), "a2");
+  assert.strictEqual(await guard.requireAccountAccess(req("legacy_platformAdmin"), "b1"), "b1");
+  const member = { auth: { uid: "staffA", token: { member_of: ["a1"] } } };
+  assert.strictEqual(await guard.requireAccountAccess(member, "a1"), "a1");
+});
+
+test("staffCan recognises the owner only by the server-supplied uid, never a stored id / uid field", () => {
+  const sub = { agency_id: "A", owner_uid: "realOwner" };
+  const viewerProfile = { role: "viewer", status: "active", agency_id: "A", assigned_subaccounts: ["a2"] };
+  // a forged copy of the owner's uid stored on the profile (or a doc id) does not make you the owner
+  assert.strictEqual(guard.staffCan({ ...viewerProfile, id: "realOwner" }, "a2", "contacts", "edit", sub), false);
+  assert.strictEqual(guard.staffCan({ ...viewerProfile, uid: "someoneElse", id: "realOwner" }, "a2", "contacts", "edit", sub), false);
+  assert.strictEqual(guard.staffCan({ ...viewerProfile, uid: "realOwner" }, "a2", "contacts", "edit", sub), true);
+});

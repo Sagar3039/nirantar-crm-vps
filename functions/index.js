@@ -148,6 +148,7 @@ module.exports = {
   // Call recordings
   recordingAudio: recordings.recordingAudio, // authenticated audio stream (Bearer ID token)
   deleteCallRecording: recordings.deleteCallRecording,
+  saveRecordingSettings: recordings.saveRecordingSettings, // recording policy / announcement / retention (admins, audited)
   purgeExpiredRecordings: recordings.purgeExpiredRecordings, // daily retention sweep (opt-in per sub-account)
 
   // Workflows & Automations
@@ -211,9 +212,12 @@ for (const name of ["crm", "conversations", "calendars", "payments", "growth", "
 
 // ---- Instance caps: every function reserves CPU for its max instances against the regional quota, so most stay
 // at 2 and only the traffic-facing entry points get 5. (Explicit per-function settings below 5 are kept.)
+// Every per-call Twilio voice webhook is here: Twilio waits on them while the call is being set up, and a refused
+// (over max instances) request is error 11200 = a dropped call.
 const HOT_FUNCTIONS = [
   "smsInbound", "smsStatusCallback", "voiceInbound", "voiceOutbound", "outboundCallStatus", "recordingStatus",
-  "voicemailRecorded", "trackOpen", "trackClick", "trackLink", "unsubscribe", "submitForm", "sitesPublic", "api",
+  "recordingNotice", "voicemailGreeting", "voicemailRecorded",
+  "trackOpen", "trackClick", "trackLink", "unsubscribe", "submitForm", "sitesPublic", "api",
   "ensureUserProfile", "access", "sendSms", "sendEmail", "paymentsPublic", "getPublicBookingAvailability",
   "createPublicBooking", "getPublicBookingCalendar", "automationOnActivityWrite", "automationOnContactWrite",
   "emailInbound", "sendgridEvents", "authConfig", "metaWebhook", "chatWidgetApi",

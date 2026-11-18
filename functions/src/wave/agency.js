@@ -141,22 +141,28 @@ const ideas = onCall(async (request) => {
   const caller = await guard.requireActiveUser(request);
   const data = request.data || {};
   const isAdmin = guard.isPlatformAdmin(caller.profile);
+  // The board is for agency teams: someone attached to an agency, an agency owner or a platform admin.
+  if (!isAdmin && !guard.isAgencyOwner(caller.profile) && !caller.profile.agency_id) {
+    throw new HttpsError("permission-denied", "The ideas board is for agency teams.");
+  }
   const uid = caller.uid;
+  // Who is looking decides whether an author's stored e-mail may be shown (own agency / platform admin only).
+  const viewer = { isAdmin, agencyId: caller.profile.agency_id || null };
   try {
     switch (String(data.action || "list")) {
       case "list":
-        return await ideasService.list({ uid, status: data.status || null, sort: data.sort === "new" ? "new" : "top" });
+        return await ideasService.list({ uid, viewer, status: data.status || null, sort: data.sort === "new" ? "new" : "top" });
       case "create":
         await enforceRateLimit("ideas_create", uid, 5);
-        return await ideasService.create({ uid, profile: caller.profile, data });
+        return await ideasService.create({ uid, viewer, profile: caller.profile, data });
       case "vote":
         await enforceRateLimit("ideas_vote", uid, 60);
-        return await ideasService.vote({ uid, ideaId: data.ideaId, up: true });
+        return await ideasService.vote({ uid, viewer, ideaId: data.ideaId, up: true });
       case "unvote":
         await enforceRateLimit("ideas_vote", uid, 60);
-        return await ideasService.vote({ uid, ideaId: data.ideaId, up: false });
+        return await ideasService.vote({ uid, viewer, ideaId: data.ideaId, up: false });
       case "set_status":
-        return await ideasService.setStatus({ uid, isAdmin, ideaId: data.ideaId, status: data.status });
+        return await ideasService.setStatus({ uid, viewer, isAdmin, ideaId: data.ideaId, status: data.status });
       case "delete":
         return await ideasService.remove({ uid, isAdmin, ideaId: data.ideaId });
       default:

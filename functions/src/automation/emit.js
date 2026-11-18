@@ -4,6 +4,7 @@
  *
  *   payments.js     PaySubscription created / cancelled   -> subscription_created / subscription_cancelled
  *   memberships.js  access granted / revoked              -> membership_access_granted / membership_access_revoked
+ *                   lesson / course completed (portal)    -> membership_lesson_completed / membership_course_completed
  *
  * The runs are QUEUED (resume_at = now): the caller - a callable, the Stripe webhook, a renewal job - returns right
  * away and the per-minute resume worker starts the workflow within a minute. Emitting never throws: a workflow problem
@@ -43,7 +44,7 @@ async function emitEvents(events, eventId, { queue = true } = {}) {
     for (const e of list) {
       const contactId = await resolveContactId(e).catch(() => null);
       if (!contactId) continue;
-      const { contactEmail, ...rest } = e; // eslint-disable-line no-unused-vars
+      const { contactEmail, ...rest } = e;
       ready.push({ ...rest, contactId });
     }
     if (!ready.length) return [];
@@ -78,11 +79,22 @@ async function emitDocChange(collection, id, before, after, opts = {}) {
   return out;
 }
 
-/** Membership access granted / revoked (memberships.js). kind: "granted" | "revoked". */
-async function emitMembership(kind, { subAccountId, member, offer, source = "" }, opts = {}) {
-  const event = engine.membershipEvent(kind, { subAccountId, member, offer, source });
+/**
+ * Membership events (memberships.js), see engine.membershipEvent:
+ *   emitMembership("granted" | "revoked", { subAccountId, member, offer, source })
+ *   emitMembership("lesson_completed" | "course_completed", { subAccountId, member, course_id, lesson_id, offer_id, progress_pct })
+ * `eventId` (optional, in the same object): a deterministic id for this occurrence (e.g. built from the LessonProgress
+ * doc id) - a retried call with the same id never enrolls twice. Without it every call is a new event (the id carries
+ * the time), as before.
+ */
+async function emitMembership(kind, args = {}, opts = {}) {
+  const event = engine.membershipEvent(kind, args || {});
   if (!event) return [];
-  return emitEvents([event], `${event.type}_${member?.id || "member"}_${offer?.id || "all"}_${Date.now()}`, opts);
+  const given = String(args?.eventId ?? "").trim();
+  if (given) return emitEvents([event], given, opts);
+  const p = event.payload || {};
+  const subject = p.lesson_id || p.course_id || p.offer_id || "all";
+  return emitEvents([event], `${event.type}_${args?.member?.id || "member"}_${subject}_${Date.now()}`, opts);
 }
 
 module.exports = { setSink, enabled, emitEvents, emitDocChange, emitMembership };

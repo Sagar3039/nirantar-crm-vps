@@ -3,6 +3,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { admin, db } = require("./lib/admin");
 const { sendEmailInternal } = require("./email");
 const { escapeHtml, maskEmail, passwordSetupLink } = require("./lib/emailSafety");
+const { deliverCredentialEmail } = require("./lib/credentialMail");
 const { writeAudit } = require("./lib/audit");
 const { getPlatformConfig, platformAccessDecision, resolveReferralCode } = require("./agency/platform");
 const { buildSystemEmail } = require("./agency/systemEmails");
@@ -33,6 +34,149 @@ function generateTempPassword() {
   }
   return `Nrt#${rand}9A`;
 }
+
+/** A suspended / removed person stays that way whatever sign-in path they come through. */
+const BLOCKED_STATUSES = ["suspended", "removed", "disabled", "rejected", "deleted"];
+
+/**
+ * Sign-in providers that verified the e-mail address they report. Not microsoft.com: an Entra ID tenant admin can
+ * put any address on an account, so a Microsoft sign-in proves nothing about the mailbox.
+ */
+const EMAIL_PROVING_PROVIDERS = ["google.com", "apple.com"];
+const lowerTrim = (v) => String(v || "").trim().toLowerCase();
+
+/**
+ * May an EXISTING Firebase Auth account be given access because an admin typed this e-mail (and maybe phone)?
+ * Anyone can create a password account for any address through the public Auth API, so a match on the address
+ * alone would hand the access to whoever pre-registered it (account pre-hijack). Returns null when the account
+ * may be reused, otherwise why not:
+ *   "unconfirmed"  - nobody proved they own the address (not verified, no Google/Apple sign-in with it)
+ *                    and the account does not sign in with the phone number the admin entered either.
+ *   "other_logins" - the account also signs in with a phone number or another provider account the admin did not
+ *                    name: whoever linked it would keep a way in after the real owner confirms the address.
+ * Accounts are refused rather than "cleaned" (new password + revoked tokens): ID tokens already issued keep working
+ * for up to an hour in callables and Firestore rules, so cleaning would still leave the pre-registered person a window.
+ */
+function existingLoginProblem(authUser, { email, phone } = {}) {
+  const want = lowerTrim(email);
+  const providers = Array.isArray(authUser?.providerData) ? authUser.providerData : [];
+  const emailProven = Boolean(want) && lowerTrim(authUser?.email) === want && (
+    authUser.emailVerified === true
+    || providers.some((p) => EMAIL_PROVING_PROVIDERS.includes(p.providerId) && lowerTrim(p.email) === want)
+  );
+  const phoneProven = Boolean(phone) && authUser?.phoneNumber === phone;
+  if (!emailProven && !phoneProven) return "unconfirmed";
+  const foreignPhone = Boolean(authUser?.phoneNumber) && authUser.phoneNumber !== phone;
+  const foreignProvider = providers.some((p) => {
+    if (p.providerId === "password") return false;
+    if (p.providerId === "phone") return p.phoneNumber !== phone;
+    return !(EMAIL_PROVING_PROVIDERS.includes(p.providerId) && lowerTrim(p.email) === want);
+  });
+  return foreignPhone || foreignProvider ? "other_logins" : null;
+}
+
+function existingLoginError(problem, email) {
+  if (problem === "other_logins") {
+    return new HttpsError(
+      "failed-precondition",
+      `The existing login for ${email} also signs in with a phone number or another account that wasn't entered here, so it can't be given access automatically. Enter the phone number they sign in with, or ask a platform admin to check that login.`
+    );
+  }
+  return new HttpsError(
+    "failed-precondition",
+    `${email} already has a login that hasn't been confirmed, so it can't be given access yet. Ask them to open the login page, choose "Forgot password" and set a password from the emailed link (that confirms the address), then try again.`
+  );
+}
+
+/** The Auth account for uid, or null when there is none (e.g. a placeholder profile nobody can sign in to). */
+async function loadAuthUser(uid) {
+  try {
+    return await admin.auth().getUser(uid);
+  } catch (err) {
+    if (err?.code === "auth/user-not-found") return null;
+    throw err;
+  }
+}
+
+/** Is `email` the VERIFIED address of the Auth user behind uid? (false when there is none, or on lookup errors) */
+async function loginHasVerifiedEmail(uid, authUser, email) {
+  let login = authUser && authUser.uid === uid ? authUser : null;
+  if (!login) {
+    try {
+      login = await loadAuthUser(uid);
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(login) && login.emailVerified === true && lowerTrim(login.email) === lowerTrim(email);
+}
+
+/**
+ * Has this Auth user ever been used? Signed in at least once, or signs in with anything besides the password this
+ * app set when it created the account (Google, Apple, phone, ...). Such a login is the person's own: they are told
+ * about new access, and never sent a set-password / reset link on someone else's say-so.
+ */
+function loginWasUsed(login) {
+  if (!login) return false;
+  if (login.metadata?.lastSignInTime) return true;
+  const providers = Array.isArray(login.providerData) ? login.providerData : [];
+  return providers.some((p) => p?.providerId && p.providerId !== "password");
+}
+
+/**
+ * Throws unless the existing login behind uid may be given access (see existingLoginProblem). Only called for people
+ * who are not already part of the agency: an existing member's profile was put there by an admin or an invite link.
+ */
+async function assertExistingLoginMayJoin(uid, authUser, { email, phone }) {
+  const login = authUser && authUser.uid === uid ? authUser : await loadAuthUser(uid);
+  if (!login) return; // placeholder profile: no one can sign in as it until a verified sign-in claims it
+  const problem = existingLoginProblem(login, { email, phone });
+  if (problem) throw existingLoginError(problem, email);
+}
+
+/**
+ * Is this sign-in a member-portal login (growth/memberships.js)? Those are customers: the server may have mailed their
+ * first sign-in link, so they never claim a staff profile, an invite or a sub-account by e-mail / phone.
+ *   - claim portal_login (set when memberships CREATES the Auth user, never removed), on the token or the Auth record
+ *   - `deep` (sign-ins without a profile): also a current member_of claim or any Member bound to the uid (members
+ *     created before portal_login existed, whose membership may since have been revoked)
+ * Lookup errors count as "not a portal login": the claim paths below have their own checks.
+ */
+async function isPortalLogin(auth, { deep = false } = {}) {
+  if (auth?.token?.portal_login === true) return true;
+  if (deep && Array.isArray(auth?.token?.member_of) && auth.token.member_of.length) return true;
+  try {
+    const claims = (await admin.auth().getUser(auth.uid))?.customClaims || {};
+    if (claims.portal_login === true) return true;
+    if (deep && Array.isArray(claims.member_of) && claims.member_of.length) return true;
+  } catch { /* no record */ }
+  if (!deep) return false;
+  try {
+    return !(await db.collection("Member").where("uid", "==", auth.uid).limit(1).get()).empty;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * May a sign-in take over the profile stored under docId (invite placeholders)? Only when no live Auth user owns
+ * that id: a profile that belongs to a login (a phone-only account, a phone_* uid, a teammate) is never moved to
+ * another uid. Fails closed on lookup errors.
+ */
+async function profileIsUnowned(docId) {
+  try {
+    await admin.auth().getUser(docId);
+    return false;
+  } catch (err) {
+    return err?.code === "auth/user-not-found";
+  }
+}
+
+const identityInUseError = (what) => new HttpsError(
+  "failed-precondition",
+  `This ${what} already belongs to another login. Sign in the way you signed in before, or ask your administrator to add this login.`,
+  { reason: "identity_in_use" },
+);
 
 /**
  * There is currently no invite system - anyone who signed in with Google
@@ -169,9 +313,9 @@ const ensureUserProfile = onCall(async (request) => {
   const now = new Date().toISOString();
   let existing = await getUserDoc(auth.uid);
 
-  // Membership-portal members (custom claim member_of, see growth/memberships.js) are customers, not staff:
-  // never create a team profile (or an agency) for them.
-  if (!existing && Array.isArray(auth.token?.member_of) && auth.token.member_of.length > 0) {
+  // Membership-portal members (custom claims member_of / portal_login, see growth/memberships.js) are customers, not
+  // staff: never create a team profile (or an agency) for them, and never let them claim one (see below).
+  if (!existing && ((Array.isArray(auth.token?.member_of) && auth.token.member_of.length > 0) || auth.token?.portal_login === true)) {
     return { member: true };
   }
   // Website chat visitors sign in with a chat-only token (claim chat_session, see conversations/liveChat.js). They
@@ -189,15 +333,16 @@ const ensureUserProfile = onCall(async (request) => {
   enforcePlatform({ profile: existing });
 
   // If no user doc exists by auth.uid, check if they were pre-invited by email or phone.
-  // CRITICAL SECURITY: Only match invited user docs or sub-accounts by email if the
-  // sign-in provider or Firebase Auth has verified email ownership. Otherwise, an
-  // attacker could register an unverified password account with Alice's email and hijack her role.
+  // CRITICAL SECURITY:
+  //  - e-mail matches (invite placeholders, legacy User invites, a sub-account's owner_email) need a token whose
+  //    email_verified is true - an unverified password account with Alice's address must not get her role;
+  //  - a profile is only moved to this uid when no live Auth user owns its id (a teammate's / phone-only account's
+  //    profile that merely carries the address or phone is never taken over);
+  //  - member-portal logins (isPortalLogin) never claim anything: their first sign-in link may have been read by a
+  //    tenant.
   if (!existing) {
-    const isEmailVerified = Boolean(
-      auth.token.email_verified ||
-      auth.token.firebase?.sign_in_provider === "google.com" ||
-      auth.token.firebase?.sign_in_provider === "apple.com"
-    );
+    if (await isPortalLogin(auth, { deep: true })) return { member: true };
+    const isEmailVerified = auth.token.email_verified === true;
     const userEmail = isEmailVerified && auth.token.email ? auth.token.email.toLowerCase().trim() : null;
     const userPhone = auth.token.phone_number || (auth.token.phone ? auth.token.phone.trim() : null);
 
@@ -207,6 +352,7 @@ const ensureUserProfile = onCall(async (request) => {
     if (userEmail) {
       const snap = await db.collection("Users").where("email", "==", userEmail).limit(1).get();
       if (!snap.empty) {
+        if (!(await profileIsUnowned(snap.docs[0].id))) throw identityInUseError("email address");
         invitedDoc = snap.docs[0].data();
         oldDocId = snap.docs[0].id;
       }
@@ -214,6 +360,7 @@ const ensureUserProfile = onCall(async (request) => {
     if (!invitedDoc && userPhone) {
       const phoneMatch = await findUserDocByPhone(userPhone);
       if (phoneMatch) {
+        if (!(await profileIsUnowned(phoneMatch.id))) throw identityInUseError("phone number");
         invitedDoc = phoneMatch.data;
         oldDocId = phoneMatch.id;
       }
@@ -391,8 +538,10 @@ const ensureUserProfile = onCall(async (request) => {
   // CRITICAL: NEVER create an Agency for staff, viewers, sub-account admins, or platform admins!
   const isStaffRole = [ROLES.STAFF, ROLES.VIEWER, ROLES.SUB_ACCOUNT_ADMIN].includes(existing.role);
   const hasAssignedSubaccounts = Array.isArray(existing.assigned_subaccounts) && existing.assigned_subaccounts.length > 0;
+  // A suspended / removed person never gets a fresh agency (or "active" back) by signing in again.
+  const isBlocked = BLOCKED_STATUSES.includes(existing.status);
 
-  if (!existing.agency_id && existing.role !== ROLES.PLATFORM_ADMIN && !isStaffRole && !hasAssignedSubaccounts) {
+  if (!isBlocked && !existing.agency_id && existing.role !== ROLES.PLATFORM_ADMIN && !isStaffRole && !hasAssignedSubaccounts) {
     enforcePlatform({ profile: existing, creatingAgency: true });
     const displayName = auth.token.name || existing.display_name || auth.token.email || existing.email || "New Agency";
     const referral = await resolveReferralCode(db, request.data?.ref);
@@ -421,18 +570,15 @@ const ensureUserProfile = onCall(async (request) => {
   const updatePayload = {
     updated_at: now,
   };
-  const isTokenEmailVerified = Boolean(
-    auth.token.email_verified ||
-    auth.token.firebase?.sign_in_provider === "google.com" ||
-    auth.token.firebase?.sign_in_provider === "apple.com"
-  );
+  const isTokenEmailVerified = auth.token.email_verified === true;
   if (auth.token.email && isTokenEmailVerified && !existing.email) updatePayload.email = auth.token.email;
   if (auth.token.name && !existing.display_name) updatePayload.display_name = auth.token.name;
   if (auth.token.picture && !existing.photo_url) updatePayload.photo_url = auth.token.picture;
 
   // Self-heal sub-account owner assignment: a sub-account stamped with this user's uid as owner,
   // or one whose agency-assigned owner_email is this user's VERIFIED sign-in e-mail and that has
-  // no owner yet, must be in assigned_subaccounts. Same agency only.
+  // no owner yet, must be in assigned_subaccounts. Same agency only (any agency for someone without one);
+  // never for a member-portal login (see isPortalLogin).
   const syncEmail = isTokenEmailVerifiedForHeal(auth) ? String(auth.token.email || "").toLowerCase().trim() : "";
   const ownedSubAccountIds = new Set(Array.isArray(existing.assigned_subaccounts) ? existing.assigned_subaccounts : []);
   const sameAgencyAsUser = (d) => !existing.agency_id || existing.role === ROLES.PLATFORM_ADMIN || d.data().agency_id === existing.agency_id;
@@ -441,10 +587,12 @@ const ensureUserProfile = onCall(async (request) => {
     for (const d of ownerUidSnaps.docs) if (sameAgencyAsUser(d)) ownedSubAccountIds.add(d.id);
     if (syncEmail) {
       const ownerEmailSnaps = await db.collection("SubAccount").where("owner_email", "==", syncEmail).get();
-      for (const d of ownerEmailSnaps.docs) {
-        if (d.data().owner_uid || !sameAgencyAsUser(d)) continue;
-        ownedSubAccountIds.add(d.id);
-        await d.ref.set({ owner_uid: auth.uid }, { merge: true }).catch(() => {});
+      const unowned = ownerEmailSnaps.docs.filter((d) => !d.data().owner_uid && sameAgencyAsUser(d));
+      if (unowned.length && !(await isPortalLogin(auth))) {
+        for (const d of unowned) {
+          ownedSubAccountIds.add(d.id);
+          await d.ref.set({ owner_uid: auth.uid }, { merge: true }).catch(() => {});
+        }
       }
     }
   } catch (healErr) {
@@ -488,11 +636,9 @@ const ensureUserProfile = onCall(async (request) => {
   return _profileResponse({ ...existing, ...updatePayload });
 });
 
+/** The token's e-mail counts for owner_email matching only when Firebase says it is verified. */
 function isTokenEmailVerifiedForHeal(auth) {
-  return Boolean(
-    auth.token?.email &&
-    (auth.token.email_verified || auth.token.firebase?.sign_in_provider === "google.com" || auth.token.firebase?.sign_in_provider === "apple.com")
-  );
+  return Boolean(auth.token?.email && auth.token.email_verified === true);
 }
 
 function _profileResponse(data) {
@@ -998,38 +1144,49 @@ async function saveStaffSchedule(accId, uid, availability, agencyId) {
   }, { merge: true });
 }
 
-const STAFF_ROLE_LABELS = { sub_account_admin: "Sub-Account Admin", staff: "Staff Member", viewer: "Viewer (Read Only)" };
+const STAFF_ROLE_LABELS = { sub_account_admin: "Sub-Account Admin", sub_account_owner: "Sub-Account Owner", staff: "Staff Member", viewer: "Viewer (Read Only)" };
 
 function staffLoginUrl() {
   const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
   return `https://${project}.web.app/login`;
 }
 
+/** What a person told to expect Firebase's own email should look for (Firebase Console > Authentication > Templates). */
+const FIREBASE_RESET_HINT_HTML = "We've sent you a separate email titled <strong>\"Reset your password\"</strong>. Open the link in it to choose your password";
+const FIREBASE_RESET_HINT_TEXT = "We've sent you a separate email titled \"Reset your password\". Open the link in it to choose your password";
+
 /**
- * Emails a team member about their access. kind "new" includes a one-time set-password link (never a password);
- * kind "added" tells an existing user they now have access to another sub-account.
- * Returns { sent, error }. Never throws.
+ * Emails a team member about their access.
+ *   kind "new"    a one-time set-password link (never a password), delivered by credentialMail: the platform's own
+ *                 SendGrid with our email, else Firebase Auth's own "Reset your password" email followed by a
+ *                 link-free notice through the sub-account's sender. Never the tenant's SendGrid with a link.
+ *   kind "added"  an existing login now has access to another sub-account: a notice only (their password is theirs),
+ *                 through the sub-account's sender.
+ * Returns { sent, error, delivery: "platform_sendgrid" | "firebase_auth" | "tenant" | null }. Never throws.
  */
-async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullName, role, kind, setupLink }) {
-  if (!email) return { sent: false, error: "No email address." };
+async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullName, role, kind }) {
+  if (!email) return { sent: false, error: "No email address.", delivery: null };
   const subAccountName = (subAccount && (subAccount.name || subAccount.business_name)) || "your workspace";
   const roleDisplay = STAFF_ROLE_LABELS[role] || role;
   const loginUrl = staffLoginUrl();
-  const actionHtml = setupLink
-    ? `<p><a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link), then <a href="${escapeHtml(loginUrl)}">log in</a> with ${escapeHtml(email)}.</p>`
-    : `<p><a href="${escapeHtml(loginUrl)}">Log in</a> with ${escapeHtml(email)} to open it.</p>`;
-  const actionText = setupLink
-    ? `Set your password (one-time link): ${setupLink}\nThen log in: ${loginUrl}`
-    : `Log in: ${loginUrl}`;
   const intro = kind === "added"
     ? `You now have access to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.`
     : `You've been added to <strong>${escapeHtml(subAccountName)}</strong> as a <strong>${escapeHtml(roleDisplay)}</strong>.`;
-  try {
-    const mail = await buildSystemEmail(db, agencyId, "invite", {
+  // setupLink: our one-time link | "firebase": Firebase emails its own | null: an existing login, no credential.
+  const compose = (setupLink) => {
+    const actionHtml = setupLink === "firebase"
+      ? `<p>${FIREBASE_RESET_HINT_HTML}, then <a href="${escapeHtml(loginUrl)}">log in</a> with ${escapeHtml(email)}.</p>`
+      : setupLink
+        ? `<p><a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link), then <a href="${escapeHtml(loginUrl)}">log in</a> with ${escapeHtml(email)}.</p>`
+        : `<p><a href="${escapeHtml(loginUrl)}">Log in</a> with ${escapeHtml(email)} to open it.</p>`;
+    const actionText = setupLink === "firebase"
+      ? `${FIREBASE_RESET_HINT_TEXT}, then log in: ${loginUrl}`
+      : setupLink ? `Set your password (one-time link): ${setupLink}\nThen log in: ${loginUrl}` : `Log in: ${loginUrl}`;
+    return buildSystemEmail(db, agencyId, "invite", {
       invitee_name: fullName,
       sub_account_name: subAccountName,
       role: roleDisplay,
-      link: setupLink || loginUrl,
+      link: setupLink && setupLink !== "firebase" ? setupLink : loginUrl,
       login_details: actionHtml,
     }, {
       subject: kind === "added" ? `You now have access to ${subAccountName}` : `You've been added to ${subAccountName}`,
@@ -1039,12 +1196,24 @@ async function sendStaffAccessEmail({ agencyId, accId, subAccount, email, fullNa
           ${actionHtml}
         </div>`,
       text: `Hello ${fullName},\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${actionText}`,
+    }).then(({ subject, html, text }) => ({ subject, html, text }));
+  };
+  if (kind === "new") {
+    const res = await deliverCredentialEmail({
+      to: email, kind: "password", continueUrl: loginUrl, senderName: subAccountName,
+      makeLink: () => passwordSetupLink(email, loginUrl),
+      linkMessage: (link) => compose(link),
+      notice: () => compose("firebase"),
+      noticeSubAccountId: accId,
     });
-    await sendEmailInternal({ to: email, subject: mail.subject, html: mail.html, text: mail.text, subAccountId: accId, senderName: subAccountName });
-    return { sent: true, error: null };
+    return { sent: res.sent, error: res.error, delivery: res.delivery };
+  }
+  try {
+    await sendEmailInternal({ to: email, ...(await compose(null)), senderName: subAccountName, subAccountId: accId });
+    return { sent: true, error: null, delivery: "tenant" };
   } catch (err) {
     console.warn("Could not send staff access email:", err.message);
-    return { sent: false, error: err.message };
+    return { sent: false, error: err.message, delivery: null };
   }
 }
 
@@ -1119,6 +1288,10 @@ const inviteSubAccountStaff = onCall(async (request) => {
     if (["suspended", "removed", "disabled"].includes(targetDoc.status)) {
       throw new HttpsError("failed-precondition", "That user is suspended. Ask the agency owner to reactivate them under Settings > Team.");
     }
+    // Someone not yet in this agency is only pulled in when their login provably belongs to the person named here.
+    if (!(agencyId && targetDoc.agency_id === agencyId)) {
+      await assertExistingLoginMayJoin(targetUid, authUser, { email: cleanEmail, phone: cleanPhone });
+    }
     const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
     if (currentAssigned.includes(accId)) {
       const who = targetDoc.display_name || targetDoc.email || cleanEmail;
@@ -1134,7 +1307,9 @@ const inviteSubAccountStaff = onCall(async (request) => {
       },
       updated_at: now,
     };
-    if (!targetDoc.email) patch.email = cleanEmail;
+    // The typed e-mail only goes onto a profile without one when it is that login's own VERIFIED address: a profile
+    // matched by phone must not get an address someone else controls (it could then be claimed / reset through it).
+    if (!targetDoc.email && await loginHasVerifiedEmail(targetUid, authUser, cleanEmail)) patch.email = cleanEmail;
     if (cleanPhone && !targetDoc.phone_number) { patch.phone_number = cleanPhone; patch.phone = cleanPhone; }
     if (firstName && !targetDoc.first_name) patch.first_name = firstName.trim();
     if (lastName && !targetDoc.last_name) patch.last_name = lastName.trim();
@@ -1146,20 +1321,22 @@ const inviteSubAccountStaff = onCall(async (request) => {
 
     await db.collection("Users").doc(targetUid).set(patch, { merge: true });
     await saveStaffSchedule(accId, targetUid, profile?.availability, agencyId);
-    const notice = await sendStaffAccessEmail({
-      agencyId, accId, subAccount, email: targetDoc.email || cleanEmail, fullName: targetDoc.display_name || fullName, role, kind: "added",
-    });
+    const knownEmail = targetDoc.email || patch.email || null;
+    const notice = knownEmail
+      ? await sendStaffAccessEmail({ agencyId, accId, subAccount, email: knownEmail, fullName: targetDoc.display_name || fullName, role, kind: "added" })
+      : { sent: false, error: "This person has no confirmed email address, so no email was sent.", delivery: null };
     await writeAudit({
       agencyId, subAccountId: accId, actor: caller, action: "team.staff_assigned", targetType: "user", targetId: targetUid,
-      summary: `Added ${targetDoc.email || cleanEmail} to the sub-account as ${role}`, metadata: { role, email_sent: notice.sent },
+      summary: `Added ${knownEmail || cleanPhone || targetUid} to the sub-account as ${role}`, metadata: { role, email_sent: notice.sent },
     });
     return {
       success: true,
       isNew: false,
       emailSent: notice.sent,
       emailError: notice.error,
+      delivery: notice.delivery,
       member: {
-        id: targetUid, uid: targetUid, email: targetDoc.email || cleanEmail,
+        id: targetUid, uid: targetUid, email: knownEmail,
         phone_number: targetDoc.phone_number || cleanPhone, display_name: patch.display_name || targetDoc.display_name,
         role, status: targetDoc.status || "active", assigned_subaccounts: nextAssigned, permissions: cleanPerms,
       },
@@ -1168,6 +1345,13 @@ const inviteSubAccountStaff = onCall(async (request) => {
 
   // 4. New person (or an Auth account with no profile yet). New accounts get a random password nobody ever sees;
   //    the person sets their own through the one-time link in the email.
+  //    An existing Auth account found by e-mail / phone is only reused when it provably belongs to this person:
+  //    otherwise whoever pre-registered the address through the public Auth API would get this role. A reused login
+  //    is told it was added - it never gets a set-password link (that would reset someone's own password).
+  const reusedLogin = Boolean(targetUid);
+  if (reusedLogin) {
+    await assertExistingLoginMayJoin(targetUid, authUser, { email: cleanEmail, phone: cleanPhone });
+  }
   if (!targetUid) {
     await require("./billing/hooks").checkLimit(agencyId, "users"); // plan seat limit (new people only)
     const createPayload = { email: cleanEmail, displayName: fullName, password: generateTempPassword() };
@@ -1186,9 +1370,11 @@ const inviteSubAccountStaff = onCall(async (request) => {
     targetUid = authUser.uid;
   }
 
+  // A reused login keeps its own address on the profile (a phone-only login found by phone gets no typed address).
+  const profileEmail = reusedLogin ? (lowerTrim(authUser?.email) === cleanEmail ? cleanEmail : null) : cleanEmail;
   const newUserData = {
     ...cleanProfile,
-    email: cleanEmail,
+    email: profileEmail,
     phone_number: cleanPhone,
     phone: cleanPhone,
     first_name: firstName ? firstName.trim() : null,
@@ -1202,8 +1388,8 @@ const inviteSubAccountStaff = onCall(async (request) => {
     subaccount_access: { [accId]: { role, permissions: cleanPerms, assigned_at: now } },
     permissions: cleanPerms,
     onboarding_completed: true,
-    // Cleared once the welcome email (with its set-password link) has actually gone out.
-    must_change_password: true,
+    // New logins: cleared once the welcome email (with its set-password link) has actually gone out.
+    must_change_password: !reusedLogin,
     invite_sent_at: null,
     created_at: now,
     updated_at: now,
@@ -1211,24 +1397,31 @@ const inviteSubAccountStaff = onCall(async (request) => {
   await db.collection("Users").doc(targetUid).set(newUserData, { merge: true });
   await saveStaffSchedule(accId, targetUid, profile?.availability, agencyId);
 
-  const setupLink = await passwordSetupLink(cleanEmail, staffLoginUrl());
-  const welcome = setupLink
-    ? await sendStaffAccessEmail({ agencyId, accId, subAccount, email: cleanEmail, fullName, role, kind: "new", setupLink })
-    : { sent: false, error: "Could not create a set-password link." };
-  if (welcome.sent) {
-    await db.collection("Users").doc(targetUid).set({ must_change_password: false, invite_sent_at: new Date().toISOString() }, { merge: true });
+  let welcome;
+  if (reusedLogin) {
+    welcome = profileEmail
+      ? await sendStaffAccessEmail({ agencyId, accId, subAccount, email: profileEmail, fullName, role, kind: "added" })
+      : { sent: false, error: "This login has no email address, so no email was sent." };
+  } else {
+    welcome = await sendStaffAccessEmail({ agencyId, accId, subAccount, email: cleanEmail, fullName, role, kind: "new" });
+    if (welcome.sent) {
+      await db.collection("Users").doc(targetUid).set({ must_change_password: false, invite_sent_at: new Date().toISOString(), invite_delivery: welcome.delivery }, { merge: true });
+    }
   }
 
   await writeAudit({
-    agencyId, subAccountId: accId, actor: caller, action: "team.invite", targetType: "user", targetId: targetUid,
-    summary: `Invited ${cleanEmail} as ${role}`, metadata: { role, email_sent: welcome.sent },
+    agencyId, subAccountId: accId, actor: caller, action: reusedLogin ? "team.staff_assigned" : "team.invite", targetType: "user", targetId: targetUid,
+    summary: `${reusedLogin ? "Added" : "Invited"} ${profileEmail || cleanPhone || targetUid} as ${role}`, metadata: { role, email_sent: welcome.sent },
   });
 
   return {
     success: true,
-    isNew: true,
+    isNew: !reusedLogin,
     emailSent: welcome.sent,
     emailError: welcome.error,
+    // "platform_sendgrid": our email with the link | "firebase_auth": Firebase's "Reset your password" email (+ a
+    // link-free notice from the sub-account) | "tenant": a notice only (existing login) | null: nothing sent
+    delivery: welcome.delivery || null,
     member: { id: targetUid, uid: targetUid, ...newUserData },
   };
 });
@@ -1245,10 +1438,15 @@ const requestPasswordReset = onCall(async (request) => {
   const crypto = require("crypto");
   await enforceRateLimit("pw_reset", crypto.createHash("sha256").update(email).digest("hex").slice(0, 24), 3);
 
-  const link = await passwordSetupLink(email, staffLoginUrl());
-  if (!link) return { ok: true, sent: true }; // no such account (or none yet): say nothing different
-  const snap = await db.collection("Users").where("email", "==", email).limit(1).get();
-  const profile = snap.empty ? {} : snap.docs[0].data();
+  // No login for the address: say nothing different.
+  let login = null;
+  try {
+    login = await admin.auth().getUserByEmail(email);
+  } catch { /* none */ }
+  if (!login?.uid) return { ok: true, sent: true };
+  // Branding comes from the profile OF THE LOGIN the link resets - never from whichever profile happens to carry the
+  // address (anyone able to put an address on a profile in their agency would otherwise pick the template).
+  const profile = (await getUserDoc(login.uid).catch(() => null)) || {};
   const agencyId = profile.agency_id || null;
   let agencyName = "Nirantar";
   if (agencyId) {
@@ -1256,25 +1454,32 @@ const requestPasswordReset = onCall(async (request) => {
     if (ag?.exists) agencyName = ag.data().name || agencyName;
   }
   const name = profile.display_name || profile.first_name || email.split("@")[0];
-  const mail = await buildSystemEmail(db, agencyId, "password_reset", { invitee_name: name, agency_name: agencyName, link }, {
-    subject: `Reset your ${agencyName} password`,
-    html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;"><p>Hi ${escapeHtml(name)},</p><p>Use the link below to choose a new password. It expires soon.</p><p><a href="${escapeHtml(link)}">Reset password</a></p><p>If you did not ask for this, ignore this email.</p></div>`,
-    text: `Hi ${name},\n\nReset your password: ${link}\n\nIf you did not ask for this, ignore this email.`,
+  const loginUrl = staffLoginUrl();
+  // A reset link is a credential (lib/credentialMail): the platform's own SendGrid with the agency's branded template,
+  // else Firebase Auth's own "Reset your password" email. Never the agency's own SendGrid account.
+  const res = await deliverCredentialEmail({
+    to: email, kind: "password", continueUrl: loginUrl, senderName: agencyName,
+    makeLink: () => passwordSetupLink(email, loginUrl),
+    linkMessage: async (link) => {
+      const mail = await buildSystemEmail(db, agencyId, "password_reset", { invitee_name: name, agency_name: agencyName, link }, {
+        subject: `Reset your ${agencyName} password`,
+        html: `<div style="font-family: -apple-system, Arial, sans-serif; color:#1e293b; line-height:1.6;"><p>Hi ${escapeHtml(name)},</p><p>Use the link below to choose a new password. It expires soon.</p><p><a href="${escapeHtml(link)}">Reset password</a></p><p>If you did not ask for this, ignore this email.</p></div>`,
+        text: `Hi ${name},\n\nReset your password: ${link}\n\nIf you did not ask for this, ignore this email.`,
+      });
+      return { subject: mail.subject, html: mail.html, text: mail.text };
+    },
   });
-  try {
-    // The agency's own sending settings (Settings > Email) when it has them; the platform's otherwise.
-    const sendAs = agencyId ? require("./lib/guard").agencyDefaultKey(agencyId) : undefined;
-    await sendEmailInternal({ to: email, subject: mail.subject, html: mail.html, text: mail.text, senderName: agencyName, subAccountId: sendAs });
-    return { ok: true, sent: true };
-  } catch (err) {
-    console.warn("[requestPasswordReset] branded email not sent:", err.message);
-    return { ok: true, sent: false };
-  }
+  if (!res.sent) console.warn("[requestPasswordReset] reset email not sent:", res.error);
+  else console.info(`[requestPasswordReset] reset email delivered via ${res.delivery}`);
+  // Same shape whether or not the address has a login (no delivery channel in the answer: that would tell).
+  return { ok: true, sent: res.sent };
 });
 
 /**
  * Re-sends the welcome email with a fresh one-time set-password link (GHL "Resend invite").
- * Sub-account admins only, for members of this sub-account; rate limited per member.
+ * Sub-account admins only, for members of this sub-account; rate limited per member. Only for a login that was never
+ * used (never signed in, no sign-in method besides the password this app set) and whose own address is the
+ * profile's: anyone else resets their password themselves ("Forgot password"), never on an admin's say-so.
  */
 const resendStaffInvite = onCall(async (request) => {
   const { accountId, uid } = request.data || {};
@@ -1286,22 +1491,28 @@ const resendStaffInvite = onCall(async (request) => {
   if (!email) throw new HttpsError("failed-precondition", "This team member has no email address. Add one under User Info first.");
   const last = Date.parse(targetDoc.invite_sent_at || "") || 0;
   if (Date.now() - last < 60 * 1000) throw new HttpsError("resource-exhausted", "An invite was just sent. Wait a minute before sending another.");
+  const login = await loadAuthUser(targetUid);
+  if (!login || login.disabled) throw new HttpsError("failed-precondition", "This team member has no active login to send an invite for.");
+  if (lowerTrim(login.email) !== email) {
+    throw new HttpsError("failed-precondition", "This team member's login uses a different email address than their profile, so no set-password link can be sent.");
+  }
+  if (loginWasUsed(login)) {
+    throw new HttpsError("failed-precondition", `${email} has already signed in, so no new set-password link is sent. They can use "Forgot password" on the login page.`, { reason: "login_in_use" });
+  }
 
   const subAccount = await loadSubAccount(accId);
   const role = targetDoc.subaccount_access?.[accId]?.role || targetDoc.role || ROLES.STAFF;
-  const setupLink = await passwordSetupLink(email, staffLoginUrl());
-  if (!setupLink) throw new HttpsError("internal", "Could not create a set-password link. Try again in a moment.");
   const res = await sendStaffAccessEmail({
     agencyId: subAccount?.agency_id || targetDoc.agency_id, accId, subAccount, email,
-    fullName: targetDoc.display_name || email.split("@")[0], role, kind: "new", setupLink,
+    fullName: targetDoc.display_name || email.split("@")[0], role, kind: "new",
   });
   if (!res.sent) throw new HttpsError("failed-precondition", `Couldn't send the invite email. ${String(res.error || "Check Email Services in settings").replace(/\.+$/, "")}.`);
-  await db.collection("Users").doc(targetUid).set({ invite_sent_at: new Date().toISOString(), must_change_password: false }, { merge: true });
+  await db.collection("Users").doc(targetUid).set({ invite_sent_at: new Date().toISOString(), must_change_password: false, invite_delivery: res.delivery }, { merge: true });
   await writeAudit({
     agencyId: subAccount?.agency_id || targetDoc.agency_id, subAccountId: accId, actor: caller, action: "team.invite_resent",
-    targetType: "user", targetId: targetUid, summary: `Resent the invite to ${email}`,
+    targetType: "user", targetId: targetUid, summary: `Resent the invite to ${email}`, metadata: { delivery: res.delivery },
   });
-  return { success: true, email };
+  return { success: true, email, delivery: res.delivery };
 });
 
 /**
@@ -1423,6 +1634,10 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     if (targetDoc.agency_id && agencyId && targetDoc.agency_id !== agencyId) {
       throw new HttpsError("permission-denied", "This email is already registered under another agency. Use a different email.");
     }
+    // Someone not yet in this agency only becomes owner when their login provably belongs to this address.
+    if (!(agencyId && targetDoc.agency_id === agencyId)) {
+      await assertExistingLoginMayJoin(targetUid, authUser, { email: rawEmail, phone: isValidE164 ? cleanPhone : null });
+    }
     const currentAssigned = Array.isArray(targetDoc.assigned_subaccounts) ? targetDoc.assigned_subaccounts : [];
     const currentAccess = targetDoc.subaccount_access || {};
     // They become admin of THIS sub-account only: their account-wide role and status are untouched
@@ -1438,7 +1653,8 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       onboarding_completed: true,
       updated_at: now,
     };
-    if (!targetDoc.email) patch.email = rawEmail;
+    // Same rule as invites: only the login's own verified address goes onto a profile without one.
+    if (!targetDoc.email && await loginHasVerifiedEmail(targetUid, authUser, rawEmail)) patch.email = rawEmail;
     if (cleanFirst && !targetDoc.first_name) patch.first_name = cleanFirst;
     if (cleanLast && !targetDoc.last_name) patch.last_name = cleanLast;
     if ((cleanFirst || cleanLast) && !targetDoc.display_name) patch.display_name = fullName;
@@ -1451,8 +1667,14 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     return { success: true, isNew: false, uid: targetUid };
   }
 
-  // 3b. Auth user exists but never got a Users doc: create the owner profile under their uid.
-  if (targetUid && !targetDoc) {
+  // 3b. Auth user exists but never got a Users doc: create the owner profile under their uid - only when that login
+  //     provably belongs to this address (a pre-registered, unconfirmed account is refused), and tell the address.
+  //     Also used when the address got registered between the lookup and createUser (3c).
+  const adoptExistingLogin = async () => {
+    await assertExistingLoginMayJoin(targetUid, authUser, { email: rawEmail, phone: isValidE164 ? cleanPhone : null });
+    if ((await db.collection("Users").doc(targetUid).get()).exists) {
+      throw new HttpsError("aborted", "The owner's login was set up by someone else at the same moment. Try again.");
+    }
     const ownerData = {
       email: rawEmail,
       first_name: cleanFirst,
@@ -1473,8 +1695,13 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     ownerData.subaccount_access = { [accId]: { role: ROLES.SUB_ACCOUNT_ADMIN, assigned_at: now } };
     await db.collection("Users").doc(targetUid).set(ownerData, { merge: true });
     await stampOwner(targetUid);
-    return { success: true, isNew: false, uid: targetUid };
-  }
+    // The address's real owner always hears about it (no set-password link: the login already exists).
+    const notice = await sendStaffAccessEmail({
+      agencyId, accId, subAccount, email: rawEmail, fullName: ownerData.display_name || fullName, role: ROLES.SUB_ACCOUNT_OWNER, kind: "added",
+    });
+    return { success: true, isNew: false, uid: targetUid, emailSent: notice.sent, emailError: notice.error, delivery: notice.delivery };
+  };
+  if (targetUid && !targetDoc) return adoptExistingLogin();
 
   // 3c. Brand-new email: real Auth user WITH a password, so the owner can sign in.
   const tempPassword = generateTempPassword();
@@ -1499,6 +1726,9 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       } catch (getErr) {
         throw new HttpsError("invalid-argument", `Could not create the owner login: ${err2.message}`);
       }
+      // Someone registered the address in the meantime: same rule as an existing login (no pre-hijack), and it is
+      // THEIR login - told it was made owner, never sent a set-password link or a temporary password.
+      return adoptExistingLogin();
     } else {
       throw new HttpsError("invalid-argument", `Could not create the owner login: ${err2.message}`);
     }
@@ -1528,18 +1758,17 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
   const subAccountName = subAccount.name || "your workspace";
   const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
   const loginUrl = `https://${project}.web.app/login`;
-  const setupLink = await passwordSetupLink(rawEmail, loginUrl);
-  if (setupLink) await db.collection("Users").doc(targetUid).set({ must_change_password: false }, { merge: true });
-  const passwordHtml = setupLink ? `<a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link)` : `<code style="font-size:14px; color:#0f172a; font-weight:bold;">${escapeHtml(tempPassword)}</code>`;
-  const passwordText = setupLink ? `Set your password (one-time link): ${setupLink}` : `Temporary Password: ${tempPassword}`;
-  let emailSent = false;
-  let emailError = null;
-  try {
+  // setupLink: our one-time link (platform sender) | "firebase": Firebase emails its own "Reset your password" link.
+  // A temporary password is never emailed.
+  const ownerMail = async (setupLink) => {
+    const viaFirebase = setupLink === "firebase";
+    const passwordHtml = viaFirebase ? FIREBASE_RESET_HINT_HTML : `<a href="${escapeHtml(setupLink)}">Set your password</a> (one-time link)`;
+    const passwordText = viaFirebase ? `Password: ${FIREBASE_RESET_HINT_TEXT}.` : `Set your password (one-time link): ${setupLink}`;
     const mail = await buildSystemEmail(db, agencyId, "invite", {
       invitee_name: fullName,
       sub_account_name: subAccountName,
       role: "Sub-Account Owner",
-      link: setupLink || loginUrl,
+      link: viaFirebase ? loginUrl : setupLink,
       login_details: `<p><strong>Email:</strong> ${escapeHtml(rawEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
     }, {
       subject: `Your ${subAccountName} owner login details`,
@@ -1558,28 +1787,29 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
       </div>`,
       text: `Hello ${fullName},\n\nYour ${subAccountName} workspace is ready! Sign in as the sub-account owner:\n\nWorkspace: ${subAccountName}\nLogin: ${loginUrl}\nEmail: ${rawEmail}\n${passwordText}\n\nYou can change your password upon first login or later from Settings.`,
     });
-    await sendEmailInternal({
-      to: rawEmail,
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-      subAccountId: accId,
-      senderName: subAccountName,
-    });
-    emailSent = true;
-  } catch (err) {
-    console.warn("Could not dispatch owner invite email:", err.message);
-    emailError = err.message;
-  }
+    return { subject: mail.subject, html: mail.html, text: mail.text };
+  };
+  // The set-password link is a credential (lib/credentialMail): platform SendGrid, else Firebase Auth's own email
+  // followed by the branded notice above (no link) through the sub-account's sender.
+  const delivered = await deliverCredentialEmail({
+    to: rawEmail, kind: "password", continueUrl: loginUrl, senderName: subAccountName,
+    makeLink: () => passwordSetupLink(rawEmail, loginUrl),
+    linkMessage: (link) => ownerMail(link),
+    notice: () => ownerMail("firebase"),
+    noticeSubAccountId: accId,
+  });
+  const emailSent = delivered.sent;
+  const emailError = delivered.error;
+  if (emailSent) await db.collection("Users").doc(targetUid).set({ must_change_password: false, invite_delivery: delivered.delivery }, { merge: true });
+  else console.warn("Could not dispatch owner invite email:", emailError);
 
   let smsSent = false;
   let smsError = null;
   if (cleanPhone) {
     try {
       const { deliverSms } = require("./twilioMessaging");
-      const smsBody = setupLink
-        ? `Hello ${fullName}! Your ${subAccountName} workspace is ready. Set your password: ${setupLink}`
-        : `Hello ${fullName}! Your ${subAccountName} workspace is ready. Check ${rawEmail} for your sign-in details: ${loginUrl}`;
+      // Never a credential by SMS: it goes through the sub-account's own Twilio account (readable by whoever runs it).
+      const smsBody = `Hello ${fullName}! Your ${subAccountName} workspace is ready. Check ${rawEmail} for your sign-in details: ${loginUrl}`;
       await deliverSms(accId, {
         to: cleanPhone,
         message: smsBody,
@@ -1598,6 +1828,7 @@ async function provisionSubAccountOwnerInternal(accountId, email, details = {}) 
     emailError,
     smsSent,
     smsError,
+    delivery: delivered.delivery, // "platform_sendgrid" | "firebase_auth" | null (see sendStaffAccessEmail)
     // Only handed back when no e-mail reached the owner, so the agency can pass it on itself.
     tempPassword: emailSent ? undefined : tempPassword,
     uid: targetUid,
@@ -1993,20 +2224,21 @@ const addTeamMember = onCall(async (request) => {
   const project = process.env.GCLOUD_PROJECT || "nirantarcrm";
   const loginUrl = `https://${project}.web.app/login`;
 
-  // New people get a one-time set-password link (a password the admin typed is never e-mailed in
-  // plain text); existing people keep signing in with their own password.
-  const setupLink = isExisting ? null : await passwordSetupLink(cleanEmail, loginUrl);
-  const passwordHtml = isExisting
+  // New people get a one-time set-password link - never a password (a generated one, or one the admin typed);
+  // existing people keep signing in with their own password.
+  //   setupLink: our one-time link (platform sender) | "firebase": Firebase emails its own "Reset your password"
+  //   link (lib/credentialMail) | null: an existing login, no credential.
+  const teamMail = async (setupLink) => {
+  const passwordHtml = !setupLink
     ? "Use your existing password"
-    : setupLink
-      ? `<a href="${escapeHtml(setupLink)}" style="color:#2563eb;">Set your password</a>`
-      : passwordWasGenerated ? escapeHtml(finalPassword) : "The password your administrator gave you";
-  const passwordText = isExisting
+    : setupLink === "firebase"
+      ? FIREBASE_RESET_HINT_HTML
+      : `<a href="${escapeHtml(setupLink)}" style="color:#2563eb;">Set your password</a>`;
+  const passwordText = !setupLink
     ? "Password: use your existing password"
-    : setupLink
-      ? `Set your password (one-time link): ${setupLink}`
-      : passwordWasGenerated ? `Temporary Password: ${finalPassword}` : "Password: the one your administrator gave you";
-  if (setupLink) await db.collection("Users").doc(authUser.uid).set({ must_change_password: false }, { merge: true });
+    : setupLink === "firebase"
+      ? `Password: ${FIREBASE_RESET_HINT_TEXT}.`
+      : `Set your password (one-time link): ${setupLink}`;
   const emailHtml = `
   <!DOCTYPE html>
   <html>
@@ -2093,31 +2325,46 @@ const addTeamMember = onCall(async (request) => {
   </body>
   </html>
   `;
+  const mail = await buildSystemEmail(db, targetAgencyId, "invite", {
+    invitee_name: fullName,
+    sub_account_name: agencyName,
+    role: roleDisplay,
+    link: setupLink && setupLink !== "firebase" ? setupLink : loginUrl,
+    login_details: `<p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
+  }, {
+    subject: `Welcome to ${agencyName} - Your Login Credentials`,
+    html: emailHtml,
+    text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\n${passwordText}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
+  });
+  return { subject: mail.subject, html: mail.html, text: mail.text };
+  };
 
-  try {
-    const mail = await buildSystemEmail(db, targetAgencyId, "invite", {
-      invitee_name: fullName,
-      sub_account_name: agencyName,
-      role: roleDisplay,
-      link: setupLink || loginUrl,
-      login_details: `<p><strong>Email:</strong> ${escapeHtml(cleanEmail)}<br/><strong>Password:</strong> ${passwordHtml}<br/><a href="${escapeHtml(loginUrl)}">Log in</a></p>`,
-    }, {
-      subject: `Welcome to ${agencyName} - Your Login Credentials`,
-      html: emailHtml,
-      text: `Hello ${fullName},\n\nYou have been added to ${agencyName} as a ${roleDisplay}.\n\nYour Login Credentials:\nEmail: ${cleanEmail}\n${passwordText}\nLogin URL: ${loginUrl}\n\nYou can log in using either your password or via OTP.\n\nBest regards,\n${agencyName}`,
+  let delivery = null;
+  if (isExisting) {
+    // An existing login: a notice only (their password is theirs), through the usual sender.
+    try {
+      await sendEmailInternal({ to: cleanEmail, ...(await teamMail(null)), senderName: agencyName, subAccountId: subAccountsList[0] || null });
+      emailSent = true;
+      delivery = "tenant";
+    } catch (err) {
+      console.warn("Could not dispatch joining email:", err.message);
+      emailError = err.message;
+    }
+  } else {
+    // The set-password link is a credential (lib/credentialMail): platform SendGrid, else Firebase Auth's own email
+    // followed by the branded notice (no link) through the agency's / first sub-account's sender.
+    const delivered = await deliverCredentialEmail({
+      to: cleanEmail, kind: "password", continueUrl: loginUrl, senderName: agencyName,
+      makeLink: () => passwordSetupLink(cleanEmail, loginUrl),
+      linkMessage: (link) => teamMail(link),
+      notice: () => teamMail("firebase"),
+      noticeSubAccountId: subAccountsList[0] || (targetAgencyId ? agencyDefaultKey(targetAgencyId) : null),
     });
-    await sendEmailInternal({
-      to: cleanEmail,
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-      subAccountId: subAccountsList[0] || null,
-      senderName: agencyName,
-    });
-    emailSent = true;
-  } catch (err) {
-    console.warn("Could not dispatch joining email:", err.message);
-    emailError = err.message;
+    emailSent = delivered.sent;
+    emailError = delivered.error;
+    delivery = delivered.delivery;
+    if (emailSent) await db.collection("Users").doc(authUser.uid).set({ must_change_password: false, invite_delivery: delivery }, { merge: true });
+    else console.warn("Could not dispatch joining email:", emailError);
   }
 
   await writeAudit({
@@ -2134,10 +2381,11 @@ const addTeamMember = onCall(async (request) => {
       uid: authUser.uid,
       ...userData,
     },
-    // Only returned when the e-mail could not be sent, so the admin can pass it on.
+    // Only returned when nothing reached the person, so the admin can pass it on.
     tempPassword: emailSent || !finalPassword ? undefined : finalPassword,
     emailSent,
     emailError,
+    delivery, // "platform_sendgrid" | "firebase_auth" | "tenant" (existing login, notice only) | null
   };
 });
 
@@ -2556,6 +2804,8 @@ const revokeSubAccountInvite = onCall(async (request) => {
 
 module.exports = {
   getUserDoc,
+  existingLoginProblem,
+  EMAIL_PROVING_PROVIDERS,
   countActivePlatformAdmins,
   bootstrapFirstAdmin,
   ensureUserProfile,

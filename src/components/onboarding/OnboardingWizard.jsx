@@ -19,12 +19,15 @@ import {
 import {
   doc,
   setDoc,
+  updateDoc,
   addDoc,
   collection,
 } from "firebase/firestore";
 import PhoneInput from "@/components/ui/phone-input";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser } from "@/lib/permissions";
+import { canManageRecordings, loadRecordingSettings, saveRecordingSettings } from "@/lib/recordingService";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -123,6 +126,33 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
       });
     } catch (err) {
       console.warn("OnboardingWizard: confetti trigger failed:", err);
+    }
+  };
+
+  const saveTelephonyPreferences = async (accountId) => {
+    // updateDoc reads "settings.x" as a path inside the settings map (setDoc + merge would create a top-level field
+    // literally named "settings.x").
+    try {
+      await updateDoc(doc(db, "SubAccount", accountId), {
+        "settings.auto_missed_call_text_back": autoMissedCallText,
+        updated_at: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.warn("Could not save the missed-call text back preference:", err);
+      toast.error("Couldn't save the missed-call text back setting. You can change it later in the sub-account settings.");
+    }
+    // The recording notice is part of the call-recording policy: only the saveRecordingSettings callable (account
+    // admins) may change it. Someone who isn't an admin keeps the default silently.
+    if (!canManageRecordings(getScopedUser(user, accountId))) return;
+    try {
+      const current = await loadRecordingSettings(accountId);
+      if (current.notice === callRecordingEnabled) return; // already what was chosen (set when the account was created)
+      await saveRecordingSettings(accountId, { ...current, notice: callRecordingEnabled });
+    } catch (err) {
+      console.warn("Could not save the call recording notice preference:", err);
+      toast.error("Couldn't save the call recording notice. You can change it later in the call recording settings.", {
+        description: err?.message || undefined,
+      });
     }
   };
 
@@ -232,18 +262,8 @@ export default function OnboardingWizard({ onComplete, onDismiss }) {
         setSaving(false);
       }
     } else if (currentStep === 3) {
-      // Save telephony preferences to subaccount if created
-      if (createdSubAccountId) {
-        setDoc(
-          doc(db, "SubAccount", createdSubAccountId),
-          {
-            "settings.auto_missed_call_text_back": autoMissedCallText,
-            "settings.call_recording_notice": callRecordingEnabled,
-            updated_at: new Date().toISOString(),
-          },
-          { merge: true }
-        ).catch(() => {});
-      }
+      // Save telephony preferences to the sub-account if it was created (in the background; failures are toasted)
+      if (createdSubAccountId) saveTelephonyPreferences(createdSubAccountId);
       setCurrentStep(4);
     } else if (currentStep === 4) {
       setCurrentStep(5);

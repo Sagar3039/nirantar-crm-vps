@@ -1,17 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, FileText, Film, Paperclip, Pencil, Plus, Trash2, X, Library, ImagePlus } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { DragDropContext, Draggable, Droppable } from "@hello-pangea/dnd";
+import {
+  ArrowDown, ArrowLeft, ArrowUp, Eye, FileText, Film, GripVertical, ImagePlus, Library, Paperclip, Pencil, Plus, Trash2, X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog } from "@/components/app/kit";
+import { Section, EmptyState, StatusPill, Field, NativeSelect, FormDialog, Segmented } from "@/components/app/kit";
 import { confirmAction, promptText } from "@/components/app/confirm";
+import LockedButton from "@/components/access/LockedButton";
 import MediaPicker from "@/components/marketing/MediaPicker";
-import { listDocs, createDoc, patchDoc, removeDoc, swapOrder, normalizeOrder, byOrder } from "./membershipsApi";
+import CoursePlayer from "@/pages/portal/CoursePlayer";
+import { cn } from "@/lib/utils";
+import { listDocs, createDoc, patchDoc, reorder, moveLessonToModule, deleteContent } from "./membershipsApi";
+import { byOrder, dq, sq, plural, isHttpsUrl, fileNameFromUrl, validateLesson } from "./membershipsModel";
+
+// The Markdown parser only downloads when someone opens the preview.
+const ReactMarkdown = lazy(() => import("react-markdown"));
 
 const TYPE_ICON = { video: Film, text: FileText, file: Paperclip };
-const EMPTY_LESSON = { title: "", type: "video", video_url: "", body: "", files: [], drip_days: "" };
+const TYPE_LABEL = { video: "Video", text: "Text", file: "Files" };
+const EMPTY_LESSON = { title: "", type: "video", video_url: "", body: "", body_format: "plain", files: [], drip_days: "", module_id: "" };
+const LOCK_KEY = "settings:memberships";
+const UNASSIGNED = "__unassigned";
 
+const detailsOf = (c) => ({ title: c.title || "", description: c.description || "", cover_url: c.cover_url || "", status: c.status || "draft" });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** 36px icon button whose label names the item ("Delete lesson ‘Intro’"). */
 function IconBtn({ label, onClick, disabled, children, danger }) {
   return (
     <button
@@ -20,226 +37,572 @@ function IconBtn({ label, onClick, disabled, children, danger }) {
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`grid h-7 w-7 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 disabled:opacity-30 ${danger ? "hover:text-red-300" : "hover:text-ink"}`}
+      className={cn(
+        "grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-30",
+        danger ? "hover:text-red-300" : "hover:text-ink",
+      )}
     >
       {children}
     </button>
   );
 }
 
-/** Course editor: details, modules and lessons (reorder, edit, delete). */
-export default function CourseBuilder({ accountId, agencyId, course, onBack, onChanged }) {
-  const [details, setDetails] = useState({ title: course.title || "", description: course.description || "", cover_url: course.cover_url || "", status: course.status || "draft" });
+/** URL input + "Media" button with a real label → input association (Field would label the wrapper). */
+function UrlField({ label, hint, required, value, onChange, onPick, pickIcon: PickIcon, pickLabel, disabled, invalid }) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errId = invalid ? `${id}-err` : undefined;
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-[12.5px] font-medium text-ink-2">
+        {label}
+        {required ? <span aria-hidden="true" className="ml-0.5 text-red-400">*</span> : null}
+      </label>
+      <div className="flex gap-2">
+        <Input
+          id={id}
+          type="url"
+          inputMode="url"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="https://"
+          disabled={disabled}
+          required={required}
+          aria-invalid={invalid || undefined}
+          aria-describedby={[hintId, errId].filter(Boolean).join(" ") || undefined}
+        />
+        <Button type="button" variant="outline" className="h-9 shrink-0" onClick={onPick} disabled={disabled} aria-label={pickLabel}>
+          <PickIcon aria-hidden="true" />Media
+        </Button>
+      </div>
+      {hint ? <p id={hintId} className="text-[12px] text-ink-3">{hint}</p> : null}
+      {invalid ? <p id={errId} role="alert" className="text-[12px] text-red-400">Use a link that starts with https://</p> : null}
+    </div>
+  );
+}
+
+const mdComponents = {
+  a: ({ node: _node, href, children }) => (isHttpsUrl(href) || /^http:\/\//i.test(href || "")
+    ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-300 underline underline-offset-2">{children}</a>
+    : <span>{children}</span>),
+  img: ({ node: _node, src, alt }) => (isHttpsUrl(src) ? <img src={src} alt={alt || ""} className="my-2 h-auto max-w-full rounded-lg border border-line" /> : null),
+  h1: ({ node: _node, ...p }) => <p className="mt-3 mb-1.5 text-[16px] font-semibold text-ink first:mt-0" {...p} />,
+  h2: ({ node: _node, ...p }) => <p className="mt-3 mb-1.5 text-[15px] font-semibold text-ink first:mt-0" {...p} />,
+  h3: ({ node: _node, ...p }) => <p className="mt-3 mb-1 text-[14px] font-semibold text-ink first:mt-0" {...p} />,
+  p: ({ node: _node, ...p }) => <p className="my-2 first:mt-0 last:mb-0" {...p} />,
+  ul: ({ node: _node, ...p }) => <ul className="my-2 list-disc space-y-1 pl-5" {...p} />,
+  ol: ({ node: _node, ...p }) => <ol className="my-2 list-decimal space-y-1 pl-5" {...p} />,
+  blockquote: ({ node: _node, ...p }) => <blockquote className="my-2 border-l-2 border-line-2 pl-3 text-ink-3" {...p} />,
+  code: ({ node: _node, className, ...p }) => <code className={cn("rounded bg-surface-3 px-1 py-0.5 font-mono text-[12.5px] text-ink", className)} {...p} />,
+};
+
+/** Course editor: details, modules and lessons (drag or arrow to reorder, move between modules, edit, delete). */
+export default function CourseBuilder({ accountId, agencyId, course, canEdit = true, canDelete = true, onBack, onChanged }) {
+  const [details, setDetails] = useState(() => detailsOf(course));
+  const [savedDetails, setSavedDetails] = useState(() => detailsOf(course));
   const [modules, setModules] = useState([]);
   const [lessons, setLessons] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [savingDetails, setSavingDetails] = useState(false);
-  const [editing, setEditing] = useState(null); // { moduleId, lesson }
+  const [moving, setMoving] = useState(false);
+  const [editing, setEditing] = useState(null); // { lesson|null, moduleId }
   const [lessonForm, setLessonForm] = useState(EMPTY_LESSON);
+  const [lessonInitial, setLessonInitial] = useState(EMPTY_LESSON);
+  const [bodyView, setBodyView] = useState("write");
   const [savingLesson, setSavingLesson] = useState(false);
   const [picker, setPicker] = useState(null); // "video" | "file" | "cover"
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const movingRef = useRef(false);
 
   const load = useCallback(async () => {
-    const [m, l] = await Promise.all([
-      listDocs("CourseModule", { sub_account_id: accountId, course_id: course.id }),
-      listDocs("Lesson", { sub_account_id: accountId, course_id: course.id }),
-    ]);
-    setModules(m.sort(byOrder));
-    setLessons(l.sort(byOrder));
-    setLoading(false);
+    setLoadError("");
+    try {
+      const [m, l] = await Promise.all([
+        listDocs("CourseModule", { sub_account_id: accountId, course_id: course.id }),
+        listDocs("Lesson", { sub_account_id: accountId, course_id: course.id }),
+      ]);
+      setModules(m.sort(byOrder));
+      setLessons(l.sort(byOrder));
+    } catch (e) {
+      setLoadError(e.message || "Could not load modules and lessons.");
+    } finally {
+      setLoading(false);
+    }
   }, [accountId, course.id]);
 
-  useEffect(() => { load().catch((e) => { toast.error(e.message); setLoading(false); }); }, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const tenant = { sub_account_id: accountId, agency_id: agencyId || null, course_id: course.id };
+  const moduleIds = useMemo(() => new Set(modules.map((m) => m.id)), [modules]);
+  const lessonsIn = useCallback((moduleId) => (
+    moduleId === UNASSIGNED
+      ? lessons.filter((l) => !moduleIds.has(l.module_id)).sort(byOrder)
+      : lessons.filter((l) => l.module_id === moduleId).sort(byOrder)
+  ), [lessons, moduleIds]);
+  const unassigned = lessonsIn(UNASSIGNED);
+
+  const detailsDirty = canEdit && !same(details, savedDetails);
+  const lessonDirty = Boolean(editing) && canEdit && !same(lessonForm, lessonInitial);
+
+  // Unsaved-changes guard for reloads / closing the tab.
+  useEffect(() => {
+    if (!detailsDirty && !lessonDirty) return undefined;
+    const onBeforeUnload = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [detailsDirty, lessonDirty]);
+
+  const goBack = async () => {
+    if (detailsDirty) {
+      const ok = await confirmAction({
+        title: "Leave without saving?",
+        description: "Your changes to the course details are not saved yet.",
+        confirmText: "Discard Changes",
+        cancelText: "Keep Editing",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    onBack?.();
+  };
 
   const saveDetails = async () => {
-    if (!details.title.trim()) { toast.error("Give the course a title."); return; }
+    const title = details.title.trim();
+    if (!title) { toast.error("Give the course a title."); return; }
+    if (details.cover_url.trim() && !isHttpsUrl(details.cover_url)) { toast.error("The cover image link must start with https://."); return; }
     setSavingDetails(true);
     try {
-      await patchDoc("Course", course.id, { ...details, title: details.title.trim() });
+      const next = { ...details, title, cover_url: details.cover_url.trim() };
+      await patchDoc("Course", course.id, next);
+      setDetails(next);
+      setSavedDetails(next);
       toast.success("Course saved");
       onChanged?.();
-    } catch (e) { toast.error(e.message); } finally { setSavingDetails(false); }
+    } catch (e) { toast.error(e.message || "Could not save the course."); } finally { setSavingDetails(false); }
   };
 
   const addModule = async () => {
     const title = await promptText({ title: "Add Module", label: "Module name", placeholder: "Getting started", confirmText: "Add Module" });
     if (!title) return;
-    await createDoc("CourseModule", { ...tenant, title, order: modules.length });
-    load();
+    try {
+      const id = await createDoc("CourseModule", { ...tenant, title, order: modules.length });
+      setModules((list) => [...list, { id, ...tenant, title, order: list.length }]);
+      toast.success(`Added module ${dq(title)}`);
+    } catch (e) { toast.error(e.message || "Could not add the module."); }
   };
 
   const renameModule = async (m) => {
-    const title = await promptText({ title: "Rename Module", label: "Module name", defaultValue: m.title, confirmText: "Save" });
-    if (!title) return;
-    await patchDoc("CourseModule", m.id, { title });
-    load();
+    const title = await promptText({ title: `Rename Module ${dq(m.title)}`, label: "Module name", defaultValue: m.title, confirmText: "Save" });
+    if (!title || title === m.title) return;
+    try {
+      await patchDoc("CourseModule", m.id, { title });
+      setModules((list) => list.map((x) => (x.id === m.id ? { ...x, title } : x)));
+    } catch (e) { toast.error(e.message || "Could not rename the module."); }
   };
 
   const deleteModule = async (m) => {
-    const inside = lessons.filter((l) => l.module_id === m.id);
+    const inside = lessonsIn(m.id);
     const ok = await confirmAction({
-      title: `Delete module "${m.title}"?`,
-      description: inside.length ? `Its ${inside.length} lesson${inside.length > 1 ? "s" : ""} and members' progress on them are deleted too. This cannot be undone.` : "This cannot be undone.",
+      title: `Delete module ${dq(m.title)}?`,
+      description: inside.length
+        ? `Its ${plural(inside.length, "lesson")} and every member’s progress on them are deleted too. This cannot be undone.`
+        : "The module is empty. This cannot be undone.",
       confirmText: "Delete Module",
       tone: "danger",
     });
     if (!ok) return;
-    await Promise.all(inside.map((l) => removeDoc("Lesson", l.id)));
-    await removeDoc("CourseModule", m.id);
-    load();
+    try {
+      await deleteContent(accountId, "module", m.id);
+      toast.success(`Deleted module ${dq(m.title)}`);
+      await load();
+      onChanged?.();
+    } catch (e) { toast.error(e.message || "Could not delete the module."); }
   };
 
-  const move = async (coll, list, index, dir) => {
-    const sorted = await normalizeOrder(coll, list);
-    const other = sorted[index + dir];
-    if (!other) return;
-    await swapOrder(coll, sorted[index], other);
-    load();
+  const deleteLesson = async (l) => {
+    const ok = await confirmAction({
+      title: `Delete lesson ${dq(l.title)}?`,
+      description: "Members lose it right away and their progress on it is deleted. This cannot be undone.",
+      confirmText: "Delete Lesson",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      await deleteContent(accountId, "lesson", l.id);
+      setLessons((list) => list.filter((x) => x.id !== l.id));
+      toast.success(`Deleted lesson ${dq(l.title)}`);
+      onChanged?.();
+    } catch (e) { toast.error(e.message || "Could not delete the lesson."); }
+  };
+
+  /** Run one reorder write at a time; optimistic list first, reload on failure. */
+  const runMove = async (apply, write) => {
+    if (movingRef.current) return;
+    movingRef.current = true;
+    setMoving(true);
+    apply();
+    try {
+      await write();
+    } catch (e) {
+      toast.error(e.message || "Could not save the new order.");
+      await load();
+    } finally {
+      movingRef.current = false;
+      setMoving(false);
+    }
+  };
+
+  const moveModule = (from, to) => {
+    if (to < 0 || to >= modules.length || from === to) return;
+    const before = modules;
+    return runMove(
+      () => setModules((list) => { const next = [...list]; const [it] = next.splice(from, 1); next.splice(to, 0, it); return next.map((x, i) => ({ ...x, order: i })); }),
+      async () => setModules(await reorder("CourseModule", before, from, to)),
+    );
+  };
+
+  const replaceLessons = (updated) => {
+    const ids = new Set(updated.map((l) => l.id));
+    setLessons((list) => [...list.filter((l) => !ids.has(l.id)), ...updated]);
+  };
+
+  const moveLesson = (moduleId, from, to) => {
+    const list = lessonsIn(moduleId);
+    if (to < 0 || to >= list.length || from === to) return;
+    return runMove(
+      () => { const next = [...list]; const [it] = next.splice(from, 1); next.splice(to, 0, it); replaceLessons(next.map((x, i) => ({ ...x, order: i }))); },
+      async () => replaceLessons(await reorder("Lesson", list, from, to)),
+    );
+  };
+
+  const moveLessonAcross = (lesson, fromModuleId, toModuleId, toIndex) => {
+    const source = lessonsIn(fromModuleId);
+    const target = lessonsIn(toModuleId);
+    return runMove(
+      () => {
+        const t = target.filter((l) => l.id !== lesson.id);
+        t.splice(Math.min(toIndex, t.length), 0, { ...lesson, module_id: toModuleId });
+        replaceLessons([...source.filter((l) => l.id !== lesson.id).map((x, i) => ({ ...x, order: i })), ...t.map((x, i) => ({ ...x, order: i }))]);
+      },
+      async () => {
+        const res = await moveLessonToModule(lesson, source, target, toModuleId, toIndex);
+        replaceLessons([...res.source, ...res.target]);
+      },
+    );
+  };
+
+  const onDragEnd = ({ source, destination, type, draggableId }) => {
+    if (!destination || !canEdit) return;
+    if (type === "MODULE") { moveModule(source.index, destination.index); return; }
+    const from = source.droppableId.replace(/^lessons:/, "");
+    const to = destination.droppableId.replace(/^lessons:/, "");
+    if (from === to) { moveLesson(from, source.index, destination.index); return; }
+    if (to === UNASSIGNED) return;
+    const lesson = lessons.find((l) => `l:${l.id}` === draggableId);
+    if (lesson) moveLessonAcross(lesson, from, to, destination.index);
   };
 
   const openLesson = (moduleId, lesson = null) => {
-    setEditing({ moduleId, lesson });
-    setLessonForm(lesson ? { ...EMPTY_LESSON, ...lesson, files: lesson.files || [], drip_days: lesson.drip_days ?? "" } : EMPTY_LESSON);
+    const form = lesson
+      ? { ...EMPTY_LESSON, ...lesson, body_format: lesson.body_format === "markdown" ? "markdown" : "plain", files: lesson.files || [], drip_days: lesson.drip_days ?? "", module_id: moduleIds.has(lesson.module_id) ? lesson.module_id : "" }
+      : { ...EMPTY_LESSON, module_id: moduleId };
+    const clean = { title: form.title, type: form.type, video_url: form.video_url || "", body: form.body || "", body_format: form.body_format, files: form.files, drip_days: form.drip_days, module_id: form.module_id };
+    setEditing({ lesson, moduleId });
+    setLessonForm(clean);
+    setLessonInitial(clean);
+    setBodyView("write");
+  };
+
+  const closeLesson = async () => {
+    if (lessonDirty) {
+      const ok = await confirmAction({
+        title: "Discard changes to this lesson?",
+        description: "Your edits to this lesson are not saved.",
+        confirmText: "Discard Changes",
+        cancelText: "Keep Editing",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    setEditing(null);
   };
 
   const saveLesson = async () => {
     const f = lessonForm;
-    if (!f.title.trim()) { toast.error("Give the lesson a title."); return; }
-    if (f.type === "video" && !/^https?:\/\//i.test(f.video_url.trim())) { toast.error("Add a video URL (https://…) or pick a video from Media Storage."); return; }
-    if (f.type === "file" && !f.files.length) { toast.error("Attach at least one file."); return; }
+    const problem = validateLesson(f);
+    if (problem) { toast.error(problem); return; }
+    if (!f.module_id || !moduleIds.has(f.module_id)) { toast.error("Choose the module this lesson belongs to."); return; }
     const drip = f.drip_days === "" ? null : Math.max(0, Math.floor(Number(f.drip_days)));
     const data = {
-      title: f.title.trim(), type: f.type, video_url: f.video_url.trim(), body: f.body, files: f.files,
-      drip_days: Number.isFinite(drip) && drip > 0 ? drip : null, module_id: editing.moduleId,
+      title: f.title.trim(), type: f.type, video_url: f.type === "video" ? f.video_url.trim() : "", body: f.body, body_format: f.body_format === "markdown" ? "markdown" : "plain",
+      files: f.files.map((x) => ({ name: x.name, url: x.url.trim() })), drip_days: Number.isFinite(drip) && drip > 0 ? drip : null,
     };
     setSavingLesson(true);
     try {
-      if (editing.lesson) await patchDoc("Lesson", editing.lesson.id, data);
-      else await createDoc("Lesson", { ...tenant, ...data, order: lessons.filter((l) => l.module_id === editing.moduleId).length });
+      const prev = editing.lesson;
+      if (prev) {
+        const moved = prev.module_id !== f.module_id;
+        if (moved) {
+          const res = await moveLessonToModule({ ...prev, ...data }, lessonsIn(moduleIds.has(prev.module_id) ? prev.module_id : UNASSIGNED), lessonsIn(f.module_id), f.module_id, lessonsIn(f.module_id).length);
+          await patchDoc("Lesson", prev.id, data);
+          replaceLessons([...res.source, ...res.target.map((l) => (l.id === prev.id ? { ...l, ...data } : l))]);
+        } else {
+          await patchDoc("Lesson", prev.id, data);
+          replaceLessons([{ ...prev, ...data }]);
+        }
+        toast.success(moved ? `Saved and moved to ${dq(modules.find((m) => m.id === f.module_id)?.title)}` : "Lesson saved");
+      } else {
+        const order = lessonsIn(f.module_id).length;
+        const id = await createDoc("Lesson", { ...tenant, ...data, module_id: f.module_id, order });
+        setLessons((list) => [...list, { id, ...tenant, ...data, module_id: f.module_id, order }]);
+        toast.success(`Added lesson ${dq(data.title)}`);
+      }
       setEditing(null);
-      load();
-    } catch (e) { toast.error(e.message); } finally { setSavingLesson(false); }
-  };
-
-  const deleteLesson = async (l) => {
-    const ok = await confirmAction({ title: `Delete lesson "${l.title}"?`, description: "Members lose access to it immediately. This cannot be undone.", confirmText: "Delete Lesson", tone: "danger" });
-    if (!ok) return;
-    await removeDoc("Lesson", l.id);
-    load();
+      onChanged?.();
+    } catch (e) { toast.error(e.message || "Could not save the lesson."); } finally { setSavingLesson(false); }
   };
 
   const onPicked = (file) => {
+    if (!isHttpsUrl(file?.url)) { toast.error("That file has no https link."); return; }
     if (picker === "video") setLessonForm((f) => ({ ...f, video_url: file.url }));
-    if (picker === "file") setLessonForm((f) => ({ ...f, files: [...f.files, { name: file.name, url: file.url }] }));
+    if (picker === "file") setLessonForm((f) => ({ ...f, files: [...f.files, { name: file.name || fileNameFromUrl(file.url), url: file.url }] }));
     if (picker === "cover") setDetails((d) => ({ ...d, cover_url: file.url }));
   };
 
   const addFileUrl = async () => {
     const url = await promptText({ title: "Add File Link", label: "File URL", placeholder: "https://", inputType: "url", confirmText: "Add File" });
     if (!url) return;
-    if (!/^https?:\/\//i.test(url)) { toast.error("Enter a link that starts with https://"); return; }
-    const name = decodeURIComponent(url.split("/").pop().split("?")[0] || "File");
-    setLessonForm((f) => ({ ...f, files: [...f.files, { name, url }] }));
+    if (!isHttpsUrl(url)) { toast.error("Enter a link that starts with https://"); return; }
+    setLessonForm((f) => ({ ...f, files: [...f.files, { name: fileNameFromUrl(url), url: url.trim() }] }));
   };
+
+  const ro = !canEdit;
+  const lockedSmall = (label, icon, text) => (
+    <LockedButton size="sm" icon={icon} accountId={accountId} requestKey={LOCK_KEY} label={label}>{text}</LockedButton>
+  );
+  const deleteLockedIcon = (label) => (
+    <LockedButton variant="ghost" size="icon" iconOnly className="h-9 w-9" accountId={accountId} requestKey={LOCK_KEY} label={label} />
+  );
+  const previewModules = useMemo(() => modules.map((m) => ({ id: m.id, title: m.title })), [modules]);
+  const previewLessons = useMemo(() => {
+    const pos = new Map(modules.map((m, i) => [m.id, i]));
+    return [...lessons]
+      .sort((a, b) => (pos.get(a.module_id) ?? 1e9) - (pos.get(b.module_id) ?? 1e9) || byOrder(a, b))
+      .map((l) => ({ ...l, unlocked: true }));
+  }, [lessons, modules]);
+  const previewProgress = useMemo(() => new Set(), []);
+
+  const renderLesson = (l, li, list, moduleId) => {
+    const Icon = TYPE_ICON[l.type] || FileText;
+    return (
+      <Draggable key={l.id} draggableId={`l:${l.id}`} index={li} isDragDisabled={ro || moving}>
+        {(dp, snap) => (
+          <li
+            ref={dp.innerRef}
+            {...dp.draggableProps}
+            className={cn("flex min-h-11 flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg px-1.5 py-1 hover:bg-surface-2", snap.isDragging && "bg-surface-3 shadow-lg ring-1 ring-line-2")}
+          >
+            {!ro && (
+              <span {...dp.dragHandleProps} aria-label={`Drag lesson ${sq(l.title)}`} className="grid h-9 w-6 shrink-0 cursor-grab place-items-center rounded text-ink-4 hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                <GripVertical aria-hidden="true" className="h-4 w-4" />
+              </span>
+            )}
+            <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+            <span className="sr-only">{TYPE_LABEL[l.type] || "Text"} lesson:</span>
+            <button
+              type="button"
+              onClick={() => openLesson(moduleId, l)}
+              className="mr-auto min-w-0 flex-1 basis-40 break-words rounded py-1.5 text-left text-[13px] text-ink-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              {l.title}
+            </button>
+            {l.drip_days ? <StatusPill tone="amber">Day {l.drip_days}</StatusPill> : null}
+            {l.body_format === "markdown" ? <StatusPill>Markdown</StatusPill> : null}
+            <div className="flex items-center">
+              {!ro && moduleId !== UNASSIGNED && (
+                <>
+                  <IconBtn label={`Move lesson ${sq(l.title)} up`} disabled={li === 0 || moving} onClick={() => moveLesson(moduleId, li, li - 1)}><ArrowUp className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                  <IconBtn label={`Move lesson ${sq(l.title)} down`} disabled={li === list.length - 1 || moving} onClick={() => moveLesson(moduleId, li, li + 1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                </>
+              )}
+              <IconBtn label={`${ro ? "View" : "Edit"} lesson ${sq(l.title)}`} onClick={() => openLesson(moduleId, l)}>{ro ? <Eye className="h-4 w-4" aria-hidden="true" /> : <Pencil className="h-4 w-4" aria-hidden="true" />}</IconBtn>
+              {canDelete
+                ? <IconBtn label={`Delete lesson ${sq(l.title)}`} danger onClick={() => deleteLesson(l)}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                : deleteLockedIcon(`Delete lesson ${sq(l.title)}`)}
+            </div>
+          </li>
+        )}
+      </Draggable>
+    );
+  };
+
+  const renderLessonList = (moduleId, list) => (
+    <Droppable droppableId={`lessons:${moduleId}`} type="LESSON" isDropDisabled={ro || moduleId === UNASSIGNED}>
+      {(lp, lsnap) => (
+        <ul ref={lp.innerRef} {...lp.droppableProps} className={cn("mt-2 flex min-h-2 flex-col gap-0.5 rounded-lg sm:pl-5", lsnap.isDraggingOver && "bg-primary/5 ring-1 ring-primary/30")}>
+          {list.map((l, li) => renderLesson(l, li, list, moduleId))}
+          {lp.placeholder}
+          {list.length === 0 && !lsnap.isDraggingOver && <li className="px-2 py-1.5 text-[12.5px] text-ink-4">No lessons yet.</li>}
+        </ul>
+      )}
+    </Droppable>
+  );
+
+  const modulesList = (
+    <DragDropContext onDragEnd={onDragEnd}>
+      <Droppable droppableId="modules" type="MODULE" isDropDisabled={ro}>
+        {(p) => (
+          <ol ref={p.innerRef} {...p.droppableProps} className="divide-y divide-line border-t border-line">
+            {modules.map((m, mi) => {
+              const inside = lessonsIn(m.id);
+              return (
+                <Draggable key={m.id} draggableId={`m:${m.id}`} index={mi} isDragDisabled={ro || moving}>
+                  {(dp, snap) => (
+                    <li ref={dp.innerRef} {...dp.draggableProps} className={cn("bg-surface-1 px-3 py-3 sm:px-5", snap.isDragging && "rounded-xl shadow-xl ring-1 ring-line-2")}>
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                        {!ro && (
+                          <span {...dp.dragHandleProps} aria-label={`Drag module ${sq(m.title)}`} className="grid h-9 w-6 shrink-0 cursor-grab place-items-center rounded text-ink-4 hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                            <GripVertical aria-hidden="true" className="h-4 w-4" />
+                          </span>
+                        )}
+                        <span className="text-[12px] tabular-nums text-ink-4">{mi + 1}</span>
+                        <h3 className="mr-auto min-w-0 flex-1 basis-40 break-words text-[13.5px] font-semibold text-ink">
+                          {m.title}
+                          <span className="ml-2 text-[12px] font-normal text-ink-4">{plural(inside.length, "lesson")}</span>
+                        </h3>
+                        <div className="flex items-center">
+                          {!ro && (
+                            <>
+                              <IconBtn label={`Move module ${sq(m.title)} up`} disabled={mi === 0 || moving} onClick={() => moveModule(mi, mi - 1)}><ArrowUp className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                              <IconBtn label={`Move module ${sq(m.title)} down`} disabled={mi === modules.length - 1 || moving} onClick={() => moveModule(mi, mi + 1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                              <IconBtn label={`Rename module ${sq(m.title)}`} onClick={() => renameModule(m)}><Pencil className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                            </>
+                          )}
+                          {canDelete
+                            ? <IconBtn label={`Delete module ${sq(m.title)}`} danger onClick={() => deleteModule(m)}><Trash2 className="h-4 w-4" aria-hidden="true" /></IconBtn>
+                            : deleteLockedIcon(`Delete module ${sq(m.title)}`)}
+                        </div>
+                      </div>
+                      {renderLessonList(m.id, inside)}
+                      <div className="mt-1 sm:pl-5">
+                        {ro
+                          ? null
+                          : <Button variant="ghost" size="sm" className="h-9" onClick={() => openLesson(m.id)} aria-label={`Add lesson to ${sq(m.title)}`}><Plus aria-hidden="true" />Add Lesson</Button>}
+                      </div>
+                    </li>
+                  )}
+                </Draggable>
+              );
+            })}
+            {p.placeholder}
+          </ol>
+        )}
+      </Droppable>
+      {unassigned.length > 0 && (
+        <div className="border-t border-line px-3 py-3 sm:px-5">
+          <h3 className="text-[13.5px] font-semibold text-ink">Lessons Without a Module</h3>
+          <p className="text-[12px] text-ink-3">Members see these under “More lessons”. Open one and choose a module to move it.</p>
+          {renderLessonList(UNASSIGNED, unassigned)}
+        </div>
+      )}
+    </DragDropContext>
+  );
+
+  const textLesson = lessonForm.type === "text";
+  const videoInvalid = lessonForm.type === "video" && lessonForm.video_url.trim() !== "" && !isHttpsUrl(lessonForm.video_url);
+  const coverInvalid = details.cover_url.trim() !== "" && !isHttpsUrl(details.cover_url);
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft aria-hidden="true" />All Courses</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ghost" size="sm" className="h-9" onClick={goBack}><ArrowLeft aria-hidden="true" />All Courses</Button>
+        <div className="ml-auto flex items-center gap-2">
+          {detailsDirty && <span className="text-[12px] text-amber-300" role="status">Unsaved changes</span>}
+          <Button variant="outline" size="sm" className="h-9" onClick={() => setPreviewOpen(true)} disabled={loading}><Eye aria-hidden="true" />Preview as Member</Button>
+        </div>
       </div>
 
       <Section
         title="Course Details"
-        actions={<Button size="sm" onClick={saveDetails} disabled={savingDetails}>{savingDetails ? "Saving…" : "Save Course"}</Button>}
+        actions={canEdit
+          ? <Button size="sm" onClick={saveDetails} disabled={savingDetails || !detailsDirty}>{savingDetails ? "Saving…" : "Save Course"}</Button>
+          : lockedSmall("Edit memberships", null, "Save Course")}
       >
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Title" required>
-            <Input value={details.title} onChange={(e) => setDetails({ ...details, title: e.target.value })} autoComplete="off" />
+            <Input value={details.title} onChange={(e) => setDetails({ ...details, title: e.target.value })} autoComplete="off" disabled={ro} />
           </Field>
           <Field label="Status" hint="Members only see published courses.">
-            <NativeSelect value={details.status} onChange={(e) => setDetails({ ...details, status: e.target.value })}>
+            <NativeSelect value={details.status} onChange={(e) => setDetails({ ...details, status: e.target.value })} disabled={ro}>
               <option value="draft">Draft</option>
               <option value="published">Published</option>
             </NativeSelect>
           </Field>
           <Field label="Description" className="md:col-span-2">
-            <Textarea rows={3} value={details.description} onChange={(e) => setDetails({ ...details, description: e.target.value })} />
+            <Textarea rows={3} value={details.description} onChange={(e) => setDetails({ ...details, description: e.target.value })} disabled={ro} />
           </Field>
-          <Field label="Cover Image URL" className="md:col-span-2">
-            <div className="flex gap-2">
-              <Input type="url" value={details.cover_url} onChange={(e) => setDetails({ ...details, cover_url: e.target.value })} placeholder="https://" />
-              <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => setPicker("cover")}><ImagePlus aria-hidden="true" />Media</Button>
-            </div>
-          </Field>
+          <div className="md:col-span-2">
+            <UrlField
+              label="Cover Image URL"
+              value={details.cover_url}
+              onChange={(v) => setDetails({ ...details, cover_url: v })}
+              onPick={() => setPicker("cover")}
+              pickIcon={ImagePlus}
+              pickLabel="Choose a cover image from Media Storage"
+              disabled={ro}
+              invalid={coverInvalid}
+            />
+          </div>
         </div>
       </Section>
 
       <Section
         title="Modules and Lessons"
-        description="Members work through modules top to bottom."
-        actions={<Button size="sm" variant="outline" onClick={addModule}><Plus aria-hidden="true" />Add Module</Button>}
+        description={ro ? "Members work through modules top to bottom." : "Members work through modules top to bottom. Drag the handles, or use the arrows, to reorder; drag a lesson onto another module to move it."}
+        actions={canEdit
+          ? <Button size="sm" variant="outline" onClick={addModule}><Plus aria-hidden="true" />Add Module</Button>
+          : lockedSmall("Edit memberships", Plus, "Add Module")}
         flush
       >
+        {moving && <p className="sr-only" role="status">Saving the new order…</p>}
         {loading ? (
-          <p className="px-5 py-6 text-[13px] text-ink-3">Loading…</p>
-        ) : modules.length === 0 ? (
-          <EmptyState compact icon={Library} title="No modules yet" body="Add a module, then add video, text or file lessons to it." action={<Button size="sm" onClick={addModule}><Plus aria-hidden="true" />Add Module</Button>} />
-        ) : (
-          <ol className="divide-y divide-line border-t border-line">
-            {modules.map((m, mi) => {
-              const inside = lessons.filter((l) => l.module_id === m.id).sort(byOrder);
-              return (
-                <li key={m.id} className="px-5 py-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[12px] tabular-nums text-ink-4">{mi + 1}</span>
-                    <h3 className="mr-auto text-[13.5px] font-semibold text-ink">{m.title}</h3>
-                    <IconBtn label="Move module up" disabled={mi === 0} onClick={() => move("CourseModule", modules, mi, -1)}><ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                    <IconBtn label="Move module down" disabled={mi === modules.length - 1} onClick={() => move("CourseModule", modules, mi, 1)}><ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                    <IconBtn label="Rename module" onClick={() => renameModule(m)}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                    <IconBtn label="Delete module" danger onClick={() => deleteModule(m)}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                  </div>
-                  <ul className="mt-2 flex flex-col gap-1 pl-5">
-                    {inside.map((l, li) => {
-                      const Icon = TYPE_ICON[l.type] || FileText;
-                      return (
-                        <li key={l.id} className="flex h-10 items-center gap-2 rounded-lg px-2 hover:bg-surface-2">
-                          <Icon aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                          <span className="mr-auto truncate text-[13px] text-ink-2">{l.title}</span>
-                          {l.drip_days ? <StatusPill tone="amber">Day {l.drip_days}</StatusPill> : null}
-                          <IconBtn label="Move lesson up" disabled={li === 0} onClick={() => move("Lesson", inside, li, -1)}><ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                          <IconBtn label="Move lesson down" disabled={li === inside.length - 1} onClick={() => move("Lesson", inside, li, 1)}><ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                          <IconBtn label="Edit lesson" onClick={() => openLesson(m.id, l)}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                          <IconBtn label="Delete lesson" danger onClick={() => deleteLesson(l)}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
-                        </li>
-                      );
-                    })}
-                    <li>
-                      <Button variant="ghost" size="sm" onClick={() => openLesson(m.id)}><Plus aria-hidden="true" />Add Lesson</Button>
-                    </li>
-                  </ul>
-                </li>
-              );
-            })}
-          </ol>
-        )}
+          <p className="px-5 py-6 text-[13px] text-ink-3" role="status">Loading…</p>
+        ) : loadError ? (
+          <EmptyState compact icon={Library} title="Modules didn’t load" body={loadError} action={<Button size="sm" onClick={() => { setLoading(true); load(); }}>Try Again</Button>} />
+        ) : modules.length === 0 && unassigned.length === 0 ? (
+          <EmptyState
+            compact
+            icon={Library}
+            title="No modules yet"
+            body="Add a module, then add video, text or file lessons to it."
+            action={canEdit ? <Button size="sm" onClick={addModule}><Plus aria-hidden="true" />Add Module</Button> : null}
+          />
+        ) : modulesList}
       </Section>
 
       <FormDialog
         open={Boolean(editing)}
-        onOpenChange={(o) => !o && setEditing(null)}
-        title={editing?.lesson ? "Edit Lesson" : "Add Lesson"}
-        onSubmit={saveLesson}
+        onOpenChange={(o) => { if (!o) closeLesson(); }}
+        title={ro ? "Lesson" : editing?.lesson ? `Edit Lesson ${dq(editing.lesson.title)}` : "Add Lesson"}
+        onSubmit={ro ? undefined : saveLesson}
         submitting={savingLesson}
+        submitDisabled={!lessonDirty && Boolean(editing?.lesson)}
         submitText={editing?.lesson ? "Save Lesson" : "Add Lesson"}
+        cancelText={ro ? "Close" : "Cancel"}
         size="lg"
       >
-        <div className="flex flex-col gap-4">
+        <fieldset disabled={ro} className="flex min-w-0 flex-col gap-4">
           <Field label="Title" required>
             <Input value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} autoComplete="off" />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Module" required hint={editing?.lesson && lessonForm.module_id !== (editing.lesson.module_id || "") ? "Saving moves the lesson to the end of this module." : undefined}>
+              <NativeSelect value={lessonForm.module_id} onChange={(e) => setLessonForm({ ...lessonForm, module_id: e.target.value })}>
+                {!lessonForm.module_id && <option value="">Choose a module</option>}
+                {modules.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
+              </NativeSelect>
+            </Field>
             <Field label="Lesson Type">
               <NativeSelect value={lessonForm.type} onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value })}>
                 <option value="video">Video</option>
@@ -252,35 +615,100 @@ export default function CourseBuilder({ accountId, agencyId, course, onBack, onC
             </Field>
           </div>
           {lessonForm.type === "video" && (
-            <Field label="Video URL" hint="YouTube, Vimeo or a direct .mp4 link (e.g. from Media Storage)." required>
-              <div className="flex gap-2">
-                <Input type="url" value={lessonForm.video_url} onChange={(e) => setLessonForm({ ...lessonForm, video_url: e.target.value })} placeholder="https://" />
-                <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => setPicker("video")}><Film aria-hidden="true" />Media</Button>
-              </div>
-            </Field>
+            <UrlField
+              label="Video URL"
+              hint="YouTube, Vimeo or a direct .mp4 link (e.g. from Media Storage). Must start with https://."
+              required
+              value={lessonForm.video_url}
+              onChange={(v) => setLessonForm({ ...lessonForm, video_url: v })}
+              onPick={() => setPicker("video")}
+              pickIcon={Film}
+              pickLabel="Choose a video from Media Storage"
+              disabled={ro}
+              invalid={videoInvalid}
+            />
           )}
-          <Field label={lessonForm.type === "text" ? "Lesson Text" : "Notes (Optional)"}>
-            <Textarea rows={lessonForm.type === "text" ? 10 : 4} value={lessonForm.body} onChange={(e) => setLessonForm({ ...lessonForm, body: e.target.value })} />
-          </Field>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span id="lesson-body-label" className="mr-auto text-[12.5px] font-medium text-ink-2">{textLesson ? "Lesson Text" : "Notes (Optional)"}</span>
+              <label className="flex h-8 items-center gap-2 text-[12.5px] text-ink-2">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-blue-600"
+                  checked={lessonForm.body_format === "markdown"}
+                  onChange={(e) => { setLessonForm({ ...lessonForm, body_format: e.target.checked ? "markdown" : "plain" }); if (!e.target.checked) setBodyView("write"); }}
+                />
+                Format with Markdown
+              </label>
+              {lessonForm.body_format === "markdown" && (
+                <Segmented aria-label="Lesson text view" items={[{ key: "write", label: "Write" }, { key: "preview", label: "Preview" }]} value={bodyView} onChange={setBodyView} />
+              )}
+            </div>
+            {bodyView === "preview" && lessonForm.body_format === "markdown" ? (
+              <div aria-labelledby="lesson-body-label" role="region" className="min-h-24 break-words rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13.5px] leading-6 text-ink-2">
+                {lessonForm.body.trim()
+                  ? <Suspense fallback={<p className="text-ink-4">Loading preview…</p>}><ReactMarkdown skipHtml components={mdComponents}>{lessonForm.body}</ReactMarkdown></Suspense>
+                  : <p className="text-ink-4">Nothing to preview yet.</p>}
+              </div>
+            ) : (
+              <Textarea
+                aria-labelledby="lesson-body-label"
+                aria-describedby={lessonForm.body_format === "markdown" ? "lesson-body-hint" : undefined}
+                rows={textLesson ? 10 : 4}
+                value={lessonForm.body}
+                onChange={(e) => setLessonForm({ ...lessonForm, body: e.target.value })}
+              />
+            )}
+            {lessonForm.body_format === "markdown" && (
+              <p id="lesson-body-hint" className="text-[12px] text-ink-3">**bold**, _italic_, # headings, - lists and [links](https://…). HTML is not shown to members.</p>
+            )}
+          </div>
           <div>
             <p className="mb-1.5 text-[12.5px] font-medium text-ink-2">Files</p>
             {lessonForm.files.length > 0 && (
               <ul className="mb-2 divide-y divide-line rounded-lg border border-line">
                 {lessonForm.files.map((f, i) => (
-                  <li key={`${f.url}-${i}`} className="flex h-10 items-center gap-2 px-3 text-[13px]">
-                    <Paperclip aria-hidden="true" className="h-3.5 w-3.5 text-ink-4" />
-                    <span className="mr-auto truncate text-ink-2">{f.name}</span>
-                    <IconBtn label={`Remove ${f.name}`} danger onClick={() => setLessonForm((s) => ({ ...s, files: s.files.filter((_, j) => j !== i) }))}><X className="h-3.5 w-3.5" aria-hidden="true" /></IconBtn>
+                  <li key={`${f.url}-${i}`} className="flex min-h-11 flex-wrap items-center gap-2 px-3 py-1 text-[13px]">
+                    <Paperclip aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+                    <span className="mr-auto min-w-0 flex-1 break-all text-ink-2">{f.name}</span>
+                    {!isHttpsUrl(f.url) && <StatusPill tone="red">Needs https</StatusPill>}
+                    {!ro && <IconBtn label={`Remove file ${sq(f.name)}`} danger onClick={() => setLessonForm((s) => ({ ...s, files: s.files.filter((_, j) => j !== i) }))}><X className="h-4 w-4" aria-hidden="true" /></IconBtn>}
                   </li>
                 ))}
               </ul>
             )}
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setPicker("file")}><Paperclip aria-hidden="true" />From Media Storage</Button>
-              <Button type="button" variant="ghost" size="sm" onClick={addFileUrl}><Plus aria-hidden="true" />Add Link</Button>
-            </div>
+            {!ro && (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => setPicker("file")}><Paperclip aria-hidden="true" />From Media Storage</Button>
+                <Button type="button" variant="ghost" size="sm" className="h-9" onClick={addFileUrl}><Plus aria-hidden="true" />Add Link</Button>
+              </div>
+            )}
           </div>
-        </div>
+        </fieldset>
+      </FormDialog>
+
+      <FormDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        title={`Preview: ${details.title || course.title || "Course"}`}
+        description={`${savedDetails.status === "published" ? "Members with access see this course like this." : "Draft: members can’t see this course until it is published."} Every lesson is open here and nothing is tracked.`}
+        cancelText="Close Preview"
+        size="xl"
+      >
+        {previewOpen && (
+          previewLessons.length ? (
+            <CoursePlayer
+              course={{ id: course.id, title: savedDetails.title || course.title, description: savedDetails.description, cover_url: savedDetails.cover_url }}
+              modules={previewModules}
+              lessons={previewLessons}
+              progress={previewProgress}
+              preview
+              headingLevel={3}
+            />
+          ) : (
+            <EmptyState compact icon={Library} title="Nothing to preview yet" body="Add a module and a lesson first." />
+          )
+        )}
       </FormDialog>
 
       <MediaPicker

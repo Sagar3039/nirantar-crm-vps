@@ -288,7 +288,8 @@ async function contactsForSender(email, profile, uid, subCache) {
 async function pollConnection(conn, { fetchMessages = fetchNewMessages, getToken = mailbox.getValidAccessToken } = {}) {
   const userSnap = await db.collection("Users").doc(conn.uid).get();
   const profile = userSnap.exists ? userSnap.data() : null;
-  if (!profile || (profile.status || "active") !== "active") return 0;
+  // Explicit "active" only: messages are written as this person, so they must be an approved member.
+  if (!profile || profile.status !== "active") return 0;
 
   const lastSync = Date.parse(conn.inbound_synced_at || "") || 0;
   const sinceMs = Math.max(lastSync, Date.now() - 24 * 3600 * 1000); // first run: the last day only

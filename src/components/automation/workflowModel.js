@@ -1448,6 +1448,8 @@ export function describeTrigger(t, names = {}) {
     else if (f.kind === "campaign") v = raw ? names.campaigns?.[raw] || "a campaign" : raw;
     else if (f.kind === "calendar") v = raw ? names.calendars?.[raw] || "a calendar" : raw;
     else if (f.kind === "offer") v = raw ? names.offers?.[raw] || "an offer" : raw;
+    else if (f.kind === "course") v = raw ? names.courses?.[raw] || "a course" : raw;
+    else if (f.kind === "lesson") v = raw ? names.lessons?.[raw] || "a lesson" : raw;
     else if (f.kind === "pay_product") v = raw ? names.products?.[raw] || "a product" : raw;
     else if (f.kind === "date_field") v = raw === "date_of_birth" ? "date of birth" : raw ? names.customFields?.[String(raw).replace(/^custom_fields\./, "")] || "a custom field" : raw;
     else if (f.kind === "select") v = raw === undefined || raw === "" ? "" : f.options?.find((o) => String(o.value) === String(raw))?.label || raw;

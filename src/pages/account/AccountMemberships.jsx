@@ -1,133 +1,295 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { BookOpen, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, BookOpen, Pencil, Plus, RotateCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Page, PageHeader, PageTabs, Section, EmptyState, StatusPill, StatCard, StatGrid, Field, FormDialog } from "@/components/app/kit";
 import { confirmAction } from "@/components/app/confirm";
+import LockedButton from "@/components/access/LockedButton";
+import { useAuth } from "@/lib/AuthContext";
+import { getScopedUser } from "@/lib/permissions";
 import CourseBuilder from "@/components/marketing/memberships/CourseBuilder";
 import OffersPanel from "@/components/marketing/memberships/OffersPanel";
 import MembersPanel from "@/components/marketing/memberships/MembersPanel";
-import { listDocs, getOne, createDoc, deleteCourseDeep } from "@/components/marketing/memberships/membershipsApi";
+import {
+  listDocs, getOne, createDoc, deleteContent, countLessons, listMembersPage, membersByIds, staffCall,
+} from "@/components/marketing/memberships/membershipsApi";
+import { plural, dq, sq, membershipRights } from "@/components/marketing/memberships/membershipsModel";
+
+const LOCK = { requestKey: "settings:memberships", label: "Edit memberships" };
+const EMPTY_MEMBERS = { items: [], cursor: null, hasMore: false, ordered: true, loaded: false, loading: false, loadingMore: false, error: "" };
+const nf = new Intl.NumberFormat();
 
 /**
  * Memberships: build courses (modules -> lessons), bundle them into offers (free, or paid through a
  * Payment Link) and manage members, who learn in the member portal at /portal/:accountId.
+ *
+ * Reads stay small: courses, offers and legacy plans in full (a few docs), lesson counts as count queries,
+ * totals from the membershipsStaff `stats` action, and members one page (50) at a time on the Members tab.
  */
 export default function AccountMemberships() {
   const { accountId } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") || "courses";
   const courseParam = params.get("course");
+  const { user } = useAuth();
+  const rights = useMemo(() => membershipRights(getScopedUser(user, accountId)), [user, accountId]);
 
-  const [agencyId, setAgencyId] = useState(null);
-  const [data, setData] = useState({ courses: [], offers: [], members: [], access: [], lessons: [], progress: [], legacy: [] });
+  const [account, setAccount] = useState({ agencyId: null, name: "" });
+  const [catalog, setCatalog] = useState({ courses: [], offers: [], legacy: [] });
+  const [lessonCounts, setLessonCounts] = useState({});
+  const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
+  const [members, setMembers] = useState(EMPTY_MEMBERS);
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
+  const loadSeq = useRef(0);
+  const membersSeq = useRef(0);
+  const membersRef = useRef(members);
+  membersRef.current = members;
+  const mergedIds = useRef(new Set()); // members added outside the pages (email lookup, offer filter, ?member)
 
-  const load = useCallback(async () => {
+  // membershipsStaff needs edit rights; read-only staff get the loaded-data fallbacks.
+  const loadStats = useCallback(async () => {
+    if (!rights.canEdit) { setStats(null); return; }
+    try { setStats(await staffCall(accountId, "stats")); } catch (e) { console.warn("[memberships] stats unavailable:", e?.message); setStats(null); }
+  }, [accountId, rights.canEdit]);
+
+  const loadCatalog = useCallback(async ({ quiet = false } = {}) => {
+    const seq = ++loadSeq.current;
+    if (!quiet) setLoading(true);
     const f = { sub_account_id: accountId };
-    const settle = (p) => p.catch(() => []);
-    const [courses, offers, members, access, lessons, progress, legacy] = await Promise.all([
-      settle(listDocs("Course", f)), settle(listDocs("Offer", f)), settle(listDocs("Member", f)), settle(listDocs("MemberAccess", f)),
-      settle(listDocs("Lesson", f)), settle(listDocs("LessonProgress", f)), settle(listDocs("Membership", f)),
-    ]);
-    courses.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
-    setData({ courses, offers, members, access, lessons, progress, legacy });
+    const [courses, offers, legacy] = await Promise.allSettled([listDocs("Course", f), listDocs("Offer", f), listDocs("Membership", f)]);
+    if (seq !== loadSeq.current) return;
+    const failed = [];
+    const pick = (r, label, prev) => { if (r.status === "fulfilled") return r.value; failed.push(label); console.warn(`[memberships] ${label} failed:`, r.reason); return prev; };
+    setCatalog((prev) => {
+      const next = {
+        courses: pick(courses, "courses", prev.courses),
+        offers: pick(offers, "offers", prev.offers),
+        legacy: pick(legacy, "earlier plans", prev.legacy),
+      };
+      next.courses = [...next.courses].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      return next;
+    });
+    setLoadErrors((prev) => [...prev.filter((x) => x === "members"), ...failed]);
     setLoading(false);
+    if (courses.status === "fulfilled") {
+      const counts = await Promise.allSettled(courses.value.map((c) => countLessons(accountId, c.id)));
+      if (seq !== loadSeq.current) return;
+      const map = {};
+      courses.value.forEach((c, i) => { if (counts[i].status === "fulfilled") map[c.id] = counts[i].value; });
+      setLessonCounts(map);
+    }
   }, [accountId]);
 
+  const loadMembers = useCallback(async ({ more = false } = {}) => {
+    const cur = membersRef.current;
+    if (more && (!cur.hasMore || cur.loadingMore)) return;
+    const cursor = more ? cur.cursor : null;
+    const ordered = more ? cur.ordered : true;
+    const seq = ++membersSeq.current;
+    setMembers((m) => ({ ...m, loading: !more, loadingMore: more, error: "" }));
+    try {
+      const page = await listMembersPage(accountId, { cursor, ordered });
+      // A refresh of page 1 keeps (fresh copies of) members that were looked up outside the pages.
+      const extraIds = more ? [] : [...mergedIds.current].filter((id) => !page.items.some((x) => x.id === id));
+      const extras = extraIds.length ? await membersByIds(accountId, extraIds).catch(() => []) : [];
+      if (seq !== membersSeq.current) return;
+      setMembers((m) => {
+        const items = more
+          ? [...m.items, ...page.items.filter((x) => !m.items.some((y) => y.id === x.id))]
+          : [...page.items, ...extras].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+        return { items, cursor: page.cursor, hasMore: page.hasMore, ordered: page.ordered, loaded: true, loading: false, loadingMore: false, error: "" };
+      });
+      setLoadErrors((prev) => prev.filter((x) => x !== "members"));
+    } catch (e) {
+      if (seq !== membersSeq.current) return;
+      console.warn("[memberships] members failed:", e);
+      setMembers((m) => ({ ...m, loading: false, loadingMore: false, error: e.message || "Could not load members." }));
+      if (!more) setLoadErrors((prev) => (prev.includes("members") ? prev : [...prev, "members"]));
+      else toast.error("Could not load more members. Try again.");
+    }
+  }, [accountId]);
+
+  /** Add / refresh members found outside the loaded pages (email lookup, offer filter, after a grant). */
+  const mergeMembers = useCallback((found) => {
+    if (!found?.length) return;
+    found.forEach((f) => mergedIds.current.add(f.id));
+    setMembers((m) => {
+      const byId = new Map(m.items.map((x) => [x.id, x]));
+      for (const f of found) byId.set(f.id, { ...(byId.get(f.id) || {}), ...f });
+      const items = [...byId.values()].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      return { ...m, items };
+    });
+  }, []);
+
   useEffect(() => {
-    load();
-    getOne("SubAccount", accountId).then((s) => setAgencyId(s?.agency_id || null)).catch(() => setAgencyId(null));
-  }, [accountId, load]);
+    setMembers(EMPTY_MEMBERS);
+    mergedIds.current = new Set();
+    setLoadErrors([]);
+    loadCatalog();
+    getOne("SubAccount", accountId)
+      .then((s) => setAccount({ agencyId: s?.agency_id || null, name: s?.business_name || s?.name || "" }))
+      .catch(() => setAccount({ agencyId: null, name: "" }));
+  }, [accountId, loadCatalog]);
+
+  useEffect(() => { loadStats(); }, [loadStats]);
+
+  // Members load the first time the Members tab opens (not on every visit to Courses).
+  useEffect(() => {
+    if (tab === "members" && !members.loaded && !members.loading && !members.error) loadMembers();
+  }, [tab, members.loaded, members.loading, members.error, loadMembers]);
+
+  const retry = () => {
+    const needMembers = loadErrors.includes("members") || tab === "members";
+    setLoadErrors([]);
+    loadCatalog();
+    loadStats();
+    if (needMembers) loadMembers();
+  };
+
+  const refreshAfterMemberChange = useCallback(() => Promise.all([loadStats(), loadMembers()]), [loadStats, loadMembers]);
 
   const setTab = (key) => setParams(key === "courses" ? {} : { tab: key });
   const openCourse = (id) => setParams(id ? { course: id } : {});
-  const editingCourse = useMemo(() => data.courses.find((c) => c.id === courseParam) || null, [data.courses, courseParam]);
+  const editingCourse = useMemo(() => catalog.courses.find((c) => c.id === courseParam) || null, [catalog.courses, courseParam]);
 
   const createCourse = async () => {
     if (!newTitle.trim()) { toast.error("Give the course a title."); return; }
     setCreating(true);
     try {
-      const id = await createDoc("Course", { sub_account_id: accountId, agency_id: agencyId, title: newTitle.trim(), description: "", cover_url: "", status: "draft" });
+      const id = await createDoc("Course", { sub_account_id: accountId, agency_id: account.agencyId, title: newTitle.trim(), description: "", cover_url: "", status: "draft" });
       setCreateOpen(false);
       setNewTitle("");
-      await load();
+      await loadCatalog({ quiet: true });
       openCourse(id);
-    } catch (e) { toast.error(e.message); } finally { setCreating(false); }
+    } catch (e) { toast.error(e.message || "Could not create the course."); } finally { setCreating(false); }
   };
 
   const deleteCourse = async (course) => {
+    const lessons = lessonCounts[course.id];
+    const inOffers = catalog.offers.filter((o) => (o.course_ids || []).includes(course.id));
     const ok = await confirmAction({
-      title: `Delete course "${course.title}"?`,
-      description: "Its modules and lessons are deleted and members lose access to it. This cannot be undone.",
+      title: `Delete course ${dq(course.title)}?`,
+      description: [
+        `Its modules${lessons !== undefined ? ` and ${plural(lessons, "lesson")}` : " and lessons"} are deleted, along with every member's progress in it.`,
+        inOffers.length ? `It is removed from ${plural(inOffers.length, "offer")} (${inOffers.map((o) => o.name).join(", ")}), so members lose access to it.` : "",
+        "This cannot be undone.",
+      ].filter(Boolean).join(" "),
       confirmText: "Delete Course",
       tone: "danger",
     });
     if (!ok) return;
-    try { await deleteCourseDeep(accountId, course.id); load(); } catch (e) { toast.error(e.message); }
+    try {
+      await deleteContent(accountId, "course", course.id);
+      toast.success(`Deleted ${dq(course.title)}`);
+      loadCatalog({ quiet: true });
+      loadStats();
+    } catch (e) { toast.error(e.message || "Could not delete the course."); }
   };
 
-  const lessonCount = (courseId) => data.lessons.filter((l) => l.course_id === courseId).length;
-  const activeMembers = data.members.filter((m) => m.status === "active").length;
+  const publishedCount = catalog.courses.filter((c) => c.status === "published").length;
+  const totalLessons = Object.values(lessonCounts).reduce((s, n) => s + n, 0);
+  const lessonsKnown = Object.keys(lessonCounts).length === catalog.courses.length;
+  const loadedActive = members.items.filter((m) => m.status === "active").length;
+  const activeMembers = stats?.active_members ?? (members.loaded && !members.hasMore ? loadedActive : null);
+  const statValue = (v) => (v === null || v === undefined ? "—" : nf.format(v));
 
   if (editingCourse) {
     return (
       <Page>
         <PageHeader title={editingCourse.title || "Course"} description="Edit the course, its modules and lessons." />
-        <CourseBuilder accountId={accountId} agencyId={agencyId} course={editingCourse} onBack={() => { openCourse(null); load(); }} onChanged={load} />
+        <CourseBuilder
+          key={editingCourse.id}
+          accountId={accountId}
+          agencyId={account.agencyId}
+          course={editingCourse}
+          canEdit={rights.canEdit}
+          canDelete={rights.canEdit /* deleteContent runs server-side with edit rights */}
+          onBack={() => { openCourse(null); loadCatalog({ quiet: true }); }}
+          onChanged={() => loadCatalog({ quiet: true })}
+        />
       </Page>
     );
   }
+
+  const createAction = rights.canEdit
+    ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus aria-hidden="true" />Create Course</Button>
+    : <LockedButton size="sm" icon={Plus} accountId={accountId} {...LOCK}>Create Course</LockedButton>;
 
   return (
     <Page>
       <PageHeader
         title="Memberships"
         description="Courses, offers and members. Members learn in your member portal."
-        actions={tab === "courses" ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus aria-hidden="true" />Create Course</Button> : null}
+        actions={tab === "courses" ? createAction : null}
       >
         <PageTabs
           value={tab}
           onChange={setTab}
           items={[
-            { key: "courses", label: "Courses", count: data.courses.length },
-            { key: "offers", label: "Offers", count: data.offers.length },
-            { key: "members", label: "Members", count: activeMembers },
+            { key: "courses", label: "Courses", count: loading ? undefined : catalog.courses.length },
+            { key: "offers", label: "Offers", count: loading ? undefined : catalog.offers.length },
+            { key: "members", label: "Members", count: activeMembers ?? undefined },
           ]}
         />
       </PageHeader>
 
+      {loadErrors.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">
+          <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <p className="mr-auto min-w-0">Could not load {loadErrors.join(", ")}. What you see may be incomplete.</p>
+          <Button size="sm" variant="outline" onClick={retry}><RotateCw aria-hidden="true" />Retry</Button>
+        </div>
+      )}
+
       {tab === "courses" && (
         <>
           <StatGrid>
-            <StatCard label="Courses" value={data.courses.length} hint={`${data.courses.filter((c) => c.status === "published").length} published`} />
-            <StatCard label="Lessons" value={data.lessons.length} />
-            <StatCard label="Active Members" value={activeMembers} />
-            <StatCard label="Lessons Completed" value={data.progress.length} />
+            <StatCard label="Courses" value={loading ? "—" : nf.format(catalog.courses.length)} hint={loading ? undefined : `${nf.format(publishedCount)} published`} />
+            <StatCard label="Lessons" value={loading || !lessonsKnown ? "—" : nf.format(totalLessons)} />
+            <StatCard label="Active Members" value={statValue(activeMembers)} hint={stats ? `${plural(stats.members ?? 0, "member")} in total` : undefined} />
+            <StatCard label="Lessons Completed" value={statValue(stats?.completions)} />
           </StatGrid>
           <Section title="Courses" flush>
             {loading ? (
-              <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3">Loading…</p>
-            ) : data.courses.length === 0 ? (
-              <EmptyState icon={BookOpen} title="No courses yet" body="Create a course, add modules and lessons, then sell or give it away through an offer." action={<Button size="sm" onClick={() => setCreateOpen(true)}><Plus aria-hidden="true" />Create Course</Button>} />
+              <p className="border-t border-line px-5 py-6 text-[13px] text-ink-3" role="status">Loading courses…</p>
+            ) : catalog.courses.length === 0 ? (
+              loadErrors.includes("courses") ? (
+                <EmptyState icon={AlertTriangle} title="Courses didn’t load" body="Check your connection, then try again." action={<Button size="sm" onClick={retry}><RotateCw aria-hidden="true" />Retry</Button>} />
+              ) : (
+                <EmptyState icon={BookOpen} title="No courses yet" body="Create a course, add modules and lessons, then sell or give it away through an offer." action={createAction} />
+              )
             ) : (
               <ul className="divide-y divide-line border-t border-line">
-                {data.courses.map((c) => (
-                  <li key={c.id} className="flex min-h-11 items-center gap-3 px-5 py-2">
-                    <button type="button" onClick={() => openCourse(c.id)} className="mr-auto min-w-0 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-primary/40">
-                      <span className="block truncate text-[13.5px] font-medium text-ink hover:text-blue-300">{c.title}</span>
-                      <span className="block truncate text-[12px] text-ink-3">{lessonCount(c.id)} lessons{c.description ? ` · ${c.description}` : ""}</span>
-                    </button>
-                    <StatusPill tone={c.status === "published" ? "green" : "neutral"}>{c.status === "published" ? "Published" : "Draft"}</StatusPill>
-                    <Button variant="outline" size="sm" onClick={() => openCourse(c.id)}>Edit Course</Button>
-                    <Button variant="ghost" size="icon" aria-label={`Delete ${c.title}`} className="hover:text-red-300" onClick={() => deleteCourse(c)}><Trash2 aria-hidden="true" /></Button>
-                  </li>
-                ))}
+                {catalog.courses.map((c) => {
+                  const count = lessonCounts[c.id];
+                  return (
+                    <li key={c.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2">
+                      <button type="button" onClick={() => openCourse(c.id)} className="mr-auto min-w-0 flex-1 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-primary/40">
+                        <span className="block truncate text-[13.5px] font-medium text-ink hover:text-blue-300">{c.title}</span>
+                        <span className="block truncate text-[12px] text-ink-3">
+                          {count === undefined ? "Lessons…" : plural(count, "lesson")}{c.description ? ` · ${c.description}` : ""}
+                        </span>
+                      </button>
+                      <StatusPill tone={c.status === "published" ? "green" : "neutral"}>{c.status === "published" ? "Published" : "Draft"}</StatusPill>
+                      <Button variant="outline" size="sm" onClick={() => openCourse(c.id)} aria-label={`${rights.canEdit ? "Edit" : "View"} course ${sq(c.title)}`}>
+                        <Pencil aria-hidden="true" />{rights.canEdit ? "Edit Course" : "View Course"}
+                      </Button>
+                      {rights.canEdit ? (
+                        <Button variant="ghost" size="icon" aria-label={`Delete course ${sq(c.title)}`} title="Delete course" className="hover:text-red-300" onClick={() => deleteCourse(c)}>
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      ) : (
+                        <LockedButton variant="ghost" size="icon" iconOnly accountId={accountId} requestKey={LOCK.requestKey} label={`Delete course ${sq(c.title)}`} />
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Section>
@@ -135,19 +297,36 @@ export default function AccountMemberships() {
       )}
 
       {tab === "offers" && (
-        <OffersPanel accountId={accountId} agencyId={agencyId} offers={data.offers} courses={data.courses} legacyPlans={data.legacy} onChanged={load} />
+        <OffersPanel
+          accountId={accountId}
+          accountName={account.name}
+          offers={catalog.offers}
+          courses={catalog.courses}
+          legacyPlans={catalog.legacy}
+          loading={loading}
+          canEdit={rights.canEdit}
+          canDelete={rights.canDelete}
+          onChanged={() => { loadCatalog({ quiet: true }); loadStats(); }}
+        />
       )}
 
       {tab === "members" && (
         <MembersPanel
           accountId={accountId}
-          members={data.members}
-          access={data.access}
-          offers={data.offers.filter((o) => o.status === "active")}
-          courses={data.courses}
-          lessons={data.lessons}
-          progress={data.progress}
-          onChanged={load}
+          members={members.items}
+          loading={members.loading || (!members.loaded && !members.error)}
+          loadingMore={members.loadingMore}
+          hasMore={members.hasMore}
+          ordered={members.ordered}
+          error={members.error}
+          onLoadMore={() => loadMembers({ more: true })}
+          onRetry={() => loadMembers()}
+          onMerge={mergeMembers}
+          stats={stats}
+          offers={catalog.offers}
+          courses={catalog.courses}
+          canEdit={rights.canEdit}
+          onChanged={refreshAfterMemberChange}
         />
       )}
 

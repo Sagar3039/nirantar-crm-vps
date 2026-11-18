@@ -16,6 +16,10 @@ implemented in `functions/src/twilioVoice.js` and exported.
 
 > **Call recording** was added later — see [RECORDINGS.md](RECORDINGS.md) for the extra deploy steps
 > (`firestore:rules`, `firestore:indexes`) and how it works.
+>
+> **Deploying the current release?** Follow [Release deploy order](#release-deploy-order-november-2026) at the end
+> of this file (indexes → functions → hosting → rules, `TWILIO_WEBHOOK_HOSTS`, Stripe `charge.dispute.created`,
+> recordings backfill).
 
 ## 1. Install and deploy functions
 
@@ -150,7 +154,7 @@ Stripe via Secret Manager instead of `.env`: set the secrets, then add
 2. Developers -> Webhooks -> Add endpoint, **"Listen to events on Connected accounts"**,
    URL `https://us-central1-<project>.cloudfunctions.net/paymentsStripeWebhook`, events
    `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`,
-   `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `account.updated`,
+   `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`, `account.updated`,
    `account.application.deauthorized`. Its signing secret is `STRIPE_WEBHOOK_SECRET`. (The agency `stripeWebhook` +
    `BILLING_WEBHOOK_SECRET` is separate and unchanged.)
 
@@ -177,6 +181,35 @@ connections keep sending; inbound sync starts after the user reconnects (My Prof
   Users enrol in Settings -> My Profile; `/login` then asks for the authenticator code after the password / Google step.
 - Members of the portal carry the custom claim `member_of`; `ensureUserProfile` never creates a staff profile or an
   agency for them.
+
+### 3b. Who sends one-time credentials (set / reset-password links, member sign-in links)
+
+A one-time credential **never** goes through a sub-account's or agency's own SendGrid account (whoever runs that
+account can read what passes through it). `functions/src/lib/credentialMail.js` picks, per email:
+
+| Platform sender configured? | What the person receives | `delivery` returned / recorded |
+|---|---|---|
+| Yes: an `EmailSettings` doc with `sub_account_id: "agency_default"` and **no `agency_id`** (Settings -> Email as a platform admin), or `SENDGRID_API_KEY` in the functions environment (`functions/.env`; a Secret Manager secret only reaches functions that bind it, and none bind `SENDGRID_API_KEY` today) | Our branded email (agency System Email template) with the link, sent through the platform's SendGrid with click / open tracking off | `platform_sendgrid` |
+| No (production today), or the platform send fails | **Firebase Auth's own email** (Identity Toolkit `accounts:sendOobCode`): "Reset your password" for invites / owner setup / Add team member / Forgot password, "Sign in to ..." for member-portal sign-in links. Then, best effort, a branded notice **without any link** through the sub-account's (or agency's) normal sender, telling them to look for that email; skipped when the tenant has no sender | `firebase_auth` |
+
+- With `firebase_auth`, what people see is **Firebase Console -> Authentication -> Templates** (Password reset and
+  Email address sign-in): set the sender name, subject, reply-to and the *project public-facing name* there. The links
+  land on `https://<project>.web.app/login` (staff) and `<APP_BASE_URL or https://<project>.web.app>/portal/<account>`
+  (members): those domains must be in *Authorized domains* (`<project>.web.app` / `.firebaseapp.com` are by default).
+  Member sign-in links need "Email link" enabled (section 3).
+- The server calls Identity Toolkit with the project's **web API key**: `FIREBASE_WEB_API_KEY` (functions env) when
+  set, else `FIREBASE_CONFIG.apiKey`, else - only for the `nirantarcrm` project - the key the web app ships in
+  `src/lib/firebase.js`. Requests carry `Referer: https://<project>.firebaseapp.com/`; if that key's restrictions
+  still refuse server calls, put an API key the functions may use in `FIREBASE_WEB_API_KEY`. Any other project
+  (staging) **must** set `FIREBASE_WEB_API_KEY`.
+- **Recommended:** configure a platform SendGrid sender (either option in the table; the doc's `from_email` must be a
+  SendGrid-verified sender, or set `PLATFORM_FROM_EMAIL` with the env key) so these emails are branded and sent from
+  your own domain instead of Firebase's default `noreply@<project>.firebaseapp.com`.
+- Callables report the channel: `inviteSubAccountStaff` / `resendStaffInvite` / `addTeamMember` /
+  `assignSubAccountOwner` return `delivery` (`platform_sendgrid` | `firebase_auth` | `tenant` = notice only, for an
+  existing login | `null` = nothing sent), and `Users.invite_delivery` records it. A membership grant stores it in
+  `MemberAccess.welcome_email.delivery` (`welcome_notice: "sent" | "not_sent"` for the link-free welcome). No temporary
+  password is ever emailed; `tempPassword` is only returned to the admin when nothing reached the person.
 
 ### 4. Firestore TTL and indexes
 
@@ -230,3 +263,76 @@ Moving a callable between regions: add it to the list with `"_transition": true`
 then exist in both regions), deploy hosting, set `_transition` to false and deploy them again (deletes the old
 copies). Deploy functions in batches of about 10 (`--only functions:a,functions:b,...`); a full deploy of 177
 functions hits Google's API rate limits.
+
+## Release deploy order (November 2026)
+
+Deploy in this order. Each step only adds things the next one relies on, so the app keeps working in between.
+
+```bash
+# 1. Indexes first: they take minutes to build, and the new functions' queries need them.
+firebase deploy --only firestore:indexes
+
+# 2. Functions, in batches of about 10 (see "Function regions" above; pause between batches).
+#    Put the voice/recording functions in ONE batch - the call webhooks stamp `recording_notice` on the call and
+#    `invoke` (startRecording) checks it, so they must change together:
+firebase deploy --only functions:voiceOutbound,functions:voiceInbound,functions:outboundCallStatus,functions:voicemailGreeting,functions:voicemailRecorded,functions:recordingStatus,functions:recordingNotice,functions:invoke,functions:lifecycleTick
+#    ...then the remaining changed functions in further batches.
+
+# 3. Hosting: the web app that calls the new functions / parameters.
+npm run build
+firebase deploy --only hosting
+
+# 4. Rules last: they refuse browser writes that the new functions now do for the app, so the new web app (3)
+#    must be live first or the previous build's direct writes start failing.
+firebase deploy --only firestore:rules
+```
+
+### `TWILIO_WEBHOOK_HOSTS` (functions env)
+
+Every Twilio webhook checks Twilio's signature against the URL Twilio called. Only our own hosts are tried: the
+Cloud Functions URL (`<region>-<project>.cloudfunctions.net`), `<project>.web.app`, `<project>.firebaseapp.com`
+and the hosts in `APP_BASE_URL`. If a Twilio Console URL (TwiML App, phone number, WhatsApp sender, status
+callback) uses **any other domain** - e.g. `https://app.example.com/webhooks/voice-inbound` - list it, or every
+request from Twilio is answered **403** (calls fail, messages are not logged):
+
+```bash
+# functions/.env (comma list, host names or URLs)
+TWILIO_WEBHOOK_HOSTS=app.example.com,crm.example.org
+```
+
+Redeploy the Twilio webhook functions after changing it. Pointing Twilio at the direct Cloud Functions URLs needs no
+entry.
+
+### Stripe: `charge.dispute.created`
+
+`paymentsStripeWebhook` now ends membership access bought with a payment that is disputed (chargeback). Stripe
+only sends events an endpoint subscribes to: in Developers -> Webhooks, edit the existing **Connected accounts**
+endpoint and add `charge.dispute.created` (already in the event list in Round 3 above; endpoints created before
+this release don't have it).
+
+### Call recording changes
+
+- The "this call may be recorded" announcement now plays only when it is on **and** the sub-account records calls
+  (Auto-record not Off). Sub-accounts with recording Off hear nothing, as before the recording release, and their
+  outbound calls no longer go through `recordingNotice`. An agent can still press Record on their calls (the dialer
+  reminds them to tell the other person).
+- Deleting a sub-account deletes its call audio at Twilio first. Recordings whose audio could not be deleted yet
+  keep the sub-account (still "pending deletion"), their records and its Twilio credentials until a later daily
+  `lifecycleTick` finishes them (BillingEvent `sub_account.purge_pending`). After 30 days of failures the rest is
+  given up and logged as `sub_account.recording_audio_abandoned` with the Twilio account SID(s) to clean up by hand.
+
+### Recordings backfill (once, after step 2)
+
+Cleans Twilio media URLs out of old voicemail Activity descriptions and adds `phone_keys` to old `CallRecording`
+docs. Dry run first, then `--apply`; safe to re-run:
+
+```bash
+cd functions
+FIRESTORE_TOKEN="$(gcloud auth print-access-token)" node scripts/recordingsBackfill.js --project=nirantarcrm
+FIRESTORE_TOKEN="$(gcloud auth print-access-token)" node scripts/recordingsBackfill.js --project=nirantarcrm --apply
+```
+
+It does **not** stamp `twilio_account_sid` on old recordings unless you add `--stamp-account-sid`: it can only
+stamp the Twilio account a sub-account uses now, which is wrong for one that switched accounts (playback and deletion
+would then ask the wrong account and treat its 404 as "gone"). Only use it if no sub-account ever changed its Twilio
+account.

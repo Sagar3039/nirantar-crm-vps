@@ -255,7 +255,8 @@ async function claimCampaign(campaignId, accountId) {
 }
 
 function canDispatch(profile, subAccount) {
-  if (!profile || (profile.status || "active") !== "active" || !subAccount) return false;
+  // Explicit "active" only (as guard.requireActiveUser): a profile with no status was never approved.
+  if (!profile || profile.status !== "active" || !subAccount) return false;
   if (isPlatformAdmin(profile)) return true;
   if (!subAccount.agency_id || profile.agency_id !== subAccount.agency_id) return false;
   if (isAgencyOwner(profile)) return true;

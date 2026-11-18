@@ -672,6 +672,7 @@ test("emitters: payments report subscription created / cancelled; memberships re
     seen.length = 0;
     const memberships = require("../src/growth/memberships");
     memberships.welcomeDeps.send = async () => ({ success: true });
+    memberships.deps.checkPlan = async () => {}; // grantAccess checks the memberships plan; this fixture has no billing
     store.set("Offer/o1", { sub_account_id: "s1", name: "Course", course_ids: [], status: "active" });
     const { memberId } = await memberships.grantAccess({ subAccount: { id: "s1" }, offer: { id: "o1", sub_account_id: "s1", name: "Course" }, email: "jane@x.com", sendWelcome: false });
     await memberships.grantAccess({ subAccount: { id: "s1" }, offer: { id: "o1", sub_account_id: "s1", name: "Course" }, email: "jane@x.com", sendWelcome: false });
