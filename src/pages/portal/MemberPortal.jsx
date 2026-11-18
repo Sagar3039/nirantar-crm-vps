@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Page, Section, EmptyState, Field, StatusPill } from "@/components/app/kit";
 import { videoEmbed } from "./portalVideo";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 /**
  * Public member portal: /portal/:accountId.
@@ -78,6 +79,7 @@ function LessonView({ lesson, onToggle, saving }) {
 }
 
 export default function MemberPortal() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const { accountId } = useParams();
   const [info, setInfo] = useState(null);
   const [user, setUser] = useState(undefined); // undefined = auth still starting

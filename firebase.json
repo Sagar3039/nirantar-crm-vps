@@ -26,6 +26,8 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "cleanUrls": true,
+    "trailingSlash": false,
     "rewrites": [
       {
         "source": "/webhooks/voice-outbound",
@@ -92,11 +94,32 @@
         "function": "api"
       },
       {
-        "source": "**",
-        "destination": "/index.html"
+        "source": "/s/**",
+        "function": "sitesPublic"
+      },
+      {
+        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|book|booking|join|invite)/**",
+        "destination": "/app.html"
+      },
+      {
+        "source": "**/!(*.*)",
+        "destination": "/app.html"
       }
     ],
     "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "strict-origin-when-cross-origin"
+          }
+        ]
+      },
       {
         "source": "/assets/**",
         "headers": [
@@ -161,6 +184,90 @@
           {
             "key": "Cache-Control",
             "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(ico|avif|gif)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=604800"
+          }
+        ]
+      },
+      {
+        "source": "/@(robots.txt|sitemap.xml|llms.txt)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=3600"
+          }
+        ]
+      },
+      {
+        "source": "/@(account|platform|sub-accounts|contacts|custom|v2|pay|sign|appointment|portal|f|join|invite)/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/@(dashboard|contacts|pipelines|campaigns|automations|reports|sub-accounts|team|snapshots|reselling|add-ons|affiliate|templates|ideas|notifications|settings|no-access|platform|app|app.html)",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/@(taste|widget|audio)/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "SAMEORIGIN"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self'"
+          }
+        ]
+      },
+      {
+        "source": "/@(pricing|integrations|faq|privacy|terms)",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "SAMEORIGIN"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self'"
+          }
+        ]
+      },
+      {
+        "source": "/product/*",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "SAMEORIGIN"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self'"
           }
         ]
       }

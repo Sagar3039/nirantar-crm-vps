@@ -297,6 +297,9 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
 
   const published = saved.status === "published" && saved.published_slug;
   const liveUrl = published ? `${window.location.origin}${sitePath(accountId, saved.published_slug, slugify(page.slug || page.name, "page"))}` : null;
+  // The site's sitemap: on its connected domain once one is set, else under its /s/ link (functions/src/sites/api.js).
+  const siteDomain = String(saved.domain?.name || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const sitemapUrl = published ? (siteDomain ? `https://${siteDomain}/api/sitesPublic/sitemap.xml` : `${window.location.origin}${sitePath(accountId, saved.published_slug)}/sitemap.xml`) : "";
   const pageStats = stats[page.id] || {};
 
   const renderField = (f, value, onChange) => {
@@ -502,6 +505,15 @@ export default function SiteEditor({ accountId, siteId, onBack }) {
                 <Field label="Page title" hint={`${(page.seo?.title || "").length}/60 characters recommended`}><TextInput value={page.seo?.title} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), title: v.slice(0, 120) }; })} placeholder={page.name} /></Field>
                 <Field label="Meta description" hint={`${(page.seo?.description || "").length}/160 characters recommended`}><TextArea value={page.seo?.description} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), description: v.slice(0, 300) }; })} /></Field>
                 <Field label="Social share image" hint="1200 × 630 works best."><ImageInput value={page.seo?.og_image} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), og_image: v }; })} accountId={accountId} folder={siteId} /></Field>
+                <Field label="Search engines" hint="Hidden pages get a noindex tag and are left out of the sitemap. Use it for thank-you and members-only steps.">
+                  <Toggle id="page-noindex" checked={page.seo?.noindex === true} onChange={(v) => withPage((p) => { p.seo = { ...(p.seo || {}), noindex: v }; })} label="Hide this page from search engines" />
+                </Field>
+                {published ? (
+                  <p className="text-[12px] text-ink-3">
+                    Sitemap for Google Search Console:{" "}
+                    <a className="break-all font-mono text-ink-2 underline underline-offset-2" href={sitemapUrl} target="_blank" rel="noopener noreferrer">{sitemapUrl}</a>
+                  </p>
+                ) : null}
                 <div className="border-t border-line pt-4"><p className="eyebrow">Stats</p></div>
                 <dl className="grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-lg border border-line p-2"><dt className="text-[11.5px] text-ink-3">Views</dt><dd className="text-[18px] font-semibold tabular-nums text-ink">{pageStats.views || 0}</dd></div>

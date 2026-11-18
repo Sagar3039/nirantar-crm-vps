@@ -54,6 +54,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 
 const _getDocs = async (coll, filters) => {
@@ -190,6 +191,7 @@ const settingsNavSections = [
 ];
 
 export default function SubAccountLayout() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem("nexus_subaccount_sidebar_collapsed") === "true";
   });

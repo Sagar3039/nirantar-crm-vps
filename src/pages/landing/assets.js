@@ -6,7 +6,6 @@
 export const BASE = "/taste/assets/";
 
 export const STYLES = [
-  "https://fonts.googleapis.com/css2?family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap",
   "system.css",
   "ui/base.css",
   "ui/cards.css",
@@ -26,7 +25,7 @@ export const STYLES = [
 export const MODULES = ["system.js", "motion/motion.js", "layout/layout.js", "diagrams/mount.js"];
 
 /** Modules those entries import later on (preloaded so they don't arrive in waves). */
-const MODULE_DEPS = [
+export const MODULE_DEPS = [
   "diagrams/diagram.js",
   "ui/ui.js",
   "moments/moments.js",
@@ -48,9 +47,6 @@ export function preloadLandingAssets() {
     Object.assign(el, attrs);
     document.head.appendChild(el);
   };
-  for (const s of STYLES) {
-    if (s.startsWith("http")) continue; // the font stylesheet is already linked from index.html
-    add({ rel: "preload", as: "style", href: BASE + s });
-  }
+  for (const s of STYLES) add({ rel: "preload", as: "style", href: BASE + s });
   for (const m of [...MODULES, ...MODULE_DEPS]) add({ rel: "modulepreload", href: BASE + m });
 }

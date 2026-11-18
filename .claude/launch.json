@@ -37,6 +37,21 @@
       ],
       "port": 4173,
       "url": "http://localhost:4173"
+    },
+    {
+      "name": "Nirantar CRM (hosting emulator)",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--yes",
+        "firebase-tools@14.27.0",
+        "emulators:start",
+        "--only",
+        "hosting",
+        "--project",
+        "nirantarcrm"
+      ],
+      "port": 5000,
+      "url": "http://localhost:5000"
     }
   ]
 }

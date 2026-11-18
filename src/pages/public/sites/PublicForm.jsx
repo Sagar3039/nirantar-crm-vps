@@ -8,8 +8,10 @@ import { useParams, useSearchParams } from "react-router-dom";
 import FormRenderer from "@/components/sites/FormRenderer";
 import { fetchPublicForm } from "@/components/sites/publicApi";
 import { applySeo, paintPageGround } from "./publicDocument";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 export default function PublicForm() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const { accountId, formId } = useParams();
   const [params] = useSearchParams();
   const embed = params.get("embed") === "1";

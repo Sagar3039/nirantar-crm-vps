@@ -12,6 +12,7 @@ import { Field, StatusPill } from "@/components/app/kit";
 import SlotPicker, { formatLongDate, formatTime, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookingErrorMessage, cancelAppointment, getAppointmentByToken, getRescheduleSlots, rescheduleAppointment } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 const STATUS = {
   scheduled: { label: "Confirmed", tone: "green" },
@@ -31,6 +32,7 @@ function Shell({ children }) {
 }
 
 export default function AppointmentManage() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const { token } = useParams();
   const [appt, setAppt] = useState(null);
   const [loading, setLoading] = useState(true);

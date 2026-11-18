@@ -18,6 +18,7 @@ import {
   buildSignPayload, documentsApiBase, errorState, formatDate, nextFieldAfter, pendingSigners, requiredProgress,
   safeUrl, signingState, validateValues,
 } from "@/components/documents/render/renderModel";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 async function api(path, { method = "GET", body, signal } = {}) {
   const res = await fetch(`${documentsApiBase()}${path}`, {
@@ -80,6 +81,7 @@ function StatusCard({ icon: Icon, tone = "neutral", title, children, actions }) 
 }
 
 export default function SignDocument() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const { token } = useParams();
   const [phase, setPhase] = useState({ name: "loading" }); // loading | ready | error {state, message}
   const [res, setRes] = useState(null);

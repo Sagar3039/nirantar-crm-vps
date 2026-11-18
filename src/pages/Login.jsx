@@ -20,6 +20,8 @@ import { cn } from '@/lib/utils';
 
 import { COUNTRIES } from '@/utils/countries';
 import { getCountryFlag } from '@/components/ui/phone-input';
+import { applyHead } from '@/lib/seo';
+import { authHead } from '@/pages/landing/meta';
 
 const COUNTRY_CODES = COUNTRIES.map((c) => ({
   code: c.dialCode,
@@ -47,6 +49,9 @@ export default function Login({ defaultMode = 'login' }) {
   const smsEnabled = authConfig?.smsEnabled === true;
   const navigate = useNavigate();
   const location = useLocation();
+  // Title, description, canonical and share tags for /login and /signup (the build prerenders the same ones).
+  const headRoute = location.pathname === '/signup' ? '/signup' : '/login';
+  useEffect(() => applyHead(authHead(headRoute)), [headRoute]);
 
   // Mode: 'login' | 'signup'
   const [authMode, setAuthMode] = useState(
@@ -455,7 +460,7 @@ export default function Login({ defaultMode = 'login' }) {
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Nirantar CRM Cloud</span>
             </div>
-            <h2 className="text-3xl font-semibold tracking-tight tracking-tight text-[#f7f8f8] md:text-4xl leading-tight">
+            <p className="text-3xl font-semibold tracking-tight text-[#f7f8f8] md:text-4xl leading-tight">
               {isGoogleLinking ? (
                 <>Link Your<br />Phone Number</>
               ) : isSignUp ? (
@@ -463,7 +468,7 @@ export default function Login({ defaultMode = 'login' }) {
               ) : (
                 <>Welcome<br />Back to CRM</>
               )}
-            </h2>
+            </p>
             <p className="mt-3 text-xs font-medium text-[#d0d6e0] leading-relaxed max-w-[300px]">
               {isGoogleLinking
                 ? 'Please verify and link your phone number to secure your account and access your CRM.'

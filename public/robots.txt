@@ -1,0 +1,17 @@
+# Nirantar: https://nirantarcrm.web.app
+# Public: the marketing pages, sign-up / sign-in, booking pages and published sites (/s/).
+# Private links (checkout, signing, appointments, portals, invitations) and the signed-in app are
+# kept out of search results with noindex (X-Robots-Tag and <meta name="robots">), not hidden here,
+# so crawlers can still read that noindex. Only machine endpoints are disallowed.
+# AI search and answer engines are welcome on the public pages (see /llms.txt).
+
+User-agent: *
+Allow: /
+Disallow: /api/
+Allow: /api/sitesPublic/sitemap.xml
+Disallow: /webhooks/
+Disallow: /auth/
+Disallow: /oauth/
+Disallow: /taste/*.html$
+
+Sitemap: https://nirantarcrm.web.app/sitemap.xml

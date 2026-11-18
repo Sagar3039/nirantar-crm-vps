@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { payPublic, saveBase64Pdf } from "@/lib/billingApi";
 import { fmtUsd, fmtDate } from "@/components/billing/shared";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 const fmtNum = (v) => v.replace(/\D/g, "").slice(0, 19).replace(/(.{4})/g, "$1 ").trim();
 // Test mode only: Stripe's published test numbers. Anything else is refused here, before it leaves the browser.
@@ -21,6 +22,7 @@ const every = (r) => (r.interval_count > 1 ? `every ${r.interval_count} ${INTERV
  * Test mode: a card form that only accepts Stripe's test card numbers, clearly labelled.
  */
 export default function PublicPay() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const { type, token } = useParams();
   const [params, setParams] = useSearchParams();
   const [state, setState] = useState({ loading: true, data: null, error: "" });

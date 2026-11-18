@@ -11,7 +11,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import SiteRenderer from "@/components/sites/SiteRenderer";
 import { fetchPublicPage, trackEvent } from "@/components/sites/publicApi";
 import { sitePath } from "@/components/sites/blockLibrary";
-import { applySeo, paintPageGround } from "./publicDocument";
+import { applySeo, paintPageGround, sitePageJsonLd, sitePageUrl, takeEmbeddedPage } from "./publicDocument";
 import { injectChatWidget } from "@/components/settings/subaccount/chatWidgetModel";
 import { isAppHost } from "@/lib/publicPaths";
 
@@ -45,17 +45,19 @@ function injectTracking(tracking) {
 export default function PublicSitePage({ host }) {
   const { accountId, siteSlug, pageSlug } = useParams();
   const navigate = useNavigate();
-  const [data, setData] = useState(null);
+  // /s/ pages arrive with their data embedded by the server (no second request before the first paint).
+  const [data, setData] = useState(() => (host ? null : takeEmbeddedPage({ accountId, siteSlug, pageSlug })));
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (data && !host && data.account_id === accountId && data.site?.slug === siteSlug && (pageSlug ? data.page?.slug === pageSlug : data.page?.is_home)) return undefined;
     const ctrl = new AbortController();
     setError("");
     fetchPublicPage({ accountId, site: siteSlug, page: pageSlug, host }, { signal: ctrl.signal })
       .then((d) => { setData(d); window.scrollTo(0, 0); })
       .catch((err) => { if (err.name !== "AbortError") { setData(null); setError(err.message); } });
     return () => ctrl.abort();
-  }, [accountId, siteSlug, pageSlug, host]);
+  }, [accountId, siteSlug, pageSlug, host]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const theme = data?.site?.theme || {};
   useEffect(() => paintPageGround(data ? theme.background || "#ffffff" : "#ffffff"), [data, theme.background]);
@@ -77,7 +79,19 @@ export default function PublicSitePage({ host }) {
     if (!data || data.redirect) return undefined;
     const seo = data.page.seo || {};
     trackEvent({ accountId: data.account_id, siteId: data.site.id, pageId: data.page.id, event: "view" });
-    return applySeo({ title: seo.title || data.page.name || data.site.name, description: seo.description, image: seo.og_image, url: window.location.href });
+    // Same rule as the server (functions/src/sites/seo.js): a title that is just the page name gets the site name.
+    const title = seo.title && seo.title !== data.page.name ? seo.title : [data.page.name, data.site.name].filter((x, i, a) => x && a.indexOf(x) === i).join(" | ");
+    const description = seo.description || "";
+    const image = seo.og_image || "";
+    return applySeo({
+      title,
+      description,
+      image,
+      url: sitePageUrl(data),
+      siteName: data.site.name || "",
+      noindex: seo.noindex === true,
+      jsonLd: sitePageJsonLd(data, { title, description, image }),
+    });
   }, [data]);
 
   if (error) {

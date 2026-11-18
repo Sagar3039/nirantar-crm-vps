@@ -7,6 +7,12 @@
  *                                                            { redirect } (Settings > URL Redirects) and carries the
  *                                                            sub-account's tracking code (Settings > External Tracking)
  *                      POST /track {accountId,siteId,pageId,sessionId,event:"view"|"conversion"}
+ *                      GET  /s/:accountId/:site[/:page]      (Hosting rewrite /s/**) the page as HTML: the app shell with
+ *                                                            its title, description, canonical, share tags, JSON-LD,
+ *                                                            a <noscript> text copy and the page data (see seo.js)
+ *                      GET  /s/:accountId/:site/sitemap.xml  the site's sitemap
+ *                      GET  /sitemap.xml?host                sitemap of the site on a VERIFIED custom domain (host
+ *                                                            defaults to the request's own, as Hosting forwards it)
  *  submitForm    HTTP  POST {accountId, formId, answers, utm, page, sessionId, _hp, _t}
  *  publishSite   callable {accountId, siteId} -> { url, pages }
  *  unpublishSite callable {accountId, siteId}
@@ -25,6 +31,11 @@ const { requirePermission, normalizePhoneNumber } = require("../lib/guard");
 const { enforceRateLimit } = require("../lib/rateLimit");
 const F = require("./forms");
 const B = require("./blocks");
+const S = require("./seo");
+
+/** The app's public origin (canonical links of /s/ pages) and the SPA shell the page HTML is built on. */
+const APP_ORIGIN = String(process.env.APP_ORIGIN || "https://nirantarcrm.web.app").replace(/\/+$/, "");
+const SHELL_URL = process.env.SITES_SHELL_URL || `${APP_ORIGIN}/app`;
 
 const LIMITS = {
   submitPerIpPerMinute: 6,
@@ -310,6 +321,34 @@ async function trackingFor(acc) {
   return head || body ? { head_html: head, body_html: body } : null;
 }
 
+/** The verified custom domain a site is served on, if any. */
+async function verifiedDomainOf(accountId, siteId) {
+  const snap = await db.collection("SiteDomain").where("site_id", "==", siteId).get();
+  const hit = snap.docs.map((d) => d.data()).find((d) => d.verified === true && d.sub_account_id === accountId && B.normalizeDomain(d.domain));
+  return hit ? B.normalizeDomain(hit.domain) : "";
+}
+
+/** A published site from a verified custom domain, or from account + slug: { acc, idx, siteSlug, domain } or null. */
+async function resolveSite({ accountId, site, host }) {
+  let acc = String(accountId || "");
+  let siteSlug = B.slugify(site, "");
+  let domain = "";
+  if (host) {
+    domain = B.normalizeDomain(host);
+    if (!domain) return null;
+    const d = await db.collection("SiteDomain").doc(domain).get();
+    const rec = d.exists ? d.data() : null;
+    if (!rec || rec.verified !== true) return null;
+    acc = rec.sub_account_id;
+    siteSlug = rec.site_slug;
+  }
+  if (!F.isId(acc) || !siteSlug) return null;
+  const slugSnap = await db.collection("SiteSlug").doc(`${acc}__${siteSlug}`).get();
+  const idx = slugSnap.exists ? slugSnap.data() : null;
+  if (!idx || idx.sub_account_id !== acc) return null;
+  return { acc, idx, siteSlug, domain: domain || (await verifiedDomainOf(acc, idx.site_id)) };
+}
+
 async function getPublicPage({ accountId, site, page, host }) {
   let acc = String(accountId || "");
   let siteSlug = B.slugify(site, "");
@@ -337,12 +376,14 @@ async function getPublicPage({ accountId, site, page, host }) {
   const snap = await db.collection("SitePage").doc(`${idx.site_id}_${pageId}`).get();
   const p = snap.exists ? snap.data() : null;
   if (!p || p.published !== true || p.sub_account_id !== acc) return { status: 404, body: { error: "This page does not exist." } };
+  // The page's one address for search engines: its verified custom domain when the site has one.
+  const canonicalDomain = domain || (await verifiedDomainOf(acc, idx.site_id));
   return {
     status: 200,
     cache: "public, max-age=30, s-maxage=120",
     body: {
       account_id: acc,
-      site: { id: idx.site_id, name: p.site_name, slug: siteSlug, type: p.site_type, theme: p.theme, nav: idx.nav || [] },
+      site: { id: idx.site_id, name: p.site_name, slug: siteSlug, type: p.site_type, theme: p.theme, nav: idx.nav || [], domain: canonicalDomain || "" },
       page: {
         id: pageId,
         name: p.name,
@@ -350,11 +391,83 @@ async function getPublicPage({ accountId, site, page, host }) {
         seo: p.seo,
         sections: p.sections,
         next_page_slug: p.next_page_slug || "",
+        is_home: pageSlug === idx.first_page_slug,
         published_at: p.published_at,
       },
       ...(domain ? { tracking: await trackingFor(acc) } : {}),
     },
   };
+}
+
+// ------------------------------------------------------------------------------------- page HTML and sitemaps
+
+/** The SPA shell (dist/app.html), revalidated with its ETag on every use so a new deploy is picked up at once. */
+let shellCache = { etag: "", html: "" };
+async function loadShell(fetchImpl = globalThis.fetch) {
+  try {
+    const headers = shellCache.html && shellCache.etag ? { "If-None-Match": shellCache.etag } : {};
+    const r = await fetchImpl(SHELL_URL, { headers, signal: AbortSignal.timeout(4000) });
+    if (r.status === 304 && shellCache.html) return shellCache.html;
+    if (r.ok) {
+      const html = await r.text();
+      if (html.includes('<div id="root"></div>')) {
+        shellCache = { etag: r.headers.get("etag") || "", html };
+        return html;
+      }
+    }
+  } catch (err) {
+    console.warn("[sitesPublic] shell fetch failed", err?.message);
+  }
+  return shellCache.html || null;
+}
+
+const pageLink = (d, slug, isHome) => S.pageUrl({ origin: APP_ORIGIN, accountId: d.account_id, siteSlug: d.site.slug, pageSlug: slug, isHome, domain: d.site.domain });
+
+/** GET /s/:accountId/:site[/:page]: the published page as HTML, with its search and share markup. */
+async function sitePageHtml({ accountId, site, page }, { fetchImpl } = {}) {
+  const [out, shell] = await Promise.all([getPublicPage({ accountId, site, page }), loadShell(fetchImpl)]);
+  if (!shell) return { status: 503, type: "text/plain; charset=utf-8", cache: "no-store", body: "This page is temporarily unavailable. Try again in a moment." };
+  if (out.status !== 200) {
+    const html = S.renderSiteHtml(shell, { notFound: true });
+    return { status: out.status === 400 ? 404 : out.status, type: "text/html; charset=utf-8", cache: "public, max-age=30, s-maxage=60", body: html || shell };
+  }
+  const d = out.body;
+  const url = pageLink(d, d.page.slug, d.page.is_home);
+  const homeUrl = pageLink(d, "", true);
+  const nav = d.site.type === "website" ? d.site.nav || [] : [];
+  const links = nav.length > 1 ? nav.map((n, i) => ({ name: n.name, href: pageLink(d, n.slug, i === 0) })) : [];
+  const html = S.renderSiteHtml(shell, { data: d, url, homeUrl, links });
+  return { status: 200, type: "text/html; charset=utf-8", cache: out.cache, body: html || shell };
+}
+
+/** GET .../sitemap.xml: every indexable page of a published site, at its canonical address. */
+async function siteSitemap({ accountId, site, host }) {
+  const found = await resolveSite({ accountId, site, host });
+  if (!found) return { status: 404, type: "text/plain; charset=utf-8", cache: "public, max-age=60, s-maxage=300", body: "No published site here." };
+  const { acc, idx, siteSlug, domain } = found;
+  const nav = idx.nav?.length ? idx.nav : Object.keys(idx.pages || {}).map((slug) => ({ slug }));
+  const entries = [];
+  for (const n of nav) {
+    const pageId = idx.pages?.[n.slug];
+    if (!pageId) continue;
+    const snap = await db.collection("SitePage").doc(`${idx.site_id}_${pageId}`).get();
+    const p = snap.exists ? snap.data() : null;
+    if (!p || p.published !== true || p.sub_account_id !== acc || p.seo?.noindex === true) continue;
+    entries.push({ loc: S.pageUrl({ origin: APP_ORIGIN, accountId: acc, siteSlug, pageSlug: n.slug, isHome: n.slug === idx.first_page_slug, domain }), lastmod: p.published_at || idx.updated_at });
+  }
+  return { status: 200, type: "application/xml; charset=utf-8", cache: "public, max-age=600, s-maxage=3600", body: S.sitemapXml(entries) };
+}
+
+function sendText(res, out) {
+  res.set("Cache-Control", out.cache || "no-store");
+  res.set("Content-Type", out.type);
+  res.status(out.status).send(out.body);
+}
+
+/** The visitor's host as Firebase Hosting forwards it (custom domains reach this function through Hosting). */
+function requestHost(req) {
+  const h = (req.get && req.get("x-forwarded-host")) || req.headers?.["x-forwarded-host"] || req.hostname || "";
+  return String(h).split(",")[0].trim();
 }
 
 async function trackHandler(body, { ip } = {}) {
@@ -378,6 +491,16 @@ async function sitesPublicHandler(req, res) {
     if (req.method === "GET" && path === "/form") return send(res, await getPublicForm({ accountId: req.query.accountId, formId: req.query.formId }));
     if (req.method === "GET" && path === "/page") {
       return send(res, await getPublicPage({ accountId: req.query.accountId, site: req.query.site, page: req.query.page, host: req.query.host }));
+    }
+    if (req.method === "GET" || req.method === "HEAD") {
+      const siteMap = path.match(/^\/s\/([^/]+)\/([^/]+)\/sitemap\.xml$/);
+      if (siteMap) return sendText(res, await siteSitemap({ accountId: decodeURIComponent(siteMap[1]), site: decodeURIComponent(siteMap[2]) }));
+      const sitePage = path.match(/^\/s\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/);
+      if (sitePage) {
+        const [, acc, site, page] = sitePage;
+        return sendText(res, await sitePageHtml({ accountId: decodeURIComponent(acc), site: decodeURIComponent(site), page: page ? decodeURIComponent(page) : "" }));
+      }
+      if (path === "/sitemap.xml") return sendText(res, await siteSitemap({ host: String(req.query.host || "") || requestHost(req) }));
     }
     if (req.method === "POST" && path === "/track") {
       const body = parseBody(req);
@@ -605,5 +728,9 @@ module.exports = {
   unpublishSite,
   sitesOnSiteWrite,
   // exported for tests
-  _internal: { getPublicForm, submitFormHandler, getPublicPage, trackHandler, recordSiteEvent, publishSiteHandler, unpublishSiteHandler, parseBody, ipHash, onSiteWritten, releaseSiteDomains },
+  _internal: {
+    getPublicForm, submitFormHandler, getPublicPage, trackHandler, recordSiteEvent, publishSiteHandler, unpublishSiteHandler, parseBody, ipHash,
+    onSiteWritten, releaseSiteDomains, sitePageHtml, siteSitemap, sitesPublicHandler,
+    resetShellCache: () => { shellCache = { etag: "", html: "" }; },
+  },
 };

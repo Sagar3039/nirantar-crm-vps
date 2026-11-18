@@ -46,6 +46,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 const menuNavItems = [
   { label: "Agency Dashboard", icon: LayoutDashboard, path: "/dashboard" },
@@ -93,6 +94,7 @@ function userDisplayName(user) {
 }
 
 export default function Layout() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const location = useLocation();
   const ent = useEntitlements();
   // Pages the plan does not include stay in the menu, muted with a lock, so people know they exist; opening one

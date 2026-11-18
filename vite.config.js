@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import path from 'path'
+import seoPlugin from './vite-plugin-seo.js'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -20,6 +21,8 @@ export default defineConfig(({ mode }) => {
     // prod.
     plugins: [
       react(),
+      // Prerendered marketing pages, the app.html shell, head tags and font preload (see vite-plugin-seo.js).
+      seoPlugin({ appHosts: env.VITE_APP_HOSTS || '' }),
     ],
     build: {
       chunkSizeWarningLimit: 1200,

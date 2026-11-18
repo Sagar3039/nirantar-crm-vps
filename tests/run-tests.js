@@ -46,6 +46,7 @@ const waveFiles = [
   'growth-automation-builder.test.js',
   'access-requests.test.js',
   'version-history.test.js',
+  'seo.test.js',
 ].map((f) => path.join(__dirname, f));
 
 console.log('================================================================');

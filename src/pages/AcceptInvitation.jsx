@@ -18,8 +18,10 @@ import {
 import { functions, auth } from "@/lib/firebase";
 import { useAuth, PENDING_INVITE_KEY } from "@/lib/AuthContext";
 import { toast } from "sonner";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 export default function AcceptInvitation() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const { token } = useParams();
   const navigate = useNavigate();
   const { user, isAuthenticated, loginWithGoogle, loginWithEmail, signupWithEmail, refreshUserProfile, logout } = useAuth();

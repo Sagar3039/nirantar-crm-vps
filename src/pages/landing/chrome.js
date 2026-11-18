@@ -87,3 +87,8 @@ export const FOOTER_HTML = `<footer class="footer closing footer--statement" id=
     </div>
   </div>
 </footer>`;
+
+/** A page's markup between the navbar and footer: what MarketingPage shows and what the build prerenders. */
+export function pageBody(path, html) {
+  return `${NAV_HTML}<main id="top"${path === "/" ? "" : ' class="page"'}>${html}</main>${FOOTER_HTML}`;
+}

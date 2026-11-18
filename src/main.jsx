@@ -4,10 +4,11 @@ import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { preloadLandingAssets } from '@/pages/landing/assets'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
 import { isAppHost, isVisitorPath, isMarketingPath, MARKETING_PATHS } from '@/lib/publicPaths'
+import { clearManagedHead } from '@/lib/seo'
 import '@/index.css'
 
 // Force neutral Nirantar branding (overrides platform-injected "Base44" title/favicon)
-const FAVICON_HREF = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 23V9h3.2l7.6 9.4V9H23v14h-3.2l-7.6-9.4V23H9z' fill='white'/%3E%3C/svg%3E";
+const FAVICON_HREF = "/favicon.svg";
 
 const applyBranding = () => {
   // Only replace a missing or platform-injected title; pages that set their own (e.g. /pricing) keep it.
@@ -18,7 +19,7 @@ const applyBranding = () => {
     icon.rel = "icon";
     document.head.appendChild(icon);
   }
-  if (!icon.href.includes("data:image/svg")) icon.href = FAVICON_HREF;
+  if (!/\/favicon[^/]*\.(svg|png|ico)$|^data:image\/svg/.test(icon.href)) icon.href = FAVICON_HREF;
 };
 
 const path = window.location.pathname;
@@ -26,6 +27,20 @@ const path = window.location.pathname;
 // pointed at a published funnel or website. Only "/" and "/<page-slug>" can be site pages there.
 const onUnknownHost = !isAppHost(window.location.hostname, import.meta.env.VITE_APP_HOSTS);
 const mayBeCustomDomainSite = onUnknownHost && /^\/[^/]*$/.test(path);
+// The build prerenders the marketing pages (vite-plugin-seo.js): their content is already in #root.
+const rootEl = document.getElementById('root');
+const prerenderedRoute = rootEl?.getAttribute('data-prerendered') || null;
+if (prerenderedRoute && onUnknownHost) {
+  // A customer's domain that shares a path with a marketing page ("/", "/pricing", ...): that content and its head
+  // tags are Nirantar's, not the customer's (the inline guard already hid it). Drop it before the site renders.
+  rootEl.replaceChildren();
+  rootEl.removeAttribute('data-prerendered');
+  clearManagedHead();
+  document.querySelectorAll('[data-taste]').forEach((el) => el.remove());
+  for (const a of ['data-type', 'data-radius', 'data-buttons', 'data-ground', 'data-motion']) document.documentElement.removeAttribute(a);
+  document.title = '';
+}
+
 // Published funnels / forms (and custom-domain sites) set their own title and favicon.
 const ownBranding = mayBeCustomDomainSite || path.startsWith('/f/') || path.startsWith('/s/');
 
@@ -43,6 +58,9 @@ if (!ownBranding) {
 const loadApp = () => import('@/App.jsx');
 const App = lazy(loadApp);
 const MarketingPage = lazy(() => import('@/pages/LandingPage').then((m) => ({ default: m.MarketingPage })));
+// Set before the first render when the page arrived prerendered: rendering it straight away (no Suspense
+// fallback) means React replaces the prerendered markup with identical markup, with no blank frame between.
+let EagerMarketingPage = null;
 const PublicPay = lazy(() => import('@/pages/PublicPay'));
 const PublicBooking = lazy(() => import('@/pages/PublicBooking'));
 const AppointmentManage = lazy(() => import('@/pages/public/AppointmentManage'));
@@ -58,8 +76,8 @@ const isLightPath = (p) => isMarketingPath(p) || isVisitorPath(p);
 
 if (!startsLight) loadApp(); // start the download before React even renders
 else if (startsOnLanding) {
-  // Every Taste kit file the landing page uses starts downloading now, in parallel.
-  preloadLandingAssets();
+  // Every Taste kit file the landing page uses starts downloading now, in parallel (a prerendered page links them already).
+  if (!prerenderedRoute) preloadLandingAssets();
   // The moment a visitor points at, focuses or taps an in-app link, fetch the app so the click is instant.
   const onIntent = (e) => {
     const a = e.target?.closest?.("a[href^='/']");
@@ -84,11 +102,12 @@ function Leave({ onLeave }) {
 
 /** Marketing pages and visitor pages without App.jsx. */
 function LightRoutes({ onLeave }) {
+  const Marketing = EagerMarketingPage || MarketingPage;
   return (
     <BrowserRouter>
       <Suspense fallback={null}>
         <Routes>
-          {MARKETING_PATHS.map((p) => <Route key={p} path={p} element={<MarketingPage key={p} path={p} />} />)}
+          {MARKETING_PATHS.map((p) => <Route key={p} path={p} element={<Marketing key={p} path={p} />} />)}
           <Route path="/pay/:type/:token" element={<PublicPay />} />
           <Route path="/sign/:token" element={<SignDocument />} />
           <Route path="/book/:accountId/:slug" element={<PublicBooking />} />
@@ -176,8 +195,17 @@ function Root() {
   return <LightRoutes onLeave={toApp} />;
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(
+const mount = () => ReactDOM.createRoot(document.getElementById('root')).render(
   <PageErrorBoundary fullScreen>
     <Root />
   </PageErrorBoundary>
-)
+);
+
+if (prerenderedRoute && startsOnLanding && isMarketingPath(path)) {
+  import('@/pages/LandingPage')
+    .then((m) => { EagerMarketingPage = m.MarketingPage; })
+    .catch(() => {})
+    .finally(mount);
+} else {
+  mount();
+}

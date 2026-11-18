@@ -22,6 +22,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import QuickNotesWidget from "./QuickNotesWidget";
 import PlatformStatusBanner from "@/components/settings/agency/PlatformStatusBanner";
+import { useNoIndex } from "@/hooks/usePageHead";
 
 const platformNavItems = [
   { label: "Overview", icon: LayoutDashboard, path: "/platform/dashboard" },
@@ -38,6 +39,7 @@ function platformUserName(user) {
 }
 
 export default function PlatformLayout() {
+  useNoIndex(); // signed-in or private screen: keep it out of search results
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout, setActiveAgencyId } = useAuth();

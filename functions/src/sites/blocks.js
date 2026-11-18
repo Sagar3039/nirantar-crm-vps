@@ -4,7 +4,7 @@
  * Site doc (collection "Site", written by the app):
  *   { sub_account_id, type: "funnel"|"website", name, slug, status: "draft"|"published",
  *     theme: { font, primary, background, text },
- *     pages: [{ id, name, slug, seo: { title, description, og_image }, sections: [Section] }],
+ *     pages: [{ id, name, slug, seo: { title, description, og_image, noindex }, sections: [Section] }],
  *     domain: { name, requested_at }, published_at, published_slug, created_at, updated_at }
  *   Section: { id, type, props: { ...per type }, style: { background, text, accent, padding, align, font, width } }
  * Legacy bookmark docs ({ name, url } with no `type`) are shown as "External link" entries and never published.
@@ -157,6 +157,8 @@ function sanitizeSeo(seo = {}, fallbackTitle = "") {
     title: cleanStr(seo.title, 120) || cleanStr(fallbackTitle, 120),
     description: cleanStr(seo.description, 300),
     og_image: safeImage(seo.og_image),
+    // Settings > Page > "Hide from search engines": robots noindex on the page and left out of the sitemap.
+    noindex: seo.noindex === true,
   };
 }
 

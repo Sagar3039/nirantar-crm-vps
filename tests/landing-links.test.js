@@ -16,13 +16,18 @@ const landingDir = path.join(__dirname, '../src/pages/landing');
 const require = createRequire(import.meta.url);
 const { PLANS, RATE_CARD, ADDONS, PAUSE_PRICE_CENTS } = require('../functions/src/billing/core.js');
 
-// pages.js imports HTML with Vite's ?raw, so read its route -> file table as text.
+import { MARKETING_META } from '../src/pages/landing/meta.js';
+
+// pages.js imports HTML with Vite's ?raw (not loadable in Node); meta.js names each route's file, and
+// pages.js must import every one of those files under the same name.
 const pagesSrc = fs.readFileSync(path.join(landingDir, 'pages.js'), 'utf8');
-const importFile = Object.fromEntries([...pagesSrc.matchAll(/import (\w+) from "\.\/([^"?]+)\?raw";/g)].map((m) => [m[1], m[2]]));
-const routeVar = Object.fromEntries([...pagesSrc.matchAll(/"([^"]+)": \{\s*html: (\w+),/g)].map((m) => [m[1], m[2]]));
+const importedFiles = new Set([...pagesSrc.matchAll(/import \w+ from "\.\/([^"?]+)\?raw";/g)].map((m) => m[1]));
+const mappedFiles = new Set([...pagesSrc.matchAll(/"([^"]+\.html)": \w+,/g)].map((m) => m[1]));
+const routeVar = Object.fromEntries(Object.entries(MARKETING_META).map(([route, m]) => [route, m.file]));
+const importFile = Object.fromEntries(Object.values(routeVar).map((f) => [f, f]));
 
 const chromeSrc = fs.readFileSync(path.join(landingDir, 'chrome.js'), 'utf8');
-const pageHtml = Object.fromEntries(Object.entries(routeVar).map(([route, v]) => [route, fs.readFileSync(path.join(landingDir, importFile[v]), 'utf8')]));
+const pageHtml = Object.fromEntries(Object.entries(routeVar).map(([route, f]) => [route, fs.readFileSync(path.join(landingDir, f), 'utf8')]));
 const fullHtml = (route) => chromeSrc + pageHtml[route];
 
 const hrefs = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
@@ -30,9 +35,13 @@ const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m
 const APP_LINKS = new Set(['/login', '/signup']);
 
 describe('marketing pages: routes', () => {
-  it('every route in MARKETING_PATHS has content in pages.js, and nothing extra', () => {
+  it('every route in MARKETING_PATHS has content in meta.js / pages.js, and nothing extra', () => {
     assert.deepEqual(Object.keys(routeVar).sort(), [...MARKETING_PATHS].sort());
-    for (const v of Object.values(routeVar)) assert.ok(importFile[v], `${v} is imported`);
+    for (const f of Object.values(routeVar)) {
+      assert.ok(importFile[f], `${f} is listed`);
+      assert.ok(importedFiles.has(f), `pages.js imports ${f}`);
+      assert.ok(mappedFiles.has(f), `pages.js maps ${f}`);
+    }
   });
 
   it('isMarketingPath accepts the routes (with or without a trailing slash) and nothing else', () => {

@@ -16,10 +16,13 @@ import { Field, NativeSelect } from "@/components/app/kit";
 import SlotPicker, { formatLongDate, formatTime, viewerTimezone } from "@/components/calendar/SlotPicker";
 import { bookPublic, bookingErrorMessage, getPublicCalendar, getPublicSlots } from "@/components/calendar/bookingApi";
 import { downloadIcs, googleCalendarUrl, outlookCalendarUrl } from "@/components/calendar/calendarLinks";
+import { useNoIndex, usePageHead } from "@/hooks/usePageHead";
+import { NOINDEX, INDEX } from "@/lib/seo";
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 function NotFound({ message }) {
+  useNoIndex();
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
       <div className="panel w-full max-w-md px-8 py-12 text-center">
@@ -155,6 +158,22 @@ export default function PublicBooking() {
       alive = false;
     };
   }, [accountId, slug]);
+
+  // Search and share tags in the business's name (never Nirantar's: this page is the business's own).
+  // One address per calendar: /booking/... and ?embed=true point their canonical at /book/<account>/<slug>.
+  const headSpec = cal && !loadError
+    ? {
+        title: [cal.name, cal.business?.name].filter(Boolean).join(" | ") || "Book a time",
+        description: String(cal.description || (cal.business?.name ? `Book a time with ${cal.business.name}.` : "Pick a time that suits you.")).replace(/\s+/g, " ").trim().slice(0, 160),
+        path: `/book/${cal.sub_account_id || accountId}/${cal.slug || slug}`,
+        origin: window.location.origin,
+        siteName: cal.business?.name || "",
+        image: cal.business?.logo_url || "",
+        imageAlt: cal.business?.name || "",
+        robots: isEmbedded ? NOINDEX : INDEX,
+      }
+    : null;
+  usePageHead(headSpec, headSpec ? `${cal.id}:${isEmbedded}` : "");
 
   const loadSlots = useCallback((from, to) => getPublicSlots(cal?.sub_account_id || accountId, cal?.id || slug, from, to), [cal, accountId, slug]);
 
