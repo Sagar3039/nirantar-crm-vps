@@ -303,6 +303,49 @@ function prebuilt(id, name, description, components) {
 }
 
 const PREBUILT_SNAPSHOTS = {
+  "franchise-consultant": prebuilt(
+    "franchise-consultant",
+    "Franchise Consultant",
+    "Candidate pipeline from first call to placement, FDD and placement-fee fields, follow-up texts, a discovery-call calendar and candidate tags for franchise consultants and brokers.",
+    {
+      pipelines: [{
+        _sid: "pl_fc",
+        name: "Franchise Candidates",
+        stages: [
+          { id: "s1", name: "New Candidate", order: 0, color: "#3b82f6" },
+          { id: "s2", name: "Intro Call Done", order: 1, color: "#0ea5e9" },
+          { id: "s3", name: "Profile & Funding Review", order: 2, color: "#06b6d4" },
+          { id: "s4", name: "Brands Presented", order: 3, color: "#8b5cf6" },
+          { id: "s5", name: "Franchisor Intro", order: 4, color: "#a855f7" },
+          { id: "s6", name: "FDD Received", order: 5, color: "#f59e0b" },
+          { id: "s7", name: "Discovery Day", order: 6, color: "#eab308" },
+          { id: "s8", name: "Signed / Placed", order: 7, color: "#10b981" },
+          { id: "s9", name: "Not a Fit", order: 8, color: "#64748b" },
+        ],
+      }],
+      custom_fields: [
+        { _sid: "cf_fc_brand", field_name: "Franchise Brand", field_type: "text", object_type: "opportunity", folder: "Franchise" },
+        { _sid: "cf_fc_fdd", field_name: "FDD Received Date", field_type: "date", object_type: "opportunity", folder: "Franchise" },
+        { _sid: "cf_fc_discovery", field_name: "Discovery Day Date", field_type: "date", object_type: "opportunity", folder: "Franchise" },
+        { _sid: "cf_fc_fee", field_name: "Placement Fee", field_type: "number", object_type: "opportunity", folder: "Franchise" },
+        { _sid: "cf_fc_liquid", field_name: "Liquid Capital", field_type: "number", object_type: "contact", folder: "Franchise" },
+        { _sid: "cf_fc_territory", field_name: "Preferred Territory", field_type: "text", object_type: "contact", folder: "Franchise" },
+      ],
+      sms_templates: [
+        { _sid: "sms_fc_welcome", name: "New Candidate Welcome", body: "Hi {{first_name}}, thanks for reaching out about franchise ownership! When is a good time for a 20-minute intro call?" },
+        { _sid: "sms_fc_fdd", name: "FDD Follow-Up", body: "Hi {{first_name}}, you should now have the FDD. Any questions before your discovery day? Happy to walk through it." },
+      ],
+      email_templates: [
+        { _sid: "em_fc_next", name: "Your Next Steps", subject: "Your franchise search: next steps", body: "<h1>Great talking with you, {{first_name}}</h1><p>Next, I will review your goals and funding and send a short list of brands that fit.</p>" },
+      ],
+      workflows: [
+        smsWorkflow("wf_fc_welcome", "New Candidate Welcome", { type: "contact_created" }, "sms_fc_welcome"),
+        smsWorkflow("wf_fc_fdd", "FDD Received Follow-Up", { type: "opportunity_stage_changed", config: { pipeline_id: "pl_fc", stage: "FDD Received" } }, "sms_fc_fdd"),
+      ],
+      calendars: [calendar("cal_fc", "Franchise Intro Call", "20-minute call about goals, budget and timeline.", 20)],
+      tags: [{ name: "Candidate" }, { name: "Funding Pending" }, { name: "Franchisor Contact" }, { name: "Placed" }],
+    }
+  ),
   "dental-starter": prebuilt(
     "dental-starter",
     "Dental Practice Starter",

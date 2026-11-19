@@ -18,6 +18,7 @@ import EmailServicesSettings from "@/components/settings/EmailServicesSettings";
 import EmailSynchronizationSection from "@/components/settings/EmailSynchronizationSection";
 import TagsManager from "@/components/settings/TagsManager";
 import ImportDataSection from "@/components/settings/ImportDataSection";
+import ExportDataSection from "@/components/settings/ExportDataSection";
 import CalendarSettingsTab from "@/components/settings/CalendarSettingsTab";
 import BrandBoardsView from "@/components/marketing/BrandBoardsView";
 import SubAccountAuditLog from "@/components/settings/subaccount/SubAccountAuditLog";
@@ -443,7 +444,7 @@ export default function AccountSettings() {
           )}
           {tab === "custom-fields" && <CustomFieldsManager />}
           {tab === "custom-values" && <CustomValuesManager />}
-          {tab === "import-data" && <ImportDataSection accountId={accountId} />}
+          {tab === "import-data" && <><ImportDataSection accountId={accountId} /><ExportDataSection accountId={accountId} /></>}
           {tab === "manage-scoring" && (
             <>
               <PageHeader title="Manage Scoring" description="Score contacts automatically so your team can focus on the warmest leads." />

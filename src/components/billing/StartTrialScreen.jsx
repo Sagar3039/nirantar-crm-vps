@@ -27,10 +27,13 @@ export default function StartTrialScreen() {
   const [cardOpen, setCardOpen] = useState(false);
   const canStart = Boolean(user?.isAgencyOwner || user?.isPlatformAdmin);
 
+  const [founding, setFounding] = useState(null);
+  const [joining, setJoining] = useState(false);
   useEffect(() => {
     if (!canStart) return;
     fetchCatalog().then(setCat).catch((e) => toast.error(e.message));
-  }, [canStart]);
+    bill(agencyTarget(user), "founding_offer").then(setFounding).catch(() => setFounding(null));
+  }, [canStart, user]);
   if (!canStart) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center px-5 py-10">
@@ -65,9 +68,30 @@ export default function StartTrialScreen() {
     ent.refresh?.();
   };
 
+  const joinFounding = async () => {
+    setJoining(true);
+    try {
+      await bill(agencyTarget(user), "start_trial", { planId: plan.id, interval, founding: true });
+      toast.success("Welcome, founding member! Your free year has started.");
+      ent.refresh?.();
+    } catch (e) { toast.error(e.message); } finally { setJoining(false); }
+  };
+  const showFounding = founding?.enabled && founding.left > 0;
+
   return (
     <div className="flex min-h-[80vh] items-center justify-center px-5 py-10">
       <div className="w-full max-w-[880px]">
+        {showFounding && (
+          <div className="panel mb-8 flex flex-col items-start justify-between gap-4 border-primary/40 p-5 sm:flex-row sm:items-center">
+            <div className="text-[13px] text-ink-2">
+              <p className="text-[15px] font-semibold text-ink">Founding member offer: {founding.days / 365 >= 1 ? "1 year" : `${founding.days} days`} free, no card needed</p>
+              <p className="mt-1 text-[12.5px] text-ink-3">
+                <span className="tabular-nums text-ink">{founding.left}</span> of {founding.seats} places left. You get the {plan.name} plan free for a year. We remind you before it ends; you add a card only if you stay, and you can export your data any time.
+              </p>
+            </div>
+            <Button className="shrink-0" disabled={joining} onClick={joinFounding}>{joining ? "Starting…" : "Claim My Free Year"}</Button>
+          </div>
+        )}
         <div className="mx-auto max-w-[480px] text-center">
           <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-ink">Start Your {trialDays}-Day Free Trial</h1>
           <p className="mt-2 text-[13.5px] leading-6 text-ink-3">Pick a plan and add a card. You pay $0 today and can cancel any time before {fmtDate(firstCharge)}.</p>

@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Field, NativeSelect, fieldClass } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 import { customFieldValue, normalizeCustomValue } from "./opportunityForm";
+import { fddHint, fddStatus, isFddDateField } from "./fddWaiting";
 
 /**
  * Inputs for the opportunity custom fields (definitions from Settings > Custom Fields, object "Opportunity").
@@ -53,6 +54,9 @@ export default function CustomFieldInputs({ idBase, defs = [], values = {}, onCh
         return (
           <Field key={cf.id} label={label} className={wide ? "sm:col-span-2" : undefined}>
             {control}
+            {isFddDateField(cf) && value && (
+              <p className={cn("mt-1 text-[12px]", fddStatus(value)?.ok ? "text-emerald-400" : "text-amber-400")}>{fddHint(value)}</p>
+            )}
           </Field>
         );
       })}

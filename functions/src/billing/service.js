@@ -378,7 +378,15 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
    * Signup step 2 (GHL): pick a plan, add a card -> 14-day free trial on that plan.
    * Nothing is charged now; the plan is billed automatically when the trial ends.
    */
-  async function startTrial(key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", card = null } = {}) {
+  /** Founding-member offer: seats left and whether it is open (BillingConfig/founding { seats, claimed, enabled }). */
+  async function foundingOffer() {
+    const snap = await col("BillingConfig").doc("founding").get();
+    const cfg = snap.exists ? snap.data() : {};
+    const seats = Number(cfg.seats ?? core.FOUNDING_SEATS), claimed = Number(cfg.claimed || 0);
+    return { enabled: cfg.enabled !== false, seats, claimed, left: Math.max(0, seats - claimed), days: core.FOUNDING_DAYS };
+  }
+
+  async function startTrial(key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", card = null, founding = false } = {}) {
     const acc = await ensureAccount(key);
     if (acc.scope !== "agency") throw precondition("Only agencies start a platform trial.");
     if (acc.status !== "incomplete") throw precondition("Your free trial has already been used. Choose a plan to continue.");
@@ -387,12 +395,25 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
     if (card) await addPaymentMethod(key, card, { makeDefault: true });
     const fresh = await getAccount(key);
-    if (!fresh.default_payment_method_id) throw precondition("Add a card to start your free trial. You won't be charged until the trial ends.");
+    let days = core.TRIAL_DAYS;
+    if (founding) {
+      // Claim one founding seat atomically: a free year, no card needed up front.
+      const ref = col("BillingConfig").doc("founding");
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref); const cfg = s.exists ? s.data() : {};
+        const seats = Number(cfg.seats ?? core.FOUNDING_SEATS), claimed = Number(cfg.claimed || 0);
+        if (cfg.enabled === false || claimed >= seats) throw precondition("All founding-member places have been taken.");
+        tx.set(ref, { seats, claimed: claimed + 1, enabled: cfg.enabled !== false }, { merge: true });
+      });
+      days = core.FOUNDING_DAYS;
+    } else if (!fresh.default_payment_method_id) {
+      throw precondition("Add a card to start your free trial. You won't be charged until the trial ends.");
+    }
     const now = clock();
     Object.assign(fresh, {
       status: "trialing", plan_id: plan.id, interval,
-      trial_end: now + core.TRIAL_DAYS * core.DAY, current_period_start: now, current_period_end: now + core.TRIAL_DAYS * core.DAY,
-      trial_started_at: iso(now),
+      trial_end: now + days * core.DAY, current_period_start: now, current_period_end: now + days * core.DAY,
+      trial_started_at: iso(now), founding_member: Boolean(founding), ...(founding ? { founding_joined_at: iso(now) } : {}),
     });
     await saveAccount(fresh);
     await emit("customer.subscription.created", fresh, { plan: plan.id, interval, trial: true });
@@ -1772,7 +1793,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     // cards
     listPaymentMethods, addPaymentMethod, setDefaultPaymentMethod, removePaymentMethod, getCardExpirationAlert,
     // subscription
-    startTrial, previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
+    startTrial, foundingOffer, previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
     // wallet & usage
     topUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions,
     assertCanSend, recordUsage, meterPremiumAction, getUsage, setRebilling,

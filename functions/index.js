@@ -148,6 +148,7 @@ module.exports = {
   // Call recordings
   recordingAudio: recordings.recordingAudio, // authenticated audio stream (Bearer ID token)
   deleteCallRecording: recordings.deleteCallRecording,
+  exportAccountData: require("./src/accountExport").exportAccountData, // full sub-account data export (admins, audited)
   saveRecordingSettings: recordings.saveRecordingSettings, // recording policy / announcement / retention (admins, audited)
   purgeExpiredRecordings: recordings.purgeExpiredRecordings, // daily retention sweep (opt-in per sub-account)
 

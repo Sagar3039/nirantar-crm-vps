@@ -658,3 +658,16 @@ test("SaaS: setup fee is charged at sign-up even with a free trial; a plan's own
   assert.equal(u.charged_micros, 1012500); // 675000 x 1.5
   void db;
 });
+
+test("founding members: a free year with no card, limited seats", async () => {
+  const { db, svc } = setup();
+  db.store.set("BillingConfig/founding", { seats: 1, claimed: 0 });
+  db.store.set("Agency/B", { name: "Agency B", owner_email: "o@b.com" });
+  assert.equal((await svc.foundingOffer()).left, 1);
+  const r = await svc.startTrial("agency_A", { planId: "unlimited", founding: true });
+  assert.equal(r.account.status, "trialing");
+  assert.equal(r.account.entitlements.trial_days_left, core.FOUNDING_DAYS);
+  assert.equal((await svc.getAccount("agency_A")).founding_member, true);
+  assert.equal((await svc.foundingOffer()).left, 0);
+  await assert.rejects(svc.startTrial("agency_B", { planId: "unlimited", founding: true }), /founding-member places/);
+});

@@ -125,7 +125,8 @@ const billing = onCall(
         if (t.scope === "agency") out.entitlements = await svc.agencyAccess(t.agencyId, acc);
         return { account: out };
       }
-      case "start_trial": return svc.startTrial(key, { planId: data.planId, interval: data.interval || "monthly", card: data.card || null });
+      case "start_trial": return svc.startTrial(key, { planId: data.planId, interval: data.interval || "monthly", card: data.card || null, founding: data.founding === true });
+      case "founding_offer": return svc.foundingOffer();
       case "preview_plan_change": return svc.previewPlanChange(key, { planId: data.planId, interval: data.interval });
       case "subscribe": return svc.subscribe(key, { planId: data.planId, interval: data.interval || "monthly", paymentMethodId: data.paymentMethodId });
       case "cancel": return svc.cancelSubscription(key, { immediately: Boolean(data.immediately), reason: data.reason });

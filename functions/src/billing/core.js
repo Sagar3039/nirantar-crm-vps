@@ -15,6 +15,8 @@ const centsToMicros = (c) => Math.round(Number(c) || 0) * MICROS_PER_CENT;
 const microsToCents = (m) => Math.round((Number(m) || 0) / MICROS_PER_CENT);
 
 const TRIAL_DAYS = 14;
+const FOUNDING_DAYS = 365; // founding members: a free year, no card at signup
+const FOUNDING_SEATS = 100;
 const DEFAULT_TRIAL_PLAN = "unlimited";
 // GoHighLevel: a failed payment keeps FULL access for 21 days, retries continue for
 // up to 30 days, then the account is locked (help article 48001208376).
@@ -452,7 +454,7 @@ const entitlementsFor = accessFor;
 
 module.exports = {
   MICROS_PER_CENT, MICROS_PER_USD, centsToMicros, microsToCents,
-  TRIAL_DAYS, DEFAULT_TRIAL_PLAN, DUNNING_MAX_ATTEMPTS, DUNNING_RETRY_DAYS, YEARLY_DISCOUNT_MONTHS,
+  TRIAL_DAYS, FOUNDING_DAYS, FOUNDING_SEATS, DEFAULT_TRIAL_PLAN, DUNNING_MAX_ATTEMPTS, DUNNING_RETRY_DAYS, YEARLY_DISCOUNT_MONTHS,
   GRACE_DAYS, DUNNING_WINDOW_DAYS, PAUSE_PRICE_CENTS, SUB_ACCOUNT_UNDO_HOURS, DELETION_REMINDER_DAYS, DEFAULT_SAAS_SETTINGS,
   PLANS, ADDONS, RATE_CARD, SAAS_FEATURES, MODULES, ADDON_UNLOCKS, SAAS_FEATURE_MODULES, BLOCKED_STATUSES, PURGEABLE_STATUSES, TEST_CARDS, DAY,
   VALID_STATUSES, RETENTION_DAYS, isWithinRetentionPeriod, isCardExpiringSoon, terminatedAt, deletionAt, lockReason,
