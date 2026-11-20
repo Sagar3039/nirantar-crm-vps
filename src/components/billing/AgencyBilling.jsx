@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { toast } from "sonner";
-import { Check, Minus, Loader2, AlertTriangle, Zap, FlaskConical, Info, Plus, RefreshCw, ArrowRight } from "lucide-react";
+import { Check, Minus, Loader2, AlertTriangle, Zap, FlaskConical, Info, Plus, RefreshCw, ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,11 +13,19 @@ import { useAuth } from "@/lib/AuthContext";
 import { agencyTarget, bill, catalog as fetchCatalog } from "@/lib/billingApi";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { MODULE_LABEL } from "@/lib/planAccess";
+import {
+  billingCurrency, catalogCurrency, chargeOutcome, describePaymentMethod, isInvoiceProcessing, isRazorpay, normalizeProvider,
+  payableInvoice, paymentSetupUi, providerFrom, PENDING_MESSAGE,
+} from "@/lib/billingProviderModel";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
 import {
   Loading, ErrorBox, Notice, Meter, StatusBadge, CardDialog, useAsync, TH, TD, TR,
-  fmtUsd, fmtMicros, fmtDate,
+  fmtMoney, fmtMicros, fmtDate,
 } from "./shared";
+import {
+  AutoPayExplainer, LockedAction, ProcessingNotice, SetUpAutoPayButton, STAGE_LABEL, TestModeNotice, useMandateSetup, usePayInvoice,
+  usePendingRefresh, waitForDialogsToClose, busyButtonProps,
+} from "./razorpay";
 import { Page, PageHeader as KitPageHeader, PageTabs, Section, Segmented, StatCard, StatusPill, EmptyState } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 
@@ -33,9 +41,10 @@ const modulesAdded = (plans, i) => {
 const LIMIT_LABEL = (v, noun) => (v === -1 ? `Unlimited ${noun}` : `${v.toLocaleString()} ${noun}`);
 
 /* ================================================================== plan tab */
-function PlanTab({ target, account, methods, catalog, reload }) {
+function PlanTab({ target, account, methods, catalog, reload, provider = null, currency = "USD", planCurrency = "USD", invoices = [] }) {
   const [interval, setInterval_] = useState(account.interval || "monthly");
   const [confirm, setConfirm] = useState(null); // { plan, quote }
+  const [confirmHidden, setConfirmHidden] = useState(false); // stepped aside while Razorpay is open
   const [quoting, setQuoting] = useState(null);
   const [paying, setPaying] = useState(false);
   const [addCard, setAddCard] = useState(false);
@@ -43,6 +52,16 @@ function PlanTab({ target, account, methods, catalog, reload }) {
   const [pauseOpen, setPauseOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const live = account.status === "active";
+  const rz = isRazorpay(provider);
+  const setupUi = paymentSetupUi(provider);
+  const money = (minor) => fmtMoney(minor, currency);
+  const payNowRef = useRef(null);
+  const mandate = useMandateSetup({ target, provider, currency, onSaved: reload });
+  const payInv = usePayInvoice({ target, provider, onDone: () => reload() });
+  const due = payableInvoice(invoices, provider);
+  const processing = rz && invoices.some(isInvoiceProcessing);
+  usePendingRefresh(processing, reload);
+  const defaultMethod = methods.find((x) => x.id === account.default_payment_method_id);
 
   const openConfirm = async (plan) => {
     setQuoting(plan.id);
@@ -55,12 +74,40 @@ function PlanTab({ target, account, methods, catalog, reload }) {
   const doSubscribe = async () => {
     setPaying(true);
     try {
-      await bill(target, "subscribe", { planId: confirm.plan.id, interval });
-      toast.success(live ? `Switched to ${confirm.plan.name}` : `Subscribed to ${confirm.plan.name}`);
+      const res = await bill(target, "subscribe", { planId: confirm.plan.id, interval });
+      const ok = live ? `Switched to ${confirm.plan.name}` : `Subscribed to ${confirm.plan.name}`;
+      if (!rz) {
+        toast.success(ok);
+        setConfirm(null);
+        await reload();
+        return;
+      }
+      // Razorpay: the debit can settle later (pending) or need the customer's approval (above ₹15,000).
+      const out = chargeOutcome(res);
       setConfirm(null);
+      if (out.kind === "succeeded") toast.success(ok);
+      else if (out.kind === "failed") toast.error(out.message);
+      else if (out.kind === "pending") toast(PENDING_MESSAGE);
       await reload();
+      if (out.kind === "requires_action" && res?.invoice?.id) {
+        await payInv.pay(res.invoice, { beforeOpen: waitForDialogsToClose, returnFocusTo: null });
+      } else if (out.kind === "requires_action") toast(out.message);
     } catch (e) { toast.error(e.message); } finally { setPaying(false); }
   };
+
+  /** Razorpay from inside the confirm dialog: step the dialog aside, set up AutoPay, bring it back. */
+  const setUpFromConfirm = async () => {
+    setConfirmHidden(true);
+    try { await mandate.setUp({ beforeOpen: waitForDialogsToClose, returnFocusTo: null }); } finally { setConfirmHidden(false); }
+  };
+
+  /** "Pay Now" on the plan notices: the newest invoice that still needs paying, in Razorpay Checkout. */
+  const payNowButton = (variant = "outline") => (
+    <Button ref={payNowRef} size="sm" variant={variant} {...busyButtonProps(payInv.busy)}
+      onClick={() => { if (!payInv.busy) payInv.pay(due, { returnFocusTo: payNowRef.current }); }}>
+      {payInv.busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {payInv.busy ? STAGE_LABEL[payInv.stage] : `Pay ${money(due.total_cents)} Now`}
+    </Button>
+  );
 
   const act = async (action, ok, data) => {
     setBusy(true);
@@ -77,19 +124,28 @@ function PlanTab({ target, account, methods, catalog, reload }) {
 
   return (
     <div className="flex flex-col gap-6">
+      {processing && <ProcessingNotice onRefresh={reload} />}
+      {rz && due?.status === "requires_action" && !["past_due", "unpaid"].includes(account.status) && (
+        <Notice tone="amber" icon={ShieldCheck} title="Approve your payment" action={payNowButton("default")}>
+          Your bank needs you to approve the {money(due.total_cents)} payment for {due.description || "your plan"}: automatic debits above {fmtMoney(1500000, "INR", { trimZeros: true })} need your approval each time.
+        </Notice>
+      )}
       {account.status === "past_due" && (
-        <Notice tone="amber" icon={AlertTriangle} title="Your last payment failed"
-          action={<Button size="sm" variant="outline" onClick={() => act("retry_payment", "Payment succeeded")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Retry Payment</Button>}>
-          {account.last_failure?.message || "We could not charge your card."} We will retry {account.next_retry_at ? `on ${fmtDate(account.next_retry_at)}` : "soon"}.{" "}
+        <Notice tone="amber" icon={AlertTriangle} title={rz && due?.status === "requires_action" ? "Your payment needs your approval" : "Your last payment failed"}
+          action={rz && due ? payNowButton() : <Button size="sm" variant="outline" onClick={() => act("retry_payment", "Payment succeeded")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Retry Payment</Button>}>
+          {rz && due?.status === "requires_action"
+            ? `Automatic debits above ${fmtMoney(1500000, "INR", { trimZeros: true })} need your approval each time.`
+            : account.last_failure?.message || (rz ? "We could not collect your AutoPay payment." : "We could not charge your card.")}{" "}
+          {!(rz && due) && <>We will retry {account.next_retry_at ? `on ${fmtDate(account.next_retry_at)}` : "soon"}.{" "}</>}
           {ent.state === "restricted"
             ? <b className="font-semibold">Your account is locked until this invoice is paid.</b>
-            : <>You keep full access for <b className="font-semibold">{ent.grace_days_left} more day{ent.grace_days_left === 1 ? "" : "s"}</b>. Update your card or retry now to keep access.</>}
+            : <>You keep full access for <b className="font-semibold">{ent.grace_days_left} more day{ent.grace_days_left === 1 ? "" : "s"}</b>. {rz ? "Pay now to keep access." : "Update your card or retry now to keep access."}</>}
         </Notice>
       )}
       {["unpaid", "canceled", "trial_expired"].includes(account.status) && (
         <Notice tone="red" icon={AlertTriangle}
           title={account.status === "trial_expired" ? "Your free trial has ended" : account.status === "canceled" ? "Your subscription is canceled" : "Your subscription is unpaid"}
-          action={account.status === "unpaid" ? <Button size="sm" variant="destructive" onClick={() => act("retry_payment", "Payment succeeded - welcome back")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Pay Invoice</Button> : null}>
+          action={account.status === "unpaid" ? (rz && due ? payNowButton("destructive") : <Button size="sm" variant="destructive" onClick={() => act("retry_payment", "Payment succeeded - welcome back")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Pay Invoice</Button>) : null}>
           Your agency and all its sub-accounts are locked.
           {ent.deletion_at ? <> All data will be <b className="font-semibold">permanently deleted on {fmtDate(ent.deletion_at)}</b> ({ent.deletion_days_left} day{ent.deletion_days_left === 1 ? "" : "s"} left).</> : null}
           {" "}{account.status === "unpaid" ? "Pay the open invoice, or choose a plan below, to reactivate." : "Choose a plan below to reactivate with all your data."}
@@ -103,7 +159,7 @@ function PlanTab({ target, account, methods, catalog, reload }) {
       {paused && (
         <Notice tone="neutral" icon={Info} title="Your account is paused"
           action={<Button size="sm" onClick={() => act("resume", "Account reactivated")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Reactivate Account</Button>}>
-          You pay {fmtUsd(account.pause_price_cents || 2700)}/month to keep your data. Nobody in your agency or its sub-accounts can use the app,
+          You pay {money(account.pause_price_cents || 2700)}/month to keep your data. Nobody in your agency or its sub-accounts can use the app,
           published workflows were moved to draft and SaaS client subscriptions were cancelled. Reactivating bills your plan and restores access
           immediately (workflows stay in draft until you publish them again).
         </Notice>
@@ -141,7 +197,7 @@ function PlanTab({ target, account, methods, catalog, reload }) {
                 <div>
                   <dt className="text-[12px] text-ink-3">Price</dt>
                   <dd className="mt-0.5 text-[13.5px] text-ink tabular-nums">
-                    {fmtUsd(price)} / {account.interval === "yearly" ? "year" : "month"}
+                    {money(price)} / {account.interval === "yearly" ? "year" : "month"}
                     {account.addons.length > 0 && <span className="text-ink-3"> · incl. {account.addons.length} add-on{account.addons.length > 1 ? "s" : ""}</span>}
                   </dd>
                 </div>
@@ -154,14 +210,21 @@ function PlanTab({ target, account, methods, catalog, reload }) {
             )}
           </dl>
         )}
-        {account.credit_cents > 0 && <p className="mt-3 text-[12.5px] text-emerald-300">Account credit of {fmtUsd(account.credit_cents)} applies to your next invoice.</p>}
+        {account.credit_cents > 0 && <p className="mt-3 text-[12.5px] text-emerald-300">Account credit of {money(account.credit_cents)} applies to your next invoice.</p>}
       </Section>
+
+      {rz && !account.default_payment_method_id && (
+        <Section title="AutoPay" description="Set up AutoPay once and your plan renews without re-entering payment details. Razorpay offers card, UPI AutoPay and netbanking eMandate."
+          actions={<SetUpAutoPayButton target={target} provider={provider} currency={currency} onSaved={reload} lock={setupUi.locked} icon={Plus} />}>
+          <AutoPayExplainer />
+        </Section>
+      )}
 
       <PlanUsage />
 
       <Section
         title={live ? "Change Plan" : "Choose a Plan"}
-        description={account.status === "trialing" ? "Subscribing ends your free trial and charges your default card today." : "Prices exclude usage such as SMS, calls and email, which your wallet pays."}
+        description={account.status === "trialing" ? `Subscribing ends your free trial and charges your ${rz ? "AutoPay method" : "default card"} today.` : "Prices exclude usage such as SMS, calls and email, which your wallet pays."}
         actions={
           <Segmented
             value={interval}
@@ -183,7 +246,7 @@ function PlanTab({ target, account, methods, catalog, reload }) {
                 </div>
                 <p className="mt-1 min-h-10 text-[12.5px] text-ink-3">{plan.tagline}</p>
                 <p className="mt-4 flex items-baseline gap-1">
-                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtUsd(p).replace(".00", "")}</span>
+                  <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-ink tabular-nums">{fmtMoney(p, planCurrency, { trimZeros: true })}</span>
                   <span className="text-[12.5px] text-ink-3">/ {intervalLabel}</span>
                 </p>
                 <Button className="mt-4 w-full" variant={!current && popular ? "default" : "outline"} disabled={current || quoting === plan.id} onClick={() => openConfirm(plan)}>
@@ -211,7 +274,7 @@ function PlanTab({ target, account, methods, catalog, reload }) {
         </div>
       </Section>
 
-      <Dialog open={Boolean(confirm)} onOpenChange={(v) => !v && !paying && setConfirm(null)}>
+      <Dialog open={Boolean(confirm) && !confirmHidden} onOpenChange={(v) => !v && !paying && !mandate.busy && setConfirm(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{confirm?.quote.mode === "change" ? "Confirm Plan Change" : "Confirm Subscription"}</DialogTitle>
@@ -221,23 +284,30 @@ function PlanTab({ target, account, methods, catalog, reload }) {
             <div className="space-y-3">
               <div className="divide-y divide-line rounded-lg border border-line text-[13px]">
                 {confirm.quote.lines.map((l, i) => (
-                  <div key={i} className="flex justify-between gap-3 px-3 py-2"><span className="text-ink-2">{l.description}</span><span className={cn("tabular-nums", l.amount_cents < 0 ? "text-emerald-300" : "text-ink")}>{fmtUsd(l.amount_cents)}</span></div>
+                  <div key={i} className="flex justify-between gap-3 px-3 py-2"><span className="text-ink-2">{l.description}</span><span className={cn("tabular-nums", l.amount_cents < 0 ? "text-emerald-300" : "text-ink")}>{money(l.amount_cents)}</span></div>
                 ))}
-                {confirm.quote.credit_cents > 0 && confirm.quote.net_cents > 0 && <div className="flex justify-between px-3 py-2 text-emerald-300"><span>Account credit applied</span><span className="tabular-nums">-{fmtUsd(Math.min(confirm.quote.credit_cents, confirm.quote.net_cents))}</span></div>}
-                <div className="flex justify-between bg-surface-2 px-3 py-2 font-semibold text-ink"><span>{confirm.quote.net_cents < 0 ? "Credit to account" : "Due today"}</span><span className="tabular-nums">{fmtUsd(confirm.quote.net_cents < 0 ? -confirm.quote.net_cents : Math.max(confirm.quote.net_cents - (confirm.quote.credit_cents || 0), 0))}</span></div>
+                {confirm.quote.credit_cents > 0 && confirm.quote.net_cents > 0 && <div className="flex justify-between px-3 py-2 text-emerald-300"><span>Account credit applied</span><span className="tabular-nums">-{money(Math.min(confirm.quote.credit_cents, confirm.quote.net_cents))}</span></div>}
+                <div className="flex justify-between bg-surface-2 px-3 py-2 font-semibold text-ink"><span>{confirm.quote.net_cents < 0 ? "Credit to account" : "Due today"}</span><span className="tabular-nums">{money(confirm.quote.net_cents < 0 ? -confirm.quote.net_cents : Math.max(confirm.quote.net_cents - (confirm.quote.credit_cents || 0), 0))}</span></div>
               </div>
               <p className="text-[12.5px] text-ink-3">Next renewal {fmtDate(confirm.quote.period_end)}.</p>
               {confirm.quote.blocked_reason && <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">{confirm.quote.blocked_reason}</p>}
               {account.default_payment_method_id ? (
-                <p className="text-[12.5px] text-ink-2">Charged to {(() => { const m = methods.find((x) => x.id === account.default_payment_method_id); return m ? `${m.brand} •••• ${m.last4}` : "your default card"; })()}.</p>
+                <p className="text-[12.5px] text-ink-2">Charged to {defaultMethod ? describePaymentMethod(defaultMethod, currency).label : rz ? "your AutoPay method" : "your default card"}.</p>
+              ) : rz ? (
+                setupUi.locked
+                  ? <LockedAction lock={setupUi.locked} label="Set up AutoPay" icon={Plus}>Set Up AutoPay</LockedAction>
+                  : <Button variant="outline" size="sm" onClick={setUpFromConfirm} disabled={mandate.busy}>{mandate.busy ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <Plus aria-hidden="true" className="w-3.5 h-3.5" />} {mandate.busy ? STAGE_LABEL[mandate.stage] : "Set Up AutoPay"}</Button>
               ) : (
                 <Button variant="outline" size="sm" onClick={() => setAddCard(true)}><Plus aria-hidden="true" className="w-3.5 h-3.5" /> Add Payment Method</Button>
+              )}
+              {rz && currency === "INR" && confirm.quote.net_cents > 1500000 && (
+                <p className="text-[12.5px] text-ink-3">This payment is above {fmtMoney(1500000, "INR", { trimZeros: true })}, so Razorpay asks you to approve it after you confirm.</p>
               )}
             </div>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(null)} disabled={paying}>Cancel</Button>
-            <Button onClick={doSubscribe} disabled={paying || !account.default_payment_method_id || Boolean(confirm?.quote.blocked_reason)}>{paying && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {paying ? "Processing…" : "Confirm and Pay"}</Button>
+            <Button onClick={doSubscribe} disabled={paying || mandate.busy || !account.default_payment_method_id || Boolean(confirm?.quote.blocked_reason)}>{paying && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} {paying ? "Processing…" : "Confirm and Pay"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -252,7 +322,7 @@ function PlanTab({ target, account, methods, catalog, reload }) {
           </DialogHeader>
           <div className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] leading-5 text-red-200">
             <b className="font-semibold">Data deletion:</b> 90 days after access ends, your agency, every sub-account and all their data (contacts, conversations, workflows, sites…) are permanently deleted.
-            You can reactivate any time before then. Need a break instead? Pause your account for {fmtUsd(account.pause_price_cents || 2700)}/month to keep everything.
+            You can reactivate any time before then. Need a break instead? Pause your account for {money(account.pause_price_cents || 2700)}/month to keep everything.
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCancelOpen(false)}>Keep Plan</Button>
@@ -265,7 +335,7 @@ function PlanTab({ target, account, methods, catalog, reload }) {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Pause Your Account?</DialogTitle>
-            <DialogDescription>Switch to the Pause plan for {fmtUsd(account.pause_price_cents || 2700)}/month, charged today. Your data is kept.</DialogDescription>
+            <DialogDescription>Switch to the Pause plan for {money(account.pause_price_cents || 2700)}/month, charged today. Your data is kept.</DialogDescription>
           </DialogHeader>
           <ul className="list-disc space-y-1.5 pl-4 text-[12.5px] text-ink-2">
             <li>You, your team and every sub-account user lose access until you reactivate.</li>
@@ -275,13 +345,15 @@ function PlanTab({ target, account, methods, catalog, reload }) {
           </ul>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPauseOpen(false)}>Keep My Plan</Button>
-            <Button disabled={busy} onClick={() => act("pause", "Account paused")}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Pause for {fmtUsd(account.pause_price_cents || 2700)}/mo</Button>
+            <Button disabled={busy} onClick={() => act("pause", "Account paused")}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Pause for {money(account.pause_price_cents || 2700)}/mo</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <CardDialog open={addCard} onClose={() => setAddCard(false)} testCards={catalog.test_cards}
-        onSubmit={async (card) => { await bill(target, "add_card", { card, makeDefault: true }); toast.success("Card added"); await reload(); }} />
+      {!rz && (
+        <CardDialog open={addCard} onClose={() => setAddCard(false)} testCards={catalog.test_cards}
+          onSubmit={async (card) => { await bill(target, "add_card", { card, makeDefault: true }); toast.success("Card added"); await reload(); }} />
+      )}
     </div>
   );
 }
@@ -317,8 +389,9 @@ function PlanUsage() {
 }
 
 /* ============================================================== add-ons tab */
-export function AddonsList({ target, account, catalog, reload }) {
+export function AddonsList({ target, account, catalog, reload, provider = null }) {
   const [busy, setBusy] = useState(null);
+  const planCurrency = catalogCurrency(catalog, provider || { currency: account?.currency });
   const toggle = async (addon, enabled) => {
     setBusy(addon.id);
     try {
@@ -343,7 +416,7 @@ export function AddonsList({ target, account, catalog, reload }) {
               </div>
               <p className="mt-1 flex-1 text-[12.5px] leading-5 text-ink-3">{a.desc}</p>
               <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
-                <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtUsd(price)}<span className="text-[12px] font-normal text-ink-3"> / {account.interval === "yearly" ? "yr" : "mo"}</span></span>
+                <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(price, planCurrency)}<span className="text-[12px] font-normal text-ink-3"> / {account.interval === "yearly" ? "yr" : "mo"}</span></span>
                 <Button size="sm" variant={on ? "outline" : "default"} disabled={busy === a.id || !canBuy} onClick={() => toggle(a, !on)}>
                   {busy === a.id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}{on ? "Remove Add-on" : "Enable Add-on"}
                 </Button>
@@ -357,7 +430,9 @@ export function AddonsList({ target, account, catalog, reload }) {
 }
 
 /* ============================================================ rebilling tab */
-function RebillingTab({ target, account, catalog, reload }) {
+function RebillingTab({ target, account, catalog, reload, currency = "USD", planCurrency = "USD" }) {
+  const micros = (v, digits = 4) => fmtMicros(v, digits, currency);
+  const rate = (v) => fmtMicros(v, 4, planCurrency);
   const [on, setOn] = useState(account.rebilling.enabled);
   const [markup, setMarkup] = useState(account.rebilling.markup_percent);
   const [busy, setBusy] = useState(false);
@@ -373,8 +448,8 @@ function RebillingTab({ target, account, catalog, reload }) {
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard label="Rebilling" value={account.rebilling.enabled ? "On" : "Off"} hint={account.rebilling.enabled ? `${account.rebilling.markup_percent}% markup` : "Agency wallet pays all usage"} />
-        <StatCard label="Rebilling earnings" value={fmtMicros(account.earnings_micros, 2)} hint="Markup collected from sub-account wallets" />
-        <StatCard label="Agency wallet" value={fmtMicros(account.wallet.balance_micros, 2)} hint="Used when rebilling is off" />
+        <StatCard label="Rebilling earnings" value={micros(account.earnings_micros, 2)} hint="Markup collected from sub-account wallets" />
+        <StatCard label="Agency wallet" value={micros(account.wallet.balance_micros, 2)} hint="Used when rebilling is off" />
       </div>
       <Section title="SMS, Call and Email Rebilling" description="When on, each sub-account pays for its own usage from its own wallet at your marked-up price. You keep the difference." flush>
         <div className="px-5 pb-5">
@@ -406,9 +481,9 @@ function RebillingTab({ target, account, catalog, reload }) {
                 return (
                   <tr key={k} className={TR}>
                     <td className={cn(TD, "text-ink")}>{r.label} <span className="text-[12px] text-ink-3">/ {r.unit}</span></td>
-                    <td className={cn(TD, "text-right tabular-nums")}>{fmtMicros(r.micros)}</td>
-                    <td className={cn(TD, "text-right tabular-nums")}>{on ? fmtMicros(client) : "-"}</td>
-                    <td className={cn(TD, "text-right tabular-nums", on && "text-emerald-300")}>{on ? `+${fmtMicros(client - r.micros)}` : "-"}</td>
+                    <td className={cn(TD, "text-right tabular-nums")}>{rate(r.micros)}</td>
+                    <td className={cn(TD, "text-right tabular-nums")}>{on ? rate(client) : "-"}</td>
+                    <td className={cn(TD, "text-right tabular-nums", on && "text-emerald-300")}>{on ? `+${rate(client - r.micros)}` : "-"}</td>
                   </tr>
                 );
               })}
@@ -536,8 +611,11 @@ export default function AgencyBilling({ initialTab = "plan" }) {
   const target = useMemo(() => agencyTarget(user), [user?.agencyId]);
   const [tab, setTab] = useState(initialTab);
   const { data, loading, error, reload } = useAsync(async () => {
-    const [overview, cat] = await Promise.all([bill(target, "overview"), fetchCatalog()]);
-    return { overview, cat };
+    // summary carries the payment provider (Razorpay / Stripe / mock); an older server without it keeps the card flows.
+    const [overview, cat, summary] = await Promise.all([
+      bill(target, "overview"), fetchCatalog(), bill(target, "summary").catch(() => null),
+    ]);
+    return { overview, cat, summary };
   }, [target.agencyId]);
 
   const header = (extra) => (
@@ -551,10 +629,16 @@ export default function AgencyBilling({ initialTab = "plan" }) {
   if (loading && !data) return <Page>{header()}<Loading label="Loading billing…" /></Page>;
   if (error) return <Page>{header()}<ErrorBox message={error} onRetry={reload} /></Page>;
 
-  const { overview, cat } = data;
+  const { overview, cat, summary } = data;
   const account = overview.account;
+  const provider = normalizeProvider(providerFrom(summary, overview), cat);
+  const currency = billingCurrency({ provider, account });
+  const planCurrency = catalogCurrency(cat, provider);
   const visibleTabs = TABS.filter((t) => (t.id !== "rebilling" || account.entitlements.features.rebilling) && (t.id !== "sandbox" || user?.isPlatformAdmin));
-  const common = { target, account, methods: overview.payment_methods, catalog: cat, testCards: cat.test_cards, rateCard: cat.rate_card, reload };
+  const common = {
+    target, account, methods: overview.payment_methods, catalog: cat, testCards: cat.test_cards, rateCard: cat.rate_card, reload,
+    provider, currency, planCurrency, invoices: overview.invoices || [],
+  };
   const activeTab = tab === "rebilling" && !account.entitlements.features.rebilling ? "plan" : tab;
 
   return (
@@ -565,11 +649,12 @@ export default function AgencyBilling({ initialTab = "plan" }) {
           : null,
         tabs: <PageTabs items={visibleTabs.map((t) => ({ key: t.id, label: t.label }))} value={activeTab} onChange={setTab} />,
       })}
+      <TestModeNotice provider={provider} />
       {tab === "plan" && <PlanTab {...common} />}
       {tab === "payment-methods" && <PaymentMethodsPanel {...common} />}
-      {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} />}
+      {tab === "history" && <InvoicesPanel target={target} account={account} onChanged={reload} provider={provider} currency={currency} />}
       {tab === "wallet" && <WalletPanel {...common} isAgency />}
-      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency />}
+      {tab === "usage" && <UsagePanel target={target} rateCard={cat.rate_card} isAgency currency={currency} rateCurrency={planCurrency} />}
       {tab === "addons" && <AddonsList {...common} />}
       {tab === "rebilling" && account.entitlements.features.rebilling && <RebillingTab {...common} />}
       {tab === "details" && <BillingDetailsPanel target={target} account={account} reload={reload} />}

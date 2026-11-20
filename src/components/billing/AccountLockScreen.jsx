@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, PauseCircle, ShieldAlert, Clock, Mail, Phone, Loader2, LogOut, CreditCard } from "lucide-react";
@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
 import { useEntitlements } from "@/lib/EntitlementsContext";
 import { agencyTarget, bill, subTarget, catalog as fetchCatalog } from "@/lib/billingApi";
+import { chargeOutcome, isRazorpay, normalizeProvider, PENDING_MESSAGE, providerFrom } from "@/lib/billingProviderModel";
 import { CardDialog, fmtDate } from "./shared";
+import { STAGE_LABEL, busyButtonProps, useMandateSetup, usePayInvoice } from "./razorpay";
 import RequestAccessButton from "@/components/access/RequestAccessButton";
 import WorkspaceDeletionSection from "@/components/settings/WorkspaceDeletionSection";
 import ExportDataSection from "@/components/settings/ExportDataSection";
@@ -92,11 +94,56 @@ export default function AccountLockScreen({ accountId = null }) {
     ent.refresh?.();
   };
 
+  // SaaS client on a Razorpay account: AutoPay in Razorpay Checkout instead of the card form.
+  const subT = useMemo(() => (accountId ? subTarget(accountId) : null), [accountId]);
+  const [saasSummary, setSaasSummary] = useState(null);
+  useEffect(() => {
+    if (!saasCanFix || !subT) return undefined;
+    let on = true;
+    bill(subT, "summary").then((r) => on && setSaasSummary(r)).catch(() => {});
+    return () => { on = false; };
+  }, [saasCanFix, subT]);
+  const saasProvider = normalizeProvider(providerFrom(saasSummary));
+  const rzFix = saasCanFix && isRazorpay(saasProvider);
+  const fixRef = useRef(null);
+  const mandate = useMandateSetup({ target: subT, provider: saasProvider, currency: saasProvider.currency });
+  const payInv = usePayInvoice({ target: subT, provider: saasProvider, onDone: () => ent.refresh?.() });
+  const rzBusy = busy || mandate.busy || payInv.busy;
+  const saasPayRazorpay = async () => {
+    // A failed payment means a new AutoPay; a cancelled subscription with AutoPay on file just reactivates.
+    if (reason !== "saas_canceled" || !saasSummary?.account?.default_payment_method_id) {
+      const r = await mandate.setUp({ returnFocusTo: fixRef.current });
+      if (!r.ok) return;
+    }
+    setBusy(true);
+    try {
+      const res = await bill(subT, "saas_reactivate");
+      const out = chargeOutcome(res);
+      if (out.kind === "succeeded") toast.success("Payment succeeded - your account is active again");
+      else if (out.kind === "failed") toast.error(out.message);
+      else if (out.kind === "requires_action" && res?.invoice?.id) await payInv.pay(res.invoice, { returnFocusTo: fixRef.current });
+      else toast(out.message || PENDING_MESSAGE);
+    } catch (e) {
+      if (/already active/i.test(e.message)) toast.success("Your account is active again");
+      else toast.error(e.message);
+    } finally {
+      setBusy(false);
+      ent.refresh?.();
+    }
+  };
+
   const calm = reason === "paused" || reason === "subaccount_paused";
   const primary = ownerCanFix && reason === "paused"
     ? <Button disabled={busy} onClick={reactivatePaused}>{busy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />} Reactivate Account</Button>
     : ownerCanFix
       ? <Button onClick={() => navigate("/settings?tab=billing")}>{reason === "payment_failed" ? "Update Card and Pay" : "Reactivate Account"}</Button>
+      : rzFix
+        ? (
+          <Button ref={fixRef} {...busyButtonProps(rzBusy)} onClick={() => { if (!rzBusy) saasPayRazorpay(); }}>
+            {rzBusy && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
+            {mandate.busy ? STAGE_LABEL[mandate.stage] : payInv.busy ? STAGE_LABEL[payInv.stage] : reason === "saas_canceled" ? "Reactivate Subscription" : "Set Up AutoPay and Pay"}
+          </Button>
+        )
       : saasCanFix
         ? <Button disabled={busy} onClick={openCard}>{reason === "saas_canceled" ? "Reactivate Subscription" : "Update Card and Pay"}</Button>
         : ask
@@ -147,7 +194,7 @@ export default function AccountLockScreen({ accountId = null }) {
         )}
       </div>
 
-      {saasCanFix && (
+      {saasCanFix && !rzFix && (
         <CardDialog open={cardOpen} onClose={() => setCardOpen(false)} onSubmit={saasPay} testCards={testCards}
           title="Update Payment Method" cta="Save Card and Pay" />
       )}
