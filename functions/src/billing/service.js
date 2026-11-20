@@ -1,23 +1,44 @@
 /**
- * Billing service (provider-agnostic, Firestore-backed).
+ * Billing service (provider-agnostic, Firestore-backed). The system of record for platform and SaaS billing:
+ * plans, proration, add-ons, dunning, wallets. The payment provider (providers/registry.js: Razorpay, legacy
+ * Stripe, mock) is only the rail.
  *
  * createBillingService({ db, provider, clock }) -> service object.
- * `db` is the Admin Firestore instance (or a test fake), `provider` is the
- * payment adapter from provider.js, `clock` returns epoch ms (injectable so
- * tests / the sandbox can time-travel).
+ * `db` is the Admin Firestore instance (or a test fake), `provider` a PaymentProvider (providers/types.js) or an
+ * old-contract provider (billing/provider.js `mock`), `clock` returns epoch ms (injectable for tests / sandbox).
+ *
+ * How money moves (B2, B3, B5, B7):
+ *   1. Every charge first writes a PENDING invoice with a deterministic id (BillingInvoice/{reference}) that
+ *      describes what happens when it is paid (`on_paid`) or fails (`on_failed`). The provider gets the attempt key
+ *      `<reference>_a<n>` as its idempotency key / order receipt.
+ *   2. The outcome - from the synchronous provider answer, a checkout confirmation or a webhook - goes through ONE
+ *      function, applyPaymentOutcome(), which flips the invoice and applies its effect to the account inside a
+ *      Firestore transaction, exactly once (succeeded -> paid + period / wallet / add-on; failed -> dunning or void;
+ *      pending -> stays pending). Out-of-order and duplicate outcomes are no-ops.
+ *   3. Money fields (wallet balance, credit, earnings, auto-recharge state) are only written inside transactions;
+ *      every other account write is a transactional field patch, so a slow provider call can no longer overwrite a
+ *      concurrent wallet debit.
+ *   4. Subscription money operations (renewal, retry, plan change, add-on, pause, reactivation) hold a per-account
+ *      lease (BillingLock/{key}), so overlapping ticks, retries and button clicks cannot charge twice.
  *
  * Collections (all written ONLY from here, never from the browser):
  *   BillingAccount/{agency_<id> | sub_<id>}   subscription, wallet, settings
- *   BillingPaymentMethod/{id}                 brand/last4/expiry only - never a PAN
- *   BillingInvoice/{id}                       every charge attempt, paid or failed
+ *   BillingPaymentMethod/{id}                 brand/last4/expiry or mandate details only - never a PAN
+ *   BillingInvoice/{reference}                every charge, with its attempts and intended effect
+ *   BillingProviderOrder/{provider}_{order}   provider order -> our invoice / setup (how webhooks find us)
+ *   BillingLock/{key}                         per-account money-operation lease
  *   WalletTransaction/{id}                    immutable wallet ledger
  *   BillingUsage/{agency_<id>_<YYYYMM>}       monthly usage roll-up (+ per sub-account)
- *   BillingEvent/{id}                         Stripe-style event log (stand-in for webhooks)
+ *   BillingEvent/{id}                         event log
+ *   BillingConfig/prices                      prices per non-USD currency (server only), BillingConfig/razorpay
  *   SaasPlan, SaasSubscription                agency reselling (SaaS mode)
  */
+const crypto = require("node:crypto");
 const core = require("./core");
 const { createLifecycle } = require("./lifecycle");
 const { ensureDefaultPipelines } = require("../lib/pipelines");
+const { asPaymentProvider } = require("./providers/legacy");
+const { providerInfo } = require("./providers/registry");
 
 class BillingError extends Error {
   constructor(code, message) {
@@ -34,10 +55,109 @@ const strip = (o) => {
   return rest;
 };
 
-function createBillingService({ db, provider, clock = () => Date.now(), lifecycle = null }) {
+// ------------------------------------------------------------ constants ----
+const LOCK_MS = 2 * 60 * 1000; // money-operation lease; also "an attempt this old that is still pending was interrupted"
+const AR_PENDING_TTL_MS = 4 * core.DAY; // an async auto-recharge (Razorpay: debited ~36 h later) blocks the next one this long
+const AR_BACKOFF_MS = [10 * 60 * 1000, 60 * 60 * 1000, 6 * 60 * 60 * 1000, 24 * 60 * 60 * 1000];
+const AR_MAX_FAILURES = 4; // then auto-recharge switches itself off (and says so)
+const CHECKOUT_TTL_MS = core.DAY; // an unpaid one-off checkout (plan change, top-up) expires after a day
+const CHECKOUT_BUSY_MS = 60 * 60 * 1000; // the tick leaves an invoice alone while its checkout is this fresh
+const PRICE_CACHE_MS = 30 * 1000;
+const MICROS_PER_MINOR = core.MICROS_PER_CENT; // 1 cent = 1 paisa = 10,000 micros
+const PAID = ["paid", "refunded", "partially_refunded"];
+const RENEWABLE = ["trialing", "active", "past_due", "unpaid", "paused"];
+const DUNNABLE = ["trialing", "active", "past_due", "paused"];
+const DUE_STATUSES = ["active", "trialing", "past_due", "paused"];
+const LOCK_CLEAR = {
+  trial_end: null, cancel_at_period_end: false, canceled_at: null, terminated_at: null, deletion_reminders_sent: [],
+  attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, pause: null,
+};
+
+const hashKey = (...parts) => crypto.createHash("sha256").update(parts.map((p) => (p === undefined || p === null ? "" : String(p))).join("|")).digest("base64url").slice(0, 22);
+/** Deterministic invoice reference (<= 26 chars, so `<ref>_a<n>` fits Razorpay's 40-char receipt). */
+const invoiceIdFor = (kind, ...parts) => `${kind}_${hashKey(...parts)}`;
+const curOf = (acc) => String(acc?.currency || "usd").toLowerCase();
+const dueOf = (inv) => inv.total_minor ?? inv.total_cents ?? 0;
+const onFailedOf = (inv) => inv.on_failed || (["subscription", "saas"].includes(inv.type) ? "dunning" : "void");
+const isoOrNull = (ms) => (ms ? new Date(ms).toISOString() : null);
+
+function fmtMoney(minor, currency = "usd") {
+  const cur = String(currency).toLowerCase();
+  const major = (Number(minor) || 0) / 100;
+  const n = major.toLocaleString(cur === "inr" ? "en-IN" : "en-US", { maximumFractionDigits: 2 });
+  return cur === "usd" ? `$${n}` : cur === "inr" ? `₹${n}` : `${n} ${cur.toUpperCase()}`;
+}
+
+/** Prices for USD accounts: the code catalogue (core.js), unchanged. */
+const USD_BOOK = {
+  currency: "usd",
+  available: true,
+  plan: (id, interval) => {
+    const p = core.getPlan(id);
+    if (!p) throw bad("Unknown plan.");
+    return core.planPrice(p, interval);
+  },
+  addon: (id) => core.getAddon(id)?.price_monthly ?? null,
+  pause: () => core.PAUSE_PRICE_CENTS,
+  wallet: () => ({ topupMin: 500, topupMax: 500000, rechargeMin: 1000, rechargeMax: 500000, thresholdMin: 500 }),
+  usage: (category) => core.RATE_CARD[category]?.micros ?? null,
+};
+
+/**
+ * Prices for another currency from BillingConfig/prices[<CUR>] (server-only, set by the owner), e.g.
+ *   { INR: { starter: { month, year }, unlimited: {...}, agency_pro: {...}, addons: { workflow_premium: { month } | n },
+ *            pause: { month } | n, wallet: { topup_min, topup_max, recharge_min?, recharge_max?, threshold_min? },
+ *            usage: { sms_outbound: <micros per unit>, ... } } }   (all amounts in minor units; usage in micros)
+ * A missing price refuses the operation: nothing is ever charged at a guessed price.
+ */
+function makeBook(currency, table) {
+  const CUR = currency.toUpperCase();
+  const missing = () => precondition(`Prices in ${CUR} are not set yet.`);
+  const amount = (v, field) => {
+    const n = v !== null && typeof v === "object" ? v[field] : v;
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  };
+  return {
+    currency,
+    available: Boolean(table),
+    plan(id, interval) {
+      if (!core.getPlan(id)) throw bad("Unknown plan.");
+      const n = amount(table?.[id], interval === "yearly" ? "year" : "month");
+      if (n === null) throw missing();
+      return n;
+    },
+    addon(id) {
+      if (!core.getAddon(id)) return null;
+      const n = amount(table?.addons?.[id], "month");
+      if (n === null) throw missing();
+      return n;
+    },
+    pause() {
+      const n = amount(table?.pause, "month");
+      if (n === null) throw missing();
+      return n;
+    },
+    wallet() {
+      const w = table?.wallet || {};
+      const min = amount(w.topup_min);
+      const max = amount(w.topup_max);
+      if (min === null || max === null || min > max) throw precondition(`Wallet top-up limits in ${CUR} are not set yet.`);
+      return { topupMin: min, topupMax: max, rechargeMin: amount(w.recharge_min) ?? min, rechargeMax: amount(w.recharge_max) ?? max, thresholdMin: amount(w.threshold_min) ?? 0 };
+    },
+    usage(category) {
+      const n = table?.usage?.[category];
+      return Number.isSafeInteger(n) && n >= 0 ? n : null;
+    },
+  };
+}
+
+function createBillingService({ db, provider: rawProvider, clock = () => Date.now(), lifecycle = null }) {
+  const provider = asPaymentProvider(rawProvider);
   const col = (n) => db.collection(n);
   const iso = (ms) => new Date(ms).toISOString();
   const lc = lifecycle || createLifecycle({ db, clock });
+  const warned = new Set();
+  const warnOnce = (key, msg) => { if (!warned.has(key)) { warned.add(key); console.warn(msg); } };
 
   // ------------------------------------------------------------ accounts ----
   const agencyKey = (id) => `agency_${id}`;
@@ -48,10 +168,39 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return snap.exists ? { id: key, ...snap.data() } : null;
   }
 
+  /**
+   * Writes a whole account (status / settings changes computed from `acc`) inside a transaction, keeping the money
+   * fields as they are NOW in Firestore: wallet balance, credit, earnings, auto-recharge state, provider customers.
+   */
   async function saveAccount(acc) {
     acc.updated_at = iso(clock());
-    await col("BillingAccount").doc(acc.id).set(strip(acc));
+    const ref = col("BillingAccount").doc(acc.id);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const cur = snap.exists ? snap.data() : null;
+      const next = strip(acc);
+      if (cur) {
+        next.wallet = { ...(next.wallet || cur.wallet || {}), balance_micros: cur.wallet?.balance_micros ?? next.wallet?.balance_micros ?? 0 };
+        for (const f of ["credit_cents", "earnings_micros", "auto_recharge_state", "provider_customers"]) if (f in cur) next[f] = cur[f];
+      }
+      tx.set(ref, next);
+    });
     return acc;
+  }
+
+  /** Field-level update in a transaction: `patch` is an object or (current) => object. Returns the new account. */
+  async function patchAccount(key, patch) {
+    const ref = col("BillingAccount").doc(key);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw precondition("Billing account not found.");
+      const cur = snap.data();
+      const p = typeof patch === "function" ? patch({ id: key, ...cur }) : patch;
+      const { id: _ignored, ...fields } = p || {};
+      const next = { ...cur, ...fields, updated_at: iso(clock()) };
+      tx.set(ref, next);
+      return { id: key, ...next };
+    });
   }
 
   async function ensureAccount(key) {
@@ -70,15 +219,24 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       const s = await col("SubAccount").doc(ownerId).get();
       if (s.exists) { agencyId = s.data().agency_id || null; name = s.data().name || ""; email = s.data().email || s.data().owner_email || ""; }
     }
+    // A sub-account pays in its agency's currency; a new agency in the provider's.
+    let currency = provider.capabilities.defaultCurrency || "usd";
+    if (!isAgency && agencyId) {
+      const ag = await getAccount(agencyKey(agencyId));
+      if (ag) currency = curOf(ag);
+    }
 
-    const cust = await provider.createCustomer({ email, name });
+    // Razorpay customers are created when a payment method is first set up, not for every account.
+    const cust = provider.capabilities.eagerCustomer ? await provider.createCustomer({ email, name, reference: key }) : null;
     const now = clock();
     const acc = {
       id: key,
       scope: isAgency ? "agency" : "subaccount",
       owner_id: ownerId,
       agency_id: agencyId,
-      customer_id: cust.id,
+      currency,
+      customer_id: cust?.customerId || null,
+      customer_provider: cust ? provider.name : null,
       plan_kind: "platform",
       plan_id: isAgency ? core.DEFAULT_TRIAL_PLAN : null,
       interval: "monthly",
@@ -112,7 +270,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       if (again) return again;
       throw err;
     }
-    await emit("customer.created", acc, { customer: cust.id });
+    if (cust) await emit("customer.created", acc, { customer: cust.customerId });
     return acc;
   }
 
@@ -127,6 +285,60 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       });
     } catch (e) {
       console.warn("[billing] event log failed:", e.message);
+    }
+  }
+
+  // -------------------------------------------------------------- prices ----
+  let priceCache = null;
+  async function priceConfig() {
+    if (priceCache && Date.now() - priceCache.at < PRICE_CACHE_MS) return priceCache.data;
+    const snap = await col("BillingConfig").doc("prices").get();
+    priceCache = { at: Date.now(), data: (snap.exists && snap.data()) || {} };
+    return priceCache.data;
+  }
+  async function priceBook(currency) {
+    const cur = String(currency || "usd").toLowerCase();
+    if (cur === "usd") return USD_BOOK;
+    const cfg = await priceConfig();
+    return makeBook(cur, cfg[cur.toUpperCase()] || null);
+  }
+  const bookFor = (acc) => priceBook(curOf(acc));
+  const accountBasePrice = (acc, book) => {
+    if (acc.plan_kind === "saas") return Number(acc.price_cents) || 0;
+    const plan = core.getPlan(acc.plan_id);
+    return plan ? book.plan(plan.id, acc.interval) : 0;
+  };
+  const addonsTotal = (acc, book, interval = acc.interval) =>
+    Object.keys(acc.addons || {}).reduce((s, id) => s + (book.addon(id) || 0), 0) * (interval === "yearly" ? 12 : 1);
+
+  // -------------------------------------------------------------- locks ----
+  /** Takes the account's money-operation lease. Returns a lease id, or null when someone else holds it. */
+  async function claimAccount(key, op, leaseMs = LOCK_MS) {
+    const ref = col("BillingLock").doc(key);
+    const id = `${op}:${crypto.randomBytes(6).toString("hex")}`;
+    const ok = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const now = clock();
+      if (snap.exists && snap.data().id && snap.data().until > now) return false;
+      tx.set(ref, { id, op, until: now + leaseMs, taken_at: iso(now) });
+      return true;
+    });
+    return ok ? id : null;
+  }
+  async function releaseAccount(key, leaseId) {
+    const ref = col("BillingLock").doc(key);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists && snap.data().id === leaseId) tx.set(ref, { id: null, op: null, until: 0, released_at: iso(clock()) });
+    });
+  }
+  async function withAccountLock(key, op, fn) {
+    const leaseId = await claimAccount(key, op);
+    if (!leaseId) throw new BillingError("aborted", "Another payment for this account is in progress. Try again in a minute.");
+    try {
+      return await fn();
+    } finally {
+      await releaseAccount(key, leaseId).catch((e) => console.warn(`[billing] lock release ${key}:`, e.message));
     }
   }
 
@@ -145,16 +357,49 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return { id, ...snap.data() };
   }
 
+  const customerIdFor = (acc) => acc.provider_customers?.[provider.name] || (provider.capabilities.eagerCustomer ? acc.customer_id || null : null);
+  const prefillFor = (acc) => {
+    const bd = acc.billing_details || {};
+    return { name: bd.name || "", email: bd.email || "", contact: bd.phone || "" };
+  };
+
+  /** The provider customer for this account, created on first use (Razorpay). */
+  async function ensureProviderCustomer(acc) {
+    const existing = customerIdFor(acc);
+    if (existing) return existing;
+    const bd = acc.billing_details || {};
+    const { customerId } = await provider.createCustomer({ name: bd.name, email: bd.email, contact: bd.phone, reference: acc.id });
+    await patchAccount(acc.id, (cur) => ({ provider_customers: { ...(cur.provider_customers || {}), [provider.name]: customerId } }));
+    acc.provider_customers = { ...(acc.provider_customers || {}), [provider.name]: customerId };
+    return customerId;
+  }
+
+  /** Can the current provider charge this saved method off-session? */
+  async function chargeablePaymentMethod(acc, pmId = null) {
+    const pm = await getPaymentMethod(pmId || acc.default_payment_method_id, acc.id);
+    if (!pm) return { ok: false, code: "no_payment_method", message: "No payment method on file." };
+    const usable = pm.provider ? pm.provider === provider.name : provider.capabilities.serverCardForm !== null;
+    if (!usable) return { ok: false, code: "payment_method_unusable", message: "Your saved payment method can't be used for automatic payments any more. Add a payment method again in Settings → Billing." };
+    if (pm.status === "inactive") return { ok: false, code: "payment_method_inactive", message: "Your bank cancelled or rejected the automatic-payment authorisation. Set up a payment method again in Settings → Billing." };
+    if (pm.status === "pending") return { ok: false, code: "payment_method_pending", message: "Your bank has not confirmed the automatic-payment authorisation yet." };
+    return { ok: true, pm };
+  }
+
+  /** Legacy card form (mock: Stripe test cards; Stripe: a pm_ id from Stripe Elements). */
   async function addPaymentMethod(key, cardInput, { makeDefault = false } = {}) {
+    const form = provider.capabilities.serverCardForm;
+    if (!form) throw precondition("Add a payment method with the secure checkout (Settings → Billing → Add payment method).");
     const acc = await ensureAccount(key);
-    // Live Stripe: the browser already tokenised the card (Stripe Elements + SetupIntent); we only get a pm_ id
-    // and read the brand / last 4 / expiry back from Stripe. Test mode validates Stripe's test-card numbers.
-    const live = provider.name === "stripe";
+    const live = form === "stripe_elements";
     let v;
     if (live) {
       if (!/^pm_[A-Za-z0-9_]+$/.test(String(cardInput?.payment_method_id || ""))) throw bad("Add the card with the secure card form.");
       v = { ok: true, card: { payment_method_id: String(cardInput.payment_method_id) } };
     } else {
+      // B1: an explicit mock in production takes published test cards only, so real card numbers never reach us.
+      if (provider.capabilities.testCardsOnly && !core.TEST_CARDS[core.digitsOnly(cardInput?.number)]) {
+        throw bad("Payments are in test mode: only test card numbers are accepted. No card was saved.");
+      }
       v = core.validateCard(cardInput, clock());
       if (!v.ok) throw bad(v.error);
     }
@@ -171,7 +416,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     }
     const isDefault = makeDefault || existing.length === 0;
     if (live && existing.some((p) => p.provider_id === attached.id)) throw bad("This card is already saved.");
-    const pm = { account_key: key, provider_id: attached.id, ...v.card, is_default: isDefault, created_at: iso(clock()) };
+    const pm = { account_key: key, provider: provider.name, provider_id: attached.id, ...v.card, is_default: isDefault, created_at: iso(clock()) };
     const ref = await col("BillingPaymentMethod").add(pm);
     if (isDefault) await applyDefault(acc, ref.id, existing);
     await emit("payment_method.attached", acc, { payment_method: attached.id, last4: v.card.last4 });
@@ -190,7 +435,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     const snap = await col("BillingPaymentMethod").doc(pmId).get();
     if (snap.exists && !snap.data().is_default) await col("BillingPaymentMethod").doc(pmId).set({ ...snap.data(), is_default: true });
     acc.default_payment_method_id = pmId;
-    await saveAccount(acc);
+    await patchAccount(acc.id, { default_payment_method_id: pmId });
   }
 
   async function setDefaultPaymentMethod(key, pmId) {
@@ -211,125 +456,578 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (needsCard && others.length === 0) {
       throw precondition("Add another card before removing this one: it is used for your subscription or wallet auto-recharge.");
     }
-    await provider.detachCard(pm.provider_id);
+    // Only the provider that saved it can cancel it (a mock card under Razorpay has nothing to cancel).
+    if ((pm.provider || (provider.capabilities.serverCardForm ? provider.name : null)) === provider.name) {
+      await provider.cancelPaymentMethod({ customerId: pm.customer_id || customerIdFor(acc), tokenId: pm.provider_id });
+    }
     await col("BillingPaymentMethod").doc(pmId).delete();
     if (acc.default_payment_method_id === pmId) {
       acc.default_payment_method_id = null;
-      await saveAccount(acc);
+      await patchAccount(key, { default_payment_method_id: null });
       if (others[0]) await applyDefault(acc, others[0].id, others);
     }
     await emit("payment_method.detached", acc, { last4: pm.last4 });
     return { ok: true };
   }
 
-  // ------------------------------------------------------------- billing ----
+  /** Mandate limits for Razorpay setups (BillingConfig/razorpay, owner-editable; defaults = the RBI no-AFA limit). */
+  async function mandateSettings() {
+    const snap = await col("BillingConfig").doc("razorpay").get();
+    const c = (snap.exists && snap.data()) || {};
+    const limit = provider.capabilities.mandateAuthLimitMinor || 1500000;
+    const ok = (n) => Number.isSafeInteger(n) && n >= 100;
+    return {
+      maxAmountMinor: ok(c.mandate_max_amount_minor) ? c.mandate_max_amount_minor : limit,
+      emandateMaxAmountMinor: ok(c.emandate_max_amount_minor) ? c.emandate_max_amount_minor : limit,
+      expireYears: Number.isInteger(c.mandate_expire_years) && c.mandate_expire_years >= 1 && c.mandate_expire_years <= 30 ? c.mandate_expire_years : 10,
+    };
+  }
+
   /**
-   * Charges the default card for `lines`, writes an invoice either way and
-   * returns { ok, invoice }. Applies customer credit first (Stripe customer
-   * balance). Mutates `acc` (credit) - caller must saveAccount.
+   * A USD (mock-era) account that has never paid real money and holds no balance moves to the provider's currency
+   * when it first uses it. Anything else needs a deliberate migration (B17), so it is refused with a clear message.
    */
+  async function adoptProviderCurrency(acc) {
+    const want = provider.capabilities.defaultCurrency;
+    const cur = curOf(acc);
+    if (!want || cur === want || (provider.capabilities.currencies || []).includes(cur)) return acc;
+    const invoices = await listInvoices(acc.id);
+    const realPaid = invoices.some((i) => PAID.includes(i.status) && i.provider && i.provider !== "mock" && dueOf(i) > 0);
+    if (realPaid || (acc.wallet?.balance_micros || 0) !== 0 || (Number(acc.credit_cents) || 0) > 0) {
+      throw precondition(`This account is billed in ${cur.toUpperCase()}, which ${provider.name} cannot charge. Contact support to move it to ${want.toUpperCase()}.`);
+    }
+    return patchAccount(acc.id, { currency: want });
+  }
+
+  /** payment_method_setup_start: a Checkout that authorises a token / mandate for automatic payments. */
+  async function startPaymentMethodSetup(key, { method = "card" } = {}) {
+    if (!provider.capabilities.hostedCheckout) throw precondition("Add a card with the card form in this payment mode.");
+    const m = String(method || "card");
+    if (!(provider.capabilities.methods || []).includes(m)) throw bad(`Unsupported payment method "${m}". Use ${(provider.capabilities.methods || []).join(", ")}.`);
+    let acc = await ensureAccount(key);
+    acc = await adoptProviderCurrency(acc);
+    const customerId = await ensureProviderCustomer(acc);
+    const cfg = await mandateSettings();
+    const reference = `pm_${hashKey(key, crypto.randomUUID())}`;
+    const { checkout, orderId } = await provider.startPaymentMethodSetup({
+      customerId, reference, method: m, currency: curOf(acc),
+      maxAmountMinor: m === "emandate" ? cfg.emandateMaxAmountMinor : cfg.maxAmountMinor,
+      frequency: "as_presented", expireAt: clock() + cfg.expireYears * 365 * core.DAY,
+      description: "Authorise automatic payments for your subscription and wallet", prefill: prefillFor(acc),
+    });
+    await col("BillingProviderOrder").doc(`${provider.name}_${orderId}`).set({
+      provider: provider.name, order_id: orderId, kind: "setup", reference, account_key: key, customer_id: customerId,
+      method: m, status: "open", created_at: iso(clock()),
+    });
+    return { checkout, reference };
+  }
+
   /**
-   * A SaaS client pays the agency, not the platform: with live Stripe the charge is a destination charge to the
-   * agency's connected account (the card stays on the platform customer). Null for everyone else.
+   * A saved payment method as the app shows it (also `overview.payment_methods`). Never the full number, email or
+   * phone. `type` card | upi | emandate; `max_amount` (= max_amount_minor) is the mandate limit in minor units;
+   * `expires_at` is ISO (cards also carry exp_month / exp_year).
    */
+  const pmView = (id, pm) => {
+    const type = pm.method || "card";
+    const brand = pm.brand || (type === "card" ? "card" : type);
+    const maxAmount = pm.max_amount_minor ?? null;
+    return {
+      id, provider: pm.provider || null, type, method: type, brand, network: brand, last4: pm.last4 || "", exp_month: pm.exp_month ?? null, exp_year: pm.exp_year ?? null,
+      label: pm.label || (pm.last4 ? `${String(brand).toUpperCase()} •••• ${pm.last4}` : String(brand).toUpperCase()), vpa: pm.vpa || null,
+      bank: pm.bank || null, bank_name: pm.bank || null, max_amount: maxAmount, max_amount_minor: maxAmount,
+      expires_at: pm.expires_at || null, expire_at: pm.expires_at || null, status: pm.status || "active",
+      is_default: Boolean(pm.is_default), created_at: pm.created_at || null,
+    };
+  };
+
+  /** payment_method_setup_complete (also run by the webhook for a setup the browser never finished). */
+  async function completePaymentMethodSetup(key, payload = {}, { verified = false } = {}) {
+    const orderId = String(payload.razorpay_order_id || "");
+    const paymentId = String(payload.razorpay_payment_id || "");
+    const signature = String(payload.razorpay_signature || "");
+    if (!orderId || !paymentId || (!verified && !signature)) throw bad("razorpay_payment_id, razorpay_order_id and razorpay_signature are required.");
+    const mapRef = col("BillingProviderOrder").doc(`${provider.name}_${orderId}`);
+    const map = await mapRef.get();
+    if (!map.exists || map.data().account_key !== key || map.data().kind !== "setup") throw bad("This payment method setup was not found. Start again.");
+    const m = map.data();
+    if (m.status === "completed" && m.payment_method_id) {
+      const done = await getPaymentMethod(m.payment_method_id, key);
+      if (done) return { paymentMethod: pmView(done.id, done) };
+    }
+    const saved = await provider.completePaymentMethodSetup({ orderId, paymentId, signature, customerId: m.customer_id, verified });
+    const acc = await ensureAccount(key);
+    const pmId = `${provider.name}_${saved.tokenId}`;
+    const d = saved.display || {};
+    const pmRef = col("BillingPaymentMethod").doc(pmId);
+    const before = await pmRef.get();
+    const pm = {
+      ...(before.exists ? before.data() : {}),
+      account_key: key, provider: provider.name, provider_id: saved.tokenId, customer_id: saved.customerId, method: saved.method,
+      brand: d.brand || saved.method, last4: d.last4 || "", exp_month: d.exp_month ?? null, exp_year: d.exp_year ?? null,
+      issuer: d.issuer || null, vpa: d.vpa || null, bank: d.bank || null, label: d.label || saved.method,
+      max_amount_minor: saved.maxAmountMinor, expires_at: saved.expiresAt ? iso(saved.expiresAt) : null, status: saved.status,
+      email: saved.email || null, contact: saved.contact || null, setup_payment_id: saved.paymentId, setup_order_id: orderId,
+      is_default: true, created_at: before.exists ? before.data().created_at : iso(clock()), updated_at: iso(clock()),
+    };
+    await pmRef.set(pm);
+    await applyDefault(acc, pmId, (await listPaymentMethods(key)).filter((p) => p.id !== pmId));
+    await mapRef.set({ ...m, status: "completed", payment_method_id: pmId, completed_at: iso(clock()) });
+    // The INR 1 authorisation payment is returned to the customer.
+    if (saved.captured && saved.authAmountMinor > 0) {
+      await provider.refund({ paymentId: saved.paymentId, amountMinor: saved.authAmountMinor, idempotencyKey: `setup_${orderId}` })
+        .catch((e) => console.warn(`[billing] auth refund ${orderId}:`, e.message));
+    }
+    await emit("payment_method.attached", acc, { payment_method: pmId, method: saved.method, last4: pm.last4, status: saved.status });
+    // A past-due account is not charged from here: the open invoice offers Pay Now (Checkout), and the next scheduled
+    // retry debits the new mandate (an off-session debit now could land next to a Pay Now payment).
+    return { paymentMethod: pmView(pmId, pm) };
+  }
+
+  // ------------------------------------------------------- money engine ----
+  function invoiceTotals(acc, lines) {
+    const total = lines.reduce((s, l) => s + l.amount_cents, 0);
+    const credit = Math.max(Number(acc.credit_cents) || 0, 0);
+    const creditUsed = total > 0 ? Math.min(credit, total) : 0;
+    const all = creditUsed > 0 ? [...lines.map((l) => ({ ...l })), { description: "Account credit applied", amount_cents: -creditUsed }] : lines.map((l) => ({ ...l }));
+    return { lines: all, subtotal: total, creditUsed, creditCreated: total < 0 ? -total : 0, due: Math.max(total - creditUsed, 0) };
+  }
+  const invoiceNumber = (now) => `INV-${new Date(now).getUTCFullYear()}${String(new Date(now).getUTCMonth() + 1).padStart(2, "0")}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+  /**
+   * Creates the pending invoice (or the next attempt on an existing one) BEFORE any money moves.
+   * States: new | paid (already done) | in_flight (an attempt is running) | stale (an interrupted attempt: re-drive
+   * it with the same key) | awaiting (an on-session checkout is open).
+   */
+  async function beginAttempt(acc, spec, now) {
+    const ref = col("BillingInvoice").doc(spec.id);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const cur = snap.exists ? snap.data() : null;
+      if (cur && PAID.includes(cur.status)) return { state: "paid", inv: { id: spec.id, ...cur } };
+      if (cur && cur.status === "pending") {
+        const started = Date.parse(cur.attempt_started_at || cur.created_at || 0) || 0;
+        return { state: now - started > LOCK_MS ? "stale" : "in_flight", inv: { id: spec.id, ...cur } };
+      }
+      if (cur && cur.status === "requires_action" && spec.session === "on" && cur.checkout) return { state: "awaiting", inv: { id: spec.id, ...cur } };
+      let base;
+      if (cur) {
+        base = { ...cur };
+      } else {
+        const t = invoiceTotals(acc, spec.lines);
+        base = {
+          account_key: acc.id, agency_id: acc.agency_id || null, type: spec.type, description: spec.description,
+          lines: t.lines, subtotal_cents: t.subtotal, total_cents: t.due, total_minor: t.due, currency: curOf(acc),
+          credit_used_minor: t.creditUsed, credit_created_minor: t.creditCreated, reference: spec.id,
+          on_paid: spec.on_paid || null, on_failed: spec.on_failed || null, session: spec.session || "off",
+          number: invoiceNumber(now), created_at: iso(now),
+          period_start: isoOrNull(spec.period_start ?? acc.current_period_start), period_end: isoOrNull(spec.period_end ?? acc.current_period_end),
+          ...(spec.invoiceExtra || {}),
+        };
+      }
+      const n = (cur?.attempt_count || 0) + 1;
+      const history = cur?.attempt_key ? [...(cur.attempts || []), { key: cur.attempt_key, status: cur.attempt_status || null, payment_id: cur.provider_charge_id || null }].slice(-10) : cur?.attempts || [];
+      const inv = {
+        ...base, status: "pending", provider: provider.name, attempt_count: n, attempt_key: `${spec.id}_a${n}`, attempt_status: "pending",
+        attempt_mode: spec.mode || "manual", attempt_started_at: iso(now), attempts: history, provider_charge_id: null, provider_order_id: null,
+        checkout: null, failure_code: null, failure_message: null, paid_at: null,
+      };
+      tx.set(ref, inv);
+      return { state: "new", inv: { id: spec.id, ...inv } };
+    });
+  }
+
+  /** Provider order -> our invoice. Written before the provider can take any payment on that order. */
+  async function recordProviderOrder(inv, orderId, kind) {
+    if (!orderId) return;
+    await col("BillingProviderOrder").doc(`${provider.name}_${orderId}`).set({
+      provider: provider.name, order_id: orderId, kind, reference: inv.id, account_key: inv.account_key,
+      attempt_key: inv.attempt_key || null, created_at: iso(clock()),
+    });
+    if (kind !== "recurring") return;
+    const ref = col("BillingInvoice").doc(inv.id);
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (s.exists && s.data().status === "pending" && s.data().attempt_key === inv.attempt_key && !s.data().provider_order_id) tx.set(ref, { ...s.data(), provider_order_id: orderId });
+    });
+  }
+
+  /** Opens (or reopens) an on-session Checkout for an invoice: the customer pays now. */
+  async function openCheckout(acc, inv) {
+    const n = (inv.checkout_count || 0) + 1;
+    const { checkout, orderId } = await provider.startOneTimePayment({
+      customerId: customerIdFor(acc), amountMinor: dueOf(inv), currency: inv.currency || curOf(acc), reference: inv.id,
+      receipt: `${inv.id}_c${n}`, description: inv.description, prefill: prefillFor(acc),
+    });
+    await recordProviderOrder(inv, orderId, "checkout");
+    const ref = col("BillingInvoice").doc(inv.id);
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists || PAID.includes(s.data().status)) return;
+      tx.set(ref, {
+        ...s.data(), status: "requires_action", attempt_status: "requires_action", checkout, checkout_order_id: orderId,
+        checkout_count: n, checkout_started_at: iso(clock()),
+      });
+    });
+    return checkout;
+  }
+
+  /**
+   * Charges an invoice: pending invoice first, then the provider, then applyPaymentOutcome.
+   * spec: { id, type, description, lines, on_paid, on_failed: "dunning"|"void"|"auto_recharge", session: "on"|"off",
+   *         mode: "auto"|"manual", pmId, period_start, period_end, now }
+   * session "on" (the customer is here) with a hosted-checkout provider returns requires_action + checkout.
+   * Returns { ok, status: succeeded|pending|failed|requires_action, invoice, account, failure, checkout, effects }.
+   */
+  const chargesCurrency = (acc) => (provider.capabilities.currencies || []).includes(curOf(acc));
+  const currencyRefusal = (acc) => precondition(`This account is billed in ${curOf(acc).toUpperCase()}, which ${provider.name} cannot charge. Contact support to move it to ${String(provider.capabilities.defaultCurrency || "").toUpperCase()}.`);
+
+  async function chargeInvoice(acc, spec) {
+    if (!provider.configured) throw precondition(`Payments are unavailable right now: ${provider.problem || "the payment provider is not configured."}`);
+    if (!chargesCurrency(acc)) throw currencyRefusal(acc);
+    const now = spec.now ?? clock();
+    const begun = await beginAttempt(acc, spec, now);
+    const inv = begun.inv;
+    if (begun.state === "paid") return { ok: true, status: "succeeded", invoice: inv, account: acc, failure: null, checkout: null, effects: {}, already: true };
+    if (begun.state === "awaiting") return { ok: false, status: "requires_action", invoice: inv, account: acc, failure: null, checkout: inv.checkout, effects: {} };
+    if (begun.state === "in_flight") return { ok: false, status: "pending", invoice: inv, account: acc, failure: null, checkout: null, effects: {}, in_flight: true };
+
+    if (dueOf(inv) <= 0) return finish(await applyPaymentOutcome({ reference: inv.id, status: "succeeded", source: "sync" }));
+
+    if (spec.session === "on" && provider.capabilities.hostedCheckout) {
+      const checkout = await openCheckout(acc, inv);
+      return { ok: false, status: "requires_action", invoice: { ...inv, status: "requires_action", checkout }, account: acc, failure: null, checkout, effects: {} };
+    }
+
+    const check = await chargeablePaymentMethod(acc, spec.pmId);
+    let result;
+    let pmDisplay = null;
+    if (!check.ok) {
+      result = { status: "failed", paymentId: null, orderId: null, failureCode: check.code, failureMessage: check.message };
+    } else {
+      const pm = check.pm;
+      pmDisplay = { brand: pm.brand || null, last4: pm.last4 || "" };
+      try {
+        result = await provider.chargeOffSession({
+          customerId: pm.customer_id || customerIdFor(acc),
+          paymentMethod: { tokenId: pm.provider_id, behavior: pm.behavior, method: pm.method || "card", maxAmountMinor: pm.max_amount_minor ?? null, email: pm.email || null, contact: pm.contact || null },
+          amountMinor: dueOf(inv), currency: inv.currency || curOf(acc), reference: inv.id, idempotencyKey: inv.attempt_key,
+          description: inv.description, email: acc.billing_details?.email || null, contact: acc.billing_details?.phone || null,
+          prefill: prefillFor(acc), orderId: begun.state === "stale" ? inv.provider_order_id || null : null,
+          onOrder: (orderId, kind) => recordProviderOrder(inv, orderId, kind),
+          transferTo: await saasDestination(acc),
+        });
+      } catch (err) {
+        // A definite refusal is a failed payment; anything uncertain (network, 5xx, provider down) leaves the attempt
+        // pending so the next run re-drives it with the same idempotency key instead of charging again.
+        const definite = err && err.name === "BillingError" && !err.retryable && !["provider_unavailable", "idempotency_conflict"].includes(err.providerCode);
+        if (!definite) throw err;
+        result = { status: "failed", paymentId: null, orderId: null, failureCode: err.providerCode || err.reason || "payment_failed", failureMessage: err.message };
+      }
+    }
+    return finish(await applyPaymentOutcome({
+      reference: inv.id, status: result.status, paymentId: result.paymentId || null, orderId: result.orderId || null,
+      failure: result.failureCode ? { code: result.failureCode, message: result.failureMessage } : null,
+      checkout: result.checkout || null, channel: "off_session", source: "sync", pmDisplay,
+    }), result);
+  }
+
+  function finish(out, result = {}) {
+    const inv = out.invoice || null;
+    const st = inv?.status;
+    const status = PAID.includes(st) ? "succeeded" : st === "requires_action" ? "requires_action" : st === "pending" ? "pending" : "failed";
+    const failure = status === "failed" || status === "requires_action"
+      ? out.failure || (inv?.failure_code ? { code: inv.failure_code, message: inv.failure_message } : result.failureCode ? { code: result.failureCode, message: result.failureMessage } : null)
+      : null;
+    return { ok: status === "succeeded", status, invoice: inv, account: out.account || null, failure, checkout: status === "requires_action" ? inv?.checkout || result.checkout || null : null, effects: out.effectResults || {} };
+  }
+
+  /** What a paid invoice does to its account (pure). */
+  function applyPaid(acc, inv, now) {
+    const a = { ...acc, wallet: { ...(acc.wallet || {}) } };
+    const op = inv.on_paid || {};
+    const kind = op.kind || (["subscription", "saas"].includes(inv.type) ? "renewal" : null);
+    const events = [["invoice.paid", { invoice: inv.id, amount: dueOf(inv), currency: inv.currency || "usd" }]];
+    const effects = [];
+    let walletTx = null;
+    a.credit_cents = Math.max((Number(a.credit_cents) || 0) - (inv.credit_used_minor || 0), 0) + (inv.credit_created_minor || 0);
+    if (kind === "plan") {
+      if (op.clear_lock) Object.assign(a, LOCK_CLEAR);
+      Object.assign(a, op.patch || {});
+      if (op.event) events.push([op.event, op.event_data || {}]);
+      for (const e of op.effects || []) effects.push(e);
+    } else if (kind === "renewal") {
+      if (RENEWABLE.includes(a.status)) {
+        const interval = op.interval || (a.pause?.active ? "monthly" : a.interval);
+        if ((inv.attempt_count || 1) <= 1 && op.period_end) {
+          // First attempt (synchronous, or a debit that completed later): the period this invoice was for.
+          let s = op.period_start;
+          let e = op.period_end;
+          if (e <= now) { s = now; e = core.addPeriod(now, interval); }
+          a.current_period_start = s;
+          a.current_period_end = e;
+        } else if (!a.current_period_end || a.current_period_end <= now) {
+          // A retry after a failure: access restarts now (unchanged GHL-style behaviour).
+          a.current_period_start = now;
+          a.current_period_end = core.addPeriod(now, interval);
+        }
+        a.status = a.pause?.active ? "paused" : "active";
+        Object.assign(a, { trial_end: null, attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, terminated_at: null, deletion_reminders_sent: [] });
+        if (a.scope === "subaccount" && a.plan_kind === "saas") effects.push({ kind: "saas_sync" });
+      } else {
+        events.push(["invoice.paid_while_inactive", { invoice: inv.id, status: a.status }]);
+      }
+    } else if (kind === "wallet_credit") {
+      const amt = Number(op.amount_micros) || 0;
+      const balance = (a.wallet.balance_micros || 0) + amt;
+      a.wallet.balance_micros = balance;
+      walletTx = {
+        account_key: a.id, agency_id: a.agency_id || null, type: op.tx_type || "topup", description: op.tx_description || "Manual top-up",
+        category: null, ref: inv.id, amount_micros: amt, balance_after_micros: balance, created_at: iso(now),
+      };
+      if (op.tx_type === "auto_recharge") {
+        const st = a.auto_recharge_state || {};
+        const mine = !st.pending_invoice || st.pending_invoice === inv.id;
+        a.auto_recharge_state = { ...st, pending_invoice: mine ? null : st.pending_invoice, pending_since: mine ? null : st.pending_since || null, failures: 0, last_error: null, next_attempt_at: null };
+      }
+      events.push(["wallet.topped_up", { invoice: inv.id, amount_micros: amt, auto: op.tx_type === "auto_recharge" }]);
+    } else if (kind === "addon") {
+      a.addons = { ...(a.addons || {}), [op.addon_id]: { added_at: iso(now) } };
+      events.push(["customer.subscription.updated", { addon: op.addon_id, enabled: true }]);
+    } else if (kind === "pause") {
+      Object.assign(a, op.patch || {});
+      effects.push({ kind: "pause", reason: op.reason || null });
+    }
+    a.updated_at = iso(now);
+    return { acc: a, walletTx, events, effects };
+  }
+
+  /**
+   * A subscription payment failed. GoHighLevel: access continues for GRACE_DAYS from the first
+   * failure, retries continue until DUNNING_WINDOW_DAYS, then the account is locked ("unpaid")
+   * and the retention clock starts. Pure: returns the new account, events and effects.
+   */
+  function dunningState(acc, failure, now) {
+    const a = { ...acc };
+    const events = [];
+    const effects = [];
+    const firstFailure = a.status !== "past_due";
+    if (!a.past_due_since) a.past_due_since = now;
+    a.attempt_count = (a.attempt_count || 0) + 1;
+    a.last_failure = { code: failure.code, message: failure.message };
+    const windowEnd = a.past_due_since + core.DUNNING_WINDOW_DAYS * core.DAY;
+    if (now >= windowEnd) {
+      Object.assign(a, { status: "unpaid", next_retry_at: null, terminated_at: now, pause: null });
+      events.push(["customer.subscription.updated", { status: "unpaid" }]);
+    } else {
+      a.status = "past_due";
+      const gap = core.DUNNING_RETRY_DAYS[Math.min(a.attempt_count - 1, core.DUNNING_RETRY_DAYS.length - 1)] * core.DAY;
+      a.next_retry_at = Math.min(now + gap, windowEnd);
+    }
+    // SaaS auto-pause: the client's published workflows go to draft when it gets locked.
+    if (firstFailure && a.scope === "subaccount" && a.plan_kind === "saas" && a.agency_id) effects.push({ kind: "saas_auto_pause" });
+    a.updated_at = iso(now);
+    return { acc: a, events, effects };
+  }
+
+  /** Auto-recharge failed: back off (10 min, 1 h, 6 h, 24 h), switch off after AR_MAX_FAILURES. Pure. */
+  function rechargeFailedState(acc, invoiceId, message, now) {
+    const st = acc.auto_recharge_state || {};
+    if (st.pending_invoice && st.pending_invoice !== invoiceId) return null; // another attempt owns the slot
+    const failures = (st.failures || 0) + 1;
+    const a = {
+      ...acc,
+      auto_recharge_state: {
+        ...st, pending_invoice: null, pending_since: null, failures, last_failed_at: now, last_error: String(message || "Auto-recharge failed.").slice(0, 300),
+        next_attempt_at: now + AR_BACKOFF_MS[Math.min(failures - 1, AR_BACKOFF_MS.length - 1)],
+      },
+    };
+    const events = [["wallet.auto_recharge_failed", { error: a.auto_recharge_state.last_error, failures }]];
+    if (failures >= AR_MAX_FAILURES) {
+      a.wallet = { ...(a.wallet || {}), auto_recharge: { ...(a.wallet?.auto_recharge || {}), enabled: false } };
+      events.push(["wallet.auto_recharge_disabled", { failures }]);
+    }
+    a.updated_at = iso(now);
+    return { acc: a, events };
+  }
+
+  /**
+   * THE single entry point for payment outcomes (synchronous charges, checkout confirmations, webhooks).
+   * Idempotent and order-safe: a paid invoice stays paid; a failure for another / older attempt is ignored; a
+   * duplicate success is recorded for review, never applied twice.
+   *   channel "off_session": a saved-method charge (failures drive dunning for automatic attempts)
+   *   channel "checkout":    the customer paying in a Checkout (a failure only records; they can try again)
+   */
+  async function applyPaymentOutcome({ reference, status, paymentId = null, orderId = null, amountMinor = null, currency = null, failure = null, checkout = null, channel = "off_session", source = "sync", pmDisplay = null } = {}) {
+    if (!reference) return { ignored: "no_reference" };
+    if (!["succeeded", "failed", "pending", "requires_action"].includes(status)) throw bad(`Unknown payment status "${status}".`);
+    const now = clock();
+    const invRef = col("BillingInvoice").doc(String(reference));
+    const out = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(invRef);
+      if (!snap.exists) return { ignored: "unknown_reference", events: [], effects: [] };
+      const inv = { id: invRef.id, ...snap.data() };
+      const accRef = col("BillingAccount").doc(inv.account_key);
+      const accSnap = await tx.get(accRef);
+      const acc = accSnap.exists ? { id: inv.account_key, ...accSnap.data() } : null;
+      const res = { reference: inv.id, previous: inv.status, events: [], effects: [], account: acc, invoice: inv };
+      const write = (next) => {
+        tx.set(invRef, strip(next));
+        res.invoice = next;
+      };
+      const withPm = pmDisplay ? { payment_method: pmDisplay } : {};
+
+      if (status === "succeeded") {
+        const wrongAmount = amountMinor !== null && amountMinor !== undefined && amountMinor !== dueOf(inv);
+        const wrongCurrency = Boolean(currency) && String(currency).toLowerCase() !== (inv.currency || "usd");
+        if (wrongAmount || wrongCurrency) {
+          write({ ...inv, review: wrongAmount ? "amount_mismatch" : "currency_mismatch", review_payment_id: paymentId || null });
+          res.events.push(["invoice.payment_mismatch", { invoice: inv.id, payment: paymentId, amount: amountMinor, currency }]);
+          return { ...res, ignored: wrongAmount ? "amount_mismatch" : "currency_mismatch" };
+        }
+        if (PAID.includes(inv.status)) {
+          if (paymentId && inv.provider_charge_id && paymentId !== inv.provider_charge_id && !(inv.extra_payment_ids || []).includes(paymentId)) {
+            write({ ...inv, extra_payment_ids: [...(inv.extra_payment_ids || []), paymentId], review: "duplicate_payment" });
+            res.events.push(["invoice.duplicate_payment", { invoice: inv.id, payment: paymentId }]);
+          }
+          return { ...res, already: "paid" };
+        }
+        const paid = {
+          ...inv, ...withPm, status: "paid", paid_at: iso(now), attempt_status: "succeeded",
+          provider_charge_id: paymentId || inv.provider_charge_id || null, provider_order_id: orderId || inv.provider_order_id || null,
+          failure_code: null, failure_message: null, checkout: null, ...(inv.status === "void" ? { paid_after_void: true } : {}),
+        };
+        write(paid);
+        if (acc) {
+          const applied = applyPaid(acc, paid, now);
+          tx.set(accRef, strip(applied.acc));
+          if (applied.walletTx) tx.set(col("WalletTransaction").doc(`wtx_${inv.id}`), applied.walletTx);
+          res.account = applied.acc;
+          res.events.push(...applied.events);
+          res.effects.push(...applied.effects);
+        } else {
+          res.events.push(["invoice.paid", { invoice: inv.id }]);
+        }
+        return { ...res, applied: "paid" };
+      }
+
+      if (PAID.includes(inv.status) || inv.status === "void") return { ...res, already: inv.status };
+      const f = {
+        code: failure?.code || (status === "requires_action" ? "authentication_required" : "payment_failed"),
+        message: failure?.message || (status === "requires_action" ? "This payment needs your approval." : "The payment failed."),
+      };
+      if (channel === "checkout") {
+        if (status === "failed") {
+          write({ ...inv, last_checkout_failure: { code: f.code, message: f.message, payment_id: paymentId, at: iso(now) } });
+          return { ...res, applied: "checkout_failed", failure: f };
+        }
+        return { ...res, ignored: "checkout_pending" };
+      }
+      if (source === "webhook" && paymentId && inv.provider_charge_id && paymentId !== inv.provider_charge_id) return { ...res, ignored: "other_attempt" };
+      if (status === "pending") {
+        if (inv.status !== "pending") return { ...res, ignored: "not_pending" };
+        write({ ...inv, ...withPm, attempt_status: "pending", provider_charge_id: paymentId || inv.provider_charge_id || null, provider_order_id: orderId || inv.provider_order_id || null });
+        return { ...res, applied: "pending" };
+      }
+      if (inv.status !== "pending" || (inv.attempt_status && inv.attempt_status !== "pending")) return { ...res, already: `attempt_${inv.attempt_status || inv.status}` };
+
+      const onFailed = onFailedOf(inv);
+      let next;
+      if (status === "requires_action") {
+        next = {
+          ...inv, ...withPm, status: onFailed === "auto_recharge" ? "void" : "requires_action", attempt_status: "requires_action",
+          checkout: onFailed === "auto_recharge" ? null : checkout || inv.checkout || null, checkout_order_id: orderId || inv.checkout_order_id || null,
+          checkout_started_at: iso(now), failure_code: f.code, failure_message: f.message,
+        };
+      } else {
+        next = {
+          ...inv, ...withPm, status: onFailed === "dunning" ? "open" : "void", attempt_status: "failed", failure_code: f.code, failure_message: f.message,
+          provider_charge_id: paymentId || inv.provider_charge_id || null, provider_order_id: orderId || inv.provider_order_id || null,
+        };
+      }
+      write(next);
+      res.events.push(["invoice.payment_failed", { invoice: inv.id, amount: dueOf(inv), failure: f.code, requires_action: status === "requires_action" }]);
+      if (acc && onFailed === "dunning" && inv.attempt_mode === "auto" && DUNNABLE.includes(acc.status)) {
+        const d = dunningState(acc, f, now);
+        tx.set(accRef, strip(d.acc));
+        res.account = d.acc;
+        res.events.push(...d.events);
+        res.effects.push(...d.effects);
+      }
+      if (acc && onFailed === "auto_recharge") {
+        const r = rechargeFailedState(acc, inv.id, f.message, now);
+        if (r) {
+          tx.set(accRef, strip(r.acc));
+          res.account = r.acc;
+          res.events.push(...r.events);
+        }
+      }
+      return { ...res, applied: status === "requires_action" ? "requires_action" : "failed", failure: f };
+    });
+    const who = out.account || (out.invoice ? { id: out.invoice.account_key, agency_id: out.invoice.agency_id } : null);
+    for (const [type, data] of out.events || []) await emit(type, who, { ...data, source });
+    out.effectResults = out.effects?.length && out.account ? await runEffects(out.effects, out.account) : {};
+    return out;
+  }
+
+  async function runEffects(effects, acc) {
+    const results = {};
+    for (const e of effects) {
+      try {
+        if (e.kind === "pause") results.pause = await pauseEffects(acc, e);
+        else if (e.kind === "saas_auto_pause") {
+          const s = await saasSettings(acc.agency_id);
+          if (s.auto_pause) await lc.draftWorkflows([acc.owner_id], "saas_payment_failed");
+        } else if (e.kind === "saas_sync") await syncSaasSubscriptionStatus(acc.owner_id);
+      } catch (err) {
+        console.warn(`[billing] ${e.kind} after payment for ${acc.id}:`, err.message);
+      }
+    }
+    return results;
+  }
+
+  /** A SaaS client pays the agency: with live Stripe the charge is a destination charge (null for everyone else). */
   async function saasDestination(acc) {
     if (acc?.plan_kind !== "saas" || !acc.agency_id) return null;
     const agency = await getAccount(agencyKey(acc.agency_id));
     return agency?.stripe_connect?.connected ? agency.stripe_connect.account_id || null : null;
   }
 
-  async function bill(acc, { type, description, lines, now = clock(), pmId = null, meta = {} }) {
-    const all = lines.map((l) => ({ ...l }));
-    const total = all.reduce((s, l) => s + l.amount_cents, 0);
-    let creditUsed = 0;
-    if (total > 0 && acc.credit_cents > 0) {
-      creditUsed = Math.min(acc.credit_cents, total);
-      all.push({ description: "Account credit applied", amount_cents: -creditUsed });
-    }
-    const due = total - creditUsed;
-    let result = { ok: true, id: null };
-    let pm = null;
-    if (due > 0) {
-      pm = await getPaymentMethod(pmId || acc.default_payment_method_id, acc.id);
-      if (!pm) {
-        result = { ok: false, failure_code: "no_payment_method", failure_message: "No payment method on file." };
-      } else {
-        result = await provider.charge({
-          customerId: acc.customer_id,
-          paymentMethodId: pm.provider_id,
-          behavior: pm.behavior,
-          amount: due,
-          currency: "usd",
-          description,
-          idempotencyKey: meta.idempotencyKey,
-          transferTo: await saasDestination(acc),
-        });
-      }
-    }
-    if (result.ok) {
-      acc.credit_cents = (acc.credit_cents || 0) - creditUsed + (total < 0 ? -total : 0);
-    }
-    const inv = {
-      account_key: acc.id,
-      agency_id: acc.agency_id,
-      type,
-      description,
-      lines: all,
-      subtotal_cents: total,
-      total_cents: Math.max(due, 0),
-      currency: "usd",
-      status: result.ok ? "paid" : "open",
-      payment_method: pm ? { brand: pm.brand, last4: pm.last4 } : null,
-      provider_charge_id: result.id || null,
-      failure_code: result.failure_code || null,
-      failure_message: result.failure_message || null,
-      attempt_count: 1,
-      number: `INV-${new Date(now).getUTCFullYear()}${String(new Date(now).getUTCMonth() + 1).padStart(2, "0")}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
-      created_at: iso(now),
-      paid_at: result.ok ? iso(now) : null,
-      period_start: acc.current_period_start ? iso(acc.current_period_start) : null,
-      period_end: acc.current_period_end ? iso(acc.current_period_end) : null,
-      ...meta.invoice,
-    };
-    const ref = await col("BillingInvoice").add(inv);
-    await emit(result.ok ? "invoice.paid" : "invoice.payment_failed", acc, { invoice: ref.id, amount: due, failure: result.failure_code || null });
-    return { ok: result.ok, invoice: { id: ref.id, ...inv }, failure: result.ok ? null : { code: result.failure_code, message: result.failure_message } };
-  }
-
-  /** A failed one-off charge (plan change, add-on, top-up) must not linger as an "open" invoice to be retried later. */
-  async function voidInvoice(inv) {
-    if (!inv?.id) return;
-    await col("BillingInvoice").doc(inv.id).set({ ...strip(inv), status: "void", failure_code: inv.failure_code || null });
-  }
-
-  const addonsCents = (acc, interval = acc.interval) =>
-    Object.keys(acc.addons || {}).reduce((s, id) => s + (core.getAddon(id)?.price_monthly || 0), 0) * (interval === "yearly" ? 12 : 1);
-
-  function renewalLines(acc, now) {
-    if (acc.pause?.active) return [{ description: "Pause Account plan (monthly)", amount_cents: core.PAUSE_PRICE_CENTS }];
+  function renewalLines(acc, book) {
+    if (acc.pause?.active) return [{ description: "Pause Account plan (monthly)", amount_cents: book.pause() }];
     const label = acc.plan_kind === "saas" ? acc.plan_name || "Plan" : core.getPlan(acc.plan_id)?.name || "Plan";
-    const lines = [{ description: `${label} (${acc.interval === "yearly" ? "yearly" : "monthly"})`, amount_cents: core.accountBasePrice(acc) }];
+    const lines = [{ description: `${label} (${acc.interval === "yearly" ? "yearly" : "monthly"})`, amount_cents: accountBasePrice(acc, book) }];
     for (const id of Object.keys(acc.addons || {})) {
       const a = core.getAddon(id);
-      if (a) lines.push({ description: `Add-on: ${a.name}`, amount_cents: a.price_monthly * (acc.interval === "yearly" ? 12 : 1) });
+      if (a) lines.push({ description: `Add-on: ${a.name}`, amount_cents: book.addon(id) * (acc.interval === "yearly" ? 12 : 1) });
     }
-    void now;
     return lines;
   }
 
+  /**
+   * The result of a customer-facing money action that did not complete synchronously:
+   *   { ok: false, status: "requires_action", checkout, invoice }   pay it now (Checkout), then invoice_pay_complete
+   *   { ok: false, status: "pending", invoice }                       the provider is still processing it
+   * A completed action has no `status` (unchanged answers); a declined payment throws failed-precondition.
+   */
+  function notDone(r, extra = {}) {
+    if (r.status === "requires_action") return { ok: false, status: "requires_action", requires_action: true, checkout: r.checkout, invoice: r.invoice, ...extra };
+    if (r.status === "pending") return { ok: false, status: "pending", pending: true, invoice: r.invoice, ...extra };
+    throw new BillingError("failed-precondition", r.failure?.message || "Payment failed.");
+  }
+
   // -------------------------------------------------------- subscription ----
-  function planChangeQuote(acc, { planId, interval }, now = clock()) {
+  function planChangeQuote(acc, { planId, interval }, now, book) {
     const plan = core.getPlan(planId);
     if (!plan) throw bad("Unknown plan.");
     if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
-    const newPrice = core.planPrice(plan, interval);
+    const newPrice = book.plan(plan.id, interval);
     const live = acc.status === "active" && acc.plan_kind === "platform";
     if (!live) {
       return { mode: "start", lines: [{ description: `${plan.name} (${interval})`, amount_cents: newPrice }], plan, interval, net_cents: newPrice, period_start: now, period_end: core.addPeriod(now, interval) };
     }
     if (acc.plan_id === planId && acc.interval === interval) throw bad("You are already on this plan.");
     const oldPlan = core.getPlan(acc.plan_id);
-    const oldPrice = core.accountBasePrice(acc);
+    const oldPrice = accountBasePrice(acc, book);
     const resetAnchor = acc.interval !== interval;
     const p = core.prorate({
       oldPrice, newPrice,
@@ -360,24 +1058,13 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
 
   async function previewPlanChange(key, { planId, interval }) {
     const acc = await ensureAccount(key);
-    const q = planChangeQuote(acc, { planId, interval });
+    const book = await bookFor(acc);
+    const q = planChangeQuote(acc, { planId, interval }, clock(), book);
     let blocked = null;
     try { await assertFitsPlan(acc, q.plan); } catch (e) { blocked = e.message; }
-    return { mode: q.mode, lines: q.lines, net_cents: q.net_cents, period_end: iso(q.period_end), credit_cents: acc.credit_cents || 0, blocked_reason: blocked };
+    return { mode: q.mode, lines: q.lines, net_cents: q.net_cents, currency: curOf(acc).toUpperCase(), period_end: iso(q.period_end), credit_cents: acc.credit_cents || 0, blocked_reason: blocked };
   }
 
-  /** Clears every "locked / paused / dunning" marker once an account is paid up again. */
-  function clearLockState(acc) {
-    Object.assign(acc, {
-      trial_end: null, cancel_at_period_end: false, canceled_at: null, terminated_at: null, deletion_reminders_sent: [],
-      attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, pause: null,
-    });
-  }
-
-  /**
-   * Signup step 2 (GHL): pick a plan, add a card -> 14-day free trial on that plan.
-   * Nothing is charged now; the plan is billed automatically when the trial ends.
-   */
   /** Founding-member offer: seats left and whether it is open (BillingConfig/founding { seats, claimed, enabled }). */
   async function foundingOffer() {
     const snap = await col("BillingConfig").doc("founding").get();
@@ -386,7 +1073,11 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return { enabled: cfg.enabled !== false, seats, claimed, left: Math.max(0, seats - claimed), days: core.FOUNDING_DAYS };
   }
 
-  async function startTrial(key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", card = null, founding = false } = {}) {
+  /**
+   * Signup step 2 (GHL): pick a plan, add a card -> 14-day free trial on that plan.
+   * Nothing is charged now; the plan is billed automatically when the trial ends.
+   */
+  async function startTrial(key, { planId = core.DEFAULT_TRIAL_PLAN, interval = "monthly", card = null, paymentMethodId = null, founding = false } = {}) {
     const acc = await ensureAccount(key);
     if (acc.scope !== "agency") throw precondition("Only agencies start a platform trial.");
     if (acc.status !== "incomplete") throw precondition("Your free trial has already been used. Choose a plan to continue.");
@@ -394,6 +1085,13 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (!plan) throw bad("Unknown plan.");
     if (!["monthly", "yearly"].includes(interval)) throw bad("Interval must be monthly or yearly.");
     if (card) await addPaymentMethod(key, card, { makeDefault: true });
+    else if (paymentMethodId) {
+      // A method saved earlier (Razorpay: payment_method_setup_*) becomes the one the trial will bill.
+      const pm = await getPaymentMethod(paymentMethodId, key);
+      if (!pm) throw bad("Payment method not found.");
+      if (pm.status === "inactive") throw precondition("This payment method was cancelled by the bank. Set up a payment method again.");
+      if (acc.default_payment_method_id !== pm.id) await applyDefault(acc, pm.id, await listPaymentMethods(key));
+    }
     const fresh = await getAccount(key);
     let days = core.TRIAL_DAYS;
     if (founding) {
@@ -410,99 +1108,94 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       throw precondition("Add a card to start your free trial. You won't be charged until the trial ends.");
     }
     const now = clock();
-    Object.assign(fresh, {
+    const next = await patchAccount(key, {
       status: "trialing", plan_id: plan.id, interval,
       trial_end: now + days * core.DAY, current_period_start: now, current_period_end: now + days * core.DAY,
       trial_started_at: iso(now), founding_member: Boolean(founding), ...(founding ? { founding_joined_at: iso(now) } : {}),
     });
-    await saveAccount(fresh);
-    await emit("customer.subscription.created", fresh, { plan: plan.id, interval, trial: true });
-    return { ok: true, account: summarize(fresh) };
+    await emit("customer.subscription.created", next, { plan: plan.id, interval, trial: true });
+    return { ok: true, account: await summaryOf(next) };
   }
 
   async function subscribe(key, { planId, interval = "monthly", paymentMethodId = null }) {
-    const acc = await ensureAccount(key);
-    if (acc.scope !== "agency") throw precondition("Only agencies can subscribe to a platform plan.");
-    const now = clock();
-    const q = planChangeQuote(acc, { planId, interval }, now);
-    await assertFitsPlan(acc, q.plan);
-    const pm = paymentMethodId || acc.default_payment_method_id;
-    if (!pm) throw precondition("Add a payment method before subscribing.");
+    const first = await ensureAccount(key);
+    if (first.scope !== "agency") throw precondition("Only agencies can subscribe to a platform plan.");
+    return withAccountLock(key, "subscribe", async () => {
+      const acc = await getAccount(key);
+      const now = clock();
+      const book = await bookFor(acc);
+      const q = planChangeQuote(acc, { planId, interval }, now, book);
+      await assertFitsPlan(acc, q.plan);
+      const pm = paymentMethodId || acc.default_payment_method_id;
+      if (!pm) throw precondition("Add a payment method before subscribing.");
 
-    const lines = [...q.lines];
-    if (q.mode === "start") {
-      for (const id of Object.keys(acc.addons || {})) {
-        const a = core.getAddon(id);
-        if (a) lines.push({ description: `Add-on: ${a.name}`, amount_cents: a.price_monthly * (interval === "yearly" ? 12 : 1) });
+      const lines = [...q.lines];
+      if (q.mode === "start") {
+        for (const id of Object.keys(acc.addons || {})) {
+          const a = core.getAddon(id);
+          if (a) lines.push({ description: `Add-on: ${a.name}`, amount_cents: book.addon(id) * (interval === "yearly" ? 12 : 1) });
+        }
       }
-    }
-    const description = q.mode === "start" ? `${q.plan.name} subscription` : `Plan change to ${q.plan.name}`;
-    const prior = { plan_id: acc.plan_id, interval: acc.interval, status: acc.status, start: acc.current_period_start, end: acc.current_period_end };
-    // Apply the new period before billing so the invoice carries the right dates.
-    acc.plan_id = q.plan.id;
-    acc.interval = interval;
-    acc.current_period_start = q.period_start;
-    acc.current_period_end = q.period_end;
-    const res = await bill(acc, { type: q.mode === "start" ? "subscription" : "proration", description, lines, now, pmId: pm });
-    if (!res.ok) {
-      await voidInvoice(res.invoice);
-      acc.plan_id = prior.plan_id; acc.interval = prior.interval;
-      acc.current_period_start = prior.start; acc.current_period_end = prior.end;
-      await saveAccount(acc);
-      throw new BillingError("failed-precondition", res.failure.message || "Payment failed.");
-    }
-    acc.status = "active";
-    clearLockState(acc);
-    await saveAccount(acc);
-    await emit(prior.status === "active" ? "customer.subscription.updated" : "customer.subscription.created", acc, { plan: q.plan.id, interval });
-    return { ok: true, invoice: res.invoice, account: summarize(acc) };
+      const description = q.mode === "start" ? `${q.plan.name} subscription` : `Plan change to ${q.plan.name}`;
+      const r = await chargeInvoice(acc, {
+        // Same request on the same account state = same invoice: a double click cannot charge twice.
+        id: invoiceIdFor("sub", key, planId, interval, acc.status, acc.plan_id, acc.interval, acc.current_period_start, acc.current_period_end),
+        type: q.mode === "start" ? "subscription" : "proration", description, lines, period_start: q.period_start, period_end: q.period_end,
+        on_paid: {
+          kind: "plan", clear_lock: true,
+          patch: { plan_id: q.plan.id, interval, current_period_start: q.period_start, current_period_end: q.period_end, status: "active" },
+          event: acc.status === "active" ? "customer.subscription.updated" : "customer.subscription.created", event_data: { plan: q.plan.id, interval },
+        },
+        on_failed: "void", session: "on", mode: "manual", pmId: pm, now,
+      });
+      if (!r.ok) return notDone(r, { account: await summaryOf(acc, book) });
+      return { ok: true, invoice: r.invoice, account: await summaryOf(r.account || (await getAccount(key)), book) };
+    });
   }
 
   async function cancelSubscription(key, { immediately = false, reason = "user_canceled" } = {}) {
     const acc = await ensureAccount(key);
     if (!["active", "trialing", "past_due", "suspended", "paused", "incomplete"].includes(acc.status)) throw precondition("There is no active subscription to cancel.");
     const now = clock();
-    if (immediately || ["trialing", "past_due", "suspended", "paused", "incomplete"].includes(acc.status)) {
-      acc.status = "canceled";
-      acc.canceled_at = now;
-      acc.terminated_at = now;
-      acc.cancel_at_period_end = false;
-      acc.cancel_reason = reason;
-      acc.next_retry_at = null;
-      acc.pause = null;
-    } else {
-      acc.cancel_at_period_end = true;
-      acc.cancel_reason = reason;
-    }
-    await saveAccount(acc);
-    await emit(acc.status === "canceled" ? "customer.subscription.deleted" : "customer.subscription.updated", acc, { cancel_at_period_end: acc.cancel_at_period_end, reason });
-    return { ok: true, account: summarize(acc) };
+    const patch = immediately || ["trialing", "past_due", "suspended", "paused", "incomplete"].includes(acc.status)
+      ? { status: "canceled", canceled_at: now, terminated_at: now, cancel_at_period_end: false, cancel_reason: reason, next_retry_at: null, pause: null }
+      : { cancel_at_period_end: true, cancel_reason: reason };
+    const next = await patchAccount(key, patch);
+    await emit(next.status === "canceled" ? "customer.subscription.deleted" : "customer.subscription.updated", next, { cancel_at_period_end: next.cancel_at_period_end, reason });
+    return { ok: true, account: await summaryOf(next) };
   }
 
   async function adminCancelSubscription(key, { reason = "admin_action", immediately = true } = {}) {
-    const acc = await ensureAccount(key);
+    await ensureAccount(key);
     const now = clock();
-    if (immediately) {
-      acc.status = "canceled";
-      acc.canceled_at = now;
-      acc.terminated_at = now;
-      acc.pause = null;
-      acc.cancel_at_period_end = false;
-      acc.cancel_reason = reason;
-      acc.canceled_by = "admin";
-      acc.next_retry_at = null;
-    } else {
-      acc.cancel_at_period_end = true;
-      acc.cancel_reason = reason;
-      acc.canceled_by = "admin";
-    }
-    await saveAccount(acc);
-    await emit(acc.status === "canceled" ? "customer.subscription.deleted" : "customer.subscription.updated", acc, {
+    const patch = immediately
+      ? { status: "canceled", canceled_at: now, terminated_at: now, pause: null, cancel_at_period_end: false, cancel_reason: reason, canceled_by: "admin", next_retry_at: null }
+      : { cancel_at_period_end: true, cancel_reason: reason, canceled_by: "admin" };
+    const next = await patchAccount(key, patch);
+    await emit(next.status === "canceled" ? "customer.subscription.deleted" : "customer.subscription.updated", next, {
       admin: true,
       reason,
-      cancel_at_period_end: acc.cancel_at_period_end,
+      cancel_at_period_end: next.cancel_at_period_end,
     });
-    return { ok: true, account: summarize(acc) };
+    return { ok: true, account: await summaryOf(next) };
+  }
+
+  /** Side effects of the pause plan once it is paid: lock-out work that is not part of the account document. */
+  async function pauseEffects(acc, e) {
+    const now = clock();
+    const subIds = await lc.agencySubAccountIds(acc.owner_id);
+    const drafted = await lc.draftWorkflows(subIds, "agency_paused");
+    const saas = await col("SaasSubscription").where("agency_id", "==", acc.owner_id).limit(1000).get();
+    let saasCanceled = 0;
+    for (const d of saas.docs) {
+      const subAcc = await getAccount(subKey(d.data().sub_account_id));
+      if (!subAcc || !["active", "trialing", "past_due"].includes(subAcc.status)) continue;
+      await patchAccount(subAcc.id, { status: "canceled", canceled_at: now, terminated_at: now, cancel_reason: "agency_paused", next_retry_at: null, cancel_at_period_end: false });
+      await col("SaasSubscription").doc(d.id).set({ ...d.data(), status: "canceled" });
+      saasCanceled++;
+    }
+    await emit("customer.subscription.paused", acc, { reason: e.reason, workflows_drafted: drafted, saas_canceled: saasCanceled });
+    return { workflows_drafted: drafted, saas_canceled: saasCanceled };
   }
 
   /**
@@ -511,38 +1204,31 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
    * (and do not restart on resume). Data is kept for as long as the pause plan is paid.
    */
   async function pauseSubscription(key, { reason = "user_requested" } = {}) {
-    const acc = await ensureAccount(key);
-    if (acc.scope !== "agency") throw precondition("Only agencies can pause their account.");
-    if (acc.status !== "active") throw precondition("Only an active, paid subscription can be paused.");
-    const now = clock();
-    const prior = { start: acc.current_period_start, end: acc.current_period_end };
-    acc.current_period_start = now;
-    acc.current_period_end = core.addPeriod(now, "monthly");
-    const res = await bill(acc, { type: "subscription", description: "Account pause", lines: [{ description: "Pause Account plan (monthly)", amount_cents: core.PAUSE_PRICE_CENTS }], now });
-    if (!res.ok) {
-      await voidInvoice(res.invoice);
-      acc.current_period_start = prior.start; acc.current_period_end = prior.end;
-      await saveAccount(acc);
-      throw new BillingError("failed-precondition", res.failure.message || "Payment failed.");
-    }
-    acc.pause = { active: true, since: now, reason: String(reason || "").slice(0, 300), resume_plan_id: acc.plan_id, resume_interval: acc.interval };
-    acc.status = "paused";
-    acc.cancel_at_period_end = false;
-    await saveAccount(acc);
-    const subIds = await lc.agencySubAccountIds(acc.owner_id);
-    const drafted = await lc.draftWorkflows(subIds, "agency_paused");
-    const saas = await col("SaasSubscription").where("agency_id", "==", acc.owner_id).limit(1000).get();
-    let saasCanceled = 0;
-    for (const d of saas.docs) {
-      const subAcc = await getAccount(subKey(d.data().sub_account_id));
-      if (!subAcc || !["active", "trialing", "past_due"].includes(subAcc.status)) continue;
-      Object.assign(subAcc, { status: "canceled", canceled_at: now, terminated_at: now, cancel_reason: "agency_paused", next_retry_at: null, cancel_at_period_end: false });
-      await saveAccount(subAcc);
-      await col("SaasSubscription").doc(d.id).set({ ...d.data(), status: "canceled" });
-      saasCanceled++;
-    }
-    await emit("customer.subscription.paused", acc, { reason, workflows_drafted: drafted, saas_canceled: saasCanceled });
-    return { ok: true, account: summarize(acc), invoice: res.invoice, workflows_drafted: drafted, saas_canceled: saasCanceled };
+    const first = await ensureAccount(key);
+    if (first.scope !== "agency") throw precondition("Only agencies can pause their account.");
+    return withAccountLock(key, "pause", async () => {
+      const acc = await getAccount(key);
+      if (acc.status !== "active") throw precondition("Only an active, paid subscription can be paused.");
+      const now = clock();
+      const book = await bookFor(acc);
+      const end = core.addPeriod(now, "monthly");
+      const r = await chargeInvoice(acc, {
+        id: invoiceIdFor("pz", key, acc.current_period_start, acc.current_period_end, acc.updated_at),
+        type: "subscription", description: "Account pause", lines: [{ description: "Pause Account plan (monthly)", amount_cents: book.pause() }],
+        period_start: now, period_end: end,
+        on_paid: {
+          kind: "pause", reason: String(reason || "").slice(0, 300),
+          patch: {
+            status: "paused", cancel_at_period_end: false, current_period_start: now, current_period_end: end,
+            pause: { active: true, since: now, reason: String(reason || "").slice(0, 300), resume_plan_id: acc.plan_id, resume_interval: acc.interval },
+          },
+        },
+        on_failed: "void", session: "on", mode: "manual", now,
+      });
+      if (!r.ok) return notDone(r, { account: await summaryOf(acc, book) });
+      const fx = r.effects.pause || { workflows_drafted: 0, saas_canceled: 0 };
+      return { ok: true, account: await summaryOf(r.account || (await getAccount(key)), book), invoice: r.invoice, workflows_drafted: fx.workflows_drafted, saas_canceled: fx.saas_canceled };
+    });
   }
 
   /** "Reactivate Account" from the pause plan: bills the original plan for a fresh period, access returns at once. */
@@ -552,101 +1238,167 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     await assertFitsPlan(acc, plan);
     const iv = interval || acc.pause?.resume_interval || "monthly";
     const now = clock();
-    const prior = { plan_id: acc.plan_id, interval: acc.interval, start: acc.current_period_start, end: acc.current_period_end };
-    Object.assign(acc, { plan_id: plan.id, interval: iv, current_period_start: now, current_period_end: core.addPeriod(now, iv) });
-    const res = await bill(acc, { type: "subscription", description: `${plan.name} subscription (reactivated)`, lines: renewalLines({ ...acc, pause: null }, now), now });
-    if (!res.ok) {
-      await voidInvoice(res.invoice);
-      Object.assign(acc, { plan_id: prior.plan_id, interval: prior.interval, current_period_start: prior.start, current_period_end: prior.end });
-      await saveAccount(acc);
-      throw new BillingError("failed-precondition", res.failure.message || "Payment failed.");
-    }
-    acc.status = "active";
-    clearLockState(acc);
-    await saveAccount(acc);
-    await emit("customer.subscription.resumed", acc, { plan: plan.id, from: "pause" });
-    return { ok: true, account: summarize(acc), invoice: res.invoice };
+    const book = await bookFor(acc);
+    const end = core.addPeriod(now, iv);
+    const r = await chargeInvoice(acc, {
+      id: invoiceIdFor("rx", acc.id, plan.id, iv, acc.pause?.since, acc.updated_at),
+      type: "subscription", description: `${plan.name} subscription (reactivated)`,
+      lines: renewalLines({ ...acc, plan_id: plan.id, interval: iv, pause: null }, book), period_start: now, period_end: end,
+      on_paid: {
+        kind: "plan", clear_lock: true, patch: { plan_id: plan.id, interval: iv, current_period_start: now, current_period_end: end, status: "active" },
+        event: "customer.subscription.resumed", event_data: { plan: plan.id, from: "pause" },
+      },
+      on_failed: "void", session: "on", mode: "manual", now,
+    });
+    if (!r.ok) return notDone(r, { account: await summaryOf(acc, book) });
+    return { ok: true, account: await summaryOf(r.account || (await getAccount(acc.id)), book), invoice: r.invoice };
   }
 
   async function resumeSubscription(key, opts = {}) {
     const acc = await ensureAccount(key);
     const now = clock();
-    if (acc.status === "paused" || (acc.status === "past_due" && acc.pause?.active)) return reactivatePaused(acc, opts);
+    if (acc.status === "paused" || (acc.status === "past_due" && acc.pause?.active)) {
+      return withAccountLock(key, "reactivate", async () => reactivatePaused(await getAccount(key), opts));
+    }
     if (acc.status === "suspended") {
       // Suspension (chargeback / policy) is lifted by the platform, never by the suspended account itself.
       if (!opts.admin) throw new BillingError("permission-denied", "This account is suspended. Contact support to restore it.");
-      acc.status = acc.previous_status || (acc.trial_end && acc.trial_end > now ? "trialing" : "active");
-      acc.suspended_at = null;
-      acc.suspension_reason = null;
-      acc.previous_status = null;
-      await saveAccount(acc);
-      await emit("customer.subscription.resumed", acc, {});
-      return { ok: true, account: summarize(acc) };
+      const next = await patchAccount(key, {
+        status: acc.previous_status || (acc.trial_end && acc.trial_end > now ? "trialing" : "active"),
+        suspended_at: null, suspension_reason: null, previous_status: null,
+      });
+      await emit("customer.subscription.resumed", next, {});
+      return { ok: true, account: await summaryOf(next) };
     }
     if (!(acc.status === "active" && acc.cancel_at_period_end)) throw precondition("This subscription is not scheduled to cancel or suspended.");
-    acc.cancel_at_period_end = false;
-    await saveAccount(acc);
-    await emit("customer.subscription.updated", acc, { cancel_at_period_end: false });
-    return { ok: true, account: summarize(acc) };
+    const next = await patchAccount(key, { cancel_at_period_end: false });
+    await emit("customer.subscription.updated", next, { cancel_at_period_end: false });
+    return { ok: true, account: await summaryOf(next) };
   }
 
+  // ------------------------------------------------- refunds & disputes ----
+  /**
+   * Records a refund on its invoice exactly once per provider refund id (admin action, synchronous answer and the
+   * refund webhooks converge here). A wallet top-up refund takes the money back out of the wallet; a refund that
+   * later fails puts it back.
+   */
+  async function recordRefund({ invoiceId, refundId, amountMinor = null, status = "succeeded", reason = null, source = "admin" }) {
+    const ref = col("BillingInvoice").doc(invoiceId);
+    const now = clock();
+    const out = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return { ignored: "unknown_invoice" };
+      const inv = s.data();
+      const accRef = col("BillingAccount").doc(inv.account_key);
+      const accSnap = await tx.get(accRef);
+      const refunds = { ...(inv.refunds || {}) };
+      const prev = refunds[refundId] || null;
+      const counted = (r) => r && r.status !== "failed";
+      const total = dueOf(inv);
+      let refunded = inv.refunded_cents || 0;
+      let delta = 0;
+      if (status === "failed") {
+        if (prev && prev.status === "failed") return { already: true, invoice: { id: invoiceId, ...inv } };
+        if (counted(prev)) { refunded -= prev.amount; delta = prev.amount; }
+        refunds[refundId] = { ...(prev || { amount: amountMinor || 0, at: iso(now), source }), status: "failed", failed_at: iso(now) };
+      } else if (counted(prev)) {
+        if (prev.status === status) return { already: true, invoice: { id: invoiceId, ...inv } };
+        refunds[refundId] = { ...prev, status };
+      } else {
+        const amt = Math.min(amountMinor ?? total - refunded, total - refunded);
+        if (!(amt > 0)) return { ignored: "nothing_to_refund", invoice: { id: invoiceId, ...inv } };
+        refunded += amt;
+        delta = -amt;
+        refunds[refundId] = { amount: amt, status, reason: reason || null, source, at: iso(now) };
+      }
+      const newStatus = total > 0 && refunded >= total ? "refunded" : refunded > 0 ? "partially_refunded" : "paid";
+      const next = {
+        ...inv, refunds, refunded_cents: refunded, refunded_minor: refunded, status: newStatus, refund_count: Object.keys(refunds).length,
+        refund_reason: reason || inv.refund_reason || null, refunded_at: iso(now),
+      };
+      tx.set(ref, next);
+      if (delta !== 0 && inv.type === "wallet_topup" && accSnap.exists) {
+        const acc = accSnap.data();
+        const micros = delta * MICROS_PER_MINOR;
+        const balance = (acc.wallet?.balance_micros || 0) + micros;
+        tx.set(accRef, { ...acc, wallet: { ...(acc.wallet || {}), balance_micros: balance }, updated_at: iso(now) });
+        tx.set(col("WalletTransaction").doc(`wtx_rf_${hashKey(refundId, status)}`), {
+          account_key: inv.account_key, agency_id: inv.agency_id || null, type: "refund",
+          description: delta < 0 ? "Top-up refunded" : "Refund failed: balance restored", category: null, ref: `refund:${refundId}`,
+          amount_micros: micros, balance_after_micros: balance, created_at: iso(now),
+        });
+      }
+      return { invoice: { id: invoiceId, ...next }, delta };
+    });
+    if (out.invoice && out.delta) {
+      await emit(out.delta < 0 ? "charge.refunded" : "charge.refund_failed", { id: out.invoice.account_key, agency_id: out.invoice.agency_id }, { invoice: invoiceId, refund: refundId, amount_cents: Math.abs(out.delta), reason, source });
+    }
+    return out;
+  }
+
+  /** Platform admin refund (B6: the provider is called with one object; a top-up refund debits the wallet). */
   async function refundSubscription(invoiceId, { amountCents = null, reason = "requested_by_customer" } = {}) {
     const snap = await col("BillingInvoice").doc(invoiceId).get();
     if (!snap.exists) throw bad("Invoice not found.");
     const inv = { id: snap.id, ...snap.data() };
-    if (inv.status === "refunded" || (inv.refunded_cents && inv.refunded_cents >= inv.total_cents)) {
+    const total = dueOf(inv);
+    if (inv.status === "refunded" || (inv.refunded_cents && inv.refunded_cents >= total)) {
       throw precondition("This invoice has already been fully refunded.");
     }
     if (inv.status !== "paid" && inv.status !== "partially_refunded") {
       throw precondition("Only paid invoices can be refunded.");
     }
     const alreadyRefunded = inv.refunded_cents || 0;
-    const refundable = (inv.total_cents || 0) - alreadyRefunded;
+    const refundable = total - alreadyRefunded;
     if (refundable <= 0) throw precondition("This invoice has already been fully refunded.");
-    const refundAmount = amountCents !== null ? Math.min(Math.max(Number(amountCents) || 0, 0), refundable) : refundable;
+    const refundAmount = amountCents !== null && amountCents !== undefined ? Math.min(Math.max(Math.round(Number(amountCents)) || 0, 0), refundable) : refundable;
     if (refundAmount <= 0) throw bad("Refund amount must be greater than 0.");
-
-    if (inv.provider_charge_id && provider.refund) {
-      await provider.refund(inv.provider_charge_id, refundAmount);
+    if (inv.type === "wallet_topup") {
+      // Top-up money that has already been spent cannot also be refunded.
+      const acc = await getAccount(inv.account_key);
+      const available = Math.floor((acc?.wallet?.balance_micros || 0) / MICROS_PER_MINOR);
+      if (refundAmount > available) throw precondition(`The wallet holds only ${fmtMoney(Math.max(available, 0), inv.currency || "usd")} of this top-up, so at most that can be refunded.`);
     }
-    const newRefundedTotal = alreadyRefunded + refundAmount;
-    const newStatus = newRefundedTotal >= inv.total_cents ? "refunded" : "partially_refunded";
-    const now = clock();
-    const updated = {
-      ...strip(inv),
-      status: newStatus,
-      refunded_cents: newRefundedTotal,
-      refund_reason: reason,
-      refunded_at: iso(now),
-    };
-    await col("BillingInvoice").doc(invoiceId).set(updated);
-    const acc = await getAccount(inv.account_key);
-    if (acc) {
-      await emit("charge.refunded", acc, { invoice: invoiceId, amount_cents: refundAmount, reason });
+    const n = (inv.refund_count || 0) + 1;
+    let r = { refundId: null, status: "succeeded" };
+    if (inv.provider_charge_id) {
+      const paidWith = inv.provider || null;
+      if (paidWith && paidWith !== provider.name) throw precondition(`This invoice was paid through ${paidWith}; refund it there.`);
+      if (!paidWith && !provider.capabilities.serverCardForm) throw precondition("This invoice was paid before the current payment provider was connected; refund it with the previous provider.");
+      r = await provider.refund({ paymentId: inv.provider_charge_id, amountMinor: refundAmount, idempotencyKey: `rf_${invoiceId}_${n}` });
+      if (r.status === "failed") throw precondition("The payment provider could not refund this payment.");
     }
-    return { ok: true, invoice_id: invoiceId, refunded_cents: refundAmount, status: newStatus };
+    const refundId = r.refundId || `local_${invoiceId}_${n}`;
+    const out = await recordRefund({ invoiceId, refundId, amountMinor: refundAmount, status: r.status === "pending" ? "pending" : "succeeded", reason, source: "admin" });
+    return { ok: true, invoice_id: invoiceId, refunded_cents: refundAmount, refund_id: refundId, refund_status: r.status, status: out.invoice?.status || inv.status };
   }
 
-  async function recordChargeback(key, { chargeId = null, amountCents = 0, reason = "disputed" } = {}) {
+  /**
+   * A chargeback / dispute suspends the account (platform policy). With a provider dispute id it is recorded once,
+   * however many dispute webhooks arrive; a second dispute keeps the status from before the first (C7).
+   */
+  async function recordChargeback(key, { chargeId = null, amountCents = 0, reason = "disputed", disputeId = null, invoiceId = null } = {}) {
     const acc = await ensureAccount(key);
     const now = clock();
-    acc.previous_status = acc.status;
-    acc.status = "suspended";
-    acc.suspended_at = now;
-    acc.suspension_reason = `chargeback_${reason}`;
-    await saveAccount(acc);
-    const dispute = {
-      account_key: key,
-      agency_id: acc.agency_id,
-      charge_id: chargeId,
-      amount_cents: amountCents,
-      reason,
-      status: "under_review",
-      created_at: iso(now),
-    };
-    const ref = await col("BillingDispute").add(dispute);
-    await emit("charge.dispute.created", acc, { dispute_id: ref.id, charge_id: chargeId, amount_cents: amountCents, reason });
-    return { ok: true, dispute_id: ref.id, account: summarize(acc) };
+    const ref = disputeId ? col("BillingDispute").doc(`${provider.name}_${disputeId}`) : col("BillingDispute").doc();
+    if (disputeId) {
+      const ex = await ref.get();
+      if (ex.exists) return { ok: true, duplicate: true, dispute_id: ref.id, account: summarize(acc) };
+    }
+    const next = await patchAccount(key, (cur) => ({
+      previous_status: cur.status === "suspended" ? cur.previous_status || null : cur.status,
+      status: "suspended", suspended_at: now, suspension_reason: `chargeback_${reason}`,
+    }));
+    await ref.set({
+      account_key: key, agency_id: acc.agency_id, charge_id: chargeId, amount_cents: amountCents, reason, status: "under_review",
+      provider: disputeId ? provider.name : null, provider_dispute_id: disputeId, invoice_id: invoiceId, created_at: iso(now),
+    });
+    if (invoiceId) {
+      const inv = await col("BillingInvoice").doc(invoiceId).get();
+      if (inv.exists) await col("BillingInvoice").doc(invoiceId).set({ ...inv.data(), disputed: true, dispute_id: ref.id });
+    }
+    await emit("charge.dispute.created", next, { dispute_id: ref.id, charge_id: chargeId, amount_cents: amountCents, reason });
+    return { ok: true, dispute_id: ref.id, account: summarize(next) };
   }
 
   async function getCardExpirationAlert(key) {
@@ -672,66 +1424,81 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     const addon = core.getAddon(addonId);
     if (!addon) throw bad("Unknown add-on.");
     const has = Boolean(acc.addons?.[addonId]);
-    if (enabled === has) return { ok: true, account: summarize(acc) };
+    if (enabled === has) return { ok: true, account: await summaryOf(acc) };
     if (acc.scope !== "agency") throw precondition("Add-ons are available on agency accounts.");
     if (!["active", "trialing"].includes(acc.status)) throw precondition("Subscribe to a plan before adding add-ons.");
     const now = clock();
-    if (enabled) {
-      if (acc.status === "active") {
-        const price = addon.price_monthly * (acc.interval === "yearly" ? 12 : 1);
-        const frac = core.prorate({ oldPrice: 0, newPrice: price, periodStart: acc.current_period_start, periodEnd: acc.current_period_end, now });
-        const res = await bill(acc, {
-          type: "addon", description: `Add-on: ${addon.name}`,
-          lines: [{ description: `${addon.name} (prorated)`, amount_cents: frac.charge }], now,
+    if (enabled && acc.status === "active") {
+      return withAccountLock(key, "addon", async () => {
+        const cur = await getAccount(key);
+        if (cur.addons?.[addonId]) return { ok: true, account: await summaryOf(cur) };
+        const book = await bookFor(cur);
+        const price = book.addon(addonId) * (cur.interval === "yearly" ? 12 : 1);
+        const frac = core.prorate({ oldPrice: 0, newPrice: price, periodStart: cur.current_period_start, periodEnd: cur.current_period_end, now });
+        const r = await chargeInvoice(cur, {
+          id: invoiceIdFor("add", key, addonId, cur.current_period_start, cur.current_period_end, cur.updated_at),
+          type: "addon", description: `Add-on: ${addon.name}`, lines: [{ description: `${addon.name} (prorated)`, amount_cents: frac.charge }],
+          on_paid: { kind: "addon", addon_id: addonId }, on_failed: "void", session: "on", mode: "manual", now,
         });
-        if (!res.ok) { await voidInvoice(res.invoice); await saveAccount(acc); throw new BillingError("failed-precondition", res.failure.message); }
-      }
-      acc.addons = { ...(acc.addons || {}), [addonId]: { added_at: iso(now) } };
-    } else {
-      const next = { ...(acc.addons || {}) };
-      delete next[addonId];
-      acc.addons = next;
+        if (!r.ok) return notDone(r, { account: await summaryOf(cur, book) });
+        return { ok: true, account: await summaryOf(r.account || (await getAccount(key)), book) };
+      });
     }
-    await saveAccount(acc);
-    await emit("customer.subscription.updated", acc, { addon: addonId, enabled });
-    return { ok: true, account: summarize(acc) };
+    const next = await patchAccount(key, (cur) => {
+      const addons = { ...(cur.addons || {}) };
+      if (enabled) addons[addonId] = { added_at: iso(now) };
+      else delete addons[addonId];
+      return { addons };
+    });
+    await emit("customer.subscription.updated", next, { addon: addonId, enabled });
+    return { ok: true, account: await summaryOf(next) };
   }
 
-  /**
-   * A subscription payment failed. GoHighLevel: access continues for GRACE_DAYS from the first
-   * failure, retries continue until DUNNING_WINDOW_DAYS, then the account is locked ("unpaid")
-   * and the retention clock starts. Mutates `acc` (caller saves).
-   */
-  async function markPaymentFailed(acc, failure, now) {
-    const firstFailure = acc.status !== "past_due";
-    if (!acc.past_due_since) acc.past_due_since = now;
-    acc.attempt_count = (acc.attempt_count || 0) + 1;
-    acc.last_failure = failure;
-    const windowEnd = acc.past_due_since + core.DUNNING_WINDOW_DAYS * core.DAY;
-    if (now >= windowEnd) {
-      acc.status = "unpaid"; acc.next_retry_at = null; acc.terminated_at = now; acc.pause = null;
-      await emit("customer.subscription.updated", acc, { status: "unpaid" });
-    } else {
-      acc.status = "past_due";
-      const gap = core.DUNNING_RETRY_DAYS[Math.min(acc.attempt_count - 1, core.DUNNING_RETRY_DAYS.length - 1)] * core.DAY;
-      acc.next_retry_at = Math.min(now + gap, windowEnd);
-    }
-    // SaaS auto-pause: the client's published workflows go to draft when it gets locked.
-    if (firstFailure && acc.scope === "subaccount" && acc.plan_kind === "saas" && acc.agency_id) {
-      const settings = await saasSettings(acc.agency_id);
-      if (settings.auto_pause) await lc.draftWorkflows([acc.owner_id], "saas_payment_failed");
-    }
+  // ------------------------------------------------------------ renewals ----
+  function isDue(acc, now) {
+    if (acc.status === "active" && acc.cancel_at_period_end && now >= acc.current_period_end) return true;
+    if (acc.status === "trialing" && acc.trial_end && now >= acc.trial_end) return true;
+    if ((acc.status === "active" || acc.status === "paused") && now >= acc.current_period_end) return true;
+    return acc.status === "past_due" && (!acc.next_retry_at || now >= acc.next_retry_at);
   }
 
-  /** Attempts a renewal (or a dunning retry). Used by the scheduler and the sandbox. */
+  /** The open (unpaid, payable) subscription invoice of an account, newest first. */
+  async function findOpenRenewalInvoice(key) {
+    return (await listInvoices(key)).find((i) => ["open", "requires_action"].includes(i.status) && ["subscription", "saas"].includes(i.type)) || null;
+  }
+
+  /** A charge attempt on an existing open invoice. */
+  function attemptInvoice(acc, inv, { mode }) {
+    return chargeInvoice(acc, { id: inv.id, type: inv.type, description: inv.description, lines: inv.lines || [], session: "off", mode });
+  }
+
+  const renewResult = async (key, r) => {
+    if (r.ok) return { result: "paid", invoice: r.invoice?.id || null };
+    const fresh = await getAccount(key);
+    if (r.status === "pending") return { result: "pending", invoice: r.invoice?.id || null };
+    if (r.status === "requires_action") return { result: fresh?.status || "past_due", requires_action: true, invoice: r.invoice?.id || null, failure: r.failure };
+    return { result: fresh?.status || "past_due", failure: r.failure };
+  };
+
+  /** Attempts a renewal (or a dunning retry). Used by the scheduler and the sandbox. Holds the account lease. */
   async function renew(key, now = clock()) {
+    if (!(await getAccount(key))) return { skipped: "no_account" };
+    const leaseId = await claimAccount(key, "renew");
+    if (!leaseId) return { skipped: "busy" };
+    try {
+      return await renewLocked(key, now);
+    } finally {
+      await releaseAccount(key, leaseId).catch((e) => console.warn(`[billing] lock release ${key}:`, e.message));
+    }
+  }
+
+  async function renewLocked(key, now) {
     const acc = await getAccount(key);
     if (!acc) return { skipped: "no_account" };
 
     if (acc.status === "active" && acc.cancel_at_period_end && now >= acc.current_period_end) {
-      acc.status = "canceled"; acc.canceled_at = now; acc.terminated_at = now; acc.cancel_at_period_end = false;
-      await saveAccount(acc);
-      await emit("customer.subscription.deleted", acc, { reason: "period_end" });
+      const next = await patchAccount(key, { status: "canceled", canceled_at: now, terminated_at: now, cancel_at_period_end: false });
+      await emit("customer.subscription.deleted", next, { reason: "period_end" });
       return { result: "canceled" };
     }
 
@@ -741,94 +1508,105 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (!(trialDue || periodDue || retryDue)) return { skipped: "not_due" };
 
     if (retryDue) {
-      const open = (await listInvoices(key)).find((i) => i.status === "open" && ["subscription", "saas"].includes(i.type));
+      const open = await findOpenRenewalInvoice(key);
       if (open) {
-        try {
-          await retryOpenInvoice(key);
-          return { result: "paid", invoice: open.id };
-        } catch (err) {
-          const a = await getAccount(key);
-          await markPaymentFailed(a, { code: "card_declined", message: err.message }, now);
-          await saveAccount(a);
-          await emit("invoice.payment_failed", a, { retry: true, attempt: a.attempt_count });
-          return { result: a.status, failure: a.last_failure };
-        }
+        if (!provider.configured) return { skipped: "provider_unavailable" };
+        if (!chargesCurrency(acc)) return { skipped: "currency_unsupported" };
+        // The customer is paying it in a checkout right now: don't race them with an automatic attempt.
+        if (open.status === "requires_action" && open.checkout_started_at && now - Date.parse(open.checkout_started_at) < CHECKOUT_BUSY_MS) return { skipped: "checkout_in_progress" };
+        return renewResult(key, await attemptInvoice(acc, open, { mode: "auto" }));
       }
     }
 
-    if (trialDue) {
-      if (acc.plan_kind === "platform" && !acc.default_payment_method_id) {
-        acc.status = "trial_expired";
-        acc.terminated_at = now;
-        await saveAccount(acc);
-        await emit("customer.subscription.trial_expired", acc, {});
-        return { result: "trial_expired" };
-      }
-      await emit("customer.subscription.trial_will_end", acc, {});
+    if (trialDue && acc.plan_kind === "platform" && !acc.default_payment_method_id) {
+      const next = await patchAccount(key, { status: "trial_expired", terminated_at: now });
+      await emit("customer.subscription.trial_expired", next, {});
+      return { result: "trial_expired" };
     }
+    if (!provider.configured) return { skipped: "provider_unavailable" };
+    if (!chargesCurrency(acc)) {
+      // A mock-era USD account after the switch to Razorpay: never charged or dunned for the platform's provider change;
+      // it keeps running until it is migrated (B17) or sets up a payment method (which moves a clean account to INR).
+      warnOnce(`currency:${curOf(acc)}`, `[billing] renewals skipped for ${curOf(acc).toUpperCase()} accounts: ${provider.name} cannot charge them (migration needed).`);
+      return { skipped: "currency_unsupported" };
+    }
+    if (trialDue) await emit("customer.subscription.trial_will_end", acc, {});
 
+    const book = await bookFor(acc);
+    const interval = acc.pause?.active ? "monthly" : acc.interval;
     const start = periodDue ? acc.current_period_end : now;
-    const end = core.addPeriod(start, acc.pause?.active ? "monthly" : acc.interval);
-    const priorStart = acc.current_period_start; const priorEnd = acc.current_period_end;
-    acc.current_period_start = start; acc.current_period_end = end;
-    const res = await bill(acc, {
+    const end = core.addPeriod(start, interval);
+    // One invoice per period: what anchors it (period end, trial end) is fixed, so re-runs find the same invoice.
+    const anchor = periodDue ? acc.current_period_end : trialDue ? acc.trial_end : acc.past_due_since || acc.current_period_end;
+    const r = await chargeInvoice(acc, {
+      id: invoiceIdFor("rn", key, anchor, interval, acc.plan_kind === "saas" ? acc.saas_plan_id : acc.plan_id),
       type: acc.plan_kind === "saas" ? "saas" : "subscription",
       description: acc.pause?.active ? "Account pause" : `${acc.plan_kind === "saas" ? acc.plan_name : core.getPlan(acc.plan_id)?.name} subscription`,
-      lines: renewalLines(acc, now), now,
+      lines: renewalLines(acc, book), period_start: start, period_end: end,
+      on_paid: { kind: "renewal", period_start: start, period_end: end, interval },
+      on_failed: "dunning", session: "off", mode: "auto", now,
     });
+    return renewResult(key, r);
+  }
 
-    if (res.ok) {
-      acc.status = acc.pause?.active ? "paused" : "active";
-      acc.trial_end = null; acc.attempt_count = 0; acc.next_retry_at = null; acc.last_failure = null; acc.past_due_since = null;
-      await saveAccount(acc);
-      return { result: "paid", invoice: res.invoice.id };
+  async function retryOpenInvoiceLocked(key, { mode = "manual" } = {}) {
+    const acc = await getAccount(key);
+    if (!acc) throw precondition("No billing account.");
+    const open = await findOpenRenewalInvoice(key);
+    if (!open) throw precondition("There is no unpaid invoice.");
+    if (provider.capabilities.hostedCheckout && mode === "manual") {
+      // The customer is here: pay now in a checkout (an automatic debit would land ~36 h later).
+      const checkout = await openCheckout(acc, open);
+      return { ok: false, status: "requires_action", requires_action: true, checkout, invoice: { ...open, status: "requires_action", checkout } };
     }
-
-    // Failed: keep the *unpaid* period dates, move to dunning.
-    acc.current_period_start = priorStart; acc.current_period_end = priorEnd;
-    await markPaymentFailed(acc, res.failure, now);
-    await saveAccount(acc);
-    return { result: acc.status, failure: res.failure };
+    if (!acc.default_payment_method_id) throw precondition("Add a payment method first.");
+    const r = await attemptInvoice(acc, open, { mode });
+    if (r.ok) return { ok: true };
+    return notDone(r);
   }
 
   /** "Retry payment" button: pays the account's latest open invoice with the default card. */
   async function retryOpenInvoice(key) {
-    const acc = await getAccount(key);
-    if (!acc) throw precondition("No billing account.");
-    const open = (await listInvoices(key)).find((i) => i.status === "open" && ["subscription", "saas"].includes(i.type));
-    if (!open) throw precondition("There is no unpaid invoice.");
-    const pm = await getPaymentMethod(acc.default_payment_method_id, key);
-    if (!pm) throw precondition("Add a payment method first.");
-    const out = await provider.charge({ customerId: acc.customer_id, paymentMethodId: pm.provider_id, behavior: pm.behavior, amount: open.total_cents, currency: "usd", description: open.description, transferTo: await saasDestination(acc) });
-    const now = clock();
-    if (!out.ok) {
-      await col("BillingInvoice").doc(open.id).set({ ...strip(open), attempt_count: (open.attempt_count || 1) + 1, failure_code: out.failure_code, failure_message: out.failure_message });
-      throw new BillingError("failed-precondition", out.failure_message);
-    }
-    await col("BillingInvoice").doc(open.id).set({ ...strip(open), status: "paid", paid_at: iso(now), provider_charge_id: out.id, payment_method: { brand: pm.brand, last4: pm.last4 }, failure_code: null, failure_message: null });
-    if (["past_due", "unpaid"].includes(acc.status)) {
-      // Paid up: access comes back immediately (GHL auto-resumes a SaaS client once payment succeeds).
-      acc.status = acc.pause?.active ? "paused" : "active";
-      Object.assign(acc, { attempt_count: 0, next_retry_at: null, last_failure: null, past_due_since: null, terminated_at: null, deletion_reminders_sent: [] });
-      if (acc.current_period_end <= now) {
-        acc.current_period_start = now; acc.current_period_end = core.addPeriod(now, acc.pause?.active ? "monthly" : acc.interval);
-      }
-      await saveAccount(acc);
-    }
-    await emit("invoice.paid", acc, { invoice: open.id, retried: true });
-    return { ok: true };
+    return withAccountLock(key, "retry", () => retryOpenInvoiceLocked(key, { mode: "manual" }));
   }
 
-  async function tick(now = clock()) {
-    const out = { checked: 0, results: [] };
-    for (const status of ["active", "trialing", "past_due", "paused"]) {
-      const snap = await col("BillingAccount").where("status", "==", status).limit(500).get();
-      for (const d of snap.docs) {
-        out.checked++;
-        const r = await renew(d.id, now).catch((e) => ({ error: e.message }));
-        if (r && !r.skipped) out.results.push({ key: d.id, ...r });
-        // Time alone can lock an account (end of the 21-day grace period) without any write: re-mirror daily.
-        await syncBillingLock(d.id).catch((e) => console.warn(`[billing] lock sync ${d.id}:`, e.message));
+  /**
+   * Daily scheduler: pages through every account in a billable status, ordered by id, renewing the due ones (each
+   * under its own lease, a few in parallel). Stops before `deadline` (epoch ms, wall clock) and returns a cursor to
+   * resume from.
+   */
+  async function tick(now = clock(), { deadline = Infinity, pageSize = 200, cursor = null, concurrency = 4 } = {}) {
+    const out = { checked: 0, results: [], complete: true, cursor: null };
+    if (!provider.configured) {
+      console.error(`[billing] renewals skipped: ${provider.problem || "the payment provider is not configured"}`);
+      out.provider_unavailable = true;
+    }
+    const startAt = cursor && DUE_STATUSES.includes(cursor.status) ? DUE_STATUSES.indexOf(cursor.status) : 0;
+    for (const status of DUE_STATUSES.slice(startAt)) {
+      let after = cursor && cursor.status === status ? cursor.after || null : null;
+      for (;;) {
+        if (Date.now() > deadline) {
+          out.complete = false;
+          out.cursor = { status, after };
+          return out;
+        }
+        let q = col("BillingAccount").where("status", "==", status).orderBy("__name__").limit(pageSize);
+        if (after) q = q.startAfter(after);
+        const snap = await q.get();
+        const docs = snap.docs;
+        for (let i = 0; i < docs.length; i += concurrency) {
+          await Promise.all(docs.slice(i, i + concurrency).map(async (d) => {
+            out.checked++;
+            if (isDue({ id: d.id, ...d.data() }, now)) {
+              const r = await renew(d.id, now).catch((e) => ({ error: e.message }));
+              if (r && !r.skipped) out.results.push({ key: d.id, ...r });
+            }
+            // Time alone can lock an account (end of the 21-day grace period) without any write: re-mirror daily.
+            await syncBillingLock(d.id).catch((e) => console.warn(`[billing] lock sync ${d.id}:`, e.message));
+          }));
+        }
+        if (docs.length < pageSize) break;
+        after = docs[docs.length - 1].id;
       }
     }
     return out;
@@ -887,46 +1665,79 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return out;
   }
 
+  async function assertTopUpAmount(acc, amount) {
+    const cur = curOf(acc);
+    const w = (await priceBook(cur)).wallet();
+    if (!(Number.isSafeInteger(amount) && amount >= w.topupMin && amount <= w.topupMax)) {
+      throw bad(`Top-up must be between ${fmtMoney(w.topupMin, cur)} and ${fmtMoney(w.topupMax, cur)}.`);
+    }
+  }
+
+  /** A wallet top-up invoice: credited by applyPaymentOutcome when (and only when) the payment succeeds. */
+  function topUpCharge(acc, { amountMinor, auto, invoiceId, pmId = null, session = "off", now }) {
+    const label = auto ? "Wallet auto-recharge" : "Wallet top-up";
+    return chargeInvoice(acc, {
+      id: invoiceId, type: "wallet_topup", description: label, lines: [{ description: label, amount_cents: amountMinor }],
+      on_paid: { kind: "wallet_credit", amount_micros: amountMinor * MICROS_PER_MINOR, tx_type: auto ? "auto_recharge" : "topup", tx_description: auto ? "Auto-recharge" : "Manual top-up" },
+      on_failed: auto ? "auto_recharge" : "void", session, mode: auto ? "auto" : "manual", pmId, now,
+    });
+  }
+
+  /** `top_up`: legacy saved-card top-up; with a hosted-checkout provider it returns a checkout instead. */
   async function topUp(key, { amountCents, paymentMethodId = null, auto = false }) {
     const acc = await ensureAccount(key);
     const amount = Math.round(Number(amountCents));
-    if (!(amount >= 500 && amount <= 500000)) throw bad("Top-up must be between $5 and $5,000.");
-    const res = await bill(acc, {
-      type: "wallet_topup",
-      description: auto ? "Wallet auto-recharge" : "Wallet top-up",
-      lines: [{ description: auto ? "Wallet auto-recharge" : "Wallet top-up", amount_cents: amount }],
-      pmId: paymentMethodId,
+    await assertTopUpAmount(acc, amount);
+    const now = clock();
+    const r = await topUpCharge(acc, {
+      amountMinor: amount, auto, invoiceId: invoiceIdFor("tu", key, crypto.randomUUID()), pmId: paymentMethodId,
+      session: provider.capabilities.hostedCheckout ? "on" : "off", now,
     });
-    await saveAccount(acc);
-    if (!res.ok) { await voidInvoice(res.invoice); throw new BillingError("failed-precondition", res.failure.message); }
-    const { balance } = await walletTx(key, core.centsToMicros(amount), {
-      type: auto ? "auto_recharge" : "topup", description: auto ? "Auto-recharge" : "Manual top-up", ref: res.invoice.id,
-    });
-    return { ok: true, balance_micros: balance, invoice: res.invoice };
+    if (r.ok) return { ok: true, balance_micros: r.account?.wallet?.balance_micros ?? (await getAccount(key)).wallet.balance_micros, invoice: r.invoice };
+    return notDone(r);
+  }
+
+  /** top_up_start: `amount_minor` is the only client amount the server accepts (validated against the limits). */
+  async function startTopUp(key, { amountMinor }) {
+    if (!provider.capabilities.hostedCheckout) throw precondition("Top up with your saved card in this payment mode.");
+    let acc = await ensureAccount(key);
+    acc = await adoptProviderCurrency(acc);
+    const amount = Number(amountMinor);
+    if (!Number.isSafeInteger(amount)) throw bad("amount_minor must be a whole number of minor units (paise).");
+    await assertTopUpAmount(acc, amount);
+    const r = await topUpCharge(acc, { amountMinor: amount, auto: false, invoiceId: invoiceIdFor("tu", key, crypto.randomUUID()), session: "on", now: clock() });
+    if (r.status !== "requires_action") throw precondition("Could not start the payment. Try again.");
+    return { checkout: r.checkout, invoice_id: r.invoice.id };
+  }
+
+  async function completeTopUp(key, payload = {}) {
+    const r = await completeCheckout(key, payload, "wallet_topup");
+    return { status: r.status, wallet: walletView(await getAccount(key)), invoice_id: r.invoice?.id || null };
   }
 
   async function setAutoRecharge(key, { enabled, threshold_cents, amount_cents }) {
     const acc = await ensureAccount(key);
     const t = Math.round(Number(threshold_cents)); const a = Math.round(Number(amount_cents));
+    const cur = curOf(acc);
     if (enabled) {
-      if (!(a >= 1000 && a <= 500000)) throw bad("Recharge amount must be between $10 and $5,000.");
-      if (!(t >= 500 && t <= a)) throw bad("Recharge threshold must be at least $5 and not above the recharge amount.");
+      const w = (await priceBook(cur)).wallet();
+      if (!(a >= w.rechargeMin && a <= w.rechargeMax)) throw bad(`Recharge amount must be between ${fmtMoney(w.rechargeMin, cur)} and ${fmtMoney(w.rechargeMax, cur)}.`);
+      if (!(t >= w.thresholdMin && t <= a)) throw bad(`Recharge threshold must be at least ${fmtMoney(w.thresholdMin, cur)} and not above the recharge amount.`);
+      const limit = provider.capabilities.mandateAuthLimitMinor;
+      if (limit && a > limit) throw bad(`Auto-recharge can add at most ${fmtMoney(limit, cur)} at a time: larger automatic debits need your approval each time (RBI rule).`);
       if (!acc.default_payment_method_id) throw precondition("Add a payment method to enable auto-recharge.");
     }
-    acc.wallet.auto_recharge = {
-      enabled: Boolean(enabled),
-      threshold_cents: Number.isFinite(t) ? t : 1000,
-      amount_cents: Number.isFinite(a) ? a : 2500,
-    };
-    await saveAccount(acc);
-    return { ok: true, wallet: walletView(acc) };
+    const next = await patchAccount(key, (c) => ({
+      wallet: { ...(c.wallet || {}), auto_recharge: { enabled: Boolean(enabled), threshold_cents: Number.isFinite(t) ? t : 1000, amount_cents: Number.isFinite(a) ? a : 2500 } },
+      ...(enabled ? { auto_recharge_state: { ...(c.auto_recharge_state || {}), failures: 0, next_attempt_at: null } } : {}),
+    }));
+    return { ok: true, wallet: walletView(next) };
   }
 
   async function setWalletOptions(key, { block_on_empty }) {
-    const acc = await ensureAccount(key);
-    if (typeof block_on_empty === "boolean") acc.wallet.block_on_empty = block_on_empty;
-    await saveAccount(acc);
-    return { ok: true, wallet: walletView(acc) };
+    await ensureAccount(key);
+    const next = await patchAccount(key, (c) => (typeof block_on_empty === "boolean" ? { wallet: { ...(c.wallet || {}), block_on_empty } } : {}));
+    return { ok: true, wallet: walletView(next) };
   }
 
   async function adjustWallet(key, { amountMicros, description }) {
@@ -935,22 +1746,206 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return { ok: true, balance_micros: balance };
   }
 
+  /**
+   * Single-flight auto-recharge (B5): the account's `auto_recharge_state.pending_invoice` slot is claimed in a
+   * transaction, so concurrent sends / usage events start at most one recharge. The charge goes through the same
+   * pending-invoice -> applyPaymentOutcome path as everything else (async with Razorpay: credited on the webhook).
+   */
   async function maybeAutoRecharge(key) {
+    if (!provider.configured) return null; // this function cannot charge (e.g. no Razorpay secret here): the BillingAccount trigger does
     const acc = await getAccount(key);
     const ar = acc?.wallet?.auto_recharge;
-    if (!ar?.enabled) return null;
-    if (acc.wallet.balance_micros >= core.centsToMicros(ar.threshold_cents)) return null;
+    if (!ar?.enabled || !chargesCurrency(acc)) return null;
+    if ((acc.wallet.balance_micros || 0) >= (Number(ar.threshold_cents) || 0) * MICROS_PER_MINOR) return null;
     const now = clock();
-    if (ar.last_failed_at && now - ar.last_failed_at < 10 * 60 * 1000) return null; // back off after a failure
+    const ref = col("BillingAccount").doc(key);
+    const invoiceId = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return null;
+      const d = s.data();
+      const st = d.auto_recharge_state || {};
+      const prevSnap = st.pending_invoice ? await tx.get(col("BillingInvoice").doc(st.pending_invoice)) : null;
+      const prev = prevSnap?.exists ? prevSnap.data() : null;
+      const set = d.wallet?.auto_recharge;
+      if (!set?.enabled || (d.wallet.balance_micros || 0) >= (Number(set.threshold_cents) || 0) * MICROS_PER_MINOR) return null;
+      if (st.next_attempt_at && now < st.next_attempt_at) return null; // backing off after a failure
+      if (set.last_failed_at && now - set.last_failed_at < AR_BACKOFF_MS[0]) return null; // legacy back-off field
+      let id = null;
+      if (st.pending_invoice) {
+        // One recharge at a time. A slot left behind by an interrupted attempt is taken over; a payment the provider
+        // is still processing (Razorpay debits ~36 h later) blocks for AR_PENDING_TTL_MS.
+        const age = now - (st.pending_since || 0);
+        const stale = !prev ? age >= LOCK_MS : prev.status !== "pending" ? true : prev.provider_charge_id ? age >= AR_PENDING_TTL_MS : age >= LOCK_MS;
+        if (!stale) return null;
+        if (prev && prev.status === "pending") id = st.pending_invoice; // re-drive the same attempt key: no second charge
+      }
+      id = id || invoiceIdFor("ar", key, now, crypto.randomUUID());
+      tx.set(ref, { ...d, auto_recharge_state: { ...st, pending_invoice: id, pending_since: now } });
+      return id;
+    });
+    if (!invoiceId) return null;
     try {
-      await topUp(key, { amountCents: ar.amount_cents, auto: true });
-      return { recharged: true };
+      const r = await topUpCharge({ ...acc }, { amountMinor: Number(ar.amount_cents), auto: true, invoiceId, now });
+      if (r.ok) return { recharged: true };
+      if (r.status === "pending") return { recharged: false, pending: true };
+      return { recharged: false, error: r.failure?.message || "Auto-recharge failed." };
     } catch (err) {
-      const fresh = await getAccount(key);
-      fresh.wallet.auto_recharge = { ...fresh.wallet.auto_recharge, last_failed_at: now, last_error: err.message };
-      await saveAccount(fresh);
-      await emit("wallet.auto_recharge_failed", fresh, { error: err.message });
+      // Not a payment outcome (provider unreachable, ...): free the slot with a back-off and say so.
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (!s.exists) return;
+        const r = rechargeFailedState({ id: key, ...s.data() }, invoiceId, err.message, now);
+        if (r) tx.set(ref, strip(r.acc));
+      }).catch(() => {});
+      await emit("wallet.auto_recharge_failed", acc, { error: err.message });
       return { recharged: false, error: err.message };
+    }
+  }
+
+  // ---------------------------------------------------- invoice payments ----
+  /** invoice_pay_start: a Checkout for an open / approval-needed invoice. The amount comes from the invoice. */
+  async function startInvoicePayment(key, invoiceId) {
+    if (!provider.capabilities.hostedCheckout) throw precondition("Use Retry payment to pay this invoice with your saved card.");
+    const acc = await ensureAccount(key);
+    const snap = invoiceId ? await col("BillingInvoice").doc(String(invoiceId)).get() : null;
+    if (!snap || !snap.exists || snap.data().account_key !== key) throw bad("Invoice not found.");
+    const inv = { id: snap.id, ...snap.data() };
+    if (PAID.includes(inv.status)) throw precondition("This invoice is already paid.");
+    if (inv.status === "pending") throw precondition("A payment for this invoice is already in progress. Check again in a few minutes.");
+    if (!["open", "requires_action"].includes(inv.status)) throw precondition("This invoice can no longer be paid.");
+    if (!(dueOf(inv) > 0)) throw precondition("Nothing is due on this invoice.");
+    const now = clock();
+    if (onFailedOf(inv) !== "dunning" && now - Date.parse(inv.created_at || 0) > CHECKOUT_TTL_MS) {
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(col("BillingInvoice").doc(inv.id));
+        if (s.exists && !PAID.includes(s.data().status)) tx.set(col("BillingInvoice").doc(inv.id), { ...s.data(), status: "void", checkout: null, failure_code: "expired", failure_message: "This payment request expired." });
+      });
+      throw precondition("This payment request has expired. Start again.");
+    }
+    if (inv.status === "requires_action" && inv.checkout && inv.checkout_started_at && now - Date.parse(inv.checkout_started_at) < CHECKOUT_TTL_MS) {
+      return { checkout: inv.checkout, invoice_id: inv.id };
+    }
+    return { checkout: await openCheckout(acc, inv), invoice_id: inv.id };
+  }
+
+  async function completeInvoicePayment(key, payload = {}) {
+    const r = await completeCheckout(key, payload, null);
+    return { status: r.status, invoice: r.invoice };
+  }
+
+  /** Verifies a Checkout payment (signature, order, amount) and applies it. Idempotent with the webhook. */
+  async function completeCheckout(key, payload = {}, expectType = null) {
+    const orderId = String(payload.razorpay_order_id || "");
+    const paymentId = String(payload.razorpay_payment_id || "");
+    const signature = String(payload.razorpay_signature || "");
+    if (!orderId || !paymentId || !signature) throw bad("razorpay_payment_id, razorpay_order_id and razorpay_signature are required.");
+    const map = await col("BillingProviderOrder").doc(`${provider.name}_${orderId}`).get();
+    if (!map.exists || map.data().account_key !== key || map.data().kind !== "checkout") throw bad("This payment was not found for this account.");
+    const snap = await col("BillingInvoice").doc(map.data().reference).get();
+    if (!snap.exists) throw bad("Invoice not found.");
+    const inv = { id: snap.id, ...snap.data() };
+    if (expectType && inv.type !== expectType) throw bad("This payment is not a wallet top-up.");
+    if (PAID.includes(inv.status)) return { status: "succeeded", invoice: inv };
+    const r = await provider.confirmOneTimePayment({ orderId, paymentId, signature, expectedAmountMinor: dueOf(inv), currency: inv.currency || "usd" });
+    const out = await applyPaymentOutcome({
+      reference: inv.id, status: r.status, paymentId: r.paymentId, orderId, amountMinor: r.status === "succeeded" ? r.amountMinor : null,
+      currency: r.currency, failure: r.failureCode ? { code: r.failureCode, message: r.failureMessage } : null, channel: "checkout", source: "checkout",
+    });
+    const now = out.invoice || inv;
+    return { status: PAID.includes(now.status) ? "succeeded" : r.status === "failed" ? "failed" : "pending", invoice: now };
+  }
+
+  // ------------------------------------------------------ provider events ----
+  async function findInvoiceByPayment(paymentId) {
+    if (!paymentId) return null;
+    const snap = await col("BillingInvoice").where("provider_charge_id", "==", paymentId).limit(1).get();
+    return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+  }
+
+  /**
+   * Applies one normalized provider event (providers/types.js NormalizedEvent). Every branch is idempotent by the
+   * natural key of what it writes, so duplicate and out-of-order deliveries are safe. Invoices are found through the
+   * order id we stored (BillingProviderOrder), never through client-editable notes.
+   */
+  async function processProviderEvent(evt) {
+    switch (evt?.type) {
+      case "payment.succeeded":
+      case "payment.failed": {
+        if (!evt.orderId) return { ignored: "no_order" };
+        const map = await col("BillingProviderOrder").doc(`${evt.provider || provider.name}_${evt.orderId}`).get();
+        if (!map.exists) return { ignored: "unknown_order" };
+        const m = map.data();
+        if (m.kind === "setup") {
+          if (evt.type !== "payment.succeeded" || m.status === "completed") return { ignored: "setup" };
+          const r = await completePaymentMethodSetup(m.account_key, { razorpay_order_id: evt.orderId, razorpay_payment_id: evt.paymentId }, { verified: true });
+          return { applied: "setup_completed", payment_method: r.paymentMethod.id };
+        }
+        let status = evt.type === "payment.succeeded" ? "succeeded" : "failed";
+        if (status === "failed" && evt.paymentId && typeof provider.fetchPayment === "function") {
+          // Fetch-latest: a late success (UPI, bank retries) can follow a failure event.
+          const latest = await provider.fetchPayment({ paymentId: evt.paymentId }).catch(() => null);
+          if (latest?.status === "succeeded") status = "succeeded";
+          else if (latest?.status === "pending") return { ignored: "still_pending" };
+        }
+        if (evt.reference && m.reference !== evt.reference && !String(evt.reference).startsWith(m.reference)) {
+          console.warn(`[billing] ${evt.rawType} ${evt.paymentId}: payment notes point at another reference; using the stored order mapping.`);
+        }
+        const out = await applyPaymentOutcome({
+          reference: m.reference, status, paymentId: evt.paymentId, orderId: evt.orderId,
+          amountMinor: status === "succeeded" ? evt.amountMinor : null, currency: status === "succeeded" ? evt.currency : null,
+          failure: evt.failure, channel: m.kind === "checkout" ? "checkout" : "off_session", source: "webhook",
+        });
+        return { applied: out.applied || null, ignored: out.ignored || null, already: out.already || null, reference: m.reference };
+      }
+      case "refund.succeeded":
+      case "refund.failed": {
+        const inv = await findInvoiceByPayment(evt.paymentId);
+        if (!inv || !evt.refundId) return { ignored: "unknown_payment" };
+        const out = await recordRefund({ invoiceId: inv.id, refundId: evt.refundId, amountMinor: evt.amountMinor, status: evt.type === "refund.succeeded" ? "succeeded" : "failed", source: "webhook" });
+        return { applied: out.ignored ? null : "refund", ignored: out.ignored || null, already: out.already || null };
+      }
+      case "dispute.opened": {
+        const inv = await findInvoiceByPayment(evt.paymentId);
+        if (!inv || !evt.disputeId) return { ignored: "unknown_payment" };
+        const ref = col("BillingDispute").doc(`${evt.provider || provider.name}_${evt.disputeId}`);
+        const ex = await ref.get();
+        if (ex.exists) {
+          await ref.set({ ...ex.data(), provider_status: evt.disputeStatus || ex.data().provider_status || null, updated_at: iso(clock()) });
+          return { already: "dispute" };
+        }
+        await recordChargeback(inv.account_key, { chargeId: evt.paymentId, amountCents: evt.amountMinor || 0, reason: evt.disputeReason || "disputed", disputeId: evt.disputeId, invoiceId: inv.id });
+        return { applied: "dispute_opened" };
+      }
+      case "dispute.closed": {
+        const ref = col("BillingDispute").doc(`${evt.provider || provider.name}_${evt.disputeId}`);
+        const ex = await ref.get();
+        const inv = await findInvoiceByPayment(evt.paymentId);
+        const base = ex.exists ? ex.data() : { account_key: inv?.account_key || null, agency_id: inv?.agency_id || null, charge_id: evt.paymentId, amount_cents: evt.amountMinor || 0, reason: evt.disputeReason || "disputed", provider: evt.provider || provider.name, provider_dispute_id: evt.disputeId, invoice_id: inv?.id || null, created_at: iso(clock()) };
+        if (base.status === evt.disputeStatus) return { already: "dispute_closed" };
+        await ref.set({ ...base, status: evt.disputeStatus || "closed", closed_at: iso(clock()) });
+        if (base.account_key) await emit("charge.dispute.closed", { id: base.account_key, agency_id: base.agency_id }, { dispute_id: ref.id, outcome: evt.disputeStatus || "closed" });
+        return { applied: "dispute_closed" };
+      }
+      case "payment_method.active":
+      case "payment_method.revoked": {
+        if (!evt.tokenId) return { ignored: "no_token" };
+        const snap = await col("BillingPaymentMethod").where("provider_id", "==", evt.tokenId).limit(5).get();
+        let n = 0;
+        for (const d of snap.docs) {
+          const pm = d.data();
+          if ((pm.provider || "") !== (evt.provider || provider.name)) continue;
+          // cancelled / rejected are final: a late "confirmed" never re-activates them.
+          if (evt.type === "payment_method.active" && ["cancelled", "rejected"].includes(pm.status_reason)) continue;
+          const status = evt.type === "payment_method.active" ? "active" : "inactive";
+          if (pm.status === status && pm.status_reason === evt.tokenStatus) continue;
+          await col("BillingPaymentMethod").doc(d.id).set({ ...pm, status, status_reason: evt.tokenStatus || null, status_at: iso(clock()) });
+          await emit("payment_method.updated", { id: pm.account_key, agency_id: null }, { payment_method: d.id, status, reason: evt.tokenStatus || null });
+          n++;
+        }
+        return n ? { applied: "payment_method", updated: n } : { ignored: "no_change" };
+      }
+      default:
+        return { ignored: "type" };
     }
   }
 
@@ -972,7 +1967,6 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return { agencyId, agency, rebill, markupPercent, payKey: rebill ? subKey(accountId) : agencyKey(agencyId) };
   }
 
-  /** Throws a BillingError when the wallet that would pay is empty AND the account asked to pause sends. */
   /**
    * GoHighLevel wallet rules: sending stops at $0, and - when auto-recharge is on - also once the
    * balance drops below half of the recharge threshold (e.g. threshold $10 -> must stay above $5).
@@ -983,7 +1977,7 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (!acc?.wallet?.block_on_empty) return false;
     const floor = (a) => {
       const ar = a.wallet.auto_recharge;
-      return ar?.enabled ? Math.round(core.centsToMicros(ar.threshold_cents) / 2) : 0;
+      return ar?.enabled ? Math.round((Number(ar.threshold_cents) || 0) * MICROS_PER_MINOR / 2) : 0;
     };
     const low = (a) => (a.wallet.balance_micros || 0) <= 0 || (a.wallet.balance_micros || 0) < floor(a);
     if (!low(acc)) return false;
@@ -1031,6 +2025,14 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     }
   }
 
+  /** Base usage cost in micros of the agency's currency, or null when that currency has no rate for it yet. */
+  async function usageBase(currency, category, units) {
+    if (currency === "usd") return core.usageCost(category, units);
+    const rate = (await priceBook(currency)).usage(category);
+    if (rate === null) return null;
+    return Math.round(rate * Math.max(Number(units) || 0, 0));
+  }
+
   /**
    * Records one billable event. Idempotent per `ref` (e.g. Twilio MessageSid).
    * Rebilling ON  -> sub-account wallet pays base * (1 + markup); agency earns the markup.
@@ -1044,7 +2046,12 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       const dup = await col("WalletTransaction").where("ref", "==", `usage:${ref}`).limit(1).get();
       if (!dup.empty) return { skipped: "duplicate" };
     }
-    const base = core.usageCost(category, units);
+    const currency = curOf(payer.agency);
+    const base = await usageBase(currency, category, units);
+    if (base === null) {
+      warnOnce(`rate:${currency}:${category}`, `[billing] no ${currency.toUpperCase()} usage rate for "${category}" in BillingConfig/prices: usage not billed.`);
+      return { skipped: "no_rate" };
+    }
     if (base <= 0) return { skipped: "free" };
     const rate = core.RATE_CARD[category];
     const desc = `${rate.label}: ${units} ${rate.unit}${units === 1 ? "" : "s"}`;
@@ -1155,9 +2162,8 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     const next = { ...core.DEFAULT_SAAS_SETTINGS, ...(acc.saas_settings || {}) };
     if (typeof input.auto_pause === "boolean") next.auto_pause = input.auto_pause;
     if (typeof input.allow_self_cancel === "boolean") next.allow_self_cancel = input.allow_self_cancel;
-    acc.saas_settings = next;
-    await saveAccount(acc);
-    await emit("saas.settings_updated", acc, next);
+    const saved = await patchAccount(acc.id, { saas_settings: next });
+    await emit("saas.settings_updated", saved, next);
     return { ok: true, saas_settings: next };
   }
 
@@ -1284,19 +2290,38 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
   }
 
   // ---------------------------------------------------------- read models ----
-  const walletView = (acc) => ({
-    balance_micros: acc.wallet?.balance_micros || 0,
-    auto_recharge: acc.wallet?.auto_recharge || { enabled: false, threshold_cents: 1000, amount_cents: 2500 },
-    block_on_empty: Boolean(acc.wallet?.block_on_empty),
-  });
+  const walletView = (acc) => {
+    const ar = acc.wallet?.auto_recharge || { enabled: false, threshold_cents: 1000, amount_cents: 2500 };
+    const st = acc.auto_recharge_state || {};
+    return {
+      balance_micros: acc.wallet?.balance_micros || 0,
+      currency: curOf(acc).toUpperCase(),
+      auto_recharge: {
+        ...ar,
+        last_failed_at: st.last_failed_at ?? ar.last_failed_at ?? null,
+        last_error: st.last_error ?? ar.last_error ?? null,
+        failures: st.failures || 0,
+        pending: Boolean(st.pending_invoice),
+      },
+      block_on_empty: Boolean(acc.wallet?.block_on_empty),
+    };
+  };
 
-  function summarize(acc) {
+  /** Account view. Amounts are minor units of `currency`; pass a price book for non-USD accounts (summaryOf does). */
+  function summarize(acc, book = null) {
     const now = clock();
+    const cur = curOf(acc);
+    const bk = book || (cur === "usd" ? USD_BOOK : null);
+    const amountOrNull = (fn) => {
+      if (!bk) return null;
+      try { return fn(bk); } catch { return null; }
+    };
     const plan = acc.plan_kind === "saas" ? null : core.getPlan(acc.plan_id);
     return {
       key: acc.id, scope: acc.scope, agency_id: acc.agency_id, customer_id: acc.customer_id,
       status: acc.status, plan_kind: acc.plan_kind, plan_id: acc.plan_id, plan_name: plan?.name || acc.plan_name || null,
-      interval: acc.interval, price_cents: core.accountBasePrice(acc), addons_cents: addonsCents(acc),
+      interval: acc.interval, currency: cur.toUpperCase(),
+      price_cents: amountOrNull((b) => accountBasePrice(acc, b)), addons_cents: amountOrNull((b) => addonsTotal(acc, b)),
       trial_end: acc.trial_end ? iso(acc.trial_end) : null,
       current_period_start: acc.current_period_start ? iso(acc.current_period_start) : null,
       current_period_end: acc.current_period_end ? iso(acc.current_period_end) : null,
@@ -1315,10 +2340,17 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
       entitlements: core.entitlementsFor(acc, now),
       past_due_since: acc.past_due_since ? iso(acc.past_due_since) : null,
       pause: acc.pause ? { active: Boolean(acc.pause.active), since: acc.pause.since ? iso(acc.pause.since) : null, resume_plan_id: acc.pause.resume_plan_id || null } : null,
-      pause_price_cents: core.PAUSE_PRICE_CENTS,
+      pause_price_cents: amountOrNull((b) => b.pause()),
       saas_settings: acc.scope === "agency" ? { ...core.DEFAULT_SAAS_SETTINGS, ...(acc.saas_settings || {}) } : undefined,
+      provider: providerInfo(provider, cur),
       created_at: acc.created_at,
     };
+  }
+
+  async function summaryOf(acc, book = null) {
+    let bk = book;
+    if (!bk) bk = await bookFor(acc).catch(() => null);
+    return summarize(acc, bk);
   }
 
   async function listInvoices(key) {
@@ -1339,23 +2371,25 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
   async function getOverview(key) {
     const acc = await ensureAccount(key);
     const [methods, invoices] = await Promise.all([listPaymentMethods(key), listInvoices(key)]);
-    return { account: summarize(acc), payment_methods: methods, invoices: invoices.slice(0, 50) };
+    // Old card fields (provider_id, behavior, ...) stay for the legacy card UI; the pmView shape is added on top.
+    const paymentMethods = methods.map(({ email: _e, contact: _c, customer_id: _cu, ...pm }) => ({ ...pm, ...pmView(pm.id, pm) }));
+    return { account: await summaryOf(acc), payment_methods: paymentMethods, invoices: invoices.slice(0, 50) };
   }
 
   async function updateBillingDetails(key, details) {
-    const acc = await ensureAccount(key);
+    await ensureAccount(key);
     const s = (v, n = 200) => String(v ?? "").trim().slice(0, n);
     const email = s(details.email);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad("Enter a valid billing email.");
-    acc.billing_details = {
+    const billingDetails = {
       name: s(details.name), email, phone: s(details.phone, 40), tax_id: s(details.tax_id, 40),
       address: {
         line1: s(details.address?.line1), city: s(details.address?.city, 80), state: s(details.address?.state, 80),
         postal_code: s(details.address?.postal_code, 20), country: s(details.address?.country, 2).toUpperCase(),
       },
     };
-    await saveAccount(acc);
-    return { ok: true, billing_details: acc.billing_details };
+    await patchAccount(key, { billing_details: billingDetails });
+    return { ok: true, billing_details: billingDetails };
   }
 
   async function setRebilling(key, { enabled, markup_percent }) {
@@ -1367,43 +2401,45 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     if (!(m >= 0 && m <= 1000)) throw bad("Markup must be between 0% and 1000%.");
     // GoHighLevel: rebilling at cost is on Unlimited; rebilling WITH markup is Agency Pro only.
     if (m > 0 && !ent.features.rebilling_markup) throw precondition("Rebilling with a markup requires the Agency Pro plan. On your plan you can rebill at cost (0% markup).");
-    acc.rebilling = { enabled: Boolean(enabled), markup_percent: m };
-    await saveAccount(acc);
-    await emit("rebilling.updated", acc, acc.rebilling);
-    return { ok: true, rebilling: acc.rebilling };
+    const rebilling = { enabled: Boolean(enabled), markup_percent: m };
+    const next = await patchAccount(key, { rebilling });
+    await emit("rebilling.updated", next, rebilling);
+    return { ok: true, rebilling };
   }
 
   // ---------------------------------------------------- Stripe "Connect" ----
   async function connectStripe(key, { businessName } = {}) {
     const acc = await ensureAccount(key);
-    const created = await provider.createConnectAccount({ email: acc.billing_details?.email, businessName });
-    acc.stripe_connect = {
+    // Sub-account Payments keeps its simulated test-mode connection; agency SaaS needs a provider that can connect.
+    const create = provider.createConnectAccount || (key.startsWith("sub_") ? require("./provider").mock.createConnectAccount : null);
+    if (!create) throw precondition(`Connecting a payout account for SaaS mode is not available with ${provider.name} yet.`);
+    const created = await create({ email: acc.billing_details?.email, businessName });
+    const stripeConnect = {
       connected: true, account_id: created.id, charges_enabled: created.charges_enabled,
       payouts_enabled: created.payouts_enabled, livemode: false, business_name: businessName || acc.billing_details?.name || "",
       connected_at: iso(clock()),
     };
-    await saveAccount(acc);
-    await emit("account.application.authorized", acc, { account: created.id });
-    return { ok: true, stripe_connect: acc.stripe_connect };
+    const next = await patchAccount(key, { stripe_connect: stripeConnect });
+    await emit("account.application.authorized", next, { account: created.id });
+    return { ok: true, stripe_connect: stripeConnect };
   }
 
   /** Live Stripe Connect OAuth finished (payments callback): store the agency's connected Standard account. */
   async function completeStripeConnect(key, info = {}) {
     const acc = await ensureAccount(key);
-    acc.stripe_connect = {
+    const stripeConnect = {
       connected: true, account_id: info.account_id, charges_enabled: Boolean(info.charges_enabled), payouts_enabled: Boolean(info.payouts_enabled),
       livemode: Boolean(info.livemode), business_name: info.business_name || acc.billing_details?.name || "", connected_at: iso(clock()), connected_by: info.connected_by || null,
     };
-    await saveAccount(acc);
-    await emit("account.application.authorized", acc, { account: info.account_id });
-    return { ok: true, stripe_connect: acc.stripe_connect };
+    const next = await patchAccount(key, { stripe_connect: stripeConnect });
+    await emit("account.application.authorized", next, { account: info.account_id });
+    return { ok: true, stripe_connect: stripeConnect };
   }
 
   async function disconnectStripe(key) {
-    const acc = await ensureAccount(key);
-    acc.stripe_connect = { connected: false };
-    await saveAccount(acc);
-    await emit("account.application.deauthorized", acc, {});
+    await ensureAccount(key);
+    const next = await patchAccount(key, { stripe_connect: { connected: false } });
+    await emit("account.application.deauthorized", next, {});
     return { ok: true };
   }
 
@@ -1503,38 +2539,43 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     const acc = await ensureAccount(key);
     if (["active", "trialing", "past_due"].includes(acc.status)) throw precondition("This sub-account already has a subscription.");
     if (card) await addPaymentMethod(key, card, { makeDefault: true });
-    const fresh = await getAccount(key);
-    if (!fresh.default_payment_method_id && (p.trial_days === 0 || p.setup_fee_cents > 0)) throw precondition("A payment method is required.");
+    const withCard = await getAccount(key);
+    if (!withCard.default_payment_method_id && (p.trial_days === 0 || p.setup_fee_cents > 0)) throw precondition("A payment method is required.");
 
     const now = clock();
     const price = interval === "yearly" ? p.price_yearly_cents : p.price_monthly_cents;
-    Object.assign(fresh, {
+    const fresh = await patchAccount(key, {
       plan_kind: "saas", plan_id: planId, plan_name: p.name, saas_plan_id: planId, price_cents: price, interval,
       cancel_at_period_end: false, attempt_count: 0, next_retry_at: null, canceled_at: null,
     });
+    const trialEnd = now + p.trial_days * core.DAY;
+    const startPatch = p.trial_days > 0
+      ? { status: "trialing", trial_end: trialEnd, current_period_start: now, current_period_end: trialEnd }
+      : { status: "active", trial_end: null, current_period_start: now, current_period_end: core.addPeriod(now, interval) };
+    // GHL: the one-time setup fee is charged at sign-up even when the plan starts with a free trial.
+    const lines = p.trial_days > 0
+      ? (p.setup_fee_cents > 0 ? [{ description: "One-time setup fee", amount_cents: p.setup_fee_cents }] : [])
+      : [{ description: `${p.name} (${interval})`, amount_cents: price }, ...(p.setup_fee_cents > 0 ? [{ description: "One-time setup fee", amount_cents: p.setup_fee_cents }] : [])];
     let invoice = null;
-    if (p.trial_days > 0) {
-      // GHL: the one-time setup fee is charged at sign-up even when the plan starts with a free trial.
-      if (p.setup_fee_cents > 0) {
-        const res = await bill(fresh, { type: "saas", description: `${p.name} setup fee`, lines: [{ description: "One-time setup fee", amount_cents: p.setup_fee_cents }], now });
-        if (!res.ok) { await voidInvoice(res.invoice); await saveAccount(fresh); throw new BillingError("failed-precondition", res.failure.message); }
-        invoice = res.invoice;
+    let status = startPatch.status;
+    if (lines.length) {
+      const r = await withAccountLock(key, "saas_start", () => chargeInvoice(fresh, {
+        id: invoiceIdFor("sc", key, planId, interval, fresh.updated_at), type: "saas",
+        description: p.trial_days > 0 ? `${p.name} setup fee` : `${p.name} subscription`, lines,
+        period_start: startPatch.current_period_start, period_end: startPatch.current_period_end,
+        on_paid: { kind: "plan", patch: startPatch }, on_failed: "void", session: "off", mode: "manual", now,
+      }));
+      if (!r.ok) {
+        throw precondition(r.status === "failed" ? r.failure?.message || "Payment failed." : "The client's first payment needs their approval; SaaS sign-up is not available with this payment provider yet.");
       }
-      fresh.status = "trialing"; fresh.trial_end = now + p.trial_days * core.DAY;
-      fresh.current_period_start = now; fresh.current_period_end = fresh.trial_end;
+      invoice = r.invoice;
+      status = r.account?.status || status;
     } else {
-      fresh.current_period_start = now; fresh.current_period_end = core.addPeriod(now, interval);
-      const lines = [{ description: `${p.name} (${interval})`, amount_cents: price }];
-      if (p.setup_fee_cents > 0) lines.push({ description: "One-time setup fee", amount_cents: p.setup_fee_cents });
-      const res = await bill(fresh, { type: "saas", description: `${p.name} subscription`, lines, now });
-      if (!res.ok) { await voidInvoice(res.invoice); await saveAccount(fresh); throw new BillingError("failed-precondition", res.failure.message); }
-      invoice = res.invoice;
-      fresh.status = "active"; fresh.trial_end = null;
+      await patchAccount(key, startPatch);
     }
-    await saveAccount(fresh);
     const subRef = await col("SaasSubscription").add({
       agency_id: agencyId, sub_account_id: accountId, saas_plan_id: planId, plan_name: p.name, interval,
-      price_cents: price, status: fresh.status, created_at: iso(now),
+      price_cents: price, status, created_at: iso(now),
     });
     await emit("customer.subscription.created", fresh, { saas_plan: planId, interval });
     return { ok: true, sub_account_id: accountId, subscription_id: subRef.id, invoice };
@@ -1591,24 +2632,30 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     const acc = await getAccount(key);
     if (!acc || acc.plan_kind !== "saas") throw precondition("This account has no subscription to reactivate.");
     if (["past_due", "unpaid"].includes(acc.status)) {
-      await retryOpenInvoice(key);
+      const r = await withAccountLock(key, "retry", () => retryOpenInvoiceLocked(key, { mode: "manual" }));
+      if (!r.ok) return r;
     } else if (["canceled", "expired"].includes(acc.status)) {
-      const now = clock();
-      Object.assign(acc, { current_period_start: now, current_period_end: core.addPeriod(now, acc.interval) });
-      const res = await bill(acc, { type: "saas", description: `${acc.plan_name || "Plan"} subscription (reactivated)`, lines: [{ description: `${acc.plan_name || "Plan"} (${acc.interval})`, amount_cents: core.accountBasePrice(acc) }], now });
-      if (!res.ok) { await voidInvoice(res.invoice); throw new BillingError("failed-precondition", res.failure.message || "Payment failed."); }
-      acc.status = "active";
-      clearLockState(acc);
-      await saveAccount(acc);
-      await emit("customer.subscription.resumed", acc, { saas: true });
+      const r = await withAccountLock(key, "saas_reactivate", async () => {
+        const cur = await getAccount(key);
+        const now = clock();
+        const end = core.addPeriod(now, cur.interval);
+        return chargeInvoice(cur, {
+          id: invoiceIdFor("sr", key, cur.canceled_at, cur.updated_at), type: "saas",
+          description: `${cur.plan_name || "Plan"} subscription (reactivated)`,
+          lines: [{ description: `${cur.plan_name || "Plan"} (${cur.interval})`, amount_cents: Number(cur.price_cents) || 0 }],
+          period_start: now, period_end: end,
+          on_paid: { kind: "plan", clear_lock: true, patch: { current_period_start: now, current_period_end: end, status: "active" }, event: "customer.subscription.resumed", event_data: { saas: true } },
+          on_failed: "void", session: "on", mode: "manual", now,
+        });
+      });
+      if (!r.ok) return notDone(r);
     } else if (acc.status === "active" && acc.cancel_at_period_end) {
-      acc.cancel_at_period_end = false;
-      await saveAccount(acc);
+      await patchAccount(key, { cancel_at_period_end: false });
     } else {
       throw precondition("This subscription is already active.");
     }
     await syncSaasSubscriptionStatus(accountId);
-    return { ok: true, account: summarize(await getAccount(key)) };
+    return { ok: true, account: await summaryOf(await getAccount(key)) };
   }
 
   /** Client self-cancel - only when the agency allowed it in the SaaS Configurator (off by default in GHL). */
@@ -1640,7 +2687,6 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
   // ------------------------------------------------------------- api keys ----
   async function createApiKey(agencyId, { name = "Default API Key", permissions = ["*"] } = {}) {
     await assertFeature(agencyId, "api_access", "API Access");
-    const crypto = require("node:crypto");
     const token = `nnt_live_${crypto.randomBytes(24).toString("hex")}`;
     const prefix = token.slice(0, 12);
     const last4 = token.slice(-4);
@@ -1702,7 +2748,15 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     return { ok: true, id: keyId };
   }
 
-  // ------------------------------------------------------------- webhooks ----
+  // ------------------------------------------------- legacy Stripe webhook ----
+  /** Old-style dunning on a whole account object (legacy Stripe webhook only). Caller saves. */
+  async function markPaymentFailed(acc, failure, now) {
+    const d = dunningState(acc, failure, now);
+    Object.assign(acc, d.acc);
+    for (const [type, data] of d.events) await emit(type, acc, data);
+    if (d.effects.length) await runEffects(d.effects, acc);
+  }
+
   async function processWebhookEvent(event) {
     if (!event || !event.id) throw bad("Invalid webhook payload: event id missing.");
     const eventId = String(event.id);
@@ -1788,22 +2842,27 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
   return {
     // keys
     agencyKey, subKey,
+    // provider
+    provider,
     // accounts
-    getAccount, ensureAccount, getOverview, summarize, updateBillingDetails,
-    // cards
+    getAccount, ensureAccount, getOverview, summarize, summaryOf, updateBillingDetails, priceBook,
+    // cards / payment methods
     listPaymentMethods, addPaymentMethod, setDefaultPaymentMethod, removePaymentMethod, getCardExpirationAlert,
+    startPaymentMethodSetup, completePaymentMethodSetup,
     // subscription
     startTrial, foundingOffer, previewPlanChange, subscribe, cancelSubscription, adminCancelSubscription, pauseSubscription, resumeSubscription, refundSubscription, recordChargeback, setAddon, renew, retryOpenInvoice, tick,
+    // payments (one outcome path for sync charges, checkouts and webhooks)
+    applyPaymentOutcome, processProviderEvent, recordRefund, startInvoicePayment, completeInvoicePayment,
     // wallet & usage
-    topUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions,
-    assertCanSend, recordUsage, meterPremiumAction, getUsage, setRebilling,
+    topUp, startTopUp, completeTopUp, setAutoRecharge, setWalletOptions, adjustWallet, listWalletTransactions, maybeAutoRecharge,
+    assertCanSend, recordUsage, meterPremiumAction, getUsage, setRebilling, payerFor,
     // plan access
     getAccess, agencyAccess, syncBillingLock, completeStripeConnect, countAgency, assertActiveAgency, assertFeature, assertWithinLimit, assertSubAccountModule, createSubAccount,
     // lifecycle
     lifecycle: lc, saasSettings, setSaasSettings, reactivateSaasClient, selfCancelSaasClient,
     // api keys
     createApiKey, listApiKeys, revokeApiKey,
-    // webhooks
+    // webhooks (legacy Stripe)
     processWebhookEvent,
     // lists
     listInvoices, listEvents, emit,
@@ -1812,8 +2871,8 @@ function createBillingService({ db, provider, clock = () => Date.now(), lifecycl
     // saas
     listSaasPlans, saveSaasPlan, deleteSaasPlan, createSaasClient, listSaasSubscriptions, saasStats, saasSubscriptionAction,
     // internals other modules reuse
-    _bill: bill, _saveAccount: saveAccount,
+    _chargeInvoice: chargeInvoice, _saveAccount: saveAccount, _patchAccount: patchAccount,
   };
 }
 
-module.exports = { createBillingService, BillingError };
+module.exports = { createBillingService, BillingError, invoiceIdFor, fmtMoney };

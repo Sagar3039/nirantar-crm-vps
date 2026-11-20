@@ -1,11 +1,16 @@
 /**
- * Billing Cloud Functions (prototype, mock provider).
+ * Billing Cloud Functions.
  *
- *   billing         - agency + sub-account billing (plan, cards, invoices, wallet, usage, rebilling, Stripe connect, sandbox)
+ *   billing         - agency + sub-account billing (plan, payment methods, invoices, wallet, usage, rebilling, connect, sandbox)
  *   saas            - agency reselling ("SaaS mode"): plans, clients, subscribers, stats
  *   payments        - sub-account Payments module (products, invoices, links, transactions, subscriptions)
  *   publicPayments  - unauthenticated hosted checkout for /pay/:type/:token
- *   billingTick     - daily renewals + dunning (scheduled)
+ *   billingTick     - daily renewals + dunning (scheduled, paginated, resumable)
+ *   razorpayWebhook - Razorpay payment / refund / dispute / token events (razorpayWebhook.js)
+ *
+ * Platform billing runs on the provider chosen by providers/registry.js (BILLING_PROVIDER: razorpay | stripe | mock,
+ * fail closed). The Razorpay secrets are bound only to billing, billingTick, billingLockMirror and razorpayWebhook,
+ * and only when BILLING_PROVIDER=razorpay is in the deploy-time env (see registry.billingSecretOptions).
  *
  * Every authenticated action resolves the target account through the same
  * guards the rest of the backend uses, so tenant isolation is identical.
@@ -17,9 +22,17 @@ const { db } = require("../lib/admin");
 const { enforceRateLimit } = require("../lib/rateLimit");
 const core = require("./core");
 const { getProvider } = require("./provider");
+const { getPaymentProvider, providerInfo, billingSecretOptions } = require("./providers/registry");
 const { BillingError } = require("./service");
 const { billingService } = require("./hooks");
 const { createPaymentsService } = require("./payments");
+
+/** The three fields Razorpay Checkout hands the browser after a payment; nothing else from the client is used. */
+const checkoutPayload = (data) => ({
+  razorpay_payment_id: String(data.razorpay_payment_id || "").slice(0, 100),
+  razorpay_order_id: String(data.razorpay_order_id || "").slice(0, 100),
+  razorpay_signature: String(data.razorpay_signature || "").slice(0, 200),
+});
 
 let _payments = null;
 function paymentsService() {
@@ -74,21 +87,56 @@ async function mayManageSomeBilling(caller) {
 }
 
 // -------------------------------------------------------------- billing ----
+/** Plan / add-on / pause prices in a non-USD currency for the catalog (null where the owner has not set them yet). */
+async function catalogPrices(svc, currency) {
+  const book = await svc.priceBook(currency);
+  const tryAmt = (fn) => { try { return fn(); } catch { return null; } };
+  const plans = {};
+  for (const p of core.PLANS) plans[p.id] = { monthly: tryAmt(() => book.plan(p.id, "monthly")), yearly: tryAmt(() => book.plan(p.id, "yearly")) };
+  const addons = {};
+  for (const a of core.ADDONS) addons[a.id] = { monthly: tryAmt(() => book.addon(a.id)) };
+  const wallet = tryAmt(() => book.wallet());
+  return {
+    currency: currency.toUpperCase(), plans, addons, pause: tryAmt(() => book.pause()),
+    wallet: wallet ? { topup_min: wallet.topupMin, topup_max: wallet.topupMax } : null,
+    complete: Object.values(plans).every((p) => p.monthly !== null && p.yearly !== null),
+  };
+}
+
 const billing = onCall(
+  { ...billingSecretOptions() },
   wrap(async (request) => {
     const data = request.data || {};
     const action = String(data.action || "");
     const svc = billingService();
+    const provider = getPaymentProvider();
 
     if (action === "catalog") {
       await guard.requireActiveUser(request);
-      // payment_mode "stripe": real money, cards are added with Stripe Elements (no test cards shown);
-      // "test": the mock provider, which only accepts Stripe's published test cards.
-      const live = require("./provider").getProvider().name === "stripe";
+      // payment_mode "razorpay": Razorpay Checkout (payment_method_setup_*, top_up_*, invoice_pay_*);
+      // "stripe" (legacy): cards are added with Stripe Elements; "test": the mock provider (Stripe test cards only).
+      const mode = provider.name === "razorpay" ? "razorpay" : provider.name === "stripe" ? "stripe" : "test";
+      const currency = provider.capabilities?.defaultCurrency || "usd";
+      // Plan / add-on / usage prices are in `currency` (minor units; usage in micros). For INR they come from
+      // BillingConfig/prices; a price the owner has not set yet is null (the app shows it as unavailable).
+      let plans = core.PLANS;
+      let addons = core.ADDONS;
+      let rateCard = core.RATE_CARD;
+      let prices = null;
+      if (currency !== "usd") {
+        prices = await catalogPrices(svc, currency);
+        const book = await svc.priceBook(currency);
+        plans = core.PLANS.map((p) => ({ ...p, price_monthly: prices.plans[p.id].monthly, price_yearly: prices.plans[p.id].yearly }));
+        addons = core.ADDONS.map((a) => ({ ...a, price_monthly: prices.addons[a.id].monthly }));
+        rateCard = Object.fromEntries(Object.entries(core.RATE_CARD).map(([k, r]) => [k, { ...r, micros: book.usage(k) }]));
+      }
       return {
-        plans: core.PLANS, addons: core.ADDONS, rate_card: core.RATE_CARD, test_cards: live ? [] : core.TEST_CARDS,
+        currency: currency.toUpperCase(),
+        plans, addons, rate_card: rateCard, test_cards: mode === "test" ? core.TEST_CARDS : [],
         saas_features: core.SAAS_FEATURES, trial_days: core.TRIAL_DAYS, yearly_discount_months: core.YEARLY_DISCOUNT_MONTHS,
-        payment_mode: live ? "stripe" : "test", stripe_publishable_key: live ? String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null : null,
+        payment_mode: mode, stripe_publishable_key: mode === "stripe" ? String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null : null,
+        provider: providerInfo(provider, currency),
+        prices,
       };
     }
 
@@ -105,7 +153,9 @@ const billing = onCall(
         throw new HttpsError("permission-denied", "Only account admins can add a payment card.");
       }
       await enforceRateLimit("billing_card_setup", caller.uid, 10);
-      const p = require("./provider").getProvider();
+      const p = provider;
+      // Razorpay saves methods through payment_method_setup_start / _complete (Checkout), not a card form.
+      if (p.name === "razorpay") return { mode: "razorpay" };
       if (p.name !== "stripe" || typeof p.createSetupIntent !== "function") return { mode: "test" };
       const si = await p.createSetupIntent(null);
       return { mode: "stripe", client_secret: si.client_secret, publishable_key: String(process.env.STRIPE_PUBLISHABLE_KEY || "").trim() || null };
@@ -115,18 +165,29 @@ const billing = onCall(
     if (t.scope === "subaccount" && AGENCY_ONLY.has(action)) {
       throw new HttpsError("permission-denied", "This action is only available to the agency.");
     }
-    await enforceRateLimit(action === "add_card" ? "billing_card" : "billing", t.key, action === "add_card" ? 8 : 60);
+    const cardAction = action === "add_card" || action === "payment_method_setup_start";
+    await enforceRateLimit(cardAction ? "billing_card" : "billing", t.key, cardAction ? 8 : 60);
     const key = t.key;
 
     switch (action) {
       case "overview": return svc.getOverview(key);
       case "summary": {
         const acc = await svc.ensureAccount(key);
-        const out = svc.summarize(acc);
+        const out = await svc.summaryOf(acc); // includes provider: { name, keyId, currency, live, mode, configured, warning }
         if (t.scope === "agency") out.entitlements = await svc.agencyAccess(t.agencyId, acc);
-        return { account: out };
+        return { account: out, provider: out.provider };
       }
-      case "start_trial": return svc.startTrial(key, { planId: data.planId, interval: data.interval || "monthly", card: data.card || null, founding: data.founding === true });
+      // ---- Razorpay Checkout flows. The server computes every amount except a top-up's amount_minor. ----
+      case "payment_method_setup_start": return svc.startPaymentMethodSetup(key, { method: data.method ? String(data.method) : "card" });
+      case "payment_method_setup_complete": return svc.completePaymentMethodSetup(key, checkoutPayload(data));
+      case "top_up_start": {
+        if (t.scope === "subaccount") await requireSubWallet(svc, t);
+        return svc.startTopUp(key, { amountMinor: data.amount_minor });
+      }
+      case "top_up_complete": return svc.completeTopUp(key, checkoutPayload(data));
+      case "invoice_pay_start": return svc.startInvoicePayment(key, String(data.invoice_id || ""));
+      case "invoice_pay_complete": return svc.completeInvoicePayment(key, checkoutPayload(data));
+      case "start_trial": return svc.startTrial(key, { planId: data.planId, interval: data.interval || "monthly", card: data.card || null, paymentMethodId: data.paymentMethodId ? String(data.paymentMethodId) : null, founding: data.founding === true });
       case "founding_offer": return svc.foundingOffer();
       case "preview_plan_change": return svc.previewPlanChange(key, { planId: data.planId, interval: data.interval });
       case "subscribe": return svc.subscribe(key, { planId: data.planId, interval: data.interval || "monthly", paymentMethodId: data.paymentMethodId });
@@ -180,7 +241,8 @@ const billing = onCall(
       case "events": return { events: await svc.listEvents(t.agencyId) };
       case "stripe_connect": {
         // Live Stripe: send the agency through Stripe Connect OAuth. Test mode: the simulated connection.
-        if (require("./provider").getProvider().name === "stripe") {
+        // (Razorpay: refused by the service until Partner / Embedded Payments onboarding is built.)
+        if (provider.name === "stripe" && provider.configured) {
           const acc = await svc.ensureAccount(key);
           return require("../wave/payments").agencyStripeConnectUrl(request, key, { email: acc.billing_details?.email || "", businessName: data.businessName || acc.billing_details?.name || "" });
         }
@@ -191,12 +253,18 @@ const billing = onCall(
         // Time-travel and free credit are test tools: platform admins only. (Wallet credit pays for real
         // Twilio/SendGrid usage, so letting an agency owner grant themselves credit is a money leak.)
         if (!guard.isPlatformAdmin(t.caller.profile)) throw new HttpsError("permission-denied", "Sandbox tools are limited to platform admins.");
-        if (require("./provider").getProvider().name === "stripe") throw new HttpsError("failed-precondition", "The sandbox only runs in test mode (BILLING_PROVIDER=mock), never against real payments.");
+        if (provider.name !== "mock") throw new HttpsError("failed-precondition", "The sandbox only runs in test mode (BILLING_PROVIDER=mock), never against real payments.");
         return runSandbox(svc, t, data);
       default: throw new HttpsError("invalid-argument", `Unknown billing action "${action}".`);
     }
   })
 );
+
+/** A sub-account tops up its own wallet only when that wallet pays for its usage (rebilling / SaaS plan rebilling). */
+async function requireSubWallet(svc, t) {
+  const payer = await svc.payerFor(t.accountId);
+  if (!payer?.rebill) throw new HttpsError("failed-precondition", "This account's usage is paid from the agency wallet, so it has no wallet to top up.");
+}
 
 /** Time-travel helpers for the mock environment (what Stripe test clocks / the CLI trigger would do). */
 async function runSandbox(svc, t, data) {
@@ -421,9 +489,22 @@ const publicPayments = onCall(
 );
 
 // ------------------------------------------------------------ scheduler ----
-const billingTick = onSchedule({ schedule: "every day 02:00", timeZone: "Asia/Kolkata" }, async () => {
-  const out = await billingService().tick();
-  console.log("[billingTick]", JSON.stringify({ checked: out.checked, changed: out.results.length }));
+/**
+ * Daily renewals + dunning (B7): pages through every billable account ordered by id (no 500 cap), each renewal under
+ * the account's lease with a deterministic invoice per period, so an overlapping run, a retry or a crash cannot charge
+ * twice. It stops at ~8 minutes of the 9-minute timeout and resumes from the stored cursor on the next run.
+ */
+const TICK_BUDGET_MS = 8 * 60 * 1000;
+const billingTick = onSchedule({ schedule: "every day 02:00", timeZone: "Asia/Kolkata", timeoutSeconds: 540, memory: "512MiB", maxInstances: 1, retryCount: 0, ...billingSecretOptions() }, async () => {
+  const started = Date.now();
+  const stateRef = db.collection("BillingConfig").doc("tick_state");
+  const state = (await stateRef.get()).data() || {};
+  const out = await billingService().tick(undefined, { deadline: started + TICK_BUDGET_MS, cursor: state.cursor || null });
+  await stateRef.set({
+    cursor: out.complete ? null : out.cursor, complete: out.complete, last_run_at: new Date(started).toISOString(),
+    last_checked: out.checked, last_changed: out.results.length, provider_unavailable: Boolean(out.provider_unavailable),
+  });
+  console.log("[billingTick]", JSON.stringify({ checked: out.checked, changed: out.results.length, complete: out.complete, ms: Date.now() - started }));
 });
 
 /** Daily: purge sub-accounts past their undo window, deletion reminders, purge expired agencies. */
@@ -481,11 +562,28 @@ const stripeWebhook = onRequest(async (req, res) => {
   }
 });
 
+/**
+ * True when a wallet debit just took this account below its auto-recharge threshold and no recharge is running.
+ * With Razorpay the send / usage functions cannot charge (they do not hold the Razorpay secret), so the recharge starts
+ * here; the mock and Stripe still recharge inline from the send path.
+ */
+function needsTriggeredRecharge(before, after) {
+  const ar = after?.wallet?.auto_recharge;
+  if (!ar?.enabled || after.auto_recharge_state?.pending_invoice) return false;
+  const bal = after.wallet?.balance_micros || 0;
+  const prev = before?.wallet?.balance_micros;
+  return bal < (Number(ar.threshold_cents) || 0) * core.MICROS_PER_CENT && (prev === undefined || prev > bal);
+}
+
 /** Keeps Agency / SubAccount `billing_locked` in step with every billing change (read by firestore.rules). */
-const billingLockMirror = require("firebase-functions/v2/firestore").onDocumentWritten({ document: "BillingAccount/{key}", retry: false }, async (event) => {
+const billingLockMirror = require("firebase-functions/v2/firestore").onDocumentWritten({ document: "BillingAccount/{key}", retry: false, ...billingSecretOptions() }, async (event) => {
   const before = event.data?.before?.data?.();
   const after = event.data?.after?.data?.();
   if (!after) return;
+  const p = getPaymentProvider();
+  if (p.name === "razorpay" && p.configured && needsTriggeredRecharge(before, after)) {
+    await billingService().maybeAutoRecharge(event.params.key).catch((err) => console.warn("[billingLockMirror] auto-recharge", event.params.key, err.message));
+  }
   // Wallet movements don't change the lock: skip the extra reads on every usage write.
   if (before && before.status === after.status && before.plan_kind === after.plan_kind && before.saas_plan_id === after.saas_plan_id
       && before.current_period_end === after.current_period_end && before.past_due_since === after.past_due_since && before.trial_end === after.trial_end) return;
@@ -496,4 +594,7 @@ const billingLockMirror = require("firebase-functions/v2/firestore").onDocumentW
   }
 });
 
-module.exports = { billing, saas, payments, publicPayments, billingTick, lifecycleTick, billingLockMirror, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, verifyWebhookSignature };
+/** Razorpay webhooks (us-central1, raw-body signature check): see razorpayWebhook.js. */
+const razorpayWebhook = require("./razorpayWebhook").createRazorpayWebhookFunction();
+
+module.exports = { billing, saas, payments, publicPayments, billingTick, lifecycleTick, billingLockMirror, billingService, access, createSubAccount, subAccountLifecycle, stripeWebhook, razorpayWebhook, verifyWebhookSignature, needsTriggeredRecharge };

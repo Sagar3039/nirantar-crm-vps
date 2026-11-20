@@ -142,6 +142,28 @@ Status: ✅ works · 🟡 partial · ❌ missing · 🔴 broken. Backlog IDs ref
 | B18 | Nightly reconciliation (provider payments vs BillingInvoice/PayTransaction vs ledger) | 01-B15, 03-D10 | M |
 | B19 | Emulator concurrency tests (parallel debits, duplicate webhooks, out-of-order events) + provider contract tests | all | M |
 
+#### Status after the Razorpay backend (2026-11-20)
+
+Code: `functions/src/billing/providers/` (interface, registry, Razorpay / Stripe / mock adapters), `service.js` (engine),
+`api.js` (callable actions), `razorpayWebhook.js`. Tests: `functions/test/billing-razorpay.test.js`,
+`billing-engine.test.js`, `billing-callable-razorpay.test.js`. Deploy steps: `DEPLOY.md`, section "Razorpay".
+
+| ID | Status | What landed / what is left |
+|---|---|---|
+| B1 | ✅ done | Registry fails closed: a set-but-broken `BILLING_PROVIDER` (razorpay / stripe / unknown) never falls back to the mock; money calls answer "Payments are unavailable" and renewals are skipped (no dunning). Unset in production keeps the mock (today's behaviour) with a loud log and `provider.live: false` in `summary` / `catalog`; `BILLING_STRICT=true` refuses it. Explicit `BILLING_PROVIDER=mock` in production accepts published test cards only. |
+| B2 | ✅ done (fields) | Every BillingAccount write is a transactional field patch or a merge that keeps money fields (balance, credit, earnings, auto-recharge state) as stored; money fields change only inside transactions; lifecycle reminders use field updates. Left: moving the wallet balance to its own document (target architecture 3.6). |
+| B3 | ✅ done | Pending invoice with a deterministic id before every charge; attempt key `<invoice>_a<n>` is the provider idempotency key / Razorpay order receipt; one `applyPaymentOutcome` for sync, checkout and webhook outcomes; per-account lease (`BillingLock`) for renewals, retries, plan changes, add-ons, pause, reactivation. |
+| B4 | ❌ open | Usage de-duplication is still a query outside the debit transactions. |
+| B5 | ✅ done | Auto-recharge single-flight (claimed slot in a transaction), invoice id per claim, re-drive of an interrupted attempt with its own key, back-off 10 min / 1 h / 6 h / 24 h, switched off after 4 failures (BillingEvent `wallet.auto_recharge_failed` / `_disabled`; emails are B12). With Razorpay the recharge starts from `billingLockMirror` (send functions hold no secret). |
+| B6 | 🟡 mostly | Refund called with one object everywhere (Stripe adapter too, with an idempotency key); refunds recorded once per provider refund id; top-up refunds debit the wallet (only up to what is left), failed refunds restore it. Left: an audited platform adjustment action. |
+| B7 | 🟡 mostly | `billingTick` pages through all accounts ordered by id (no 500 cap), per-account lease, deterministic invoice per period, 540 s timeout, resumable cursor. Left: the level-3 `paymentsDailyTick`. |
+| B8 | 🟡 Razorpay done | `razorpayWebhook`: raw-body HMAC check, events stored once (`BillingWebhookEvent/razorpay_<id>`), normalized payment / refund / dispute / token events, order-id resolution, fetch-latest on failures, out-of-order safe. The legacy Stripe `stripeWebhook` is unchanged. |
+| B17 | 🟡 partial | After the switch, mock-era USD accounts are not charged or dunned (renewals skipped, logged); a clean account moves to INR when it sets up a Razorpay method; accounts with a mock-era balance or credit are refused until migrated. Left: the owner's migration decision and script. |
+| B19 | 🟡 partial | Concurrency / idempotency tests on `memoryDb` (real transaction retries): parallel top-ups, single-flight auto-recharge, usage debit during a renewal, overlapping ticks, crash between charge and write, duplicate / out-of-order webhooks. Left: the same on the Firestore emulator. |
+| P3-2 | ✅ Razorpay | `requires_action` + Checkout for charges that need the customer (`invoice_pay_start` / `_complete`). |
+| P6-4 | 🟡 level 1 | Provider interface + registry + Razorpay adapter on the platform account (cards, UPI AutoPay, eMandate tokens; Orders; Checkout; refunds; webhooks). Every call takes an optional `account` (`X-Razorpay-Account`). Left: agency onboarding (Embedded Payments / Partner Auth), SaaS charges on the agency's account (P3-1), level-3 Payments on Razorpay. |
+| P6-5 | 🟡 mostly | INR 15,000 rule (card / UPI above the limit or the mandate max -> on-session), asynchronous outcomes, Razorpay-sent pre-debit notice (debit ~36 h later), mandate limits in `BillingConfig/razorpay`. Left: merchant-controlled pre-debit notices (`notification` on orders), renewal lead time so the debit lands on the renewal date. |
+
 ### Phase 3 — Agency SaaS monetization
 | ID | Item | Size |
 |---|---|---|

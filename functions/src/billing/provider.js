@@ -1,12 +1,11 @@
 /**
- * Payment provider adapter.
+ * Old-contract payment provider: the mock (Stripe test cards) and `getProvider()` for the sub-account Payments
+ * module (payments.js "Test mode").
  *
- * THIS IS THE ONLY FILE THAT KNOWS HOW MONEY MOVES. Today it is a mock that
- * mimics Stripe's behaviour (test cards, declines, ids, Connect accounts).
- * To go live, implement the same methods with the real `stripe` SDK and set
- * BILLING_PROVIDER=stripe - nothing in service.js / api.js changes.
+ * Platform billing (agency subscriptions, wallets, SaaS clients) no longer uses `getProvider()`: it uses
+ * providers/registry.js `getPaymentProvider()` (Razorpay / legacy Stripe / mock behind one interface, fail closed).
  *
- * Contract (all async):
+ * Old contract (all async):
  *   createCustomer({ email, name })                       -> { id }
  *   attachCard(customerId, card)                          -> { id }           throws { code, message } if the bank rejects at save time
  *   detachCard(paymentMethodId)                           -> { ok }
@@ -72,7 +71,8 @@ const mock = {
     return result;
   },
 
-  async refund() {
+  async refund({ chargeId } = {}) {
+    if (!chargeId) return { ok: false, id: null }; // nothing was charged (catches positional-argument callers, B6)
     return { ok: true, id: rid("re") };
   },
 
@@ -81,21 +81,23 @@ const mock = {
   },
 };
 
+/**
+ * Old-contract provider for the sub-account Payments module (level 3). Its live payments go through its own
+ * Stripe gateway (stripe.js); this provider is only its labelled "Test mode", so anything but a configured
+ * BILLING_PROVIDER=stripe (razorpay included: Razorpay is a platform-billing rail here) gives the mock.
+ */
 function getProvider() {
-  const which = process.env.BILLING_PROVIDER || "mock";
-  if (which === "mock") return mock;
+  const which = String(process.env.BILLING_PROVIDER || "mock").trim().toLowerCase();
   if (which === "stripe") {
-    // Real Stripe (official SDK). If the package or STRIPE_SECRET_KEY is missing we fall back to the mock
-    // with a loud log instead of crashing every billing function.
     const { stripeStatus } = require("./stripe");
     const st = stripeStatus();
     if (!st.configured) {
-      console.error(`[billing] BILLING_PROVIDER=stripe but Stripe is not configured (missing: ${st.missing.join(", ")}). Using the mock provider.`);
+      console.error(`[billing] BILLING_PROVIDER=stripe but Stripe is not configured (missing: ${st.missing.join(", ")}). Payments test mode uses the mock provider.`);
       return mock;
     }
     return require("./stripeProvider").createStripeProvider();
   }
-  throw new Error(`Unsupported BILLING_PROVIDER "${which}". Use "mock" or "stripe".`);
+  return mock;
 }
 
 module.exports = { getProvider, mock, rid };
