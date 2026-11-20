@@ -180,6 +180,22 @@ check('payment_method_setup_complete gets exactly the three Razorpay fields', co
 check('the saved AutoPay shows with its per-debit limit', body().includes('UPI AutoPay · owner@okhdfc') && body().includes('Up to ₹15,000 per debit'));
 check('a success toast names the method', toasts('success').some((t) => t.textContent.includes('AutoPay set up: UPI AutoPay · owner@okhdfc · up to ₹15,000 per debit')));
 check('focus is back on the button that opened Razorpay', document.activeElement === setUpBtn, document.activeElement?.outerHTML?.slice(0, 120));
+check('card is the default AutoPay kind and sends no extra data', complete && !callsOf('payment_method_setup_start')[0]?.data?.method, JSON.stringify(callsOf('payment_method_setup_start')[0]?.data));
+
+// 2b. Choosing UPI AutoPay asks the server for a UPI authorisation
+server_();
+await mount(h(AgencyBilling, { initialTab: 'payment-methods' }));
+const methodSelect = document.querySelector('select[id^="autopay-method-"]');
+check('the AutoPay kind can be chosen (card, UPI AutoPay, bank eMandate)', methodSelect && [...methodSelect.options].map((o) => o.value).join(',') === 'card,upi,emandate');
+await act(async () => {
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+  setValue.call(methodSelect, 'upi');
+  methodSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+});
+await act(async () => { btn('Set Up AutoPay').click(); });
+await settle();
+check('UPI AutoPay is requested from the server', callsOf('payment_method_setup_start')[0]?.data?.method === 'upi', JSON.stringify(callsOf('payment_method_setup_start')[0]?.data));
+await dismiss();
 
 // 3. Wallet top-up -> pending
 server_();

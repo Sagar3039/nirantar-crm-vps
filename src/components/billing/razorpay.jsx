@@ -163,9 +163,10 @@ export function LockedAction({ lock, label, children, accountId = null, size = "
  */
 export function useMandateSetup({ target, provider, currency, onSaved }) {
   const { run, stage, busy } = useCheckoutFlow(provider);
-  const setUp = useCallback(async ({ returnFocusTo, beforeOpen } = {}) => {
+  const setUp = useCallback(async ({ returnFocusTo, beforeOpen, method } = {}) => {
     const outcome = await run({
-      start: () => bill(target, "payment_method_setup_start"),
+      // Card is the server's default; UPI AutoPay and bank eMandates need their own authorisation order.
+      start: () => bill(target, "payment_method_setup_start", method && method !== "card" ? { method } : undefined),
       complete: (resp) => bill(target, "payment_method_setup_complete", resp),
       returnFocusTo,
       beforeOpen,
@@ -185,17 +186,41 @@ export function useMandateSetup({ target, provider, currency, onSaved }) {
   return { setUp, stage, busy };
 }
 
-/** "Set Up AutoPay" button (or a LockedButton saying why it can't be used). */
+export const AUTOPAY_METHODS = [
+  { value: "card", label: "Card" },
+  { value: "upi", label: "UPI AutoPay" },
+  { value: "emandate", label: "Bank account (eMandate)" },
+];
+
+/** Which kind of AutoPay to set up. Razorpay needs a separate authorisation for each kind. */
+export function AutoPayMethodSelect({ value, onChange, disabled }) {
+  const id = useRef(`autopay-method-${Math.random().toString(36).slice(2, 8)}`).current;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+      <label htmlFor={id}>AutoPay method</label>
+      <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}
+        className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
+        {AUTOPAY_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+      </select>
+    </span>
+  );
+}
+
+/** "Set Up AutoPay" button with a method picker (or a LockedButton saying why it can't be used). */
 export function SetUpAutoPayButton({ target, provider, currency, onSaved, lock, accountId = null, label = "Set Up AutoPay", size = "sm", variant = "default", className, icon: Icon }) {
   const ref = useRef(null);
+  const [method, setMethod] = useState("card");
   const { setUp, stage, busy } = useMandateSetup({ target, provider, currency, onSaved });
   if (lock) return <LockedAction lock={lock} label="Set up AutoPay" accountId={accountId} size={size} variant={variant} className={className} icon={Icon}>{label}</LockedAction>;
   return (
-    <Button ref={ref} size={size} variant={variant} {...busyButtonProps(busy, className)}
-      onClick={() => { if (!busy) setUp({ returnFocusTo: ref.current }); }}>
-      {busy ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : Icon ? <Icon aria-hidden="true" className="h-3.5 w-3.5" /> : null}
-      {busy ? STAGE_LABEL[stage] || "Working…" : label}
-    </Button>
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <AutoPayMethodSelect value={method} onChange={setMethod} disabled={busy} />
+      <Button ref={ref} size={size} variant={variant} {...busyButtonProps(busy, className)}
+        onClick={() => { if (!busy) setUp({ returnFocusTo: ref.current, method }); }}>
+        {busy ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : Icon ? <Icon aria-hidden="true" className="h-3.5 w-3.5" /> : null}
+        {busy ? STAGE_LABEL[stage] || "Working…" : label}
+      </Button>
+    </span>
   );
 }
 
