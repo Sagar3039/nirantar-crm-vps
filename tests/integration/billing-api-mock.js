@@ -11,7 +11,11 @@ export const bill = async (target, action, data = {}) => {
 };
 export const catalog = async () => state.handler('catalog', {});
 export const cardSetup = async () => ({ mode: 'test' });
-export const saas = async () => ({});
+// SaaS callable: recorded with `saas: true` and answered by `state.saasHandler(action, data, target)` when a test sets one.
+export const saas = async (target, action, data = {}) => {
+  calls.push({ target, action, data, saas: true });
+  return state.saasHandler ? state.saasHandler(action, data, target) : {};
+};
 export const fetchAccess = async () => ({});
 export const createSubAccountApi = async () => ({});
 export const pay = async () => ({});

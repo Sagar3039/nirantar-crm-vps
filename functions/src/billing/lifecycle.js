@@ -388,6 +388,25 @@ function createLifecycle({
         const label = Number.isFinite(hours) && hours > 24 && hours % 24 === 0 ? `${hours / 24}-day` : "24-hour";
         throw precondition(`The ${label} undo window has passed.`);
       }
+      // P7-5: a sub-account waiting out its undo window does not count against the plan (a replacement can be
+      // created meanwhile), so restoring it is a new sub-account as far as the plan limit goes. Checked against the
+      // live count in this transaction, under the same per-agency lock createSubAccount takes, so an undo and a
+      // create running at the same time cannot both get under the limit.
+      const lockRef = sub.agency_id ? col("SubAccountCreateLock").doc(sub.agency_id) : null;
+      if (sub.agency_id) {
+        await tx.get(lockRef);
+        const bill = await tx.get(col("BillingAccount").doc(`agency_${sub.agency_id}`));
+        const access = bill.exists ? core.accessFor(bill.data(), clock()) : null;
+        const limit = access?.limits?.sub_accounts;
+        if (limit !== undefined && limit !== -1) {
+          const subs = await tx.get(col("SubAccount").where("agency_id", "==", sub.agency_id).limit(5000));
+          const live = subs.docs.filter((d) => d.id !== accountId && d.data().lifecycle_status !== "pending_deletion").length;
+          if (live + 1 > limit) {
+            throw new LifecycleError("resource-exhausted", `Your ${access.plan_name || "current"} plan includes ${plural(limit, "sub-account")} and you already have ${live}. Delete another sub-account or upgrade your plan before restoring this one.`);
+          }
+        }
+        tx.set(lockRef, { agency_id: sub.agency_id, updated_at: iso(clock()) });
+      }
       tx.set(ref, {
         ...sub, lifecycle_status: sub.previous_lifecycle_status === "paused" ? "paused" : "active",
         previous_lifecycle_status: null, deletion_requested_at: null, deletion_requested_by: null, deletion_scope: null, purge_at: null,

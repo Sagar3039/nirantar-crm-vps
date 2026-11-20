@@ -12,7 +12,9 @@
  *    A delivery of an event that is already processed answers 200 at once (Razorpay delivers at least once).
  * 3. Its normalized events go to billing.processProviderEvent (payments -> applyPaymentOutcome, refunds, disputes,
  *    token status). Every handler is idempotent, so a retried or out-of-order event is harmless.
- * 4. 200 when processed; 500 when processing failed (the stored event is marked failed and Razorpay retries it).
+ * 4. 200 when processed; 500 when processing failed (the stored event is marked failed and Razorpay retries it);
+ *    409 while another delivery of the same event is still being processed (so a delivery whose processing died is
+ *    redelivered); 200 + status "poison" for an error that will repeat on every delivery or after MAX_ATTEMPTS.
  *
  * Only ids and event types are logged and stored, never the payload's customer details.
  */
@@ -56,7 +58,8 @@ async function handleRazorpayWebhook({ rawBody, headers, provider, svc, db, cloc
     return "claimed";
   });
   if (claim === "duplicate") return { status: 200, body: { ok: true, duplicate: true } };
-  if (claim === "in_progress") return { status: 200, body: { ok: true, in_progress: true } };
+  // Another delivery is processing it right now. Not 2xx: if that processing dies, Razorpay must deliver it again.
+  if (claim === "in_progress") return { status: 409, body: { error: "This event is being processed; retry later.", in_progress: true } };
 
   try {
     const results = [];
@@ -64,10 +67,27 @@ async function handleRazorpayWebhook({ rawBody, headers, provider, svc, db, cloc
     await ref.set({ ...(await ref.get()).data(), status: "processed", processed_at: new Date(clock()).toISOString(), lease_until: 0, results, last_error: null });
     return { status: 200, body: { ok: true, results } };
   } catch (err) {
-    logger.error(`[razorpayWebhook] ${event.event || "event"} ${eventId} failed:`, err.message);
-    await ref.set({ ...(await ref.get()).data(), status: "failed", lease_until: 0, last_error: String(err.message || err).slice(0, 500) }).catch(() => {});
+    const stored = (await ref.get().catch(() => null))?.data?.() || {};
+    // An error that will be the same on every delivery (bad data, a refused request), or one that has already been
+    // retried MAX_ATTEMPTS times, is "poison": stored for a person to look at, acknowledged so Razorpay stops
+    // redelivering it for days (and disabling the webhook). Transient errors answer 500 so Razorpay retries.
+    const poison = isDeterministic(err) || (stored.attempts || 0) >= MAX_ATTEMPTS;
+    logger.error(`[razorpayWebhook] ${event.event || "event"} ${eventId} failed${poison ? " (poison: stored, not retried)" : ""}:`, err.message);
+    await ref.set({ ...stored, status: poison ? "poison" : "failed", lease_until: 0, last_error: String(err.message || err).slice(0, 500), ...(poison ? { poison_at: new Date(clock()).toISOString() } : {}) }).catch(() => {});
+    if (poison) return { status: 200, body: { ok: false, poison: true } };
     return { status: 500, body: { error: "Processing failed; Razorpay will retry." } };
   }
+}
+
+/** Razorpay retries a failed delivery for ~24 hours; after this many attempts the event is parked as poison. */
+const MAX_ATTEMPTS = 8;
+const DETERMINISTIC_CODES = ["invalid-argument", "failed-precondition", "not-found", "permission-denied", "already-exists", "out-of-range"];
+/** A refusal that will repeat on every redelivery (not an outage, not a transient provider error). */
+function isDeterministic(err) {
+  if (!err || err.name !== "BillingError" || err.retryable) return false;
+  // Outages and the platform's own configuration (rejected API keys) are fixed on our side: keep retrying.
+  if (["provider_unavailable", "provider_auth", "network_error", "timeout"].includes(err.providerCode)) return false;
+  return DETERMINISTIC_CODES.includes(err.code);
 }
 
 /** The Cloud Function (built lazily so tests can require the handler without firebase-functions side effects). */

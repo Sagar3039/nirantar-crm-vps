@@ -8,12 +8,23 @@ const {
   ROLES,
 } = require("./lib/guard");
 const { writeAudit } = require("./lib/audit");
+const { billingSecretOptions } = require("./billing/providers/registry");
 
 /**
  * Platform Admin is the only role that can create, suspend, or delete
  * agencies, or reassign agency ownership - it is the only role that
  * legitimately crosses the agency boundary.
+ *
+ * Billing follows the agency (B9): suspending pauses its billing (no renewals, retries or dunning, no new
+ * commitments), reactivating restarts the billing clock at "now" (no catch-up charges), deleting cancels the
+ * subscription and cancels its saved payment methods at the payment provider (billing/service.js
+ * setPlatformSuspension / closeAgencyBilling).
  */
+
+/** The billing service, loaded lazily (tests stub ../lib/admin before requiring this module). */
+const billing = () => require("./billing/hooks").billingService();
+/** BillingError (and LifecycleError) carry an HttpsError code; anything else is rethrown as is. */
+const asHttps = (err) => (err && err.name === "BillingError" && err.code ? new HttpsError(err.code, err.message) : err);
 
 async function getAgencyDoc(agencyId) {
   const snap = await db.collection("Agency").doc(agencyId).get();
@@ -74,15 +85,28 @@ const updateAgency = onCall(async (request) => {
   }
 
   await db.collection("Agency").doc(agencyId).set(patch, { merge: true });
+  // B9: billing follows the platform's decision. Written after the Agency doc, which renewals also read, so a
+  // failure here still leaves renewals paused for a suspended agency; reactivating again retries the restart.
+  let billingResult = null;
+  if (patch.status) {
+    const reason = typeof request.data?.reason === "string" ? request.data.reason.trim().slice(0, 300) : null;
+    try {
+      billingResult = await billing().setPlatformSuspension(agencyId, patch.status === "suspended", { by: caller.uid, reason });
+    } catch (err) {
+      throw asHttps(err);
+    }
+  }
   await writeAudit({
     agencyId, actor: caller, action: patch.status ? `agency.${patch.status === "suspended" ? "suspended" : "reactivated"}` : "agency.updated",
     targetType: "agency", targetId: agencyId,
-    summary: [patch.name ? `Renamed agency to "${patch.name}"` : null, patch.status ? `Agency status set to ${patch.status}` : null].filter(Boolean).join("; ") || "Updated agency",
+    summary: [patch.name ? `Renamed agency to "${patch.name}"` : null, patch.status ? `Agency status set to ${patch.status}${patch.status === "suspended" ? " (billing paused)" : " (billing restarted now)"}` : null].filter(Boolean).join("; ") || "Updated agency",
+    ...(billingResult?.changed ? { metadata: { billing: patch.status === "suspended" ? "paused" : "resumed", saas_clients_resumed: billingResult.saas_clients_resumed || 0 } } : {}),
   });
-  return { success: true, id: agencyId, ...patch };
+  return { success: true, id: agencyId, ...patch, ...(billingResult ? { billing: { changed: Boolean(billingResult.changed), status: billingResult.account?.status || null } } : {}) };
 });
 
-const deleteAgency = onCall(async (request) => {
+// Deleting cancels the agency's saved payment methods at the payment provider, so it needs the provider secret.
+const deleteAgency = onCall({ ...billingSecretOptions() }, async (request) => {
   const caller = await requirePlatformAdmin(request);
   const agencyId = requireString(request.data?.agencyId, "agencyId");
 
@@ -101,12 +125,23 @@ const deleteAgency = onCall(async (request) => {
   }
 
   const before = await getAgencyDoc(agencyId);
+  // B9: stop the money first. A billing failure stops the deletion (nothing is deleted while it could still renew).
+  let closed;
+  try {
+    closed = await billing().closeAgencyBilling(agencyId, { by: caller.uid });
+  } catch (err) {
+    throw asHttps(err);
+  }
   await db.collection("Agency").doc(agencyId).delete();
   await writeAudit({
     agencyId, actor: caller, action: "agency.deleted", targetType: "agency", targetId: agencyId,
-    summary: `Platform admin deleted agency "${before?.name || agencyId}"`,
+    summary: `Platform admin deleted agency "${before?.name || agencyId}"${closed.closed ? "; subscription cancelled and saved payment methods removed" : ""}`,
+    metadata: {
+      subscription_cancelled: Boolean(closed.closed), invoices_voided: closed.invoices_voided || 0,
+      payment_methods_removed: closed.payment_methods_removed || 0, payment_methods_failed: closed.payment_methods_failed || 0,
+    },
   });
-  return { success: true, id: agencyId };
+  return { success: true, id: agencyId, billing: closed };
 });
 
 module.exports = { listAgencies, createAgency, updateAgency, deleteAgency, getAgencyDoc };

@@ -6,7 +6,7 @@ import LockedButton from "@/components/access/LockedButton";
 import { bill } from "@/lib/billingApi";
 import { openCheckout } from "@/lib/razorpayCheckout";
 import {
-  autopayExplainer, chargeOutcome, describePaymentMethod, invoiceActions, runCheckoutFlow, testModeNotice, PENDING_MESSAGE,
+  actionOutcome, autopayExplainer, chargeOutcome, describePaymentMethod, invoiceActions, runCheckoutFlow, testModeNotice, PENDING_MESSAGE,
 } from "@/lib/billingProviderModel";
 import { Notice } from "./shared";
 import { cn } from "@/lib/utils";
@@ -232,18 +232,82 @@ export function SetUpAutoPayButton({ target, provider, currency, onSaved, lock, 
  */
 export function usePayInvoice({ target, provider, onDone }) {
   const { run, stage, busy } = useCheckoutFlow(provider);
-  const pay = useCallback(async (invoice, { returnFocusTo, beforeOpen } = {}) => {
+  // `success` replaces the "Invoice paid" toast when the invoice pays for an action (e.g. "Account paused").
+  const pay = useCallback(async (invoice, { returnFocusTo, beforeOpen, success } = {}) => {
     const outcome = await run({
       start: () => bill(target, "invoice_pay_start", { invoice_id: invoice.id }),
       complete: (resp) => bill(target, "invoice_pay_complete", resp),
       returnFocusTo,
       beforeOpen,
     });
-    const kind = announceOutcome(outcome, { success: invoice.number ? `Invoice ${invoice.number} paid` : "Invoice paid" });
+    const kind = announceOutcome(outcome, { success: success || (invoice.number ? `Invoice ${invoice.number} paid` : "Invoice paid") });
     if (!["busy", "dismissed"].includes(kind)) await onDone?.(kind, outcome, invoice);
     return kind;
   }, [run, target, onDone]);
   return { pay, stage, busy };
+}
+
+/* ------------------------------------------------ actions that may need a payment */
+
+/**
+ * Runs a billing action whose answer may be a payment that isn't finished (pause, reactivate, add-ons, retry, SaaS
+ * reactivation; see actionOutcome):
+ *   succeeded        -> the action's success toast (every Stripe / mock answer lands here, exactly as before)
+ *   pending          -> "Payment processing" toast, and `pendingInvoice` is set so the screen shows ProcessingNotice
+ *   requires_action  -> the returned invoice is paid in Razorpay Checkout (invoice_pay_start -> Razorpay ->
+ *                       invoice_pay_complete); a payment that goes through gets the action's success toast
+ *   failed           -> the reason, as an error toast
+ * run(call, { success, onAnswer, beforeOpen, returnFocusTo })
+ *   call      () => bill(target, action, data)
+ *   onAnswer  (kind, res) => …  once the server answered, before any toast or Checkout (close the action's dialog here)
+ * Resolves with the kind ("error" if the call threw: its message is toasted; "busy" while another run is in flight).
+ * For requires_action it is the Checkout attempt's kind ("succeeded", "dismissed", "pending", …).
+ * onDone(kind) runs after every answer and Checkout attempt that may have changed something (reload there).
+ */
+export function useChargeAction({ target, provider, onDone }) {
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const done = useCallback((...args) => onDoneRef.current?.(...args), []);
+  const { pay, stage, busy: paying } = usePayInvoice({ target, provider, onDone: done });
+  const inFlight = useRef(false);
+  const [pendingInvoice, setPendingInvoice] = useState(null);
+
+  const run = useCallback(async (call, { success, onAnswer, beforeOpen = waitForDialogsToClose, returnFocusTo } = {}) => {
+    if (inFlight.current) return "busy";
+    inFlight.current = true;
+    try {
+      let res;
+      try {
+        res = await call();
+      } catch (e) {
+        toast.error(e?.message || "Something went wrong. Please try again.");
+        return "error";
+      }
+      const out = actionOutcome(res);
+      await onAnswer?.(out.kind, res);
+      if (out.kind === "succeeded") {
+        setPendingInvoice(null);
+        if (success) toast.success(success);
+      } else if (out.kind === "failed") toast.error(out.message);
+      else if (out.kind === "pending") {
+        setPendingInvoice(res?.invoice || {});
+        toast(out.message || PENDING_MESSAGE);
+      }
+      await done(out.kind, res);
+      if (out.kind !== "requires_action") return out.kind;
+      if (!res?.invoice?.id) {
+        toast(out.message);
+        return out.kind;
+      }
+      const kind = await pay(res.invoice, { beforeOpen, returnFocusTo, success });
+      if (kind === "pending") setPendingInvoice(res.invoice);
+      return kind;
+    } finally {
+      inFlight.current = false;
+    }
+  }, [done, pay]);
+
+  return { run, pendingInvoice, stage, paying };
 }
 
 export function PayInvoiceButton({ target, provider, invoice, canPay = true, onDone, accountId = null, size = "sm", variant = "outline", className, label }) {

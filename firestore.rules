@@ -1156,6 +1156,9 @@ service cloud.firestore {
     match /BillingNotice/{docId} { allow read, write: if false; }        // billing e-mail / bell idempotency + low-balance state
     match /BillingReconciliation/{docId} { allow read, write: if false; } // nightly provider-vs-records report
     match /UsageEvent/{docId} { allow read, write: if false; }          // one per usage event, posted with its wallet debits (billing/metering.js)
+    match /BillingAdjustment/{docId} { allow read, write: if false; }    // platform admin wallet / credit adjustments (append-only ledger, read via the billing function)
+    match /SaasSignup/{docId} { allow read, write: if false; }           // SaaS client sign-up idempotency records
+    match /FoundingClaim/{docId} { allow read, write: if false; }        // founding-member claims (one per agency / owner)
     match /AccountSnapshot/{docId} {
       allow read: if isPlatformAdmin() || (isActiveUser() && (resource.data.agency_id == null || sameAgency(resource.data.agency_id)));
       allow write: if false;

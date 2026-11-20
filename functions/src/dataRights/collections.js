@@ -86,6 +86,7 @@ const NOT_WORKSPACE_DATA = [
   "SystemSettings", "System", "Idea", "AccountSnapshot", "ApiKey", "SaasPlan",
   "BillingAccount", "BillingPaymentMethod", "BillingInvoice", "WalletTransaction", "BillingUsage", "BillingEvent",
   "BillingWebhookEvent", "BillingDispute", "BillingConfig", "BillingProviderOrder", "BillingLock", "UsageEvent",
+  "BillingAdjustment", "SaasSignup", "FoundingClaim",
   "BillingNotice", "BillingReconciliation", // billing e-mail idempotency records, reconciliation reports: ids and counts only
   "OAuthStates", "CalendarSecrets", "RateLimits", "TenantLock", "MemberClaim", "SubAccountCreateLock",
   "AccountDeletionRequest",

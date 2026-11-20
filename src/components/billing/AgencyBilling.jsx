@@ -15,7 +15,7 @@ import { useEntitlements } from "@/lib/EntitlementsContext";
 import { MODULE_LABEL } from "@/lib/planAccess";
 import {
   billingCurrency, catalogCurrency, chargeOutcome, describePaymentMethod, isInvoiceProcessing, isRazorpay, normalizeProvider,
-  payableInvoice, paymentSetupUi, providerFrom, PENDING_MESSAGE, usageBillingNote,
+  payableInvoice, paymentSetupUi, providerFrom, stillProcessing, PENDING_MESSAGE, usageBillingNote,
 } from "@/lib/billingProviderModel";
 import { PaymentMethodsPanel, InvoicesPanel, WalletPanel, UsagePanel, BillingDetailsPanel } from "./panels";
 import {
@@ -23,8 +23,8 @@ import {
   fmtMoney, fmtMicros, fmtDate,
 } from "./shared";
 import {
-  AutoPayExplainer, LockedAction, ProcessingNotice, SetUpAutoPayButton, STAGE_LABEL, TestModeNotice, useMandateSetup, usePayInvoice,
-  usePendingRefresh, waitForDialogsToClose, busyButtonProps,
+  AutoPayExplainer, LockedAction, ProcessingNotice, SetUpAutoPayButton, STAGE_LABEL, TestModeNotice, useChargeAction, useMandateSetup,
+  usePayInvoice, usePendingRefresh, waitForDialogsToClose, busyButtonProps,
 } from "./razorpay";
 import { Page, PageHeader as KitPageHeader, PageTabs, Section, Segmented, StatCard, StatusPill, EmptyState } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
@@ -56,10 +56,13 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
   const setupUi = paymentSetupUi(provider);
   const money = (minor) => fmtMoney(minor, currency);
   const payNowRef = useRef(null);
+  const reactivateRef = useRef(null);
   const mandate = useMandateSetup({ target, provider, currency, onSaved: reload });
   const payInv = usePayInvoice({ target, provider, onDone: () => reload() });
+  // Pause / reactivate / retry can answer "pay in Razorpay" or "processing" instead of succeeding (Razorpay only).
+  const charge = useChargeAction({ target, provider, onDone: () => reload() });
   const due = payableInvoice(invoices, provider);
-  const processing = rz && invoices.some(isInvoiceProcessing);
+  const processing = (rz && invoices.some(isInvoiceProcessing)) || stillProcessing(charge.pendingInvoice, invoices);
   usePendingRefresh(processing, reload);
   const defaultMethod = methods.find((x) => x.id === account.default_payment_method_id);
 
@@ -109,10 +112,16 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
     </Button>
   );
 
-  const act = async (action, ok, data) => {
+  /** Plan actions. Dialogs close once the server answers; a payment it asks for opens in Razorpay after that. */
+  const act = async (action, ok, data, { returnFocusTo } = {}) => {
     setBusy(true);
-    try { await bill(target, action, data); toast.success(ok); setCancelOpen(false); setPauseOpen(false); await reload(); }
-    catch (e) { toast.error(e.message); } finally { setBusy(false); }
+    try {
+      await charge.run(() => bill(target, action, data), {
+        success: ok,
+        returnFocusTo,
+        onAnswer: () => { setCancelOpen(false); setPauseOpen(false); },
+      });
+    } finally { setBusy(false); }
   };
 
   const trialLeft = account.entitlements.trial_days_left;
@@ -158,7 +167,12 @@ function PlanTab({ target, account, methods, catalog, reload, provider = null, c
       )}
       {paused && (
         <Notice tone="neutral" icon={Info} title="Your account is paused"
-          action={<Button size="sm" onClick={() => act("resume", "Account reactivated")} disabled={busy}>{busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} Reactivate Account</Button>}>
+          action={(
+            <Button ref={reactivateRef} size="sm" {...busyButtonProps(busy)}
+              onClick={() => { if (!busy) act("resume", "Account reactivated", undefined, { returnFocusTo: reactivateRef.current }); }}>
+              {busy && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />} {charge.paying ? STAGE_LABEL[charge.stage] : "Reactivate Account"}
+            </Button>
+          )}>
           You pay {money(account.pause_price_cents || 2700)}/month to keep your data. Nobody in your agency or its sub-accounts can use the app,
           published workflows were moved to draft and SaaS client subscriptions were cancelled. Reactivating bills your plan and restores access
           immediately (workflows stay in draft until you publish them again).
@@ -389,20 +403,27 @@ function PlanUsage() {
 }
 
 /* ============================================================== add-ons tab */
-export function AddonsList({ target, account, catalog, reload, provider = null }) {
+export function AddonsList({ target, account, catalog, reload, provider = null, invoices = [] }) {
   const [busy, setBusy] = useState(null);
   const planCurrency = catalogCurrency(catalog, provider || { currency: account?.currency });
-  const toggle = async (addon, enabled) => {
+  // Enabling an add-on charges the prorated price: with Razorpay that can need Checkout or still be processing.
+  const charge = useChargeAction({ target, provider, onDone: () => reload() });
+  const processing = stillProcessing(charge.pendingInvoice, invoices);
+  usePendingRefresh(processing, reload);
+  const toggle = async (addon, enabled, button) => {
+    if (busy) return;
     setBusy(addon.id);
     try {
-      await bill(target, "set_addon", { addonId: addon.id, enabled });
-      toast.success(`${addon.name} ${enabled ? "enabled" : "removed"}`);
-      await reload();
-    } catch (e) { toast.error(e.message); } finally { setBusy(null); }
+      await charge.run(() => bill(target, "set_addon", { addonId: addon.id, enabled }), {
+        success: `${addon.name} ${enabled ? "enabled" : "removed"}`,
+        returnFocusTo: button,
+      });
+    } finally { setBusy(null); }
   };
   const canBuy = ["active", "trialing"].includes(account.status);
   return (
     <div className="flex flex-col gap-3">
+      {processing && <ProcessingNotice onRefresh={reload} />}
       {!canBuy && <Notice tone="amber" icon={AlertTriangle}>Subscribe to a plan to enable add-ons.</Notice>}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {catalog.addons.map((a) => {
@@ -417,8 +438,10 @@ export function AddonsList({ target, account, catalog, reload, provider = null }
               <p className="mt-1 flex-1 text-[12.5px] leading-5 text-ink-3">{a.desc}</p>
               <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
                 <span className="text-[14px] font-semibold text-ink tabular-nums">{fmtMoney(price, planCurrency)}<span className="text-[12px] font-normal text-ink-3"> / {account.interval === "yearly" ? "yr" : "mo"}</span></span>
-                <Button size="sm" variant={on ? "outline" : "default"} disabled={busy === a.id || !canBuy} onClick={() => toggle(a, !on)}>
-                  {busy === a.id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}{on ? "Remove Add-on" : "Enable Add-on"}
+                <Button size="sm" variant={on ? "outline" : "default"} disabled={!canBuy} {...busyButtonProps(busy === a.id)}
+                  onClick={(e) => toggle(a, !on, e.currentTarget)}>
+                  {busy === a.id && <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
+                  {busy === a.id && charge.paying ? STAGE_LABEL[charge.stage] : on ? "Remove Add-on" : "Enable Add-on"}
                 </Button>
               </div>
             </div>
