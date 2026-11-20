@@ -5,6 +5,8 @@ import pluginReactHooks from "eslint-plugin-react-hooks";
 import pluginUnusedImports from "eslint-plugin-unused-imports";
 
 export default [
+  // Git worktrees of other branches (agent work in progress) are linted in their own checkout, not from here.
+  { ignores: [".claude/**"] },
   {
     // All app code (App.jsx, main.jsx, lib, hooks, utils too - they used to be skipped). Only the generated shadcn/ui
     // primitives are left out.
